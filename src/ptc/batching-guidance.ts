@@ -25,13 +25,24 @@ export const BATCHING_GUIDANCE_REVISION = '9'
  * producer and draws no user bubble for it.
  */
 export const BATCHING_GUIDANCE_SOURCE_KIND = 'dsh-ops:batching-guidance'
+/** Identity of a short correction, kept separate from the one-time lesson. */
+export const BATCHING_NOTICE_ID = 'batching-notice'
+/** Source kind reserved for short corrective notices; the full lesson uses guidance kind once. */
+export const BATCHING_NOTICE_SOURCE_KIND = 'dsh-ops:batching-notice'
 
-// Merge-extensible host sum type: declare the producer's own kind once, so
+// Merge-extensible host sum type: declare each producer-owned kind once, so
 // createUserMessage accepts it without widening the host's known sources.
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'dsh-ops:batching-guidance': {
       readonly kind: 'dsh-ops:batching-guidance'
+      readonly contributor: string
+      readonly revision: string
+      readonly turn: number
+      readonly step: number
+    }
+    'dsh-ops:batching-notice': {
+      readonly kind: 'dsh-ops:batching-notice'
       readonly contributor: string
       readonly revision: string
       readonly turn: number

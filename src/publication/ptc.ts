@@ -17,7 +17,7 @@ import type { ApiName } from '../ptc/config.js'
 import { disclosurePlan } from '../ptc/disclosure.js'
 import { ownPtcScopes } from '../ptc/ownership.js'
 import {
-  BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_GUIDANCE_SOURCE_KIND,
+  BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_GUIDANCE_SOURCE_KIND, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND,
   createProgramLatch, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance,
 } from '../ptc/batching-guidance.js'
 import type { GuidanceSurface } from '../ptc/batching-guidance.js'
@@ -35,6 +35,22 @@ import { publicationRegistration, publicationReady } from './reentry.js'
 import { retired as retiredLegacyRow } from '../settings/legacy.js'
 export { resolvePtcConfig } from '../config.js'
 export const name = 'dsh-ops-ptc'
+
+/** Check the current model-visible session surface before teaching a resumed agent. */
+function hasCommittedBatchingLesson(agent: Agent): boolean {
+  const session = agent.session as Agent['session'] & {
+    deriveMessages?: () => readonly { source?: { kind?: unknown }; content?: readonly { type?: unknown; text?: unknown }[] }[]
+  }
+  if (typeof session.deriveMessages !== 'function') return false
+  try {
+    return session.deriveMessages.call(session).some(message => message.source?.kind === BATCHING_GUIDANCE_SOURCE_KIND
+      && message.content?.some(block => block.type === 'text' && typeof block.text === 'string'
+        && block.text.startsWith('# Batch tool calls')) === true)
+  } catch {
+    // A projection that cannot be read must not prevent PTC from attaching.
+    return false
+  }
+}
 
 /**
  * What the PTC projection can serve for one agent.
@@ -322,7 +338,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       if (stopped || retired.has(agent) || !agent.ctx || !owns(agent)) return Promise.resolve()
       const existing = entries.get(agent)
       if (existing) return existing.ready
-      const entry: Entry = { agent, ready: Promise.resolve(), calls: new InvocationLifetime(), selected: new Set(), pending: new Set(), pendingIndex: new Set(), selectedIndex: new Set(), indexDisposers: new Map(), index: toolIndex?.entries, definitions: new Map(), disposers: [], taught: false, queuedGuidance: [], guidanceTurn: -1, files: new Map() }
+      const entry: Entry = { agent, ready: Promise.resolve(), calls: new InvocationLifetime(), selected: new Set(), pending: new Set(), pendingIndex: new Set(), selectedIndex: new Set(), indexDisposers: new Map(), index: toolIndex?.entries, definitions: new Map(), disposers: [], taught: gate.batching === true && hasCommittedBatchingLesson(agent), queuedGuidance: [], guidanceTurn: -1, files: new Map() }
       entries.set(agent, entry); ownership?.track(agent)
       entry.ready = Promise.resolve().then(async () => {
         if (!owns(agent) || entries.get(agent) !== entry) return
@@ -348,8 +364,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               entry.guidanceTurn = payload.turn
               entry.queuedGuidance.length = 0
             }
-            const texts: string[] = []
-            let lessonQueued = false
+            const queuedNotices = entry.queuedGuidance.splice(0)
+            let lesson: string | undefined
             // Teach once, before the model's first request: the lesson rides the
             // user's own accepted batch, so the model reads it as the instruction
             // that governs the task instead of a tool result it can ignore.
@@ -358,31 +374,42 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
                 // Render for the surface this step actually publishes (P1): a
                 // loader-less row never teaches the loader, and a read-only scope
                 // never names a write API.
-                const lesson = renderBatchingGuidance(loadBatchingGuidance(), surfaceFor(agent))
-                if (lesson.length > 0) { texts.push(lesson); lessonQueued = true }
+                const rendered = renderBatchingGuidance(loadBatchingGuidance(), surfaceFor(agent))
+                if (rendered.length > 0) lesson = rendered
               } catch (error) {
                 // A delivery failure is an optimisation loss, never a turn failure.
                 ctx.logger.warn('dsh-ops: batching lesson rendering failed: ' + String(error))
               }
             }
-            texts.push(...entry.queuedGuidance.splice(0))
-            if (texts.length === 0) return decision
+            if (lesson === undefined && queuedNotices.length === 0) return decision
             const createUserMessage = await loadUserMessage()
             if (stopped || entries.get(agent) !== entry) return decision
-            const messages = texts.map(text => createUserMessage({
-              source: {
-                kind: BATCHING_GUIDANCE_SOURCE_KIND,
-                contributor: BATCHING_GUIDANCE_ID,
-                revision: BATCHING_GUIDANCE_REVISION,
-                turn: payload.turn,
-                step: payload.step,
-              },
-              content: [{ type: 'text', text }],
-            }))
+            const messages = [
+              ...(lesson === undefined ? [] : [createUserMessage({
+                source: {
+                  kind: BATCHING_GUIDANCE_SOURCE_KIND,
+                  contributor: BATCHING_GUIDANCE_ID,
+                  revision: BATCHING_GUIDANCE_REVISION,
+                  turn: payload.turn,
+                  step: payload.step,
+                },
+                content: [{ type: 'text', text: lesson }],
+              })]),
+              ...queuedNotices.map(text => createUserMessage({
+                source: {
+                  kind: BATCHING_NOTICE_SOURCE_KIND,
+                  contributor: BATCHING_NOTICE_ID,
+                  revision: BATCHING_GUIDANCE_REVISION,
+                  turn: payload.turn,
+                  step: payload.step,
+                },
+                content: [{ type: 'text', text }],
+              })),
+            ]
             // Count the lesson as taught only once the host commits that exact
             // message: the session/event latch below observes the durable commit, so
             // a rejected or cancelled batch teaches again on the next accepted batch.
-            if (lessonQueued) entry.lessonId = messages[0]!.id
+            if (lesson !== undefined) entry.lessonId = messages[0]!.id
             return { ...decision, messages: [...decision.messages, ...messages] }
           }))
           // The program-shape trigger observes the ROOT run_code call: only there is

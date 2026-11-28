@@ -50,7 +50,8 @@ history; its two byte sizes below are measured on the current guidance text.
 - **history** is the dsh-ops guidance the suite records from the messages delivered on
   each request: the opening lesson (7,538 B in the current text) on the first request,
   then the plan notice the thin program earns (200 B). Both are user-role messages
-  (source kind `dsh-ops:batching-guidance`, no plugin envelope) on the pre-step batch. The suite asserts
+  on the pre-step batch: the opening lesson uses source kind `dsh-ops:batching-guidance`, while the
+  plan correction uses `dsh-ops:batching-notice` (neither has a plugin envelope). The suite asserts
   neither touches the system account — the post-notice system sha equals the baseline.
 
 ## The arithmetic that must hold

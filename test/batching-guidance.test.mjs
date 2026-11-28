@@ -12,7 +12,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
-import { BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
+import { BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
 
 /** The editable guidance file shipped at the package root, outside the build output. */
 const GUIDANCE_FILE = path.join(PACKAGE_ROOT, 'prompts', 'batching-guidance.md')
@@ -25,6 +25,9 @@ await test('the shipped guidance is English Markdown with its host-source identi
     assert.ok(text.includes(heading), heading)
   }
   assert.equal(BATCHING_GUIDANCE_ID, 'batching-guidance')
+  assert.equal(BATCHING_NOTICE_ID, 'batching-notice')
+  assert.equal(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-notice')
+  assert.notEqual(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-guidance')
   // A wording or format change is a product change and must bump the revision.
   assert.equal(BATCHING_GUIDANCE_REVISION, '9')
 })

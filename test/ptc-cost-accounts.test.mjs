@@ -98,12 +98,12 @@ function deliveredSystem(messages) {
 function historyItemsOf(messages) {
   const items = []
   for (const message of messages) {
-    if (message.source?.kind !== 'dsh-ops:batching-guidance') continue
+    if (message.source?.kind !== 'dsh-ops:batching-guidance' && message.source?.kind !== 'dsh-ops:batching-notice') continue
     const text = textOf(message)
-    const kind = text.startsWith('# Batch tool calls') ? 'teaching'
-      : text === noticeText('plan', analyzeProgram(THIN_PROGRAM)) ? 'notice:plan'
-        : text === noticeText('shape', analyzeProgram(THIN_PROGRAM), { loader: true, resident: [], loadable: [] }) ? 'notice:shape'
-          : text === noticeText('bypass', analyzeProgram(THIN_PROGRAM), { loader: true, resident: [], loadable: [] }) ? 'notice:bypass' : 'unknown'
+    const kind = message.source.kind === 'dsh-ops:batching-guidance' && text.startsWith('# Batch tool calls') ? 'teaching'
+      : message.source.kind === 'dsh-ops:batching-notice' && text === noticeText('plan', analyzeProgram(THIN_PROGRAM)) ? 'notice:plan'
+        : message.source.kind === 'dsh-ops:batching-notice' && text === noticeText('shape', analyzeProgram(THIN_PROGRAM), { loader: true, resident: [], loadable: [] }) ? 'notice:shape'
+          : message.source.kind === 'dsh-ops:batching-notice' && text === noticeText('bypass', analyzeProgram(THIN_PROGRAM), { loader: true, resident: [], loadable: [] }) ? 'notice:bypass' : 'unknown'
     items.push({ role: message.role, kind, bytes: bytes(text), sha: sha(text) })
   }
   return items
@@ -255,7 +255,8 @@ await test('the four accounts of one OPS-PTC group: system, its SDK subset, the 
     assert.notEqual(item.kind, 'unknown', 'all owned guidance is accounted for')
   }
   assert.deepEqual(kindsAt('first'), ['teaching'], 'the first request opens with the lesson in history')
-  assert.deepEqual(kindsAt('after-notice'), ['teaching', 'notice:plan'], 'the thin program earns exactly one plan notice')
+  assert.deepEqual(requests.find(request => request.label === 'first').history.map(item => item.kind), ['teaching'], 'the lesson source appears exactly once')
+  assert.deepEqual(kindsAt('after-notice'), ['teaching', 'notice:plan'], 'the thin program earns exactly one plan notice under its distinct source')
   assert.deepEqual(kindsAt('before-load'), ['teaching', 'notice:plan'])
   assert.deepEqual(kindsAt('after-load'), ['teaching', 'notice:plan'], 'a compliant load earns no new notices')
   assert.deepEqual(kindsAt('repeat'), ['teaching', 'notice:plan'], 'no re-teaching, no duplicate notice')
