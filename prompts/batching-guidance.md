@@ -19,6 +19,11 @@ Display only the needed summary using the host runtime’s instructed output API
    unloaded ops_* name is loaded, never replaced.
 8. **Recheck the SDK after a mode change**: a mode or component switch can change
    the pool; read the current SDK before planning the next call.
+9. **Return JSON-safe summaries**: completion values must be lossless JSON: omit
+   absent fields, use `?? null` for a fixed-shape summary whose field may be
+   absent, and never return `key: undefined`, non-finite numbers, `-0`, class
+   instances or cycles. One invalid value fails the whole run without naming the
+   field.
 
 ## Sandbox permissions
 
@@ -67,7 +72,7 @@ const [load, head] = await Promise.all([
   tools.ops_load_sdk({ tools: ["glob", "read_files", "stat"] }),
   tools.ops_inspect_local_file({ path: "package.json", limit: 30 }),
 ])
-__DSH_OUTPUT__({ loaded: load.data?.tools, headLines: head.data?.items?.length });
+__DSH_OUTPUT__({ loaded: load.data?.tools ?? null, headLines: head.data?.items?.length ?? null });
 ```
 
 Calling an unloaded name throws "tools.ops_read_files is not a function". That is not a
@@ -87,7 +92,7 @@ __DSH_OUTPUT__({
   status: [dirs.status, src.status, manifest.status],
   dirs: dirs.data?.items ?? [],
   src: (src.data?.items ?? []).slice(0, 20),
-  manifestLines: manifest.data?.items?.[0]?.lineCount,
+  manifestLines: manifest.data?.items?.[0]?.lineCount ?? null,
 });
 ```
 
@@ -108,15 +113,16 @@ const files = (hits.data?.items ?? []).map(item => item.path).slice(0, 5)
 const reads = await Promise.all(files.map(async file => {
   try {
     const read = await tools.ops_read_files({ files: [{ path: file, limit: 20 }] })
-    return { file, status: read.status, error: "error" in read ? read.error : undefined,
-      lines: read.data?.items?.[0]?.lineCount }
+    return { file, status: read.status, ...("error" in read ? { error: read.error } : {}),
+      lines: read.data?.items?.[0]?.lineCount ?? null }
   } catch (error) { return { file, ok: false, reason: error instanceof Error ? error.message : String(error) } }
 }))
 __DSH_OUTPUT__({
-  search: { status: hits.status, error: "error" in hits ? hits.error : undefined, complete: hits.data?.complete,
-    scanComplete: hits.data?.scanComplete, pageComplete: hits.data?.pageComplete,
-    matchedObserved: hits.data?.matchedObserved, matchedTotal: hits.data?.matchedTotal,
-    nextOffset: hits.data?.nextOffset, continuation: hits.status === "partial" ? hits.continuation : hits.data?.continuation },
+  search: { status: hits.status, ...("error" in hits ? { error: hits.error } : {}), complete: hits.data?.complete ?? null,
+    scanComplete: hits.data?.scanComplete ?? null, pageComplete: hits.data?.pageComplete ?? null,
+    matchedObserved: hits.data?.matchedObserved ?? null, matchedTotal: hits.data?.matchedTotal ?? null,
+    nextOffset: hits.data?.nextOffset ?? null,
+    continuation: hits.status === "partial" ? hits.continuation : (hits.data?.continuation ?? null) },
   reads,
 });
 ```
@@ -130,15 +136,15 @@ const [stat, context] = await Promise.all([
   tools.ops_inspect_local_file({ path: "src/policy.ts", offset: 1, limit: 20 }),
 ])
 if (stat.status !== "completed" || !stat.data.revision) {
-  __DSH_OUTPUT__({ status: stat.status, error: "error" in stat ? stat.error : undefined });
+  __DSH_OUTPUT__({ status: stat.status, ...("error" in stat ? { error: stat.error } : {}) });
 } else {
   const edit = await tools.ops_edit_file({
     path: "src/policy.ts",
     expectedRevision: stat.data.revision,
     edits: [{ oldText: "export const VERSION = 1", newText: "export const VERSION = 2" }],
   })
-  __DSH_OUTPUT__({ status: edit.status, error: "error" in edit ? edit.error : undefined,
-    context: context.data?.items?.length, changed: edit.data?.changed });
+  __DSH_OUTPUT__({ status: edit.status, ...("error" in edit ? { error: edit.error } : {}),
+    context: context.data?.items?.length ?? null, changed: edit.data?.changed ?? null });
 }
 ```
 
@@ -149,18 +155,21 @@ if (stat.status !== "completed" || !stat.data.revision) {
 const rows = []
 let offset = 1
 let complete = false
-let error
+let error = null
 for (let page = 0; page < 40; page++) {
   const read = await tools.ops_read_files({ files: [{ path: "events.jsonl", offset, limit: 200 }] })
   const file = read.data?.items?.[0]
-  if ("error" in read || file?.error) { error = "error" in read ? read.error : file?.error; break }
+  if ("error" in read || file?.error) {
+    error = ("error" in read ? read.error : file?.error) ?? null
+    break
+  }
   rows.push(...(file?.items ?? []))
   const next = file?.nextOffset ?? 0
   if (file?.complete) { complete = true; break }
   if (!next || next <= offset) break
   offset = next
 }
-__DSH_OUTPUT__({ lines: rows.length, complete, error, nextOffset: complete ? undefined : offset });
+__DSH_OUTPUT__({ lines: rows.length, complete, error, nextOffset: complete ? null : offset });
 ```
 
 Advance by nextOffset, never by page count, and stop when the result reports complete.

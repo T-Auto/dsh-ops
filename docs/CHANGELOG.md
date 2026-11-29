@@ -7,6 +7,11 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Make the batching guidance's completion examples lossless JSON: omit absent errors, use `null`
+  for fixed-shape nullable summaries, and state the rule in Core rules (#1060).
+- 批量调用教案的 completion 示例改为无损 JSON：缺省错误不再携带 `undefined`，固定形状的可空摘要
+  使用 `null`，并在 Core rules 中写明该约束（#1060）。
+
 ## [0.5.7] — 2026-11-27 — Patch release
 
 - Preserve sealed panel reports when a merge overlaps session close. Concurrent folds share

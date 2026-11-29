@@ -26,7 +26,7 @@ await test('the shipped guidance is English Markdown with its host-source identi
   }
   assert.equal(BATCHING_GUIDANCE_ID, 'batching-guidance')
   // A wording or format change is a product change and must bump the revision.
-  assert.equal(BATCHING_GUIDANCE_REVISION, '9')
+  assert.equal(BATCHING_GUIDANCE_REVISION, '10')
 })
 
 await test('the guidance loader returns exactly the shipped Markdown file', () => {
@@ -133,10 +133,63 @@ await test('the trimmed lesson keeps the four trajectories and restores the two 
   assert.ok(text.includes('**Recheck the SDK after a mode change**'), 'the post-mode-change recheck is a core rule')
 })
 
+await test('the completion examples expose only JSON-safe values', () => {
+  // The host rejects the whole completion when any own property holds undefined.
+  const text = loadBatchingGuidance()
+  const codeBlocks = [...text.matchAll(/```ts\r?\n([\s\S]*?)```/gu)].map(match => match[1])
+  assert.ok(codeBlocks.length >= 5, 'the shipped TypeScript examples are present')
+  for (const block of codeBlocks) {
+    assert.doesNotMatch(block, /\bundefined\b/, 'no completion example mentions undefined')
+  }
+})
+
+await test('the completion examples omit absent errors and normalize nullable summaries', () => {
+  const text = loadBatchingGuidance()
+  for (const spread of [
+    '...("error" in read ? { error: read.error } : {})',
+    '...("error" in hits ? { error: hits.error } : {})',
+    '...("error" in stat ? { error: stat.error } : {})',
+    '...("error" in edit ? { error: edit.error } : {})',
+  ]) assert.ok(text.includes(spread), 'absent error is omitted: ' + spread)
+  for (const field of [
+    'loaded: load.data?.tools ?? null',
+    'headLines: head.data?.items?.length ?? null',
+    'manifestLines: manifest.data?.items?.[0]?.lineCount ?? null',
+    'lines: read.data?.items?.[0]?.lineCount ?? null',
+    'complete: hits.data?.complete ?? null',
+    'scanComplete: hits.data?.scanComplete ?? null',
+    'pageComplete: hits.data?.pageComplete ?? null',
+    'matchedObserved: hits.data?.matchedObserved ?? null',
+    'matchedTotal: hits.data?.matchedTotal ?? null',
+    'nextOffset: hits.data?.nextOffset ?? null',
+    'continuation: hits.status === "partial" ? hits.continuation : (hits.data?.continuation ?? null)',
+    'context: context.data?.items?.length ?? null',
+    'changed: edit.data?.changed ?? null',
+  ]) assert.ok(text.includes(field), 'nullable summary uses null: ' + field)
+})
+
+await test('the paging example starts with a JSON-safe error value', () => {
+  const text = loadBatchingGuidance()
+  assert.match(text, /\blet error = null\b/)
+  assert.ok(text.includes('nextOffset: complete ? null : offset'))
+  assert.equal(text.includes('nextOffset: complete ? undefined : offset'), false)
+})
+
+await test('the core rules require JSON-safe completions', () => {
+  const text = loadBatchingGuidance()
+  const start = text.indexOf('## Core rules')
+  const end = text.indexOf('## Sandbox permissions')
+  assert.ok(start !== -1 && end > start, 'the core rules are present')
+  const rules = text.slice(start, end)
+  assert.ok(rules.includes('Return JSON-safe summaries'))
+  assert.ok(rules.includes('lossless JSON'))
+  assert.ok(rules.includes('`key: undefined`'))
+})
+
 await test('the shipped lesson measures its declared trimmed size', () => {
   // The trim record in the PR declares this size; a wording edit must bump the
   // revision and this number together. The 84 B delivery prefix is counted separately.
-  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8464)
+  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8930)
 })
 
 await test('a loader scope adapts output markers to its declared host contract', () => {
