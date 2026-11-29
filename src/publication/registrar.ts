@@ -51,6 +51,8 @@ const admissions = new WeakMap<ToolDefinition, (activation: ToolActivationContex
  * sharing one underlying tools service share one answer per viewing scope until a
  * tool change invalidates it or any generation sharing the cache closes. The key is
  * the service itself, never the per-context proxy that `ctx.get('tools')` returns.
+ * A host without `cordis.original` falls back to that proxy, so the key is fresh per
+ * call and publications share nothing: correct, just not cached across them.
  */
 type DefinitionsCache = Map<object | undefined, readonly ToolDefinition[]>
 const definitionCaches = new WeakMap<object, DefinitionsCache>()
@@ -313,7 +315,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     attempt(errors, withdraw)
     attempt(errors, forget)
     // A generation's view must not outlive it: once its listener is gone, a later
-    // change cannot reach these entries, and the next acquisition would read them.
+    // change cannot reach these entries, and the next acquisition would serve them.
     attempt(errors, () => cache.clear())
     for (const grant of remaining) attempt(errors, () => grant.cancel?.())
     finish(errors)

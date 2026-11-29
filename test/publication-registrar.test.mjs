@@ -33,8 +33,8 @@ const countDefinitions = tools => {
 }
 // Count live effects by cordis's public effect labels: the private hook table behind
 // them is not part of the API, and only effects show both registration and removal.
-const liveEffects = (ctx, label) => ctx.fiber.getEffects()
-  .flatMap(meta => [meta.label, ...meta.children.map(child => child.label)])
+const effectLabels = metas => metas.flatMap(meta => [meta.label, ...effectLabels(meta.children)])
+const liveEffects = (ctx, label) => effectLabels(ctx.fiber.getEffects())
   .filter(candidate => candidate === label).length
 
 await test('shared canonical generation merges consumers and isolates exact agents', async () => {
@@ -264,6 +264,9 @@ await test('a late ancestor source invalidates cached definitions and retires th
   }
 })
 
+// End-to-end path: close, an unwatched change, then acquisition. The close-time clear
+// itself is pinned by the never-registered generation below, which cannot rely on the
+// withdraw notification to empty the cache.
 await test('a change while no publication listens is visible to the next generation', async () => {
   const { ctx, tools } = await bootHost()
   let lease, next, remove
@@ -339,10 +342,12 @@ await test('a closed publication removes its listeners and stops reading definit
     const lease = await acquire(ctx, undefined, name, canonical)
     lease.grant(grant(a, 'closed'))
     assert.deepEqual(listeners(), [before[0] + 1, before[1] + 1], 'acquire registers one listener of each kind')
+    assert.equal(liveEffects(ctx, 'dsh-ops: registry publication lease'), 1, 'the effect counter sees the live registration')
     ctx.emit('tools/change')
     assert.deepEqual(listeners(), [before[0] + 1, before[1] + 1], 'a refresh must not register another listener')
     lease.dispose()
-    assert.deepEqual(listeners(), before, 'dispose removes both listeners')
+    assert.equal(listeners()[0], before[0], 'dispose removes the invalidation listener')
+    assert.equal(listeners()[1], before[1], 'dispose removes the change listener')
     counted.reset()
     ctx.emit('tools/change')
     assert.equal(counted.calls(), 0, 'a closed publication must not read definitions on later changes')
