@@ -48,9 +48,9 @@ const published = new WeakMap<ToolDefinition, { root: object; current(): boolean
 const admissions = new WeakMap<ToolDefinition, (activation: ToolActivationContext) => Promise<boolean>>()
 /**
  * `definitions()` rebuilds the complete visible table on every call. Publications
- * sharing one underlying tools service can share one answer per viewing scope
- * until a tool change invalidates it. The key is the service itself, never the
- * per-context proxy that `ctx.get('tools')` returns.
+ * sharing one underlying tools service share one answer per viewing scope until a
+ * tool change invalidates it or any generation sharing the cache closes. The key is
+ * the service itself, never the per-context proxy that `ctx.get('tools')` returns.
  */
 type DefinitionsCache = Map<object | undefined, readonly ToolDefinition[]>
 const definitionCaches = new WeakMap<object, DefinitionsCache>()
@@ -109,9 +109,6 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   const service: object = (tools as unknown as Record<symbol, object | undefined>)[ORIGINAL] ?? tools
   const cache: DefinitionsCache = definitionCaches.get(service) ?? new Map()
   definitionCaches.set(service, cache)
-  // A change can happen while no publication is listening. Acquisition must not
-  // start from a view that predates it.
-  cache.clear()
   // Only sourceExists uses this lookup and it never passes a step toolSet, so
   // the cache key is exactly (service, scope). Anything that adds a toolSet must
   // extend the key rather than share this cache.
@@ -230,8 +227,11 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
       }
       admissions.set(next, admission)
       unregister = publicationRegistration(ctx, () => tools.register(next, { when: admission }))
-      // Registration emits synchronously; recheck after its guarded notification.
-      if (sourceExists()) { retired = true; withdraw() }
+      // Registration emits synchronously; a listener can close this generation from
+      // inside that notification. Withdraw the registration the close could not see
+      // yet, and never repopulate the cache the close just dropped.
+      if (closed) withdraw()
+      else if (sourceExists()) { retired = true; withdraw() }
     } catch (error) {
       const errors: unknown[] = [error]
       attempt(errors, withdraw)
@@ -312,7 +312,8 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     attempt(errors, unwatch)
     attempt(errors, withdraw)
     attempt(errors, forget)
-    // Do not retain a closed generation's definitions after its service outlives it.
+    // A generation's view must not outlive it: once its listener is gone, a later
+    // change cannot reach these entries, and the next acquisition would read them.
     attempt(errors, () => cache.clear())
     for (const grant of remaining) attempt(errors, () => grant.cancel?.())
     finish(errors)

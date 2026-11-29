@@ -31,6 +31,11 @@ const countDefinitions = tools => {
   }
   return { calls: () => calls, reset: () => { calls = 0 } }
 }
+// Count live effects by cordis's public effect labels: the private hook table behind
+// them is not part of the API, and only effects show both registration and removal.
+const liveEffects = (ctx, label) => ctx.fiber.getEffects()
+  .flatMap(meta => [meta.label, ...meta.children.map(child => child.label)])
+  .filter(candidate => candidate === label).length
 
 await test('shared canonical generation merges consumers and isolates exact agents', async () => {
   const { ctx, tools } = await bootHost()
@@ -259,7 +264,7 @@ await test('a late ancestor source invalidates cached definitions and retires th
   }
 })
 
-await test('a change while no publication listens cannot be served from an acquisition cache', async () => {
+await test('a change while no publication listens is visible to the next generation', async () => {
   const { ctx, tools } = await bootHost()
   let lease, next, remove
   try {
@@ -310,22 +315,96 @@ await test('sibling scopes keep separate cached definitions and neither shadows 
   }
 })
 
-await test('a closed publication removes its invalidation listener and stops reading definitions', async () => {
+await test('acquiring another publication reuses a warm view instead of evicting it', async () => {
+  const { ctx, tools } = await bootHost()
+  let first, second
+  try {
+    const a = agentScope(ctx, 'warm-cache')
+    const counted = countDefinitions(tools)
+    first = await acquire(a.ctx, a, `${name}_warm_one`, canonical)
+    counted.reset()
+    second = await acquire(a.ctx, a, `${name}_warm_two`, canonical)
+    assert.equal(counted.calls(), 0, 'acquisition must not evict a sibling publication view')
+  } finally { second?.dispose(); first?.dispose(); await shutdown(ctx) }
+})
+
+await test('a closed publication removes its listeners and stops reading definitions', async () => {
   const { ctx, tools } = await bootHost()
   try {
     const a = agentScope(ctx, 'closed-cache')
     const counted = countDefinitions(tools)
-    const listeners = () => ctx.events._hooks?.['internal/dispatch']?.length ?? 0
+    const dispatch = 'ctx.on("internal/dispatch")', change = 'ctx.on("tools/change")'
+    const listeners = () => [liveEffects(ctx, dispatch), liveEffects(ctx, change)]
     const before = listeners()
     const lease = await acquire(ctx, undefined, name, canonical)
     lease.grant(grant(a, 'closed'))
-    assert.equal(listeners(), before + 1, 'acquire registers one invalidation listener')
+    assert.deepEqual(listeners(), [before[0] + 1, before[1] + 1], 'acquire registers one listener of each kind')
+    ctx.emit('tools/change')
+    assert.deepEqual(listeners(), [before[0] + 1, before[1] + 1], 'a refresh must not register another listener')
     lease.dispose()
-    assert.equal(listeners(), before, 'dispose removes the invalidation listener')
+    assert.deepEqual(listeners(), before, 'dispose removes both listeners')
     counted.reset()
     ctx.emit('tools/change')
     assert.equal(counted.calls(), 0, 'a closed publication must not read definitions on later changes')
   } finally { await shutdown(ctx) }
+})
+
+await test('a retired generation that never registered drops its cache when it closes', async () => {
+  const { ctx, tools } = await bootHost()
+  let retire, next, remove
+  try {
+    const parent = agentScope(ctx, 'retired-parent'), child = agentScope(ctx, 'retired-child', parent)
+    const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
+    remove = parent.ctx.get('tools').register(source)
+    retire = await acquire(child.ctx, child, name, canonical)
+    assert.equal(tools.get(name, child), source, 'the ancestor source wins at acquisition')
+    retire.dispose()
+    retire = undefined
+    remove()
+    remove = undefined
+    next = await acquire(child.ctx, child, name, canonical)
+    next.grant(grant(child, 'own'))
+    assert.ok(tools.get(name, child), 'a closed generation must not answer from a pre-removal view')
+  } finally {
+    next?.dispose(); remove?.(); retire?.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('a registration that a listener closes mid-flight must not cache what it reads afterwards', async () => {
+  const { ctx, tools } = await bootHost()
+  let first, second, next, remove, stop
+  try {
+    const a = agentScope(ctx, 'postclose-a')
+    const lifetime = 'dsh-ops: registry publication lease'
+    const baseline = liveEffects(a.ctx, lifetime)
+    first = await acquire(a.ctx, a, name, canonical)
+    second = await acquire(a.ctx, a, name, canonical)
+    const source = { ...canonical, name, execute: async () => ({ source: 'global' }) }
+    // A consumer may release the last lease from inside the registration's own
+    // notification, and an ancestor source can appear in that same window. A read
+    // after that close would cache a view the close already dropped.
+    let once = false
+    stop = ctx.on('tools/change', () => {
+      if (once) return
+      once = true
+      remove = tools.register(source)
+      first.dispose(); second.dispose()
+    }, { global: true, prepend: true })
+    first.grant(grant(a, 'own'))
+    stop(); stop = undefined
+    // The registration close could not see yet must be withdrawn, not left live.
+    assert.equal(liveEffects(a.ctx, lifetime), baseline, 'a late registration must not outlive the close')
+    // The source goes away while no publication is listening.
+    remove(); remove = undefined
+    const c = agentScope(ctx, 'postclose-c')
+    next = await acquire(c.ctx, c, name, canonical)
+    next.grant(grant(c, 'c'))
+    assert.ok(tools.get(name, c), 'a stale view must not suppress the fallback after the source is removed')
+  } finally {
+    stop?.(); remove?.(); next?.dispose(); second?.dispose(); first?.dispose()
+    await shutdown(ctx)
+  }
 })
 
 await test('hidden ancestor is discovered without bypassing child or parent deny', async () => {

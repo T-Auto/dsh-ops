@@ -45,7 +45,7 @@ function hostScope(args: readonly unknown[]): object | undefined {
 export function onToolChange(
   ctx: Context,
   callback: (scopes?: readonly object[], origin?: 'host' | 'local') => void,
-): () => boolean {
+): () => void {
   return ctx.on('internal/dispatch', (_type, name, args) => {
     if (name !== 'tools/change') return
     if (!dispatches.has(args)) {
