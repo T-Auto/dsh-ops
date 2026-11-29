@@ -19,6 +19,23 @@ const grant = (agent, label, extra = {}) => {
     dispatch: async () => ({ source: label }), ...extra }
 }
 const call = (ctx, agent, step) => executeCall(ctx, { agent, name, toolSet: step.toolSet, arguments: {}, callId: 'fixture' })
+// Count definitions() reads on the underlying service. Wrapping the per-context
+// proxy would not affect the registrar's separately resolved proxy.
+const countDefinitions = tools => {
+  const service = tools[Symbol.for('cordis.original')]
+  const definitions = service.definitions
+  let calls = 0
+  service.definitions = function (scope, toolSet) {
+    ++calls
+    return definitions.call(this, scope, toolSet)
+  }
+  return { calls: () => calls, reset: () => { calls = 0 } }
+}
+// Count live effects by cordis's public effect labels: the private hook table behind
+// them is not part of the API, and only effects show both registration and removal.
+const effectLabels = metas => metas.flatMap(meta => [meta.label, ...effectLabels(meta.children)])
+const liveEffects = (ctx, label) => effectLabels(ctx.fiber.getEffects())
+  .filter(candidate => candidate === label).length
 
 await test('shared canonical generation merges consumers and isolates exact agents', async () => {
   const { ctx, tools } = await bootHost()
@@ -191,6 +208,208 @@ await test('late ancestor source withdraws fallback synchronously and unload sta
     assert.ok(tools.get(name, child))
     next.dispose()
   } finally { steps.forEach(s => s.dispose()); await shutdown(ctx) }
+})
+
+await test('one tools/change computes definitions once per service and scope, not per publication', async () => {
+  const { ctx, tools } = await bootHost()
+  const leases = []
+  try {
+    const a = agentScope(ctx, 'shared-cache')
+    const counted = countDefinitions(tools)
+    const solo = await acquire(ctx, undefined, `${name}_solo`, canonical)
+    leases.push(solo)
+    solo.grant(grant(a, 'solo'))
+    counted.reset()
+    ctx.emit('tools/change')
+    const soloCalls = counted.calls()
+    assert.ok(soloCalls >= 1, 'the baseline publication must read definitions')
+    solo.dispose()
+    leases.pop()
+    for (let index = 0; index < 4; ++index) {
+      const lease = await acquire(ctx, undefined, `${name}_shared_${index}`, canonical)
+      leases.push(lease)
+      lease.grant(grant(a, `shared-${index}`))
+    }
+    counted.reset()
+    ctx.emit('tools/change')
+    const sharedCalls = counted.calls()
+    assert.ok(sharedCalls <= soloCalls + 1,
+      `four publications on one scope must share definitions: solo=${soloCalls}, shared=${sharedCalls}`)
+    assert.ok(sharedCalls < 4, `definitions must not be rebuilt per publication: ${sharedCalls}`)
+  } finally {
+    for (const lease of leases) lease.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('a late ancestor source invalidates cached definitions and retires the fallback', async () => {
+  const { ctx, tools } = await bootHost()
+  let lease, remove
+  try {
+    const parent = agentScope(ctx, 'cache-parent'), child = agentScope(ctx, 'cache-child', parent)
+    const counted = countDefinitions(tools)
+    lease = await acquire(child.ctx, child, name, canonical)
+    lease.grant(grant(child, 'fallback'))
+    assert.ok(tools.get(name, child))
+    counted.reset()
+    const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
+    remove = parent.ctx.get('tools').register(source)
+    assert.ok(counted.calls() >= 1, 'a tool change must discard the cached view before refresh')
+    assert.equal(tools.get(name, child), source)
+    assert.equal(tools.definitions(child).filter(candidate => candidate.name === name).length, 1)
+  } finally {
+    remove?.()
+    lease?.dispose()
+    await shutdown(ctx)
+  }
+})
+
+// End-to-end path: close, an unwatched change, then acquisition. The close-time clear
+// itself is pinned by the never-registered generation below, which cannot rely on the
+// withdraw notification to empty the cache.
+await test('a change while no publication listens is visible to the next generation', async () => {
+  const { ctx, tools } = await bootHost()
+  let lease, next, remove
+  try {
+    const parent = agentScope(ctx, 'unwatched-parent'), child = agentScope(ctx, 'unwatched-child', parent)
+    const counted = countDefinitions(tools)
+    lease = await acquire(child.ctx, child, name, canonical)
+    lease.grant(grant(child, 'first'))
+    lease.dispose()
+    lease = undefined
+    const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
+    remove = parent.ctx.get('tools').register(source)
+    counted.reset()
+    next = await acquire(child.ctx, child, name, canonical)
+    next.grant(grant(child, 'second'))
+    assert.ok(counted.calls() >= 1, 'acquisition must recompute after an unwatched change')
+    assert.equal(tools.get(name, child), source, 'the new publication must not cache a pre-change view')
+  } finally {
+    next?.dispose()
+    remove?.()
+    lease?.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('sibling scopes keep separate cached definitions and neither shadows the other', async () => {
+  const { ctx, tools } = await bootHost()
+  const leases = []
+  try {
+    const a = agentScope(ctx, 'cache-sibling-a'), b = agentScope(ctx, 'cache-sibling-b')
+    const counted = countDefinitions(tools)
+    for (const [agent, label] of [[a, 'a'], [b, 'b']]) {
+      const lease = await acquire(agent.ctx, agent, name, canonical)
+      leases.push(lease)
+      lease.grant(grant(agent, label))
+    }
+    const left = tools.get(name, a), right = tools.get(name, b)
+    assert.ok(left, 'the first sibling registers')
+    assert.ok(right, 'the second sibling registers')
+    assert.notEqual(left, right, 'siblings own distinct definitions')
+    counted.reset()
+    ctx.emit('tools/change')
+    assert.equal(tools.get(name, a), left, 'the first sibling must keep its own view')
+    assert.equal(tools.get(name, b), right, 'the second sibling must keep its own view')
+    assert.ok(counted.calls() >= 2, `each distinct scope needs its own definitions: ${counted.calls()}`)
+  } finally {
+    for (const lease of leases) lease.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('acquiring another publication reuses a warm view instead of evicting it', async () => {
+  const { ctx, tools } = await bootHost()
+  let first, second
+  try {
+    const a = agentScope(ctx, 'warm-cache')
+    const counted = countDefinitions(tools)
+    first = await acquire(a.ctx, a, `${name}_warm_one`, canonical)
+    counted.reset()
+    second = await acquire(a.ctx, a, `${name}_warm_two`, canonical)
+    assert.equal(counted.calls(), 0, 'acquisition must not evict a sibling publication view')
+  } finally { second?.dispose(); first?.dispose(); await shutdown(ctx) }
+})
+
+await test('a closed publication removes its listeners and stops reading definitions', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const a = agentScope(ctx, 'closed-cache')
+    const counted = countDefinitions(tools)
+    const dispatch = 'ctx.on("internal/dispatch")', change = 'ctx.on("tools/change")'
+    const listeners = () => [liveEffects(ctx, dispatch), liveEffects(ctx, change)]
+    const before = listeners()
+    const lease = await acquire(ctx, undefined, name, canonical)
+    lease.grant(grant(a, 'closed'))
+    assert.deepEqual(listeners(), [before[0] + 1, before[1] + 1], 'acquire registers one listener of each kind')
+    assert.equal(liveEffects(ctx, 'dsh-ops: registry publication lease'), 1, 'the effect counter sees the live registration')
+    ctx.emit('tools/change')
+    assert.deepEqual(listeners(), [before[0] + 1, before[1] + 1], 'a refresh must not register another listener')
+    lease.dispose()
+    assert.equal(listeners()[0], before[0], 'dispose removes the invalidation listener')
+    assert.equal(listeners()[1], before[1], 'dispose removes the change listener')
+    counted.reset()
+    ctx.emit('tools/change')
+    assert.equal(counted.calls(), 0, 'a closed publication must not read definitions on later changes')
+  } finally { await shutdown(ctx) }
+})
+
+await test('a retired generation that never registered drops its cache when it closes', async () => {
+  const { ctx, tools } = await bootHost()
+  let retire, next, remove
+  try {
+    const parent = agentScope(ctx, 'retired-parent'), child = agentScope(ctx, 'retired-child', parent)
+    const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
+    remove = parent.ctx.get('tools').register(source)
+    retire = await acquire(child.ctx, child, name, canonical)
+    assert.equal(tools.get(name, child), source, 'the ancestor source wins at acquisition')
+    retire.dispose()
+    retire = undefined
+    remove()
+    remove = undefined
+    next = await acquire(child.ctx, child, name, canonical)
+    next.grant(grant(child, 'own'))
+    assert.ok(tools.get(name, child), 'a closed generation must not answer from a pre-removal view')
+  } finally {
+    next?.dispose(); remove?.(); retire?.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('a registration that a listener closes mid-flight must not cache what it reads afterwards', async () => {
+  const { ctx, tools } = await bootHost()
+  let first, second, next, remove, stop
+  try {
+    const a = agentScope(ctx, 'postclose-a')
+    const lifetime = 'dsh-ops: registry publication lease'
+    const baseline = liveEffects(a.ctx, lifetime)
+    first = await acquire(a.ctx, a, name, canonical)
+    second = await acquire(a.ctx, a, name, canonical)
+    const source = { ...canonical, name, execute: async () => ({ source: 'global' }) }
+    // A consumer may release the last lease from inside the registration's own
+    // notification, and an ancestor source can appear in that same window. A read
+    // after that close would cache a view the close already dropped.
+    let once = false
+    stop = ctx.on('tools/change', () => {
+      if (once) return
+      once = true
+      remove = tools.register(source)
+      first.dispose(); second.dispose()
+    }, { global: true, prepend: true })
+    first.grant(grant(a, 'own'))
+    stop(); stop = undefined
+    // The registration close could not see yet must be withdrawn, not left live.
+    assert.equal(liveEffects(a.ctx, lifetime), baseline, 'a late registration must not outlive the close')
+    // The source goes away while no publication is listening.
+    remove(); remove = undefined
+    const c = agentScope(ctx, 'postclose-c')
+    next = await acquire(c.ctx, c, name, canonical)
+    next.grant(grant(c, 'c'))
+    assert.ok(tools.get(name, c), 'a stale view must not suppress the fallback after the source is removed')
+  } finally {
+    stop?.(); remove?.(); next?.dispose(); second?.dispose(); first?.dispose()
+    await shutdown(ctx)
+  }
 })
 
 await test('hidden ancestor is discovered without bypassing child or parent deny', async () => {
