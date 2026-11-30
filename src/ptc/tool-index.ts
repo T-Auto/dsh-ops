@@ -32,13 +32,15 @@ export function parseToolIndex(value: unknown, source: string): IndexedTool[] {
   })
 }
 
-function readIndex(file: string, source: string): IndexedTool[] {
+function readIndex(file: string, source: string, root?: string): IndexedTool[] {
   const link = fs.lstatSync(file)
   if (link.isSymbolicLink()) throw new Error(source + ' must not be a symbolic link')
   if (!link.isFile() || link.size > MAX_FILE_BYTES) throw new Error(source + ' must be a regular JSON file no larger than 256 KiB')
   const realFile = fs.realpathSync.native(file)
-  const realHome = fs.realpathSync.native(path.dirname(file))
-  if (realFile !== file && realFile !== path.join(realHome, path.basename(file))) throw new Error(source + ' must resolve within its containing directory')
+  if (root !== undefined) {
+    const realRoot = fs.realpathSync.native(root)
+    if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) throw new Error(source + ' must resolve within the DSH home')
+  }
   return parseToolIndex(JSON.parse(fs.readFileSync(file, 'utf8')), source)
 }
 
@@ -49,7 +51,7 @@ export function loadToolIndex(config: ToolIndexConfig = {}): ToolIndex {
   const home = dshHome()
   const userPath = path.resolve(home, config.userFile)
   if (userPath !== home && !userPath.startsWith(home + path.sep)) throw new Error('user tool index path must stay under the DSH home')
-  const user = readIndex(userPath, 'user tool index')
+  const user = readIndex(userPath, 'user tool index', home)
   const ids = new Set(bundled.map(entry => entry.id))
   for (const entry of user) if (ids.has(entry.id)) throw new Error('user tool index cannot shadow OPS entry id ' + entry.id)
   return { entries: [...bundled, ...user], sourceCount: 2 }
