@@ -4,12 +4,12 @@ import type { ToolDefinition } from '../../adapter/dsh/types.js'
 import { publicToolName } from '../../policy.js'
 import { toOutcome } from './outcome.js'
 
-export const TOOL_INFO_RAW_NAME = 'tool_info'
-export const TOOL_INFO_DESCRIPTION = 'Return the original OPS description for one indexed tool id. Read-only: it never mounts or executes the tool.'
-export const TOOL_INFO_PARAMETERS: ParameterSchema = { type: 'object', additionalProperties: false, required: ['id'], properties: {
+const TOOL_INFO_RAW_NAME = 'tool_info'
+const TOOL_INFO_DESCRIPTION = 'Return the original OPS description for one indexed tool id. Read-only: it never mounts or executes the tool.'
+const TOOL_INFO_PARAMETERS: ParameterSchema = { type: 'object', additionalProperties: false, required: ['id'], properties: {
   id: { type: 'string', description: 'Exact id from the OPS tool index.' },
 } }
-export const TOOL_INFO_OUTPUT: JsonSchemaNode = { type: 'object', additionalProperties: false, properties: {
+const TOOL_INFO_OUTPUT: JsonSchemaNode = { type: 'object', additionalProperties: false, properties: {
   status: { type: 'string', enum: ['completed', 'rejected', 'conflict', 'error', 'unknown'] },
   data: { type: 'object', additionalProperties: false, properties: {
     status: { type: 'string', enum: ['completed', 'not_found'] },

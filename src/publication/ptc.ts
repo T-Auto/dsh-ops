@@ -25,8 +25,7 @@ import {
 import type { GuidanceSurface } from '../ptc/batching-guidance.js'
 import { InvocationLifetime, InvocationNotStarted } from '../lifecycle/invocations.js'
 import { monitoredInvoke } from '../execution/monitored.js'
-import { record } from '../execution/boundary.js'
-import { failure, invokeDiscovery, resolveWorker } from '../execution/jobs.js'
+import { failure, resolveWorker } from '../execution/jobs.js'
 import type { Outcome } from '../kernel/outcome.js'
 import { WORKER_TIMEOUT_MS } from '../execution/protocol.js'
 import { mountWorkspacePreparation } from '../workspace-preparation.js'
@@ -161,7 +160,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const allowedApis = (agent: Agent): ApiName[] => gate.dynamic === false ? [] : loadable.filter(api => permitted(agent, api))
     const selected = (entry: Entry, api: ApiName | 'load_sdk' | 'discover_tool' | 'tool_info'): boolean => api === 'discover_tool' || api === 'tool_info'
       ? catalog && gate.dynamic !== false : api === 'load_sdk' ? plan.loader && !catalog : resident.has(api) || entry.selected.has(api)
-    const indexSelected = (entry: Entry, id: string): boolean => entry.selectedIndex.has(id)
     const mountIndexEntry = (entry: Entry, id: string): void => {
       const item = entry.index?.find(candidate => candidate.id === id)
       const executor = item && entry.definitions.get(publicToolName(item.executor))
@@ -434,7 +432,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           // The program-shape trigger observes the ROOT run_code call: only there is
           // the whole program text visible. Nested tools.ops_* calls carry a parent
           // token, and their arguments say nothing about the shape of the step.
-          entry.disposers.push(agent.ctx!.on('tools/post-execute', async (exec, result, next) => {
+          entry.disposers.push(agent.ctx!.on('tools/post-execute', async (exec, _result, next) => {
             const decision = await next()
             if (decision.kind !== 'accept') return decision
             if (exec.agent !== agent || exec.name !== 'run_code' || exec.parent !== undefined) return decision

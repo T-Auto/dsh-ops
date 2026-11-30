@@ -1,8 +1,8 @@
 /**
- * The isolated OPS-PTC entry (#990).
+ * The isolated PTC entry (#990).
  *
  * A headless comparison is only evidence when the group it measured truly
- * entered the OPS-PTC routing: one run_code transport, the shipped ops-ptc row,
+ * entered the PTC routing: one run_code transport, the shipped ptc row,
  * and an executable worker. This module is that guarantee, packaged for the
  * later measurement cards (V2-V5) to reuse:
  *
@@ -37,7 +37,7 @@ import { bootLoop } from './agent-loop.mjs'
 import { WORKER } from './boundary.mjs'
 import { assert, PACKAGE_ROOT, TEST_HOME } from './harness.mjs'
 
-/** The preset this entry exists to prove: OPS (PTC), the sandboxed-code routing. */
+/** The preset this entry exists to prove: PTC, the sandboxed-code routing. */
 export const TARGET_PRESET = 'ptc'
 
 /** Read a small file as trimmed text, or undefined when it cannot be read. */

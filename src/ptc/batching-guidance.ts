@@ -785,7 +785,7 @@ export interface ProgramLatch {
  * @param shape - the program shape the notice describes.
  * @returns the model-facing text, without the plugin-context envelope.
  */
-export function noticeText(category: BatchingCategory, shape: ProgramShape, surface: GuidanceSurface): string {
+export function noticeText(category: BatchingCategory, _shape: ProgramShape, surface: GuidanceSurface): string {
   if (category === 'plan') {
     return [
       'Your last program did not open with a plan line.',

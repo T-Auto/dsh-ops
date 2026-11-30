@@ -1,7 +1,7 @@
 /**
- * The four-account OPS-PTC cost ledger (#991).
+ * The four-account PTC cost ledger (#991).
  *
- * V1 (#990) proved the measured group truly enters OPS-PTC. This suite answers
+ * V1 (#990) proved the measured group truly enters PTC. This suite answers
  * what V2 asks on top of that entry: how many raw UTF-8 bytes each account
  * costs, with an item-name list, and never mixed together:
  *
