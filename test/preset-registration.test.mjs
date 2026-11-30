@@ -18,6 +18,7 @@ import {
   FRAGMENT_FILE,
   PRESET_ID,
   PRESET_PLUGIN,
+  adaptPresetForHost,
   appBootAnchors,
   definitionFromPatches,
   readOpsPtcDefinition,
@@ -170,7 +171,10 @@ await test('a root registers the full ops-ptc definition through the host preset
   assert.equal(definition.name, 'OPS (PTC)')
   assert.ok(definition.plugins.length >= 20, `the definition carries the upstream plugin list, got ${definition.plugins.length}`)
   const names = definition.plugins.map(plugin => plugin.name)
-  assert.ok(names.includes('@deepseek-ai/dsh-tool-executor-ptc'), 'the PTC executor row is present')
+  // The locked devDependencies graph matches DSH 0.2.3-alpha.2 (executor-ptc, no registry-ptc/document),
+  // so host adaptation swaps tool-registry-ptc -> tool-executor-ptc and drops unavailable alpha.3-only rows.
+  assert.ok(names.includes('@deepseek-ai/dsh-tool-executor-ptc'), 'the legacy PTC executor row is adapted for 0.2.2/alpha.2')
+  assert.equal(names.includes('@deepseek-ai/dsh-tool-document'), false, 'unavailable alpha.3 document row is omitted on legacy hosts')
   // The host dialect survives parsing: platform expressions stay unevaluated data.
   const bash = definition.plugins.find(plugin => plugin.id === 'tool-bash')
   assert.ok(bash !== undefined && typeof bash.disabled === 'object' && bash.disabled !== null, 'the !!js expression is preserved for the loader')
@@ -180,6 +184,21 @@ await test('the preset fragment is parsed by the host loader, not by this plugin
   const definition = await readOpsPtcDefinition({}, { logger: { warn: () => {} } })
   assert.ok(definition !== undefined)
   assert.equal(definition.id, 'ops-ptc')
+  const names = definition.plugins.map(plugin => plugin.name)
+  assert.ok(names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'the alpha.3 PTC registry row is declared in the fragment')
+  assert.ok(names.includes('@deepseek-ai/dsh-tool-document'), 'the alpha.3 document tool row is declared in the fragment')
+  await withTempDir('preset-alpha3-adapt', async dir => {
+    const anchorDir = path.join(dir, 'node_modules', '@deepseek-ai', 'dsh-tool-registry-ptc')
+    fs.mkdirSync(anchorDir, { recursive: true })
+    fs.writeFileSync(path.join(anchorDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-tool-registry-ptc', version: '0.2.3-alpha.3' }))
+    const anchor = path.join(dir, 'host.js')
+    fs.writeFileSync(anchor, '')
+    const alpha3Adapted = adaptPresetForHost(definition, undefined, [anchor])
+    const alpha3Names = alpha3Adapted.plugins.map(plugin => plugin.name)
+    assert.ok(alpha3Names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'alpha.3 hosts retain tool-registry-ptc')
+    assert.ok(alpha3Names.includes('@deepseek-ai/dsh-tool-document'), 'alpha.3 hosts retain tool-document')
+    assert.equal(alpha3Names.includes('@deepseek-ai/dsh-tool-executor-ptc'), false)
+  })
 })
 
 await test('disposing the injected fiber releases the registration', async () => {

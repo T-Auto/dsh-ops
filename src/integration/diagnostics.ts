@@ -16,6 +16,7 @@ import { modeOf } from '../presets/detect.js'
 import { enabledModes } from '../presets/registry.js'
 import { publicationRegistration } from '../publication/reentry.js'
 import { runtimeVersion, type RuntimeVersion } from '../adapter/dsh/runtime-version.js'
+import { getTools, isAlpha3Tools, toolDefinitions } from '../adapter/dsh/tools-compat.js'
 export interface Diagnostic extends RuntimeVersion {
   preset?: string
   state: 'not-selected' | 'disabled' | 'ready' | 'degraded'
@@ -33,13 +34,18 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
   const issue = (code: string, message: string) => { if (!issues.some(row => row.code === code)) issues.push({ code, message }) }
   try {
     const tools = ctx.get('tools')!
-    const signal = new AbortController().signal
-    const modelSelection = agent.model?.current() ?? { provider: 'diagnostic', model: 'diagnostic' }
-    const toolSet = await tools.resolve({ agent, modelSelection, signal })
-    try {
-      admitted = new Map(tools.definitions(agent, toolSet).map(definition => [definition.name, definition]))
+    if (isAlpha3Tools(tools)) {
+      admitted = new Map(toolDefinitions(tools, agent).map(definition => [definition.name, definition]))
       names = [...admitted.keys()]
-    } finally { toolSet.dispose() }
+    } else {
+      const signal = new AbortController().signal
+      const modelSelection = agent.model?.current() ?? { provider: 'diagnostic', model: 'diagnostic' }
+      const toolSet = await tools.resolve({ agent, modelSelection, signal })
+      try {
+        admitted = new Map(tools.definitions(agent, toolSet).map(definition => [definition.name, definition]))
+        names = [...admitted.keys()]
+      } finally { toolSet.dispose() }
+    }
   } catch (error) { issue('ADMISSION_UNAVAILABLE', `Tool admission failed: ${String(error)}`) }
   if (selected && config?.enabled !== false) {
     for (const service of ['tools', 'systemPrompt']) if (!ctx.get(service as 'tools')) issue('HOST_SERVICE_UNAVAILABLE', `Required host service ${service} is unavailable; enable it and reload the component.`)
@@ -47,7 +53,10 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
       : mode && enabledModes(ctx).has(mode) && mode !== 'minimal')
     if (builtins) {
       try { resolveWorker(config?.core ?? enabledModes(ctx).get(mode!)!) }
-      catch { issue('RUNTIME_UNAVAILABLE', 'Native worker resolution failed. Check binaryPath and the packaged runtime; official alternatives remain available.') }
+      catch (error) {
+        const reason = String((error as Error)?.message ?? error).replace(/\s*\n\s*/gu, ' ')
+        issue('RUNTIME_UNAVAILABLE', `Native worker resolution failed: ${reason} Check binaryPath and the packaged runtime; official alternatives remain available.`)
+      }
     }
     if (builtins || config?.shell) for (const service of ['sandboxPolicy', 'subprocess']) if (!ctx.get(service as 'tools')) issue('HOST_SERVICE_UNAVAILABLE', `Execution service ${service} is unavailable; enable it and reload.`)
     if (config?.shell) {
@@ -55,7 +64,7 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
       if (!shell.bash.available) issue('SHELL_UNAVAILABLE', 'Bash is unavailable. Check bashPath or provision the managed Bash payload.')
     }
     if (config) try {
-      const assembly = await inspectPresentation(ctx.get('systemPrompt')!, agent)
+      const assembly = await inspectPresentation(ctx.get('systemPrompt')!, agent, undefined, undefined, ctx.get('tools'))
       const ptc = assembly.tools.length === 1 && assembly.tools[0]?.name === 'run_code'
         && assembly.sections.some(section => section.name === 'tools:ptc-only' && section.text.trim())
       if (config.presentation === 'ptc' && (!ptc || !ctx.get('ptcRuntime'))) issue('PRESENTATION_MISMATCH', 'PTC requires an available runtime and authoritative run_code-only presentation; a preset name or recommendation is insufficient.')
@@ -110,7 +119,7 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
     const attach = async (agent: Agent) => {
       if (stopped || entries.has(agent) || !gate.allows(agent) || !ownership.owns(agent)) return
       const fiber = agent.ctx.plugin({ inject: ['tools'], apply(scoped) {
-        const dispose = publicationRegistration(scoped, () => scoped.tools.register({ name: publicToolName('status'), description: 'Read current OPS scope publication diagnostics; performs no tool action or activation.',
+        const dispose = publicationRegistration(scoped, () => (getTools(scoped) ?? getTools(ctx))!.register({ name: publicToolName('status'), description: 'Read current OPS scope publication diagnostics; performs no tool action or activation.',
           parameters: { type: 'object', properties: {}, additionalProperties: false },
           output: { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
           execute: async (_args, exec) => {

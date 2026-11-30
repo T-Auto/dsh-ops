@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Support DSH `0.2.3-alpha.3` (Cordis `4.2.0-alpha.2`) alongside `0.2.2-rc.1 .. 0.2.2` and `0.2.3-alpha.2`. Add `src/adapter/dsh/tools-compat.ts` to bridge `registered` / `registrations.getAll` / `include({ get, getAll })` / `selectRoot` / `names().restrictable` / `toolStep` with legacy `definitions` / `executable` / `resolve` / `register(..., { when })` / `toolSet`; migrate alpha.3 official-tool hiding in `replacements` to scoped `restrict({ deny })` backed by live registrar definitions (`publishedDefinition`); regenerate `presets/ops-ptc.patch.yml` for `@deepseek-ai/dsh-tool-registry-ptc` while adapting legacy hosts back to `dsh-tool-executor-ptc`; and inject `toolStep` snapshots into presentation probes so `PtcToolRegistry` renders `tools:ptc-only` and `tools:sdk`. (#1084)
+- 在原有 `0.2.2-rc.1 .. 0.2.2` 与 `0.2.3-alpha.2` 兼容范围之外支持 DSH `0.2.3-alpha.3`（Cordis `4.2.0-alpha.2`）。新增 `src/adapter/dsh/tools-compat.ts`，将 alpha.3 的 `registered` / `registrations.getAll` / `include({ get, getAll })` / `selectRoot` / `names().restrictable` / `toolStep` 与旧版 `definitions` / `executable` / `resolve` / `register(..., { when })` / `toolSet` 双版兼容桥接；alpha.3 下 `replacements` 改用作用域 `restrict({ deny })` 并通过 `publishedDefinition` 解析 `on-demand` 注册；同步 `presets/ops-ptc.patch.yml` 至 `@deepseek-ai/dsh-tool-registry-ptc` 并在加载期为旧宿主适配 `dsh-tool-executor-ptc`；展示探测补充 `toolStep` 快照以正确渲染 `tools:ptc-only` 与 `tools:sdk`。（#1084）
+
 ## [0.5.7] — 2026-11-27 — Patch release
 
 - Preserve sealed panel reports when a merge overlaps session close. Concurrent folds share

@@ -502,6 +502,50 @@ export function registerOpsPtcPreset(root: Context, options: RegistrationOptions
   return { applyDefault: () => applyDefaultPreset(live, options) }
 }
 
+/** Resolved package presence for dual-version preset row compatibility. */
+function packageResolvable(packageName: string, anchors: readonly string[]): boolean {
+  for (const anchor of anchors) {
+    try {
+      createRequire(anchor).resolve(`${packageName}/package.json`)
+      return true
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return true
+    }
+  }
+  return false
+}
+
+const REGISTRY_PTC_PLUGIN = '@deepseek-ai/dsh-tool-registry-ptc'
+const EXECUTOR_PTC_PLUGIN = '@deepseek-ai/dsh-tool-executor-ptc'
+const DOCUMENT_PLUGIN = '@deepseek-ai/dsh-tool-document'
+
+/**
+ * Adapt the alpha.3 `ops-ptc` preset plugin list when mounted on a legacy DSH
+ * `0.2.2` / `0.2.3-alpha.2` host where `dsh-tool-registry-ptc` and
+ * `dsh-tool-document` are absent and `dsh-tool-executor-ptc` owns PTC.
+ * @param definition - parsed preset definition from `presets/ops-ptc.patch.yml`.
+ * @param hostEntryPath - optional host entry override (tests only).
+ * @param anchorsOverride - explicit resolution anchors (tests only).
+ * @returns the original or legacy-adapted preset definition.
+ */
+export function adaptPresetForHost(definition: PresetDefinition, hostEntryPath?: string, anchorsOverride?: readonly string[]): PresetDefinition {
+  const anchors = anchorsOverride ?? appBootAnchors(hostEntryPath)
+  if (packageResolvable(REGISTRY_PTC_PLUGIN, anchors) || !packageResolvable(EXECUTOR_PTC_PLUGIN, anchors)) {
+    return definition
+  }
+  const hasDocument = packageResolvable(DOCUMENT_PLUGIN, anchors)
+  const plugins: PresetPlugin[] = []
+  for (const plugin of definition.plugins) {
+    if (plugin.name === REGISTRY_PTC_PLUGIN) {
+      plugins.push({ id: 'tool-executor-ptc', name: EXECUTOR_PTC_PLUGIN })
+      continue
+    }
+    if (plugin.name === DOCUMENT_PLUGIN && !hasDocument) continue
+    plugins.push(plugin)
+  }
+  return { ...definition, plugins }
+}
+
 /**
  * Read and register the definition inside one injected context.
  * @param ctx - the context the registry service is injected into.
@@ -513,8 +557,9 @@ export function registerOpsPtcPreset(root: Context, options: RegistrationOptions
  * @returns resolves once the registration is owned by {@link slot}.
  */
 async function activate(ctx: Context, registry: PresetRegistry, slot: Slot, options: RegistrationOptions, live: LiveRegistration, served: LiveRegistration): Promise<void> {
-  const definition = await readOpsPtcDefinition(options, ctx)
-  if (definition === undefined || slot.disposed) return
+  const parsed = await readOpsPtcDefinition(options, ctx)
+  if (parsed === undefined || slot.disposed) return
+  const definition = adaptPresetForHost(parsed, options.hostEntry)
   // A failed registration leaves the default preset exactly as it was: this row
   // never points new sessions at a preset it could not register.
   const release = await registry.register(definition)

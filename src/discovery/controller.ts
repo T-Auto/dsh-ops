@@ -23,6 +23,7 @@ import { observeSelection } from './observations.js'
 import { acquireSharedFile, isSharedFileApi } from '../publication/scope-owner.js'
 import type { PublicationLease } from '../publication/registrar.js'
 import { publicationReady, publicationRegistration } from '../publication/reentry.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
 
 export interface DiscoveryGate {
   allows(agent: Agent): boolean
@@ -120,7 +121,9 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         file.revoke = file.lease.grant({ consumer: entry, agent, token: {}, entitled,
           dispatch: async () => undefined,
           present: async activation => activation.agent === agent && entries.get(agent) === entry
-            && permitted(agent, api) && !await activationIsPtc(prompt, activation),
+            && permitted(agent, api) && !await activationIsPtc(prompt, activation, tools),
+          presentSync: activationScope => activationScope === agent && entries.get(agent) === entry
+            && permitted(agent, api) && isPtcScopeSync(tools, activationScope) === false,
           deferred: () => deferredRejection(agent, entry, publicToolName(api)),
         })
         file.entitled = entitled
@@ -130,8 +133,8 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       if (!entry.ctx || entry.registrations.has(source.name)) return
       const definition: ToolDefinition = { ...source, execute: async (args, exec) => {
         const current = () => !exec.signal.aborted && entries.get(agent) === entry && exec.agent === agent
-          && selected(agent, entry, source.name, provider) && tools.executable(source.name, agent, exec.toolSet) === definition
-        if (!current() || !await isNativePresentation(prompt, agent, exec.signal).catch(() => false) || !current()) {
+          && selected(agent, entry, source.name, provider) && toolExecutable(tools, source.name, agent, executionToolStep(exec)) === definition
+        if (!current() || !await isNativePresentation(prompt, agent, exec.signal, tools).catch(() => false) || !current()) {
           // A registered-but-unselected capability points at the selector; every other admission failure keeps the generic refusal.
           const deferred = deferredRejection(agent, entry, source.name, provider)
           if (deferred !== undefined) return deferred
@@ -148,8 +151,12 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
           return failure('RESULT_UNKNOWN', 'External invocation did not settle; effects may be unknown.', 'execute', 'unknown')
         }
       } }
-      const dispose = publicationRegistration(entry.ctx, () => entry.ctx!.tools.register(definition, { when: async activation => activation.agent === agent
-        && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && !await activationIsPtc(prompt, activation) }))
+      const dispose = publicationRegistration(entry.ctx, () => registerConditional(getTools(entry.ctx) ?? tools, definition, {
+        when: async activation => activation.agent === agent
+          && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && !await activationIsPtc(prompt, activation, tools),
+        whenSync: activationScope => activationScope === agent
+          && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && isPtcScopeSync(tools, activationScope) === false,
+      }))
       entry.registrations.set(source.name, { definition, dispose, provider })
     }
     const syncExternal = (agent: Agent, entry: Entry): void => {
@@ -161,7 +168,7 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       for (const provider of pool) {
         const name = provider.capability.definition.name
         // Provider opt-in cannot shadow an independently registered host capability.
-        const visible = tools.get(name, agent)
+        const visible = toolLookup(tools, name, agent)
         const ownedAncestor = nativeProviders(ctx, agent).some(source => source.definition === visible)
         if (!entry.registrations.has(name) && visible !== undefined && !ownedAncestor
           && !providers(ctx, agent).some(source => source.capability.definition.output === visible.output)) continue
@@ -291,7 +298,7 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
     ctx.effect(() => prompt.section({ name: ownership!.sectionName('dsh-ops:discovery-tools'), order: 3253, interpolate: false, text: context => {
       const agent = context.scope as Agent, entry = entries.get(agent)
       if (gate.guidance === false || !entry || !owns(agent)) return ''
-      const callable = new Set(visibleNames(tools, agent, context.toolSet))
+      const callable = new Set(visibleNames(tools, agent, executionToolStep(context)))
       const published = [...entry.registrations.keys(), ...[...entry.files.keys()].map(publicToolName)].filter(name => callable.has(name))
       if (!published.length) return ''
       const directory = callable.has(DISCOVER) ? renderNativeDirectory(nativeCatalog(config.allowedTools.filter(api => selectable(agent, api)), externalDiscoverable(agent), callable)) : ''

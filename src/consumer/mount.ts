@@ -14,6 +14,7 @@ import { mountJobWaitGuidance } from '../shells/job-wait-guidance.js'
 import { mountSpillRetention } from '../shells/spill-retention-runtime.js'
 import { spillRetentionConfig } from '../shells/spill-retention.js'
 import type { ConsumerPlan } from './types.js'
+import { toolLookup } from '../adapter/dsh/tools-compat.js'
 
 export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
   const { gate, core } = plan
@@ -46,7 +47,7 @@ export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
       const withExtra = (text: string): string => [text, core.extraGuidance.trim()].filter(Boolean).join('\n\n')
       renderShellGuidance = agent => {
         if (!active || !agent || !gate.allows(agent)) return ''
-        const definition = inner.get('tools')?.get(BASH_TOOL, agent)
+        const definition = toolLookup(inner.get('tools'), BASH_TOOL, agent)
         if (!definition) return bashResolution.available ? '' : withExtra(renderBashUnavailable(bashResolution.source, bashResolution.detail))
         const background = Object.hasOwn(definition.parameters.properties ?? {}, 'run_in_background')
         return withExtra(renderBashGuidance(background))
