@@ -182,7 +182,8 @@ async function drivePreStep(agent, turn) {
 }
 /** Guidance appended to the accepted batch as user-role text under the plugin source; never the accepted message itself. */
 function guidanceOf({ accepted, decision }) {
-  return decision.messages.filter(message => message.id !== accepted.id && message.source?.kind === 'dsh-ops:batching-guidance')
+  return decision.messages.filter(message => message.id !== accepted.id
+    && (message.source?.kind === 'dsh-ops:batching-guidance' || message.source?.kind === 'dsh-ops:batching-notice'))
 }
 /** The one-time full lesson, told from a per-violation notice by its first line. */
 function lessonMessage(message) {
