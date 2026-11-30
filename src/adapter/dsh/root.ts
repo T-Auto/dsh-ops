@@ -10,8 +10,10 @@
 const ROOT = Symbol.for('cordis.root')
 
 export function rootOf<T extends object>(ctx: T): T {
-  const modern = (ctx as Record<symbol, unknown>)[ROOT]
-  if (typeof modern === 'object' && modern !== null) return modern as T
+  try {
+    const modern = (ctx as Record<symbol, unknown>)[ROOT]
+    if (typeof modern === 'object' && modern !== null) return modern as T
+  } catch { /* Guarded contexts may reject unknown symbol reads. */ }
   try {
     const legacy = (ctx as { root?: unknown }).root
     if (typeof legacy === 'object' && legacy !== null) return legacy as T
