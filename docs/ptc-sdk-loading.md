@@ -23,7 +23,7 @@ Read Outcome status before data. A partial result retains coverage and a continu
 
 ## Lean PTC JSON tool index
 
-`lean-ptc` initially exposes only `ops_discover_tool` in `run_code`, keeping the full directory out of the prompt. Search with `{ query: "workspace search" }`, then select one exact entry with `{ query: "my-search" }`. The frozen current SDK does not gain a new binding; after the step commits, the next model step exposes the mapped original OPS tool and its original schema.
+`lean-ptc` initially exposes `ops_discover_tool` and a compact directory of every indexed tool (ID, name and one-line description). Search with `{ query: "workspace search" }`, then select one exact entry with either `{ query: "my-search" }` or `{ query: "id:my-search" }`. The frozen current SDK does not gain a new binding; after the step commits, the next model step exposes the mapped original OPS tool and its original schema.
 
 The bundled OPS catalog is read-only. A user may create a separate JSON file under DSH home and set `toolIndexFile: catalogs/tools.json` on the `lean-ptc` row. User entries append to OPS entries and cannot shadow OPS IDs. Format:
 
@@ -38,7 +38,7 @@ The bundled OPS catalog is read-only. A user may create a separate JSON file und
 
 JSON may only reference an implemented OPS executor admitted by config and current sandbox authority. It cannot add arguments, alter the native schema, provide shell commands or execute code. Mounting uses the original tool name, schema, permission checks and runtime. Files are limited to 256 KiB and 256 entries; malformed JSON, duplicate IDs and unknown executors fail index initialization. User paths cannot escape DSH home. This applies only to `lean-ptc`; existing `ptc` and `ops-ptc` behavior is unchanged.
 
-English: [PTC SDK loading](./ptc-sdk-loading.md).
+## Result shapes and host boundaries
 
 Glob `details` returns `{path, bytes, modified, kind?}`. Grep
 `files_with_matches` returns `{path}`, `count` returns `{path, count}`, `content` returns
