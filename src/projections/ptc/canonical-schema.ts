@@ -24,7 +24,7 @@ const replacementReceipt = object({ path: string, revision: string, revisionAfte
   status: { type: 'string', enum: ['pending', 'completed', 'error'] },
   error: { type: 'object' }, metadataWarnings: array(string) })
 const facts = { revision: string, bytes: integer, lineCount: { oneOf: [integer, { type: 'null' }] } satisfies JsonSchemaNode }
-const cache = { reference: { ...STORAGE_REFERENCE, description: `Page ref:// via result; load it with tools.${publicToolName('load_sdk')}({tools:['result']}) if absent.` }, referenceRoot: string,
+const cache = { reference: { ...STORAGE_REFERENCE, description: `Page ref:// via result; in ops-ptc select the result entry in the directory, in ptc load it with tools.${publicToolName('load_sdk')}({tools:['result']}) if absent.` }, referenceRoot: string,
   storageError: object({ code: string, message: string, effectState: { type: 'string', enum: ['none', 'applied', 'partial', 'unknown'] } }) }
 const coverage = { scanComplete: boolean, pageComplete: boolean, scannedFiles: integer, skippedFiles: integer,
   skipReasons: { type: 'object', description: 'Nonnegative counts keyed by skip reason.' } satisfies JsonSchemaNode,

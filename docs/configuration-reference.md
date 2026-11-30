@@ -14,7 +14,7 @@ Plugin authors can also mount the [public integration API](integration-api.md) i
 | `minimal` | Enabled; no resident file surface; optional Bash and dynamic selection |
 | `standard`, `cordis` | Enabled; resident Native inspect/glob/grep profile, optional Bash, replacement and discovery |
 | `ptc` | Enabled; typed resident APIs and progressive SDK loading under actual host PTC presentation |
-| `ops-ptc` | Enabled; the fifth enhanced built-in mode, same surface as PTC, preset registered at plugin runtime, plus batch-call context guidance (`batchingGuidance`, default true for `ops-ptc` in both code and the packaged section; explicit false disables it) |
+| `ops-ptc` | Enabled; the fifth enhanced built-in mode. The first round publishes only `ops_discover_tool` and `ops_tool_info` from `catalogs/ops-tools.json`; no SDK loader or resident file tools. Preset registered at plugin runtime; batch-call context guidance (`batchingGuidance`, default true; explicit false disables it) |
 | `presets` | Empty by default; map of exact preset ids to explicit consumer options |
 | `discovery` | Enabled; default built-in Native pool, maxResults 3, no always-loaded selections |
 | `panel`, `tui` | Disabled by default; opt-in capture and read-only sidebar |

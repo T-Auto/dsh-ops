@@ -45,11 +45,11 @@ async function setup(cwd, { batchingGuidance = true } = {}) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global: {}, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) config[id] = { enabled: id === 'ops-ptc',
-    binaryPath: WORKER, required: true, ...(id === 'ops-ptc' ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools: ['stat'] } : {}) }
+  for (const id of ['minimal', 'standard', 'ptc', 'ptc', 'cordis']) config[id] = { enabled: id === 'ptc',
+    binaryPath: WORKER, required: true, ...(id === 'ptc' ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools: ['stat'] } : {}) }
   await ctx.plugin({ name: 'prompt-user-teaching-fixture', apply: inner => apply(inner, config) })
   const id = 'user-teaching-' + ++sequence, preset = await scoped(ctx, { preset: id })
-  presets.set(scopeOf(preset), 'ops-ptc')
+  presets.set(scopeOf(preset), 'ptc')
   const session = { id, mode: 'danger-full-access', header: { cwd }, messages: [],
     deriveMessages() { return [...this.messages] }, append() {}, read() { return [] } }
   const createAgent = async agentId => {

@@ -23,7 +23,7 @@ await test('resident settings exist only on enhanced presets, default on, and ha
   assert.equal('residentTools' in modeFields('minimal'), false)
   assert.equal('residentTools' in Config.dict.global.dict, false)
   assert.throws(() => resolveMergedConfig({ global: { residentTools: false } }), /unknown global key/)
-  for (const mode of ['standard', 'ptc', 'ops-ptc', 'cordis']) {
+  for (const mode of ['standard', 'ptc', 'cordis']) {
     assert.equal(config[mode].config.residentTools, true, mode)
     assert.equal(Config.dict[mode].dict.residentTools.type, 'boolean')
     assert.equal(modeFields(mode).residentTools.type, 'boolean')
@@ -64,7 +64,7 @@ async function setup(cwd, mode, switches, global = {}, override = {}) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) config[id] = { enabled: id === mode,
+  for (const id of ['minimal', 'standard', 'ptc', 'cordis']) config[id] = { enabled: id === mode,
     binaryPath: WORKER, required: true, ...(id === mode ? switches : {}) }
   await ctx.plugin({ name: 'resident-switch-fixture', apply: inner => apply(inner, { ...config, ...override }) })
   const id = 'resident-' + ++sequence, preset = await scoped(ctx, { preset: id })
@@ -73,7 +73,7 @@ async function setup(cwd, mode, switches, global = {}, override = {}) {
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
   const agent = { id, session: { id, mode: 'danger-full-access', header: { cwd }, append() {}, read() { return [] } } }
   agent.ctx = await scoped(preset, agent, scopeOf(preset))
-  if (mode === 'ptc' || mode === 'ops-ptc') await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
+  if (mode === 'ptc') await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
   agents.push(agent)
   await ctx.serial('agent/created', { agent })
   await step(ctx, agent)
@@ -104,7 +104,7 @@ for (const mode of ['standard', 'cordis']) for (const residentTools of [true, fa
   }))
 }
 
-for (const mode of ['ptc', 'ops-ptc']) for (const residentTools of [true, false]) for (const dynamicTools of [true, false]) {
+for (const mode of ['ptc']) for (const residentTools of [true, false]) for (const dynamicTools of [true, false]) {
   await test(mode + ': resident=' + residentTools + ', dynamic=' + dynamicTools, () => withTempDir('resident-ptc', async cwd => {
     const { ctx, agent } = await setup(cwd, mode, { residentTools, dynamicTools, alwaysLoaded: ['stat'], allowedTools: ['stat'] })
     try {
@@ -157,7 +157,7 @@ await test('Native discovery disabled does not disable the independent typed PTC
   } finally { await shutdown(ctx) }
 }))
 await test('a row with batchingGuidance off publishes no notice at all', () => withTempDir('batching-off', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools: true, dynamicTools: true,
+  const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: true,
     batchingGuidance: false, alwaysLoaded: ['stat'], allowedTools: ['stat'] })
   try {
     await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
@@ -198,7 +198,7 @@ function commitGuidance(ctx, agent, messages) {
 const textsOf = messages => messages.map(message => message.content.map(part => part.text ?? '').join('')).join('\n')
 
 await test('ops-ptc batchingGuidance teaches once on the first pre-step as user-role text', () => withTempDir('batching-teach', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools: true, dynamicTools: true,
+  const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: true,
     batchingGuidance: true, alwaysLoaded: ['stat'], allowedTools: ['stat'] })
   try {
     await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
@@ -227,7 +227,7 @@ await test('ops-ptc batchingGuidance teaches once on the first pre-step as user-
 }))
 
 await test('a loader-less ops-ptc row teaches only what it publishes', () => withTempDir('batching-no-loader', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools: true, dynamicTools: false,
+  const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: false,
     batchingGuidance: true, alwaysLoaded: ['stat'], allowedTools: ['stat'] })
   try {
     await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
@@ -249,7 +249,7 @@ await test('a loader-less ops-ptc row teaches only what it publishes', () => wit
 const step3Of = text => text.slice(text.indexOf('call what is published'), text.indexOf('Trajectory 1'))
 
 await test('a read-only loader-less lesson and notice keep the mutating API out', () => withTempDir('batching-readonly-lesson', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools: true, dynamicTools: false,
+  const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: false,
     batchingGuidance: true, alwaysLoaded: ['edit_file'], allowedTools: ['stat'] })
   try {
     await waitFor(() => names(ctx, agent).includes(publicToolName('inspect_local_file')))
@@ -275,7 +275,7 @@ await test('a read-only loader-less lesson and notice keep the mutating API out'
 }))
 
 await test('a writable loader-less lesson lists what its row always loads', () => withTempDir('batching-writable-lesson', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools: true, dynamicTools: false,
+  const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: false,
     batchingGuidance: true, alwaysLoaded: ['edit_file'], allowedTools: ['stat'] })
   try {
     await waitFor(() => names(ctx, agent).includes(publicToolName('edit_file')))
@@ -288,7 +288,7 @@ await test('a writable loader-less lesson lists what its row always loads', () =
 }))
 
 await test('ops-ptc without batchingGuidance teaches nothing on the first turn', () => withTempDir('batching-teach-off', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools: true, dynamicTools: false,
+  const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: false,
     batchingGuidance: false, alwaysLoaded: ['stat'], allowedTools: ['stat'] })
   try {
     await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
@@ -303,7 +303,7 @@ await test('ops-ptc without batchingGuidance teaches nothing on the first turn',
 }))
 
 await test('the root run_code trigger answers on the next pre-step', () => withTempDir('batching-trigger-live', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools: true, dynamicTools: true,
+  const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: true,
     batchingGuidance: true, alwaysLoaded: ['stat'], allowedTools: ['stat'] })
   try {
     await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
@@ -334,7 +334,7 @@ await test('the root run_code trigger answers on the next pre-step', () => withT
 }))
 
 await test('a read-only agent is never told to edit files through the notice', () => withTempDir('batching-readonly', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools: true, dynamicTools: true,
+  const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: true,
     batchingGuidance: true, alwaysLoaded: ['stat'], allowedTools: ['stat', 'edit_file'] })
   try {
     await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))

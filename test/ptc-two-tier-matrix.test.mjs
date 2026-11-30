@@ -109,11 +109,11 @@ async function bootPresetRow(cwd, row) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global: row.global ?? {}, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) config[id] = { enabled: id === 'ops-ptc',
-    binaryPath: WORKER, required: true, ...(id === 'ops-ptc' ? row.switches : {}) }
+  for (const id of ['minimal', 'standard', 'ptc', 'ptc', 'cordis']) config[id] = { enabled: id === 'ptc',
+    binaryPath: WORKER, required: true, ...(id === 'ptc' ? row.switches : {}) }
   await ctx.plugin({ name: 'matrix-preset-fixture', apply: inner => apply(inner, config) })
   const id = 'matrix-' + row.id + '-' + ++sequence, preset = await scoped(ctx, { preset: id })
-  presets.set(scopeOf(preset), 'ops-ptc')
+  presets.set(scopeOf(preset), 'ptc')
   for (const name of OFFICIAL_TRIO) preset.tools.register({ name, description: name,
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
   const agent = { id, session: { id, mode: sandboxMode, header: { cwd }, append() {}, read() { return [] } } }

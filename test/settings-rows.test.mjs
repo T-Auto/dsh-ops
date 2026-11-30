@@ -134,7 +134,6 @@ await test('the executor card reads the saved rows and writes exactly one choice
     { op: 'set', path: ['minimal', 'bashPath'], value: 'C:/Git/bin/bash.exe' },
     { op: 'set', path: ['standard', 'bashPath'], value: 'C:/Git/bin/bash.exe' },
     { op: 'set', path: ['ptc', 'bashPath'], value: 'C:/Git/bin/bash.exe' },
-    { op: 'set', path: ['ops-ptc', 'bashPath'], value: 'C:/Git/bin/bash.exe' },
     { op: 'set', path: ['cordis', 'bashPath'], value: 'C:/Git/bin/bash.exe' },
   ])
   // A custom preset that already opted in follows the same choice.
@@ -149,25 +148,23 @@ await test('the disclosure card reads the saved rows and writes exactly one tier
   // Old profiles (key absent) and an explicit on-demand both read as the default rung.
   assert.deepEqual(readDisclosure({}), 'on-demand')
   assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'on-demand' } }), 'on-demand')
-  assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }), 'full')
-  assert.equal(readDisclosure({ 'ops-ptc': { disclosurePolicy: 'full' } }), 'mixed', 'a row that disagrees is named, never reduced to a favourite')
+  assert.equal(readDisclosure({ ptc: { disclosurePolicy: 'full' } }), 'full')
   // Full writes all PTC rows; on-demand returns them to the absent default.
   assert.deepEqual(disclosureOps({}, 'full'), [
     { op: 'set', path: ['ptc', 'disclosurePolicy'], value: 'full' },
-    { op: 'set', path: ['ops-ptc', 'disclosurePolicy'], value: 'full' },
   ])
-  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 'full'), [])
-  assert.deepEqual(disclosureOps({ 'ops-ptc': { disclosurePolicy: 'full' } }, 'on-demand'), [{ op: 'unset', path: ['ops-ptc', 'disclosurePolicy'] }])
+  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' } }, 'full'), [])
+  assert.deepEqual(disclosureOps({ ptc: { disclosurePolicy: 'full' } }, 'on-demand'), [{ op: 'unset', path: ['ptc', 'disclosurePolicy'] }])
   assert.deepEqual(disclosureOps({}, 'on-demand'), [])
   assert.equal(disclosureDiffers('full', {}), true)
   assert.equal(disclosureDiffers('on-demand', {}), false, 'an untouched old profile is not dirty')
-  assert.equal(disclosureDiffers('full', { ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }), false)
+  assert.equal(disclosureDiffers('full', { ptc: { disclosurePolicy: 'full' } }), false)
   // Old configs are never migrated to full: the resolved tier and every save
   // path keep the absent key (#989 acceptance B).
-  assert.equal(resolveMergedConfig({})['ops-ptc'].config.disclosurePolicy, 'on-demand')
-  assert.equal('disclosurePolicy' in hostConfig({})['ops-ptc'], false)
+  assert.equal(resolveMergedConfig({}).ptc.config.disclosurePolicy, 'on-demand')
+  assert.equal('disclosurePolicy' in hostConfig({}).ptc, false)
   // A saved full choice survives reopening and saving another switch (D).
-  const saved = { ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }
+  const saved = { ptc: { disclosurePolicy: 'full' } }
   assert.equal(readDisclosure(saved), 'full', 'reopening reads the saved tier back')
   const draft = readRowValues(saved)
   draft['panel.enabled'] = true

@@ -221,7 +221,7 @@ export interface ExecutorChoice {
 }
 
 /** The mode sections that publish ops_bash and therefore own `bashPath`. */
-export const EXECUTOR_SECTIONS = Object.freeze(['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis'] as const)
+export const EXECUTOR_SECTIONS = Object.freeze(['minimal', 'standard', 'ptc', 'cordis'] as const)
 
 /** One `bashPath` the saved config already carries, mode or custom preset. */
 interface SavedBashPath { readonly path: readonly string[]; readonly value: string }
@@ -251,7 +251,7 @@ function savedBashPaths(raw: Record<string, unknown>): SavedBashPath[] {
 }
 
 /** The mode sections controlled by the existing PTC disclosure card. */
-export const DISCLOSURE_SECTIONS = Object.freeze(['ptc', 'ops-ptc'] as const)
+export const DISCLOSURE_SECTIONS = Object.freeze(['ptc'] as const)
 
 /** One disclosure tier as the page holds it, or \`mixed\` when the saved rows disagree. */
 export type DisclosureSelection = 'on-demand' | 'full' | 'mixed'

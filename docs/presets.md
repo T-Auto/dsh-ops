@@ -127,16 +127,15 @@ default comes from that profile's own composition.
 | --- | --- | --- |
 | Preset declaration | `dsh-web-app` bundle's `presets/ptc.patch.yml` | registered at runtime by `dsh-ops` at apply time; definition from the shipped `presets/ops-ptc.patch.yml` fragment |
 | Plugin-manager row | a dedicated preset row | no preset row; lives and dies with the `dsh-ops` row |
-| Publication surface | official PTC tools | same as the `ptc` section: `run_code` under real PTC presentation plus the same-stack typed SDK file tools |
+| Publication surface | official PTC tools | JSON directory only: `ops_discover_tool` and `ops_tool_info`; no `ops_load_sdk` or resident file tools |
 | Compaction | official `compaction-basic` | official `compaction-basic` as well; no `dsh-compress-codex` |
 | Batch-call guidance | none | `batchingGuidance`: defaults true in code and the packaged `ops-ptc` section, including legacy whole-row overrides that omit the section; explicit false disables it; one lesson riding the first accepted pre-step batch, then shape notices for root `run_code` programs (`bypass`/`plan`/`shape`, each latched per turn and re-armed by compliance); both are delivered as user-role messages that enter logged history, with the lesson under `dsh-ops:batching-guidance` and corrections under `dsh-ops:batching-notice` (no plugin envelope); text in the editable `prompts/batching-guidance.md` |
-| Single-row section | `ptc` | `ops-ptc` (same keys plus `batchingGuidance`) |
+| Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `batchingGuidance`; no `bashPath` or `disclosurePolicy`) |
 | Default preset | decided by the host/operator | set once by the detail page's button (`applied`/`no-update`); never forced; unloading restores the host default only when the current selection is still `ops-ptc` |
 | Ordering | order 2 | order 6, sorted after the official rows |
 
-Having both modes over one tool surface is the point of the contrast arm: `ptc` keeps the official preset
-unchanged, while `ops-ptc` uses the same APIs and compaction policy and only adds a switchable batch-call
-guidance. See the OPS PTC mode section of the [configuration reference](configuration-reference.md) for trigger
+The contrast arm is directory discovery versus the typed SDK: `ptc` keeps the official typed surface,
+while `ops-ptc` publishes the JSON directory first and mounts a selected executor on the next step. See the OPS PTC mode section of the [configuration reference](configuration-reference.md) for trigger
 conditions, delivery and how to edit the text file.
 
 ## See also

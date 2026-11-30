@@ -340,11 +340,12 @@ await test('ops-ptc publishes only the JSON directory and tool info, then admits
       assert.ok(promptText.includes('ops_discover_tool') && promptText.includes('ops_tool_info'), 'both directory entries are described')
       assert.ok(!promptText.includes('ops_stat') && !promptText.includes('ops_load_sdk'))
       const receipt = await code(ctx, owner, `const matches = await tools.ops_discover_tool({query:'inspect file'});
+        const searchMatches = await tools.ops_discover_tool({query:'workspace search'});
         const info = await tools.ops_tool_info({id:'stat'});
         const selected = await tools.ops_discover_tool({query:'id:stat'});
-        return {matches, info, selected, mounted: Object.hasOwn(tools, 'ops_stat')};`)
+        return {matches, searchMatches, info, selected, mounted: Object.hasOwn(tools, 'ops_stat')};`)
       assert.ok(receipt.matches.data.matches.some(item => item.id === 'stat'))
-      assert.ok(receipt.matches.data.matches.some(item => item.id === 'search'))
+      assert.ok(receipt.searchMatches.data.matches.some(item => item.id === 'search'))
       assert.equal(receipt.info.status, 'completed', JSON.stringify(receipt.info))
       assert.equal(receipt.info.data?.id, 'stat')
       assert.equal(receipt.info.data?.executor, 'stat')

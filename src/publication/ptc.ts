@@ -207,7 +207,9 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       const mode = ctx.get('sandboxPolicy')?.resolve({ session: agent.session })?.mode
       return {
         loader: plan.loader && !catalog,
-        resident: catalog ? [publicToolName('discover_tool'), publicToolName('tool_info')] : [...resident].filter(api => reachable(mode, api)).map(api => publicToolName(api)),
+        resident: catalog
+          ? gate.dynamic !== false ? [publicToolName('discover_tool'), publicToolName('tool_info')] : []
+          : [...resident].filter(api => reachable(mode, api)).map(api => publicToolName(api)),
         loadable: catalog ? [] : allowedApis(agent).map(api => publicToolName(api)),
         sandbox: mode,
         outputMode: outputModeFromInstructions(ctx.get('ptcRuntime')?.executionInstructions ?? ''),
