@@ -14,6 +14,7 @@ import { loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
 import type { IndexedTool } from '../ptc/tool-index.js'
 import { renderSdkDirectory } from '../projections/ptc/directory.js'
 import type { ApiName } from '../ptc/config.js'
+import { PTC_RESIDENT_TOOLS } from '../ptc/config.js'
 import { disclosurePlan } from '../ptc/disclosure.js'
 import { ownPtcScopes } from '../ptc/ownership.js'
 import {
@@ -142,7 +143,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const lean = gate.typedDiscovery === true
     const full = plan.full
     const resident = new Set<ApiName>(lean ? [] : plan.firstRound)
-    const pool = new Set<ApiName>(lean ? [...config.allowedTools, 'result'] : plan.pool)
+    const pool = new Set<ApiName>(lean ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result'] : plan.pool)
     const toolIndex = lean ? loadToolIndex({ userFile: config.toolIndexFile }) : undefined
     const owns = (agent: Agent): boolean => !stopped && gate.allows(agent) && Boolean(ownership?.owns(agent))
     // One predicate for "may this agent call it": the guidance surface and the tool
@@ -267,7 +268,9 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         if (!lean || !entry.index) return failure('EXECUTOR_UNAVAILABLE', 'The PTC tool index is unavailable.')
         const query = requestedIndexQuery(args)
         if (!query) return failure('INVALID_ARGUMENT', 'Provide search terms or an exact indexed tool id.')
-        const id = query.query.startsWith('id:') ? query.query.slice(3) : undefined
+        const explicitId = query.query.startsWith('id:') ? query.query.slice(3) : undefined
+        const exact = explicitId === undefined ? entry.index.find(candidate => candidate.id === query.query) : undefined
+        const id = explicitId ?? exact?.id
         if (!id) {
           const matches = searchToolIndex({ entries: entry.index, sourceCount: 1 }, query.query, query.limit)
           return { status: 'completed', matches: matches.filter(item => pool.has(item.executor as ApiName) && permitted(entry.agent, item.executor as ApiName)) }
@@ -562,7 +565,10 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       const callable = new Set(visibleNames(tools, agent, toolSet))
       const active = [...entry.definitions.keys()].some(name => callable.has(name))
       if (!active) return ''
-      if (lean) return 'Call tools only inside run_code using await tools.name(args). Use Promise.all for independent reads (at most 128 at once), catch failures per item, await dependent calls and writes in order, and return only needed summaries. Check Outcome status before reading data.'
+      if (lean) {
+        const directory = entry.index?.map(item => `- ${item.id}: ${item.name} — ${item.description}`).join('\n') ?? ''
+        return 'Call tools only inside run_code using await tools.name(args). Use Promise.all for independent reads (at most 128 at once), catch failures per item, await dependent calls and writes in order, and return only needed summaries. Check Outcome status before reading data.' + (directory ? '\n\n### Available tools\n' + directory : '')
+      }
       const guidance = 'OPS APIs return typed Outcome values. Inspect status before data; preserve partial coverage and continuation. Process results locally in run_code and expose only needed summaries with the active PTC runtime output API. References do not grant authority.'
       const directory = callable.has(publicToolName('load_sdk')) ? renderSdkDirectory(allowedApis(agent), callable) : ''
       return guidance + (directory ? '\n\n' + directory : '')
