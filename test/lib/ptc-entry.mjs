@@ -38,7 +38,7 @@ import { WORKER } from './boundary.mjs'
 import { assert, PACKAGE_ROOT, TEST_HOME } from './harness.mjs'
 
 /** The preset this entry exists to prove: OPS (PTC), the sandboxed-code routing. */
-export const TARGET_PRESET = 'ops-ptc'
+export const TARGET_PRESET = 'ptc'
 
 /** Read a small file as trimmed text, or undefined when it cannot be read. */
 function readText(file) {
@@ -194,7 +194,8 @@ export async function bootEntryGroup(root, { preset = TARGET_PRESET, switches = 
   assert.ok(path.resolve(root).startsWith(path.resolve(TEST_HOME)),
     'the entry only boots groups inside the suite throwaway DSH_HOME, got ' + root)
   const mode = MODE_IDS.includes(preset) ? preset : undefined
-  const row = entryRow(mode ?? 'standard', { worker, switches })
+  const effectiveSwitches = preset === 'ptc' ? { batchingGuidance: true, bash: false, ...switches } : switches
+  const row = entryRow(mode ?? 'standard', { worker, switches: effectiveSwitches })
   const environment = await collectEnvironment({ root, preset, mode, worker, row, sandboxMode })
   const ptcPresentation = executor === 'native' ? false : executor === 'ptc' ? true : mode === 'ops-ptc' || mode === 'ptc'
   try {
@@ -261,14 +262,15 @@ export async function enterPtc(group, { target = TARGET_PRESET } = {}) {
     const executed = await host.run(agent, [
       () => [{ name: 'run_code', args: { description: 'Prove the OPS-PTC entry executes', code: program } }], []])
     const result = executed.results.find(value => value.exec.name === 'run_code')?.result
-    execution = { ok: result?.isError === false, requests: executed.requests.length, result }
+    execution = { ok: result?.isError === false, requests: executed.requests.length, result,
+      ...(result?.error ? { error: result.error } : {}) }
   }
   const findings = {
     worker: { ok: workerExecutable(worker), file: worker },
     preset: { ok: identity.preset === target, target, actual: identity.preset, declared: identity.declared, mode: identity.mode },
     route: { ok: routeOk, expected: ['run_code'], topLevel: surface.topLevel, transport: routeOk ? 'ptc' : 'unknown-or-native' },
     execution: routeOk
-      ? { ok: execution.ok, requests: execution.requests }
+      ? { ok: execution.ok, requests: execution.requests, ...(execution.error ? { error: execution.error } : {}) }
       : { ok: null, attempted: false, note: 'route invalid: nothing was executed' },
   }
   const order = ['worker', 'preset', 'route']

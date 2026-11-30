@@ -192,14 +192,14 @@ function printLedger(ledger) {
   console.log(JSON.stringify({ fourAccounts: { ...marker, history: after.history, officialSchema: ledger.official } }))
 }
 
-await test('the four accounts of one OPS-PTC group: system, its SDK subset, the wire, and the notice history', async () => {
+await test('the four accounts of one PTC group: system, its SDK subset, the wire, and the notice history', async () => {
   const first = await withTempDir('ptc-cost-accounts-a', root => runScenario(root, { hostPlugins: HOST_PLUGINS }))
   assert.equal(first.invalid, undefined, 'the routing gate failed: ' + JSON.stringify(first.invalid ?? {}))
   const { official, snapshots, requests } = first
   // C: every record carries the scripted/0 marker; no real model request left the fixture.
   assert.equal(first.environment.provider, 'scripted')
   assert.equal(first.environment.networkModelRequests, 0)
-  assert.equal(first.environment.agentPreset, 'ops-ptc')
+  assert.equal(first.environment.agentPreset, 'ptc')
   // D: the official provider is mounted for real; absent providers are covered below.
   assert.equal(official.status, 'mounted', 'official read/glob/grep must be present: ' + JSON.stringify(official))
   // A/B: per snapshot, system is the sum of its named sections plus the pinned joins,

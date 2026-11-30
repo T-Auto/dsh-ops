@@ -87,20 +87,20 @@ await test('real committed authority changes cancel pending activation while alw
   } finally { await host.close() }
 }))
 
-/** Card #990: the isolated OPS-PTC entry. Every group boots on its own throwaway
+/** Card #990: the isolated PTC entry. Every group boots on its own throwaway
  *  root under this suite's DSH_HOME and is judged by test/lib/ptc-entry.mjs. */
-await test('the isolated entry truly routes one OPS-PTC request and records its environment', () => withTempDir('ptc-entry-target', async root => {
+await test('the isolated entry truly routes one PTC request and records its environment', () => withTempDir('ptc-entry-target', async root => {
   fs.writeFileSync(path.join(root, 'entry-note'), 'fixture line\n')
   const group = await bootEntryGroup(root)
   try {
     assert.equal(group.booted, true, 'the target group must boot on the shipped ops-ptc row')
     const report = await enterPtc(group)
     assert.equal(report.status, 'entered', JSON.stringify(report.findings))
-    assert.equal(report.target, 'ops-ptc')
+    assert.equal(report.target, 'ptc')
     assert.deepEqual(report.evidence.topLevel, ['run_code'], JSON.stringify(report.evidence))
-    assert.equal(report.findings.preset.actual, 'ops-ptc')
-    assert.equal(report.findings.preset.mode, 'ops-ptc')
-    assert.equal(report.environment.agentPreset, 'ops-ptc')
+    assert.equal(report.findings.preset.actual, 'ptc')
+    assert.equal(report.findings.preset.mode, 'ptc')
+    assert.equal(report.environment.agentPreset, 'ptc')
     assert.match(report.environment.plugin.commit, /^[0-9a-f]{40}$/)
     assert.match(report.environment.host.version, /^\d+\.\d+\.\d+/)
     assert.equal(report.environment.platform, process.platform + '-' + process.arch)

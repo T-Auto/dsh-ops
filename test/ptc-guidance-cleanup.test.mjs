@@ -6,7 +6,7 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import * as FsTools from '@deepseek-ai/dsh-tool-fs'
 import * as SearchTools from '@deepseek-ai/dsh-tool-fs-search'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import * as OpsPtc from '../lib/components/mode-ops-ptc/index.js'
+import * as Ptc from '../lib/components/mode-ptc/index.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
@@ -31,12 +31,12 @@ async function fixture(cwd, options, body) {
     await ctx.plugin(SearchTools, { sampleOverCapGlobResults: false })
     const agents = []
     ctx.provide('agents', { list: () => agents })
-    const row = await ctx.plugin(OpsPtc,
+    const row = await ctx.plugin(Ptc,
       { required: true, binaryPath: WORKER, bash: false, batchingGuidance: false, ...options })
     const agent = async (presentation = 'ptc', parent) => {
       const id = `cleanup-${++serial}`
       const value = { id, session: { id, mode: 'danger-full-access',
-        header: { cwd, agentPreset: presentation === 'ptc' ? 'ops-ptc' : 'native' }, append() {}, read() { return [] } } }
+        header: { cwd, agentPreset: presentation === 'ptc' ? 'ptc' : 'native' }, append() {}, read() { return [] } } }
       value.ctx = createScope(parent?.ctx ?? ctx, value).ctx
       await value.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, presentation) } })
       agents.push(value)

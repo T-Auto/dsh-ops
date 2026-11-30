@@ -7,7 +7,6 @@ import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import * as Ptc from '../lib/components/mode-ptc/index.js'
-import * as OpsPtc from '../lib/components/mode-ops-ptc/index.js'
 import * as Standard from '../lib/components/mode-standard/index.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
@@ -19,7 +18,7 @@ const official = ['read', 'glob', 'grep', 'edit', 'read_image']
 const definition = name => ({ name, description: `fixture ${name}`, parameters: { type: 'object', properties: {} },
   output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => name })
 const samples = []
-for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops-ptc', OpsPtc], ['standard', Standard]]) {
+for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['standard', Standard]]) {
   await test(`${mode} provider request and nested SDK agree with its declared replacement policy`, () => withTempDir('mode-contract', async cwd => {
     fs.writeFileSync(path.join(cwd, 'note.txt'), 'fixture\n')
     const { ctx } = await bootHost()
