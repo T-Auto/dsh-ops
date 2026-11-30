@@ -21,12 +21,15 @@ PTC 行配置由统一配置入口验证：
 
 先检查 Outcome.status 再使用 data。部分结果保留覆盖信息及 continuation；失败保留错误代码、影响状态和重试策略。加载器不执行文件操作，也不授予文件系统权限。本页不声称 token 基准或 IO 提速。
 
-## Lean PTC JSON 工具索引
+## OPS PTC JSON 工具目录
 
+`ops-ptc` 首轮只向 `run_code` 暴露 `ops_discover_tool` 与 `ops_tool_info`。旧 `ops-ptc` 的常驻工具和 `ops_load_sdk` 已移除；普通 `ptc` 保持类型化 SDK 不变。
 
-`lean-ptc` 初始向 run_code 暴露 `ops_discover_tool`，并列出索引中所有工具的 ID、名称和一句话简介。先用 `{ query: "workspace search" }` 搜索目录，再用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择条目。step 提交后，下一个 model step 才会看到条目映射的原始 OPS 工具及其原生 schema。
+- `tools.ops_discover_tool({ query: "workspace search" })` 搜索目录，返回条目 ID、名称、极短说明和 Rust 执行器挂载点。
+- 用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择；step 提交后，下一模型步骤才挂载原生 OPS 工具。
+- `tools.ops_tool_info({ id: "my-search" })` 返回该工具原本的完整说明，只读，不挂载、不执行。
 
-OPS 默认只读目录随发布包提供。用户可在 DSH home 下另建 JSON 文件，并在 `lean-ptc` 配置 `toolIndexFile: catalogs/tools.json`。用户目录独立追加，不能覆盖 OPS ID。格式：
+内置目录在包根 `catalogs/ops-tools.json`，随包发布、可直接评审和修改。用户可在 DSH home 下另建 JSON，并在 `ops-ptc` 分区配置 `toolIndexFile: catalogs/tools.json`。用户条目只追加，不能覆盖内置 ID。格式：
 
 ```json
 {
@@ -37,7 +40,7 @@ OPS 默认只读目录随发布包提供。用户可在 DSH home 下另建 JSON 
 }
 ```
 
-JSON 只能引用已实现、配置允许且 sandbox 授权的 OPS executor；不能增加参数、修改 schema、提供 shell 命令或执行代码。挂载使用原工具名、schema、权限和 runtime。文件最大 256 KiB、最多 256 条；坏 JSON、重复 ID 或未知 executor 会令初始化失败。路径不能逃逸 DSH home。该功能只用于 `lean-ptc`，不改变 `ptc` 和 `ops-ptc`。
+JSON 只能引用已实现、配置允许且 sandbox 授权的 OPS executor；不能增加参数、修改 schema、提供 shell 命令或执行代码。挂载使用原工具名、schema、权限和 runtime。文件最大 256 KiB、最多 256 条；`description` 限 96 字符；坏 JSON、重复 ID 或未知 executor 会令初始化失败。路径不能逃逸 DSH home。
 
 English: [Progressive PTC SDK loading](./ptc-sdk-loading.md).
 

@@ -503,31 +503,6 @@ export function registerOpsPtcPreset(root: Context, options: RegistrationOptions
 }
 
 /**
- * Register the standalone minimal-tool preset. The reused upstream fragment is filtered
- * to standard agent identity, instruction and PTC runtime plugins only.
- */
-export function registerLeanPtcPreset(root: Context, options: RegistrationOptions = {}): void {
-  root.inject(['agentPresets'], ctx => {
-    const registry = service<PresetRegistry>(ctx, 'agentPresets')
-    if (typeof registry?.register !== 'function') return
-    let disposed = false
-    let release: (() => Promise<void>) | undefined
-    ctx.effect(() => async () => { disposed = true; await release?.() }, 'dsh-ops: lean-ptc preset')
-    void (async () => {
-      const base = await readOpsPtcDefinition(options, ctx)
-      if (!base || disposed) return
-      const keep = new Set(['persona', 'agent-instructions', 'time-context', 'tool-executor-ptc'])
-      const plugins = base.plugins.filter(plugin => keep.has(plugin.id ?? ''))
-      if (!plugins.some(plugin => plugin.id === 'tool-executor-ptc')) throw new Error('PTC executor is missing')
-      const unregister = await registry.register({ id: 'lean-ptc', name: 'Lean (PTC)', order: 7,
-        description: 'PTC with exact-name OPS tool selection.', plugins })
-      if (disposed) await unregister()
-      else release = unregister
-    })().catch(error => warn(options, ctx, 'dsh-ops: cannot register lean-ptc: ' + errorText(error)))
-  })
-}
-
-/**
  * Read and register the full ops-ptc definition in the injected scope.
  * @param ctx - scope containing the preset registry.
  * @param registry - the host preset registry.
@@ -539,9 +514,14 @@ export function registerLeanPtcPreset(root: Context, options: RegistrationOption
 async function activate(ctx: Context, registry: PresetRegistry, slot: Slot, options: RegistrationOptions, live: LiveRegistration, served: LiveRegistration): Promise<void> {
   const definition = await readOpsPtcDefinition(options, ctx)
   if (definition === undefined || slot.disposed) return
+  // The compact OPS PTC preset keeps only agent identity, instructions, time
+  // context and the PTC executor; the JSON directory is the whole tool surface.
+  const keep = new Set(['persona', 'agent-instructions', 'time-context', 'tool-executor-ptc'])
+  const plugins = definition.plugins.filter(plugin => keep.has(plugin.id ?? ''))
+  if (!plugins.some(plugin => plugin.id === 'tool-executor-ptc')) throw new Error('PTC executor is missing')
   // A failed registration leaves the default preset exactly as it was: this row
   // never points new sessions at a preset it could not register.
-  const release = await registry.register(definition)
+  const release = await registry.register({ ...definition, plugins })
   if (slot.disposed) {
     await release()
     return

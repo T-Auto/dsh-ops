@@ -53,11 +53,11 @@ async function setup(cwd, switches, global = {}, sandboxMode = 'danger-full-acce
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) config[id] = { enabled: id === 'ops-ptc',
-    binaryPath: WORKER, required: true, ...(id === 'ops-ptc' ? switches : {}) }
+  for (const id of ['minimal', 'standard', 'ptc', 'ptc', 'cordis']) config[id] = { enabled: id === 'ptc',
+    binaryPath: WORKER, required: true, ...(id === 'ptc' ? switches : {}) }
   await ctx.plugin({ name: 'full-disclosure-fixture', apply: inner => apply(inner, config) })
   const id = 'full-' + ++sequence, preset = await scoped(ctx, { preset: id })
-  presets.set(scopeOf(preset), 'ops-ptc')
+  presets.set(scopeOf(preset), 'ptc')
   for (const name of ['read', 'glob', 'grep']) preset.tools.register({ name, description: name,
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
   const agent = { id, session: { id, mode: sandboxMode, header: { cwd }, append() {}, read() { return [] } } }
@@ -69,7 +69,7 @@ async function setup(cwd, switches, global = {}, sandboxMode = 'danger-full-acce
   return { ctx, agent }
 }
 
-/** Boot one ops-ptc row, wait for its anchor, return the settled first-round set. */
+/** Boot one ptc row, wait for its anchor, return the settled first-round set. */
 async function firstRound(switches, anchor, global = {}, sandboxMode = 'danger-full-access') {
   return withTempDir('full-' + ++sequence, async cwd => {
     fs.writeFileSync(path.join(cwd, 'fixture.txt'), 'needle in haystack\nplain second line\n')

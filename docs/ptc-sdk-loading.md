@@ -21,11 +21,15 @@ Selections belong to the exact live agent and persist until its component or age
 
 Read Outcome status before data. A partial result retains coverage and a continuation; failures retain code, effect state and retry policy. The loader performs no file work and grants no filesystem permission. No token benchmark or IO speedup is claimed here.
 
-## Lean PTC JSON tool index
+## OPS PTC JSON tool directory
 
-`lean-ptc` initially exposes `ops_discover_tool` and a compact directory of every indexed tool (ID, name and one-line description). Search with `{ query: "workspace search" }`, then select one exact entry with either `{ query: "my-search" }` or `{ query: "id:my-search" }`. The frozen current SDK does not gain a new binding; after the step commits, the next model step exposes the mapped original OPS tool and its original schema.
+`ops-ptc` exposes only `ops_discover_tool` and `ops_tool_info` in the first `run_code` round. The old `ops-ptc` resident tools and `ops_load_sdk` are removed; ordinary `ptc` keeps the typed SDK unchanged.
 
-The bundled OPS catalog is read-only. A user may create a separate JSON file under DSH home and set `toolIndexFile: catalogs/tools.json` on the `lean-ptc` row. User entries append to OPS entries and cannot shadow OPS IDs. Format:
+- `tools.ops_discover_tool({ query: "workspace search" })` searches the directory and returns each entry's ID, name, short description and Rust executor mount point.
+- Select one entry with `{ query: "my-search" }` or `{ query: "id:my-search" }`; the mapped native OPS tool mounts only after the step commits, on the next model step.
+- `tools.ops_tool_info({ id: "my-search" })` returns that tool's original description. It is read-only and never mounts or executes.
+
+The bundled catalog is `catalogs/ops-tools.json`, shipped at package root and directly reviewable and editable. A user may create another JSON file under DSH home and set `toolIndexFile: catalogs/tools.json` on the `ops-ptc` row. User entries append and cannot shadow bundled IDs. Format:
 
 ```json
 {
@@ -36,7 +40,7 @@ The bundled OPS catalog is read-only. A user may create a separate JSON file und
 }
 ```
 
-JSON may only reference an implemented OPS executor admitted by config and current sandbox authority. It cannot add arguments, alter the native schema, provide shell commands or execute code. Mounting uses the original tool name, schema, permission checks and runtime. Files are limited to 256 KiB and 256 entries; malformed JSON, duplicate IDs and unknown executors fail index initialization. User paths cannot escape DSH home. This applies only to `lean-ptc`; existing `ptc` and `ops-ptc` behavior is unchanged.
+JSON may only reference an implemented OPS executor admitted by config and current sandbox authority. It cannot add arguments, alter the native schema, provide shell commands or execute code. Mounting uses the original tool name, schema, permission checks and runtime. Files are limited to 256 KiB and 256 entries; `description` is capped at 96 characters; malformed JSON, duplicate IDs and unknown executors fail initialization. User paths cannot escape DSH home.
 
 ## Result shapes and host boundaries
 

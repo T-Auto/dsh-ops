@@ -15,7 +15,7 @@ const SWITCHES = ['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools']
 const GLOBAL_SWITCHES = [...SWITCHES]
 
 await test('the page matches the host descriptor, and the opt-in switches share one card', () => {
-  assert.deepEqual(Object.keys(Config.dict), ['presets', 'global', 'minimal', 'standard', 'ptc', 'ops-ptc', 'lean-ptc', 'cordis', 'panel', 'tui', 'other'])
+  assert.deepEqual(Object.keys(Config.dict), ['presets', 'global', 'minimal', 'standard', 'ptc', 'ops-ptc', 'cordis', 'panel', 'tui', 'other'])
   const global = GROUPS.find(group => group.id === 'global')
   // The bundle section mirrors the presets' four switches. The default preset is
   // a one-shot action on the detail page, so it contributes no field here.
@@ -23,21 +23,20 @@ await test('the page matches the host descriptor, and the opt-in switches share 
   assert.deepEqual(Object.keys(Config.dict.global.dict), GLOBAL_SWITCHES)
   for (const section of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) {
     const group = GROUPS.find(entry => entry.id === section)
-    const expected = section === 'minimal' ? SWITCHES : ['bash', 'hidePwsh', 'hideOfficialTools', 'residentTools', 'dynamicTools']
+    const expected = section === 'minimal' ? SWITCHES
+      : section === 'ops-ptc' ? ['dynamicTools']
+      : ['bash', 'hidePwsh', 'hideOfficialTools', 'residentTools', 'dynamicTools']
     assert.deepEqual(group.fields.map(spec => spec.path[1]), expected, section)
     // bashPath belongs to the executor card; the two PTC rows' disclosurePolicy
     // belongs to the disclosure card — neither is a boolean switch above.
-    const cardKeys = ['bashPath', ...(section === 'ptc' || section === 'ops-ptc' ? ['disclosurePolicy'] : [])]
+    const cardKeys = [
+      ...(section === 'ops-ptc' ? [] : ['bashPath']),
+      ...(section === 'ptc' ? ['disclosurePolicy'] : []),
+    ]
     assert.deepEqual([...group.fields.map(spec => spec.path[1]), 'enabled', ...cardKeys].sort(), Object.keys(Config.dict[section].dict).sort(), section)
-    assert.equal(Config.dict[section].dict.bashPath.meta.volatile, true)
-    if (section === 'ptc' || section === 'ops-ptc') assert.equal(Config.dict[section].dict.disclosurePolicy.meta.volatile, true)
+    if (section !== 'ops-ptc') assert.equal(Config.dict[section].dict.bashPath.meta.volatile, true)
+    if (section === 'ptc') assert.equal(Config.dict[section].dict.disclosurePolicy.meta.volatile, true)
   }
-  const lean = GROUPS.find(group => group.id === 'lean-ptc')
-  assert.deepEqual(lean.fields.map(spec => spec.path[1]), ['hideOfficialTools', 'residentTools', 'dynamicTools'])
-  assert.equal(resolveMergedConfig({})['lean-ptc'].enabled, true)
-  assert.equal(readRowValues({})['lean-ptc.enabled'], true)
-  assert.deepEqual(changedFields({ ...readRowValues({}), 'lean-ptc.enabled': false }, {}),
-    [{ op: 'set', path: ['lean-ptc', 'enabled'], value: false }])
   // compat/panel/tui used to be three single-switch cards; they are one card now.
   const other = GROUPS.find(group => group.id === 'other')
   assert.deepEqual(other.fields.map(spec => flatKey(spec.path)), ['panel.enabled', 'tui.enabled', 'other.pwsh7Link'])
@@ -52,7 +51,7 @@ await test('built-in presets hide PowerShell by default and preserve explicit op
     assert.equal(merged[section].config.bash, true, `${section}.bash`)
     assert.equal(merged[section].config.hidePwsh, true, `${section}.hidePwsh`)
     assert.equal(resolveMergedConfig({ [section]: { hidePwsh: false } })[section].config.hidePwsh, false)
-    assert.equal(readRowValues({ [section]: { hidePwsh: false } })[`${section}.hidePwsh`], false)
+    if (section !== 'ops-ptc') assert.equal(readRowValues({ [section]: { hidePwsh: false } })[`${section}.hidePwsh`], false)
     assert.equal(merged[section].config.hideOfficialTools, true, `${section}.hideOfficialTools`)
     assert.equal(merged[section].config.dynamicTools, true, `${section}.dynamicTools`)
   }

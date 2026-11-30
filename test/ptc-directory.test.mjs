@@ -50,6 +50,16 @@ async function code(ctx, agent, body) {
   assert.equal(result.isError, false, JSON.stringify(result))
   return result.value.result
 }
+async function visible(ctx, agent) {
+  const captured = await prepareStep(ctx, agent)
+  try { return ctx.get('tools').schemas(agent, captured.toolSet).map(tool => tool.name).filter(name => name.startsWith('ops_')).sort() }
+  finally { captured.dispose() }
+}
+async function direct(ctx, agent, name, args) {
+  const captured = await prepareStep(ctx, agent)
+  try { return await ctx.get('tools').executable(name, agent, captured.toolSet).execute(args, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }) }
+  finally { captured.dispose() }
+}
 const callable = (ctx, agent, raw) => code(ctx, agent, `return typeof tools.${publicToolName(raw)}==='function';`)
 const load = (ctx, agent, tools) => code(ctx, agent, `return await tools.${loader}({tools:${JSON.stringify(tools)}});`)
 
@@ -169,5 +179,35 @@ await test('disabled guidance, dynamic selection and unavailable worker publish 
       else assert.equal(ctx.get('tools').get(loader, agent), undefined)
     } finally { await shutdown(ctx) }
   }
+}))
+await test('typed directory publishes only discovery and tool info, then mounts one exact selection next step', () => withTempDir('ptc-directory-catalog', async root => {
+  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true })
+  try {
+    const owner = await mint(), sibling = await mint()
+    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    const receipt = await code(ctx, owner, `const matches = await tools.ops_discover_tool({query:'inspect file'});
+      const searchMatches = await tools.ops_discover_tool({query:'workspace search'});
+      const info = await tools.ops_tool_info({id:'stat'});
+      const selected = await tools.ops_discover_tool({query:'id:stat'});
+      return {matches, searchMatches, info, selected, mounted: Object.hasOwn(tools, 'ops_stat')};`)
+    assert.ok(receipt.matches.data.matches.some(item => item.id === 'stat'))
+    assert.ok(receipt.searchMatches.data.matches.some(item => item.id === 'search'))
+    assert.equal(receipt.info.status, 'completed', JSON.stringify(receipt.info))
+    assert.equal(receipt.info.data?.id, 'stat')
+    assert.equal(receipt.info.data?.executor, 'stat')
+    assert.ok(receipt.info.data?.description.length > 0)
+    assert.equal(receipt.info.data?.available, true)
+    assert.equal(receipt.selected.status, 'completed', JSON.stringify(receipt.selected))
+    assert.equal(receipt.selected.data?.tool, 'ops_stat', JSON.stringify(receipt.selected))
+    assert.equal(receipt.mounted, false, 'selection never binds in the current frozen SDK')
+    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    await step(ctx, owner)
+    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_stat', 'ops_tool_info'])
+    assert.deepEqual(await visible(ctx, sibling), ['ops_discover_tool', 'ops_tool_info'])
+    sibling.session.mode = 'read-only'
+    const blocked = await direct(ctx, sibling, 'ops_discover_tool', { query: 'id:write' })
+    assert.equal(blocked.status, 'rejected')
+    assert.equal(blocked.error.code, 'POLICY_DENIED')
+  } finally { await shutdown(ctx) }
 }))
 report('ptc-directory')

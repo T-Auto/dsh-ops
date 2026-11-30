@@ -36,9 +36,10 @@ the sync script, how to make it the default, and the ordering required before di
   comments and their expression form, then parses the result to self-check.
 - Identity inside the fragment: the declaration id is `preset-ops-ptc` (an internal fragment identifier, not a
   bundle row and not a plugin-manager row), and the preset's `id` / `name` / `description` / `order` are
-  `ops-ptc` / `OPS (PTC)` / a one-sentence description / `6`. `config.plugins` stays byte for byte
-  upstream, so the compaction group is still the official `compaction-basic`; `dsh-compress-codex` is not
-  introduced.
+  `ops-ptc` / `OPS (PTC)` / a one-sentence description / `6`. The fragment keeps upstream `config.plugins`
+  byte for byte; at registration the plugin retains only `persona`, `agent-instructions`, `time-context` and
+  `tool-executor-ptc`, so the runtime preset is the compact directory preset and does not enable upstream
+  compaction.
 - The file header records the source and its `sha256`; the generator writes the new digest.
 
 Common commands:

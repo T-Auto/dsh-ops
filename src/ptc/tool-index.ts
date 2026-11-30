@@ -25,7 +25,7 @@ export function parseToolIndex(value: unknown, source: string): IndexedTool[] {
     if (typeof id !== 'string' || !/^[a-z][a-z0-9._-]{0,63}$/.test(id)) throw new Error(source + ' tools[' + index + '].id is invalid')
     if (ids.has(id)) throw new Error(source + ' contains duplicate id ' + id)
     if (typeof name !== 'string' || name.trim() !== name || name.length < 1 || name.length > 80) throw new Error(source + ' tools[' + index + '].name is invalid')
-    if (typeof description !== 'string' || description.trim() !== description || description.length < 1 || description.length > 2048) throw new Error(source + ' tools[' + index + '].description is invalid')
+    if (typeof description !== 'string' || description.trim() !== description || description.length < 1 || description.length > 96) throw new Error(source + ' tools[' + index + '].description is invalid')
     if (typeof executor !== 'string' || !EXECUTORS.has(executor) || !capability(executor)) throw new Error(source + ' tools[' + index + '].executor is not a built-in OPS executor')
     ids.add(id)
     return { id, name, description, executor }
@@ -45,7 +45,7 @@ function readIndex(file: string, source: string, root?: string): IndexedTool[] {
 }
 
 export function loadToolIndex(config: ToolIndexConfig = {}): ToolIndex {
-  const bundledPath = path.join(PACKAGE_ROOT, 'lib', 'ptc', 'ops-tools.json')
+  const bundledPath = path.join(PACKAGE_ROOT, 'catalogs', 'ops-tools.json')
   const bundled = readIndex(bundledPath, 'OPS bundled index')
   if (!config.userFile) return { entries: bundled, sourceCount: 1 }
   const home = dshHome()
