@@ -5,6 +5,7 @@ import { loadScopes } from '../adapter/dsh/host.js'
 import { publicationReady, publicationRegistration } from './reentry.js'
 import { rootOf } from '../adapter/dsh/root.js'
 import { onToolChange } from './changes.js'
+import { executionToolStep, registerConditional, toolDefinitions, toolExecutable } from '../adapter/dsh/tools-compat.js'
 
 export interface PublicationGrant {
   readonly consumer: object
@@ -15,6 +16,8 @@ export interface PublicationGrant {
   dispatch(args: unknown, exec: ToolRunContext): Promise<unknown>
   /** Presentation may only narrow this captured grant; it never chooses dispatch. */
   present?(activation: ToolActivationContext): boolean | Promise<boolean>
+  /** Synchronous presentation predicate used on 0.2.3-alpha.3 `include()` registries. */
+  presentSync?(scope: object): boolean
   /** Outcome for a caller whose grants exist but none is entitled: a deferred-selection pointer, not a silent dead end (#968). */
   deferred?(): Outcome<never> | undefined
   cancel?(): void
@@ -41,6 +44,7 @@ type Canonical = Omit<ToolDefinition, 'name' | 'execute'>
 interface Entry {
   canonical: Canonical
   owner: Context
+  currentDefinition(): ToolDefinition | undefined
   lease(ctx: Context): PublicationLease
 }
 const roots = new WeakMap<object, Map<object | undefined, Map<string, Entry>>>()
@@ -75,6 +79,7 @@ const definitionCaches = new WeakMap<object, DefinitionsCache>()
 const clearDefinitions = (cache: DefinitionsCache): void => { cache.global = undefined; cache.scoped = new WeakMap() }
 /** Cordis publishes the service behind a per-context proxy under this key. */
 const SERVICE_ORIGINAL = Symbol.for('cordis.original')
+let scopeChainOfCached: ((scope: object) => readonly object[]) | undefined
 /** Reuse the source registration's exact decision for a conditional official fallback. */
 export function publicationAdmission(tool: ToolDefinition): ((activation: ToolActivationContext) => Promise<boolean>) | undefined {
   return admissions.get(tool)
@@ -83,6 +88,23 @@ export function publicationAdmission(tool: ToolDefinition): ((activation: ToolAc
 export function ownsPublication(ctx: Context, tool: ToolDefinition): boolean {
   const owner = published.get(tool)
   return owner?.root === rootOf(ctx) && owner.current()
+}
+/**
+ * Return the live definition currently registered by this registrar for
+ * `(scope, name)`, even when conditional admission (`whenSync`/`when`) currently
+ * excludes it from `tools.registered` (e.g. unselected on-demand PTC bindings).
+ */
+export function publishedDefinition(ctx: Context, scope: object | undefined, name: string): ToolDefinition | undefined {
+  const scopes = roots.get(rootOf(ctx))
+  if (!scopes) return undefined
+  const chain: readonly (object | undefined)[] = scopeChainOfCached && scope !== undefined
+    ? [...scopeChainOfCached(scope), undefined]
+    : [scope, undefined]
+  for (const cursor of chain) {
+    const found = scopes.get(cursor)?.get(name)?.currentDefinition()
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
 /**
@@ -100,6 +122,7 @@ export function ownsPublication(ctx: Context, tool: ToolDefinition): boolean {
  */
 export async function acquire(ctx: Context, scope: object | undefined, name: string, canonical: Canonical): Promise<PublicationLease> {
   const { scopeOf, scopeChainOf } = await loadScopes()
+  scopeChainOfCached = scopeChainOf
   ctx.fiber.assertActive()
   if (scopeOf(ctx) !== scope) throw new Error('Publication scope must match its registration context')
   const root = rootOf(ctx)
@@ -158,7 +181,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   }
   let unregister: (() => void) | undefined
   let definition: ToolDefinition | undefined
-  let retired = false, busy = false, closed = false, leases = 0
+  let retired = false, busy = false, closed = false, live = false, leases = 0
   const eligible = (agent: Agent) => [...grants].filter(grant => grant.agent === agent && grant.entitled)
   const attempt = (errors: unknown[], action: () => void) => {
     try { action() } catch (error) { errors.push(error) }
@@ -170,6 +193,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     const undo = unregister
     unregister = undefined
     definition = undefined
+    live = false
     undo?.()
   }
   const sourceExists = () => {
@@ -187,7 +211,8 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
       if (rotate || retired || grants.size === 0) withdraw()
       if (retired || grants.size === 0 || unregister) return
       const next: ToolDefinition = { ...canonical, name, execute: async (args, exec) => {
-        if (definition !== next || !exec.agent || !exec.toolSet || tools.executable(name, exec.agent, exec.toolSet) !== next) {
+        const step = executionToolStep(exec)
+        if (definition !== next || !exec.agent || !step || toolExecutable(tools, name, exec.agent, step) !== next) {
           return denied('PUBLICATION_IDENTITY_MISMATCH')
         }
         const matching = eligible(exec.agent)
@@ -247,11 +272,34 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
         }
         return decision
       }
+      const admissionSync = (activationScope: object): boolean => {
+        const matching = eligible(activationScope as Agent)
+        if (!matching.length || matching.some(grant => grant.dispatch !== matching[0].dispatch)) return false
+        for (const grant of matching) {
+          if (typeof grant.presentSync === 'function') {
+            if (grant.presentSync(activationScope)) return true
+          } else if (!grant.present) {
+            return true
+          } else if (grant.present({ agent: activationScope as Agent } as ToolActivationContext) === true) {
+            return true
+          }
+        }
+        return false
+      }
       admissions.set(next, admission)
-      unregister = publicationRegistration(ctx, () => tools.register(next, { when: admission }))
+      unregister = publicationRegistration(ctx, () => {
+        live = true
+        try {
+          const undo = registerConditional(tools, next, { when: admission, whenSync: admissionSync })
+          return () => { live = false; undo() }
+        } catch (error) {
+          live = false
+          throw error
+        }
+      })
       // Registration emits synchronously; a listener may close this generation from
-      // inside that notification. Withdraw the registration that close could not see
-      // yet instead of leaking it, and never repopulate the view it just dropped.
+      // inside that notification, and the recheck after it must not repopulate a
+      // view the guard just dropped.
       if (closed) withdraw()
       else if (sourceExists()) { retired = true; withdraw() }
     } catch (error) {
@@ -265,7 +313,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   // publication ever refreshes from a view that predates the change.
   const forget = onToolChange(ctx, () => { clearDefinitions(cache) })
   const unwatch = ctx.on('tools/change', () => refresh(), { global: true, prepend: true })
-  const entry: Entry = { canonical, owner: ctx, lease(owner) {
+  const entry: Entry = { canonical, owner: ctx, currentDefinition: () => (!closed && !retired && live && grants.size > 0 ? definition : undefined), lease(owner) {
     if (owner !== ctx) throw new Error('Publication consumers must share a stable owner context')
     ++leases
     let disposed = false

@@ -19,6 +19,7 @@ import { mountWorkspacePreparation } from '../workspace-preparation.js'
 import { safeDispose, safeDisposeAll } from '../teardown.js'
 import { mountResultLifecycle } from '../kernel/result-lifecycle.js'
 import { publicationRegistration } from '../publication/reentry.js'
+import { executionToolStep, getTools, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
 
 type ResolvedConfig = ReturnType<typeof resolveConfig>
 type Component = 'shell' | 'file'
@@ -32,15 +33,15 @@ function report(ctx: Context, message: string, level = 'error'): void {
   else if (level === 'warn') console.warn(message)
   else console.error(message)
 }
-function visibleTools(ctx: Context, agent?: Agent, toolSet?: ResolvedToolSet): string[] {
+function visibleTools(ctx: Context, agent?: Agent, stepOrSet?: ToolStepOrSet): string[] {
   try {
     const tools = ctx.get('tools')
     // Names only, through the view: `schemas()` projected every visible definition —
     // 34.2 ms for 258 tools at the published runtime's surface shape — to keep a
-    // handful of owned names, and this section renders once per assembly. The toolSet
-    // read is the honest one: a host that ignores `when` in its definition reads would
-    // otherwise advertise a registered-but-unadmitted tool the step excludes (#934).
-    return tools ? visibleNames(tools, agent, toolSet) : []
+    // handful of owned names, and this section renders once per assembly. The toolSet/
+    // toolStep read is the honest one: a host that ignores `when` in its definition reads
+    // would otherwise advertise a registered-but-unadmitted tool the step excludes (#934).
+    return tools ? visibleNames(tools, agent, stepOrSet) : []
   } catch { return [] }
 }
 
@@ -48,12 +49,13 @@ function visibleTools(ctx: Context, agent?: Agent, toolSet?: ResolvedToolSet): s
 function installHostShellDenial(ctx: Context, config: ResolvedConfig): void {
   const denied = new Set(config.deniedHostTools)
   const lifts = new Map<Agent, () => void>()
+  const tools = getTools(ctx)!
   let warned = false
   const hide = (agent: Agent) => {
     if (lifts.has(agent) || !agent?.ctx) return
     try {
-      const names = visibleNames(ctx.tools, agent).filter(name => denied.has(name))
-      if (names.length) lifts.set(agent, publicationRegistration(agent.ctx, () => agent.ctx.tools.restrict({ deny: names })))
+      const names = visibleNames(tools, agent).filter(name => denied.has(name))
+      if (names.length) lifts.set(agent, publicationRegistration(agent.ctx, () => getTools(agent.ctx)!.restrict!({ deny: names })))
     } catch (error) {
       if (!warned) {
         warned = true
@@ -79,8 +81,8 @@ function installHostShellDenial(ctx: Context, config: ResolvedConfig): void {
     const refusal = hostShellRefusal({ toolName: String(exec?.name ?? ''), denied })
     return refusal ? { kind: 'deny', reason: refusal.reason } : next()
   })
-  if (typeof ctx.tools.guard === 'function') {
-    ctx.effect(() => ctx.tools.guard(exec => hostShellRefusal({ toolName: String(exec?.name ?? ''), denied })?.reason), 'dsh-ops: host shell guard')
+  if (typeof tools.guard === 'function') {
+    ctx.effect(() => tools.guard!((exec: { name?: unknown } | undefined) => hostShellRefusal({ toolName: String(exec?.name ?? ''), denied })?.reason), 'dsh-ops: host shell guard')
   }
 }
 
@@ -124,7 +126,7 @@ export function applyComponent(root: Context, rawConfig: unknown, component: Com
       text: context => {
         // This row keeps the host image reader in its own `owned` list, so the admitted
         // list feeds both the OPS rows and the table's single host row.
-        const published = visibleTools(ctx, context.agent ?? context.scope as Agent, context.toolSet).filter(name => owned.includes(name))
+        const published = visibleTools(ctx, context.agent ?? context.scope as Agent, executionToolStep(context)).filter(name => owned.includes(name))
         return renderToolingPolicy({ published, hosted: published, shellComponent: component === 'shell', extraGuidance: config.extraGuidance })
       },
     }), `dsh-ops: ${component} tooling`)
