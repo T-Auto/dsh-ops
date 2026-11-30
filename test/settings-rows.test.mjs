@@ -277,4 +277,12 @@ await test('a linked development install still finds the profile that mounts it'
   assert.equal(companionVersion({ env: { DSH_HOME: other }, from, sweep: false, now: () => Date.now() + 7e9 }), undefined)
 })
 
+await test('a legacy lean-ptc section upgrades to the ops-ptc directory row', () => {
+  const resolved = resolveMergedConfig({ 'lean-ptc': { enabled: false, dynamicTools: false } })
+  assert.equal(resolved['ops-ptc'].enabled, false)
+  assert.equal(resolved['ops-ptc'].config.dynamicTools, false)
+  const saved = hostConfig({ 'lean-ptc': { enabled: false } })
+  assert.equal('lean-ptc' in saved, false)
+  assert.equal(saved['ops-ptc'].enabled, false)
+})
 report('settings-rows')

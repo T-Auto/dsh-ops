@@ -42,6 +42,8 @@ PTC 行配置由统一配置入口验证：
 
 JSON 只能引用已实现、配置允许且 sandbox 授权的 OPS executor；不能增加参数、修改 schema、提供 shell 命令或执行代码。挂载使用原工具名、schema、权限和 runtime。文件最大 256 KiB、最多 256 条；`description` 限 96 字符；坏 JSON、重复 ID 或未知 executor 会令初始化失败。路径不能逃逸 DSH home。
 
+内置（OPS 作者编写）条目会进入系统提示；用户 JSON 条目只通过 `ops_discover_tool` 的搜索结果返回，不直接注入系统提示。名称和描述必须单行、无控制字符，并按不可信数据处理。`ops_tool_info` 只对当前 pool 与权限允许的条目返回执行器描述。
+
 English: [Progressive PTC SDK loading](./ptc-sdk-loading.md).
 
 ## 返回形状与宿主边界

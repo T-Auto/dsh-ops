@@ -113,7 +113,15 @@ export function resolveMergedConfig(raw?: unknown): MergedConfig {
   if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw))) {
     throw new ConfigError('config must be an object')
   }
-  const input = (raw ?? {}) as Record<string, unknown>
+  const input = { ...((raw ?? {}) as Record<string, unknown>) }
+  // One-version upgrade path: the short-lived `lean-ptc` section is the same
+  // directory mode. Move it to `ops-ptc` before unknown-section validation, so a
+  // saved old row cannot bring down the whole merged row.
+  if (Object.hasOwn(input, 'lean-ptc')) {
+    const legacy = input['lean-ptc']
+    delete input['lean-ptc']
+    if (!Object.hasOwn(input, 'ops-ptc')) input['ops-ptc'] = legacy
+  }
   for (const key of Object.keys(input)) {
     if (key !== 'global' && key !== 'presets' && !(FEATURES as readonly string[]).includes(key)) {
       throw new ConfigError(`unknown section ${JSON.stringify(key)}; accepted sections are global, ${FEATURES.join(', ')}`)

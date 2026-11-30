@@ -293,10 +293,12 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         if (id === undefined) return failure('INVALID_ARGUMENT', 'Provide one exact indexed tool id.')
         const item = entry.index.find(candidate => candidate.id === id)
         if (!item) return failure('NOT_FOUND', 'No indexed tool has that id.')
+        if (!pool.has(item.executor as ApiName) || !permitted(entry.agent, item.executor as ApiName)) {
+          return failure('POLICY_DENIED', 'That indexed tool is not available in this scope or current policy; no description was returned.')
+        }
         const executor = entry.definitions.get(publicToolName(item.executor))
         if (!executor) return failure('EXECUTOR_UNAVAILABLE', 'The trusted OPS executor is not mounted.')
-        const available = pool.has(item.executor as ApiName) && permitted(entry.agent, item.executor as ApiName)
-        return { status: 'completed', id: item.id, name: item.name, description: executor.description, executor: item.executor, available }
+        return { status: 'completed', id: item.id, name: item.name, description: executor.description, executor: item.executor, available: true }
       }
       if (api === 'load_sdk') {
         // Validate against the configured pool, then split permission refusals from

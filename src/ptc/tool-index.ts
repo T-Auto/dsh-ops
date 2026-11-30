@@ -5,7 +5,9 @@ import { dshHome } from '../paths.js'
 import { PACKAGE_ROOT } from './runtime.js'
 
 export interface ToolIndexConfig { userFile?: string }
-export interface IndexedTool { id: string; name: string; description: string; executor: string }
+export interface IndexedTool { id: string; name: string; description: string; executor: string
+  /** Where the entry came from; only OPS-authored entries enter the system prompt. */
+  source?: 'ops' | 'user' }
 export interface ToolIndex { entries: readonly IndexedTool[]; sourceCount: number }
 const MAX_FILE_BYTES = 256 * 1024
 const MAX_ENTRIES = 256
@@ -24,8 +26,8 @@ export function parseToolIndex(value: unknown, source: string): IndexedTool[] {
     if (Object.keys(entry).some(key => !['id', 'name', 'description', 'executor'].includes(key))) throw new Error(source + ' tools[' + index + '] has unknown fields')
     if (typeof id !== 'string' || !/^[a-z][a-z0-9._-]{0,63}$/.test(id)) throw new Error(source + ' tools[' + index + '].id is invalid')
     if (ids.has(id)) throw new Error(source + ' contains duplicate id ' + id)
-    if (typeof name !== 'string' || name.trim() !== name || name.length < 1 || name.length > 80) throw new Error(source + ' tools[' + index + '].name is invalid')
-    if (typeof description !== 'string' || description.trim() !== description || description.length < 1 || description.length > 96) throw new Error(source + ' tools[' + index + '].description is invalid')
+    if (typeof name !== 'string' || name.trim() !== name || name.length < 1 || name.length > 80 || /[\u0000-\u001f\u007f]/u.test(name)) throw new Error(source + ' tools[' + index + '].name must be one line of printable text')
+    if (typeof description !== 'string' || description.trim() !== description || description.length < 1 || description.length > 96 || /[\u0000-\u001f\u007f]/u.test(description)) throw new Error(source + ' tools[' + index + '].description must be one line of printable text')
     if (typeof executor !== 'string' || !EXECUTORS.has(executor) || !capability(executor)) throw new Error(source + ' tools[' + index + '].executor is not a built-in OPS executor')
     ids.add(id)
     return { id, name, description, executor }
@@ -54,7 +56,7 @@ export function loadToolIndex(config: ToolIndexConfig = {}): ToolIndex {
   const user = readIndex(userPath, 'user tool index', home)
   const ids = new Set(bundled.map(entry => entry.id))
   for (const entry of user) if (ids.has(entry.id)) throw new Error('user tool index cannot shadow OPS entry id ' + entry.id)
-  return { entries: [...bundled, ...user], sourceCount: 2 }
+  return { entries: [...bundled.map(entry => ({ ...entry, source: 'ops' as const })), ...user.map(entry => ({ ...entry, source: 'user' as const }))], sourceCount: 2 }
 }
 
 export function searchToolIndex(index: ToolIndex, query: string, limit = 8): IndexedTool[] {

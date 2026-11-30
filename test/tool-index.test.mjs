@@ -9,6 +9,8 @@ await test('OPS index rejects unknown executors, duplicate ids and oversized met
   assert.throws(() => parseToolIndex({ version: 1, tools: [{ ...entry, executor: 'bash' }] }, 'fixture'), /built-in OPS executor/u)
   assert.throws(() => parseToolIndex({ version: 1, tools: [entry, entry] }, 'fixture'), /duplicate id/u)
   assert.throws(() => parseToolIndex({ version: 1, tools: [{ ...entry, description: 'x'.repeat(2049) }] }, 'fixture'), /description/u)
+  assert.throws(() => parseToolIndex({ version: 1, tools: [{ ...entry, description: 'two\nlines' }] }, 'fixture'), /one line/u)
+  assert.throws(() => parseToolIndex({ version: 1, tools: [{ ...entry, name: 'two\nlines' }] }, 'fixture'), /one line/u)
   assert.throws(() => parseToolIndex({ version: 2, tools: [] }, 'fixture'), /version 1/u)
 })
 
@@ -36,6 +38,8 @@ await test('user catalog stays separate, cannot shadow OPS ids, and is loaded fr
     assert.equal(loaded.sourceCount, 2)
     assert.ok(loaded.entries.some(item => item.id === 'inspect'))
     assert.ok(loaded.entries.some(item => item.id === 'my-search'))
+    assert.equal(loaded.entries.find(item => item.id === 'inspect').source, 'ops')
+    assert.equal(loaded.entries.find(item => item.id === 'my-search').source, 'user')
     fs.writeFileSync(userFile, JSON.stringify({ version: 1, tools: [
       { id: 'inspect', name: 'Override', description: 'No', executor: 'grep' },
     ] }))

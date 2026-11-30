@@ -42,6 +42,8 @@ The bundled catalog is `catalogs/ops-tools.json`, shipped at package root and di
 
 JSON may only reference an implemented OPS executor admitted by config and current sandbox authority. It cannot add arguments, alter the native schema, provide shell commands or execute code. Mounting uses the original tool name, schema, permission checks and runtime. Files are limited to 256 KiB and 256 entries; `description` is capped at 96 characters; malformed JSON, duplicate IDs and unknown executors fail initialization. User paths cannot escape DSH home.
 
+OPS-authored entries enter the system prompt; user JSON entries are returned only by `ops_discover_tool` searches and are never injected into the system prompt. Names and descriptions must be single-line printable text and are treated as untrusted data. `ops_tool_info` returns an executor description only for entries admitted by the current pool and authority.
+
 ## Result shapes and host boundaries
 
 Glob `details` returns `{path, bytes, modified, kind?}`. Grep
