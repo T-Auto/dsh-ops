@@ -58,10 +58,15 @@ await test('Native guidance follows readiness, dynamic publication, hiding and m
     const hidden = await capture()
     assert.ok(hidden.names.includes(target)); assert.ok(!hidden.names.includes('read'))
     assert.match(hidden.own, new RegExp(`Bounded UTF-8 lines / hex \\| ${target}`))
-    // Pin the current host dependency rather than silently rewriting its prompt or registry.
-    const hostRead = hidden.assembly.sections.find(section => section.name === 'tool:read')
-    assert.match(hostRead.text, /Use the read tool/)
-    console.log(`  Native host dependency: tool:read names read; admitted=${hidden.names.join(',')}`)
+    // #1085: the host renders `tool:read` from registry visibility, and the replacement
+    // keeps a same-name shadow there, so the sentence outlived the admission. It retires
+    // with the name and the note names the executable counterpart.
+    assert.equal(hidden.assembly.sections.find(section => section.name === 'tool:read'), undefined,
+      'a scope that hides read must not keep the host sentence')
+    const note = hidden.assembly.sections.find(section => section.name === 'dsh-ops:replaced-official:native-guidance')
+    assert.match(note.text, new RegExp(`call ${target} instead`), 'the note names the executable counterpart')
+    assert.match(note.text, /offset and limit/, 'the retired paging hint keeps an owner')
+    console.log(`  Native replacement note: ${note.text}; admitted=${hidden.names.join(',')}`)
     hidden.dispose()
     keep = true
     const visible = await capture()

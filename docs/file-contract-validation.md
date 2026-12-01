@@ -66,9 +66,14 @@ and argument-correlated return types. The pinned host renders each output schema
 independently and exposes no shared declaration hook. See [SDK loading](ptc-sdk-loading.md).
 
 #866 remains open for the host filesystem plugin's `tool:read` instruction. Its
-callback uses registry visibility rather than captured step admission; the real
-host regression reproduces the stale name. OPS-owned explicit routing is checked
-against callable Native names. See [Native output](native-output.md).
+callback uses registry visibility rather than captured step admission, so a
+registered-but-unadmitted `read` still renders the section. OPS compensates at the
+assembly extension point instead of rewriting the third-party prompt: the Native
+presentation retires that section exactly when the step admits the OPS counterpart
+and not the official name, and one note names the executable replacement (#1085).
+OPS-owned explicit routing is checked against callable Native names, and the
+retired section returns when the counterpart is withdrawn. See
+[Native output](native-output.md).
 
 No host/profile rewrite, deployment, release, upstream issue or paid benchmark is
 part of this change.
