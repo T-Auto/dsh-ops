@@ -24,7 +24,7 @@ use windows_sys::Win32::{
         GetSecurityDescriptorControl, SetKernelObjectSecurity, SetSecurityDescriptorControl,
     },
     Storage::FileSystem::{
-        FILE_BASIC_INFO, FILE_STREAM_INFO, FileBasicInfo, FileStreamInfo,
+        FILE_ATTRIBUTE_PINNED, FILE_BASIC_INFO, FILE_STREAM_INFO, FileBasicInfo, FileStreamInfo,
         GetFileInformationByHandleEx, GetVolumeInformationByHandleW, SetFileInformationByHandle,
     },
     System::SystemServices::{
@@ -339,7 +339,10 @@ impl Metadata {
         {
             return Err(io::Error::last_os_error());
         }
-        if basic.FileAttributes & !(0x1 | 0x2 | 0x4 | 0x20 | 0x80 | 0x100 | 0x2000) != 0 {
+        if basic.FileAttributes
+            & !(0x1 | 0x2 | 0x4 | 0x20 | 0x80 | 0x100 | 0x2000 | FILE_ATTRIBUTE_PINNED)
+            != 0
+        {
             return Err(unsupported(
                 "Special Windows storage attributes are not supported",
             ));
