@@ -1,9 +1,10 @@
 /** Scoped replacement controller. Missing counterparts always leave official tools available. */
-import type { Agent, Context, ToolActivationContext, ToolDefinition } from '../adapter/dsh/types.js'
+import type { Agent, AssembleContext, Context, PromptPresentation, ToolActivationContext, ToolDefinition } from '../adapter/dsh/types.js'
 import type {} from '../adapter/dsh/types.js'
 import { onToolChange, withToolChange } from './changes.js'
 import { publicationError, publicationLeaseState, publicationOwnerLive, publicationRegistration } from './reentry.js'
 import { publicationAdmission } from './registrar.js'
+import { visibleNames } from './surface.js'
 import { loadScopes } from '../adapter/dsh/host.js'
 import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import type { ApiName } from '../ptc/config.js'
@@ -253,27 +254,66 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       ctx.logger.warn(`dsh-ops: ${mode} replacement counterpart ${exec.name} reported an unrecoverable runtime failure; the official tools stay available for this agent`)
       return decision
     })
+    /**
+     * The official names this assembly replaced with an executable OPS counterpart.
+     * PTC keeps its #983 verdict: the projection decides, not this step's admission.
+     * Native has no projection to ask, and the host's `view()` returns an agent-scope
+     * shadow even for a step that never admits it, so the step's own admitted set is
+     * the only honest evidence that a replacement won (#1085). An assembly without
+     * that set is a registry inspection rather than a model step: it retires nothing.
+     */
+    const replacedInAssembly = (result: PromptPresentation, context: AssembleContext): string[] | undefined => {
+      const agent = context.scope as Agent | undefined
+      if (!agent || keepOfficial() || !gate.allows(agent)) return undefined
+      const hidden: string[] = []
+      if (ptc) {
+        // The publisher's own assembly handler uses the same presentation predicate;
+        // sections are evaluated before this waterfall, so this cannot recurse.
+        if (!result.sections.some(section => section.name === 'tools:ptc-only' && Boolean(section.text.trim()))) return undefined
+        for (const [official, counterpart] of targets) {
+          if (!Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official)) continue
+          if (hiddenByPtc(agent, official, counterpart).hidden) hidden.push(official)
+        }
+        return hidden
+      }
+      // Fail open: a lifted shadow (runtime failure) or a retired entry leaves the
+      // official tool admitted, which is what the conditions below read.
+      if (broken.has(agent) || inactive.has(agent) || context.toolSet === undefined) return undefined
+      const admitted = new Set(visibleNames(tools, agent, context.toolSet))
+      // Only guidance that actually rendered can be a dead pointer.
+      const rendered = (name: string): boolean => Boolean(result.sections.find(section => section.name === 'tool:' + name)?.text.trim())
+      for (const [official, counterpart] of targets) {
+        if (!Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official)) continue
+        if (!admitted.has(official) && admitted.has(counterpart) && rendered(official)) hidden.push(official)
+      }
+      return hidden
+    }
+    /** One note for the retired sections: which OPS tool to call, and how to page it. */
+    const guidanceNote = (hidden: readonly string[], crossReferences: readonly string[]): string => {
+      const head = `Official ${hidden.join(', ')} ${hidden.length === 1 ? 'is' : 'are'} hidden in this scope; call ${hidden.map(name => targets.get(name)!).join(', ')} instead.`
+      if (ptc) {
+        return `${head} ${crossReferences.join(', ')} ${crossReferences.length === 1 ? 'stays' : 'stay'} callable through the tools:sdk declaration.`
+      }
+      const parts = [head]
+      // The retired host sentence carried the only paging hint; keep that information
+      // with the tool that now owns the read.
+      const reader = targets.get('read')
+      if (reader !== undefined && hidden.includes('read')) parts.push(`${reader} takes offset and limit to read a line range or continue a large file.`)
+      if (crossReferences.length) parts.push(`${crossReferences.join(', ')} ${crossReferences.length === 1 ? 'stays' : 'stay'} callable in the tool list.`)
+      return parts.join(' ')
+    }
     // Guidance written for a hidden name is a dead pointer: the host renders its
     // `tool:<name>` sections from registry visibility, and the shadow keeps the name
     // resolvable, so the text survives hiding. The presentation waterfall is the
     // supported scope extension point: it retires such sections for the assembly at
     // hand, and one note names the executable counterpart for a kept official whose
     // section pointed at a hidden name. Restoring the official entry (row disposed,
-    // switch off, probe failure, unattached projection) restores the text untouched.
+    // switch off, probe failure, unreachable projection) restores the text untouched.
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       const result = await next()
-      if (stopped || !ptc) return result
-      // The publisher's own assembly handler uses the same presentation predicate;
-      // sections are evaluated before this waterfall, so this cannot recurse.
-      if (!result.sections.some(section => section.name === 'tools:ptc-only' && Boolean(section.text.trim()))) return result
-      const agent = context.scope as Agent | undefined
-      if (!agent || keepOfficial() || !gate.allows(agent)) return result
-      const hidden: string[] = []
-      for (const [official, counterpart] of targets) {
-        if (!Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official)) continue
-        if (hiddenByPtc(agent, official, counterpart).hidden) hidden.push(official)
-      }
-      if (hidden.length === 0) return result
+      if (stopped) return result
+      const hidden = replacedInAssembly(result, context)
+      if (hidden === undefined || hidden.length === 0) return result
       const drop = new Set(hidden.map(name => 'tool:' + name))
       // A kept official's own section may still teach a hidden name (the pinned host
       // grep text cross-references read). The text belongs to its provider and is not
@@ -285,8 +325,10 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         const section = result.sections.find(candidate => candidate.name === 'tool:' + official)
         if (section && section.text && pointer.test(section.text)) { drop.add('tool:' + official); crossReferences.push(official) }
       }
-      const note = crossReferences.length === 0 ? undefined
-        : `Official ${hidden.join(', ')} ${hidden.length === 1 ? 'is' : 'are'} hidden in this scope; call ${hidden.map(name => targets.get(name)!).join(', ')} instead. ${crossReferences.join(', ')} ${crossReferences.length === 1 ? 'stays' : 'stay'} callable through the tools:sdk declaration.`
+      // PTC writes the note only for a cross-reference it had to retire; a native
+      // retirement always owes one, because the host sentence was the only text
+      // naming the file reader that survived hiding (#1085).
+      const note = crossReferences.length === 0 && ptc !== undefined ? undefined : guidanceNote(hidden, crossReferences)
       let noted = false
       const sections = result.sections.flatMap(section => {
         if (!drop.has(section.name)) return [section]
