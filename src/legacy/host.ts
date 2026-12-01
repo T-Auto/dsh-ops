@@ -121,11 +121,12 @@ export function applyComponent(root: Context, rawConfig: unknown, component: Com
       name: `${TOOLING_SECTION}:${component}`,
       order: SECTION_ORDERS[TOOLING_SECTION] + (component === 'shell' ? 1 : 0),
       interpolate: false,
-      text: context => renderToolingPolicy({
-        published: visibleTools(ctx, context.agent ?? context.scope as Agent, context.toolSet).filter(name => owned.includes(name)),
-        shellComponent: component === 'shell',
-        extraGuidance: config.extraGuidance,
-      }),
+      text: context => {
+        // This row keeps the host image reader in its own `owned` list, so the admitted
+        // list feeds both the OPS rows and the table's single host row.
+        const published = visibleTools(ctx, context.agent ?? context.scope as Agent, context.toolSet).filter(name => owned.includes(name))
+        return renderToolingPolicy({ published, hosted: published, shellComponent: component === 'shell', extraGuidance: config.extraGuidance })
+      },
     }), `dsh-ops: ${component} tooling`)
   })
   if (component === 'shell') {

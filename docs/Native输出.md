@@ -59,4 +59,17 @@ OPS 路由已经使用 `publicToolName()`，并按当前步骤实际准入的定
 的 OPS 替代；不含死指针的保留段原样存活。撤回替代后宿主文案逐字恢复。
 `test/ptc-guidance-cleanup.test.mjs` 用真实 `@deepseek-ai/dsh-tool-fs`/`-fs-search`
 插件钉住该行为，含按段分组的字节差（Linux fixture：SDK −2,011 B、三段指引 −338 B、
-外层 wire 0 B）。#866 对 Native 呈现保持开放：宿主段在那里刻意不动。
+外层 wire 0 B）。
+
+Native 呈现采用同一处理（#1085）。`context.toolSet` 会传入装配瀑布，因此只有当本步骤
+准入 OPS 对应工具、未准入官方名时，该段才退役。判定每次装配都按本次的准入集合重算，
+不按 agent 缓存：步骤之间变化的正是 shadow 的准入结果，而 `applyReadTool()` 读的那次
+注册表查询看不到它。没有捕获到工具集的装配（属于注册表检查、不是模型步骤）、官方名仍
+被准入（模式行已撤下、对应工具故障、`keepOfficial()` 生效）或对应工具未被本步骤准入时，
+所有段落原样保留——即 fail-open。每次退役都由一条 `dsh-ops:replaced-official:<mode>`
+注记取代，指名可执行的替代工具，并保留原句里的 `offset`/`limit` 翻页提示。由于挂载的
+宿主图像读取器会成为唯一没有任何说明的 `read*` 名字，仓库工具表也改为按本次装配的准入
+名字渲染 `Images | read_image (host)` 行，并补一行说明它只读图——且仅在
+`ops_inspect_local_file` 也被准入时添加，两处提醒不会重复同一句话。
+`test/native-guidance.test.mjs` 在同一个真实 Native 步骤上核验退役段、注记、图像行与
+fail-open 恢复。#866 仍对宿主回调本身保持开放：它仍按注册表可见性判定。
