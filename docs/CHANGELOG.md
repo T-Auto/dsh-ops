@@ -22,6 +22,11 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   集合判定，而不再依赖仅限 PTC 的裁决，因此默认 `hideOfficialTools: true` 不会再留下
   `Use the read tool` 去教一个没有任何步骤准入的名字，并由一条 `dsh-ops:replaced-official`
   注记指名可执行的替代工具，同时保留宿主原句里的 `offset`/`limit` 翻页提示（#1085）。
+- Advertise the mounted host `read_image` in the repository-tools table while the step admits it,
+  and state once that it reads images only; the image reader no longer becomes the only `read*` name
+  without any explanation (#1085).
+- 步骤准入宿主 `read_image` 时，仓库工具表列出该图像读取器，并用一句话说明它只读图；图像读取器
+  不再成为唯一一个没有任何说明的 `read*` 名字（#1085）。
 
 ## [0.5.7] — 2026-11-27 — Patch release
 
