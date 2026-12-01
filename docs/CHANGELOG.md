@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Preserve the Windows `PINNED` attribute when atomically replacing regular files.
+- 在 Windows 上原子替换普通文件时保留 `PINNED` 属性。
+
 - Give one-time batching lessons and corrective notices distinct message sources, so the full `dsh-ops:batching-guidance` lesson is not mislabeled as a second injection when a later shape notice is delivered.
 - 批量调用的一次性教学与后续纠偏使用不同消息来源，避免后续提醒也显示成第二条 `dsh-ops:batching-guidance` 教学注入。重新挂载时，若教学仍在模型可见历史中，则不再投递。
 - Add the `lean-ptc` mode with a startup-cached JSON tool index, typed search, and next-step admission of trusted OPS executors. User catalogs remain separate and cannot define executable code or shadow OPS entries (#1079).

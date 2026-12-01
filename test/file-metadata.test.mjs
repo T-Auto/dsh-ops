@@ -103,6 +103,33 @@ if (process.platform === 'win32') {
       assert.equal(fs.readFileSync(to, 'utf8'), 'DONE')
     })
   })
+  await test('Windows overwrite, edit and replace preserve ARCHIVE and PINNED attributes', async () => {
+    await withTempDir('file-windows-pinned', async root => {
+      const target = path.join(root, 'pinned.md')
+      fs.writeFileSync(target, 'before')
+      execFileSync('attrib.exe', ['+A', '+P', target])
+      const attributes = () => Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        '[int][IO.File]::GetAttributes($env:OPS_PINNED_FIXTURE)'],
+      { encoding: 'utf8', env: { ...process.env, OPS_PINNED_FIXTURE: target, PSModulePath: '' } }).trim())
+      assert.equal(attributes(), 0x80020)
+      const call = async (tool, args) => envelopeOf(await callTool(tool, { path: target, ...args }, { root }), assert)
+      const conflict = await call('write_file', { content: 'wrong', expectedRevision: '0'.repeat(64) })
+      assert.equal(conflict.error?.code, 'REVISION_CONFLICT')
+      assert.equal(fs.readFileSync(target, 'utf8'), 'before')
+      assert.equal(attributes(), 0x80020)
+      for (const [tool, args, expected] of [
+        ['write_file', { content: 'written' }, 'written'],
+        ['edit_file', { edits: [{ oldText: 'written', newText: 'edited' }] }, 'edited'],
+        ['replace', { pattern: 'edited', replacement: 'replaced' }, 'replaced'],
+      ]) {
+        const { revision } = await call('stat', {})
+        const result = await call(tool, { ...(tool === 'replace' ? {} : { expectedRevision: revision }), ...args })
+        assert.equal(result.status, 'completed', JSON.stringify(result))
+        assert.equal(fs.readFileSync(target, 'utf8'), expected)
+        assert.equal(attributes(), 0x80020)
+      }
+    })
+  })
   await test('Windows restricted workspace token can edit, rename and delete a newly published file', async () => {
     const [{ default: Sandbox }, { bootHost, shutdown }, { prepareWorkspace }] = await Promise.all([
       import('@deepseek-ai/dsh-sandbox-local'), import('./lib/host.mjs'), import('../lib/workspace-preparation.js')])
