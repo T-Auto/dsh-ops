@@ -70,5 +70,23 @@ executable OPS counterpart; a kept section without such a pointer survives. With
 the replacement restores the provider text verbatim. `test/ptc-guidance-cleanup.test.mjs`
 pins this against the real `@deepseek-ai/dsh-tool-fs`/`-fs-search` plugins, including
 the byte deltas by section group on the Linux fixture: SDK −2,011 B, the three
-guidance sections −338 B, outer wire 0 B. #866 stays open for the Native presentation,
-where the host section is intentionally untouched.
+guidance sections −338 B, outer wire 0 B.
+
+The Native presentation gets the same treatment (#1085). `context.toolSet` reaches
+the assembly waterfall, so a section retires exactly when the step admits the OPS
+counterpart and not the official name. The verdict is recomputed from every
+assembly's own admitted set rather than cached per agent: the shadow's admission is
+precisely what changes between steps, and the host registry read that `applyReadTool()`
+performs cannot see it. An assembly without a captured tool set (a registry
+inspection, not a model step), a still-admitted official name (row withdrawn,
+counterpart broken, `keepOfficial()`), or a counterpart the step does not admit
+leaves every section untouched — the fail-open rule. Each retirement is replaced by
+one `dsh-ops:replaced-official:<mode>` note that names the executable counterpart and
+keeps the `offset`/`limit` paging hint the retired sentence carried. Because the
+mounted host image reader was the only remaining `read*` name without an explanation,
+the repository-tools table now also renders its `Images | read_image (host)` row from
+the assembly's admitted names, plus one line that the reader handles images only —
+only while `ops_inspect_local_file` is admitted too, so the two reminders never say the
+same thing twice. `test/native-guidance.test.mjs` asserts the retired section, the note,
+the image row and the fail-open restoration on the same real Native step. #866 stays
+open for the host callback itself, which still reads registry visibility.
