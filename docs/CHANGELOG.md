@@ -13,6 +13,15 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 新增 `lean-ptc` 模式，启动时缓存 JSON 工具索引，支持类型化搜索，并在下一步按需启用受信任的 OPS 执行器。用户目录与 OPS 索引分离，不能定义可执行代码或覆盖 OPS 条目（#1079）。
 - Document the verified GitHub Release archive route for DSH alpha.2, separate npm 0.5.5 compatibility from GitHub publication, and clarify Desktop/Web/TUI installation and safe upgrades (#1071).
 - 为 DSH alpha.2 补齐已验证的 GitHub Release 归档安装入口，区分 npm 0.5.5 兼容性与 GitHub 发布，并明确 Desktop/Web/TUI 安装及安全升级步骤（#1071）。
+- Retire the `tool:*` guidance of a hidden official file tool in the Native presentation too. The
+  cleanup recomputes each assembly's own admitted set instead of relying on the PTC-only verdict, so
+  the default `hideOfficialTools: true` no longer leaves `Use the read tool` teaching a name no step
+  admits, and one `dsh-ops:replaced-official` note names the executable replacement plus the
+  `offset`/`limit` paging hint the host sentence carried (#1085).
+- 被隐藏的官方文件工具在 Native 呈现下也退役其 `tool:*` 指引。清理改为按每次装配自身的准入
+  集合判定，而不再依赖仅限 PTC 的裁决，因此默认 `hideOfficialTools: true` 不会再留下
+  `Use the read tool` 去教一个没有任何步骤准入的名字，并由一条 `dsh-ops:replaced-official`
+  注记指名可执行的替代工具，同时保留宿主原句里的 `offset`/`limit` 翻页提示（#1085）。
 
 ## [0.5.7] — 2026-11-27 — Patch release
 

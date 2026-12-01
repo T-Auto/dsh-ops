@@ -254,7 +254,8 @@ only after an explicit opt-in: `hideOfficialTools` for the built-in modes, `repl
 `false`) for explicit consumers; by default every official tool stays published. The same opt-in
 covers both presentations: under PTC an official name leaves the surface only while the projection can
 serve the matching `ops_*` API, and an unattached, probe-failing or narrowed projection keeps the
-official tool.
+official tool. Whichever presentation hides a name also retires that name's `tool:*` guidance from the
+assembled prompt and leaves one note naming the executable OPS replacement (#983, #1085).
 
 <!-- hide-official-scope:start -->
 | Official tool | OPS alternative | Reviewed purpose |
