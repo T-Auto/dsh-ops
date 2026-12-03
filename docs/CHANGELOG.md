@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- A publication refused for a missing or conflicting grant now reports `retry: after-state-change` with a `nextAction` naming the refused tool and how to make it callable, instead of `retry: never` with no pointer; the native and PTC renderers take the same classification from `ERROR_POLICIES`. A revoked grant keeps the honest `never` refusal and offers no action (#1066).
+- 因缺少授权或授权分派冲突而被拒的发布调用，现在返回 `retry: after-state-change`，并在 `nextAction` 中点名被拒工具及如何让它变为可调用，不再是无处可去的 `retry: never`；native 与 PTC 渲染器从 `ERROR_POLICIES` 取到同一分类。已撤销的授权保持诚实的 `never` 拒绝且不提供 nextAction（#1066）。
 - Give one-time batching lessons and corrective notices distinct message sources, so the full `dsh-ops:batching-guidance` lesson is not mislabeled as a second injection when a later shape notice is delivered.
 - 批量调用的一次性教学与后续纠偏使用不同消息来源，避免后续提醒也显示成第二条 `dsh-ops:batching-guidance` 教学注入。重新挂载时，若教学仍在模型可见历史中，则不再投递。
 - Add the `lean-ptc` mode with a startup-cached JSON tool index, typed search, and next-step admission of trusted OPS executors. User catalogs remain separate and cannot define executable code or shadow OPS entries (#1079).
