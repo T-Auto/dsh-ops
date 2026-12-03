@@ -109,7 +109,7 @@ await test('grant diagnostics distinguish missing or conflicting dispatch from i
       assert.equal(result.error.code, 'PUBLICATION_GRANT_UNAVAILABLE')
       assert.equal(result.error.message, 'Publication has no eligible grant or has conflicting dispatch grants for this agent.')
       assert.equal(result.error.effectState, 'none')
-      assert.equal(result.error.retry, 'never')
+      assert.equal(result.error.retry, 'after-state-change')
     }
     await check(b)
     lease.grant(grant(b, 'not-entitled', { entitled: false }))

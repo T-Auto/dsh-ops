@@ -24,7 +24,10 @@ export interface PublicationLease {
   dispose(): void
 }
 const denied = (code: 'PUBLICATION_IDENTITY_MISMATCH' | 'PUBLICATION_GRANT_UNAVAILABLE' | 'PUBLICATION_GRANT_REVOKED'): Outcome<never> => ({
-  status: 'rejected', error: { code, effectState: 'none', retry: 'never',
+  status: 'rejected', error: { code, effectState: 'none',
+    // Only a missing or conflicting grant can be repaired in a later model step; a stale
+    // definition and a revoked grant cannot (#1066).
+    retry: code === 'PUBLICATION_GRANT_UNAVAILABLE' ? 'after-state-change' : 'never',
     message: code === 'PUBLICATION_IDENTITY_MISMATCH'
       ? 'Publication definition is stale or is not admitted for this agent and tool set.'
       : code === 'PUBLICATION_GRANT_REVOKED'
