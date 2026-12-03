@@ -70,8 +70,11 @@ export async function apply(root: Context, rawConfig: unknown): Promise<void> {
           discovery: { ...config.discovery.config, enabled: config.discovery.enabled },
           dynamic: dynamicForMode(state, config.global) })
         // Built-in modes answer ops_status too (#753): the named diagnosis used
-        // to exist only behind an external preset row.
-        if (mode !== 'ops-ptc') await mountModeDiagnostics(ctx, mode)
+        // to exist only behind an external preset row. That covers ops-ptc: the
+        // diagnosis is generic (visible tools, worker resolution, missing host
+        // services) rather than tied to the first-round typed disclosure surface,
+        // so the JSON-directory preset reports the same facts as the other rows.
+        await mountModeDiagnostics(ctx, mode)
       } })
     }
     for (const row of Object.values(config.presets)) {
