@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Agent, SandboxMode } from '../adapter/dsh/types.js'
+import { publicToolName } from '../policy.js'
 import { literalShellFileWork } from './shell-file-work.js'
 
 /** Identity of the guidance in the host message source. */
@@ -268,7 +269,7 @@ function exactPathNote(resident: readonly string[]): string[] {
  * @returns the replacement lines, heading included.
  */
 function directSteps(surface: GuidanceSurface): string[] {
-  if (surface.resident.includes('ops_discover_tool')) {
+  if (surface.resident.includes(publicToolName('discover_tool'))) {
     return [
       '## Step 3 - choose a tool',
       '',
@@ -782,7 +783,8 @@ export interface ProgramLatch {
  * procedure: repeating it here would spend the same words on every turn. The plan
  * notice says only that the comment is missing, which is all that category asks for.
  * @param category - the category that earned the notice.
- * @param shape - the program shape the notice describes.
+ * @param surface - what the scope publishes; only the bypass notice reads it, to name APIs
+ *   the scope can actually reach.
  * @returns the model-facing text, without the plugin-context envelope.
  */
 export function noticeText(category: BatchingCategory, _shape: ProgramShape, surface: GuidanceSurface): string {

@@ -17,6 +17,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 用户 JSON 目录条目不再进入系统提示：内置条目在所有分支都带显式 `ops` 信任标记，渲染过滤因而不会清空默认安装的目录，用户条目仍可通过搜索与精确 id 选中。目录名称与描述拒绝 Unicode 分隔符、零宽与 bidi 字符；用户目录不可读时记录原因后忽略，不再让整个 `ops-ptc` 行静默消失；系统提示目录按当前 sandbox 权限过滤；删除 `ops_tool_info` 中不可达的 `not_found`/`available` 字段。
 - Add PTC binding regression coverage for `ops_result` put/page inside `run_code` and an exact `ops_tool_info` description assertion. The real-runtime fixture narrows only the put/page window to `workspace-write` because hosts without cache-only preparation refuse a full-access result cache, and that refusal previously appeared only as a misleading lossless-JSON binding error.
 - 为 `run_code` 内的 `ops_result` put/page 增加 PTC 绑定回归覆盖，并精确断言 `ops_tool_info` 的描述。真实运行时夹具只把 put/page 窗口收窄到 `workspace-write`，因为无 cache-only 准备能力的宿主会拒绝 full-access 的结果缓存，而该拒绝此前只表现为误导性的 lossless-JSON 绑定错误。
+- Teach the directory step to a loader-less scope that publishes `ops_discover_tool`: the batch-call guidance now renders `## Step 3 - choose a tool` for the `ops-ptc` preset, so the model is told to search the index or select an exact entry instead of being taught a loader this scope does not publish.
+- 为发布 `ops_discover_tool` 的无 loader 作用域补上选择工具这一步：批量调用指导在 `ops-ptc` 预设下渲染 `## Step 3 - choose a tool`，提示模型搜索索引或精确选择条目，不再教一个该作用域根本不发布的 loader。
 
 ## [0.5.7] — 2026-11-27 — Patch release
 
