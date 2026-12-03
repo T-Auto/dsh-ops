@@ -10,8 +10,8 @@ import type { OfficialReplacement } from '../capabilities/replacements.js'
 import { publicToolName } from '../policy.js'
 import type { ModeId } from './types.js'
 
-import { NATIVE_RESIDENT_RAW, SHELL_OFFICIAL_NAMES } from '../capabilities/profiles.js'
-export { NATIVE_RESIDENT_RAW, SHELL_OFFICIAL_NAMES } from '../capabilities/profiles.js'
+import { NATIVE_RESIDENT_RAW } from '../capabilities/profiles.js'
+export { NATIVE_RESIDENT_RAW } from '../capabilities/profiles.js'
 
 /** One mode's publication and replacement policy. */
 export interface ModePlan {
@@ -25,7 +25,7 @@ export interface ModePlan {
   ptc: boolean
   /** Progressive discovery population for matching Agents. */
   discovery: 'none' | 'advanced' | 'all'
-  /** Use the exact-name typed PTC discovery entry instead of the legacy loader. */
+  /** Publish the JSON tool directory instead of the typed SDK loader. */
   typedDiscovery?: boolean
   /** The mode's routing section suffix; null publishes no routing text. */
   section: string | null
@@ -40,10 +40,9 @@ export const MODE_PLANS: Readonly<Record<ModeId, ModePlan>> = Object.freeze({
   minimal: Object.freeze({ nativeFiles: false, replacements: [], shell: true, ptc: false, discovery: 'all', section: null }),
   standard: Object.freeze({ nativeFiles: true, replacements: NATIVE_REPLACEMENTS, shell: true, ptc: false, discovery: 'advanced', section: 'standard' }),
   ptc: Object.freeze({ nativeFiles: false, replacements: [], shell: true, ptc: true, discovery: 'none', section: 'ptc' }),
-  // OPS PTC keeps the PTC surface and adds batching guidance to tool results;
-  // it publishes no native routing text and no resident file tools.
-  'ops-ptc': Object.freeze({ nativeFiles: false, replacements: [], shell: true, ptc: true, discovery: 'none', section: 'ops-ptc' }),
-  'lean-ptc': Object.freeze({ nativeFiles: false, replacements: [], shell: false, ptc: true, discovery: 'none', typedDiscovery: true, section: 'lean-ptc' }),
+  // OPS PTC publishes only the JSON directory first; selections mount next step.
+  // It keeps batching guidance and publishes no native routing text.
+  'ops-ptc': Object.freeze({ nativeFiles: false, replacements: [], shell: false, ptc: true, discovery: 'none', typedDiscovery: true, section: 'ops-ptc' }),
   cordis: Object.freeze({ nativeFiles: true, replacements: NATIVE_REPLACEMENTS, shell: true, ptc: false, discovery: 'advanced', section: 'cordis' }),
 })
 

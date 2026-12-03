@@ -55,7 +55,7 @@ const savedBase = () => ({
   global: {},
   discovery: { binaryPath: WORKER, required: true },
   minimal: { enabled: false }, standard: { enabled: false }, ptc: { enabled: false }, cordis: { enabled: false },
-  'ops-ptc': { enabled: true, binaryPath: WORKER, required: true, allowedTools: ['grep', 'stat'] },
+  'ptc': { enabled: true, binaryPath: WORKER, required: true, allowedTools: ['grep', 'stat'] },
 })
 
 /**
@@ -95,7 +95,7 @@ async function session(saved, cwd) {
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   await ctx.plugin({ name: 'disclosure-e2e-fixture', apply: inner => apply(inner, saved) })
   const id = 'disclosure-' + ++sequence, preset = await scoped(ctx, { preset: id })
-  presets.set(scopeOf(preset), 'ops-ptc')
+  presets.set(scopeOf(preset), 'ptc')
   for (const name of ['read', 'glob', 'grep']) preset.tools.register({ name, description: name,
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
   const agent = { id, session: { id, mode: 'danger-full-access', header: { cwd }, append() {}, read() { return [] } } }
@@ -131,13 +131,13 @@ await test('a full choice saved through the real writer boots a loader-less firs
   fs.writeFileSync(path.join(cwd, 'fixture.txt'), 'needle in haystack\nplain second line\n')
   const store = await writer('disclosure-e2e-full', savedBase())
   try {
-    assert.equal('disclosurePolicy' in store.value()['ops-ptc'], false, 'the profile starts old: no key')
+    assert.equal('disclosurePolicy' in store.value()['ptc'], false, 'the profile starts old: no key')
     // Exactly the operations the card's save submits, through the real host writer.
     const stored = await store.save(disclosureOps(store.value(), 'full'))
     assert.equal(stored.ptc.disclosurePolicy, 'full')
-    assert.equal(stored['ops-ptc'].disclosurePolicy, 'full')
+    assert.equal(stored['ptc'].disclosurePolicy, 'full')
     // The save keeps the YAML-only pool cap the tier must never widen (#989).
-    assert.deepEqual(store.applied()['ops-ptc'].allowedTools, ['grep', 'stat'])
+    assert.deepEqual(store.applied()['ptc'].allowedTools, ['grep', 'stat'])
     const { ctx, agent } = await session(store.applied(), cwd)
     try {
       assert.deepEqual(await settled(ctx, agent, 'ops_grep'), FULL_FIRST, 'the whole permitted pool in the first round')
@@ -159,7 +159,7 @@ await test('the untouched old profile keeps the two-step on-demand path', () => 
   const store = await writer('disclosure-e2e-on-demand', savedBase())
   try {
     const stored = store.value()
-    assert.equal('disclosurePolicy' in stored['ops-ptc'], false, 'an old profile is never migrated to full')
+    assert.equal('disclosurePolicy' in stored['ptc'], false, 'an old profile is never migrated to full')
     const { ctx, agent } = await session(stored, cwd)
     try {
       assert.deepEqual(await settled(ctx, agent, 'ops_load_sdk'), ON_DEMAND_FIRST, 'resident plus loader, two steps before the pool')
@@ -186,7 +186,7 @@ await test('switching the tier between saves applies to the next session', () =>
     } finally { await shutdown(first.ctx) }
     const back = await store.save(disclosureOps(store.value(), 'on-demand'))
     assert.equal('disclosurePolicy' in back.ptc, false, 'switching back returns to the absent default')
-    assert.equal('disclosurePolicy' in back['ops-ptc'], false)
+    assert.equal('disclosurePolicy' in back['ptc'], false)
     const second = await session(store.applied(), cwd)
     try {
       assert.deepEqual(await settled(second.ctx, second.agent, 'ops_load_sdk'), ON_DEMAND_FIRST, 'the next session runs the new tier')

@@ -7,7 +7,6 @@ import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import * as OpsPtc from '../lib/components/mode-ops-ptc/index.js'
 import * as Ptc from '../lib/components/mode-ptc/index.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
@@ -65,8 +64,19 @@ const sdkBlock = (sdk, name) => {
   return match === null ? '' : match[1]
 }
 
+/** The one preset this suite exercises: the legacy `ptc` mode row. */
+const PRESET = 'ptc'
 let serial = 0
-async function fixture(cwd, mode, options, body, make = definition) {
+/**
+ * Boot one legacy ptc mode row on a real host with the official fixture tools.
+ *
+ * The fixture used to take a `mode` parameter that every caller passed as
+ * `'ptc'`; it is deleted rather than kept as a constant. The typed-directory
+ * preset (`ops-ptc`) has no hiding contract to assert here: the consumer skips
+ * the replacement controller for typed discovery (`src/consumer/mount.ts`), so
+ * it never withdraws the official file tools in the first place.
+ */
+async function fixture(cwd, options, body, make = definition) {
   const { ctx } = await bootHost()
   try {
     await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem); await ctx.plugin(NodePtc)
@@ -75,12 +85,12 @@ async function fixture(cwd, mode, options, body, make = definition) {
     for (const name of OFFICIAL) ctx.tools.register(make(name))
     const agents = []
     ctx.provide('agents', { list: () => agents })
-    const row = await ctx.plugin(mode === 'ops-ptc' ? OpsPtc : Ptc,
+    const row = await ctx.plugin(Ptc,
       { required: true, binaryPath: WORKER, bash: false, batchingGuidance: false, ...options })
     const agent = async (presentation = 'ptc', parent) => {
       const id = `hide-${++serial}`
       const value = { id, session: { id, mode: 'danger-full-access',
-        header: { cwd, agentPreset: presentation === 'ptc' ? mode : 'native' }, append() {}, read() { return [] } } }
+        header: { cwd, agentPreset: presentation === 'ptc' ? PRESET : 'native' }, append() {}, read() { return [] } } }
       value.ctx = createScope(parent?.ctx ?? ctx, value).ctx
       await value.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, presentation) } })
       agents.push(value)
@@ -135,7 +145,7 @@ const waitPublish = async (ctx, owner, hidden = []) => {
   if (hidden.length) await waitHidden(ctx, owner, hidden)
 }
 
-await test('ops-ptc hides the replaced official file tools and keeps the rest', () => withTempDir('hide-default', async cwd => fixture(cwd, 'ops-ptc', {}, async ({ ctx, agent }) => {
+await test('ptc hides the replaced official file tools and keeps the rest', () => withTempDir('hide-default', async cwd => fixture(cwd, {}, async ({ ctx, agent }) => {
   const owner = await agent()
   await waitPublish(ctx, owner, REPLACED)
   const c = await capture(ctx, owner)
@@ -146,14 +156,14 @@ await test('ops-ptc hides the replaced official file tools and keeps the rest', 
   for (const name of ['edit', 'write', 'read_image']) assert.ok(has(c.admitted, name), name + ' stays visible')
 })))
 
-await test('hideOfficialTools off keeps every official tool', () => withTempDir('hide-off', async cwd => fixture(cwd, 'ops-ptc', { hideOfficialTools: false }, async ({ ctx, agent }) => {
+await test('hideOfficialTools off keeps every official tool', () => withTempDir('hide-off', async cwd => fixture(cwd, { hideOfficialTools: false }, async ({ ctx, agent }) => {
   const owner = await agent()
   await waitPublish(ctx, owner)
   const c = await capture(ctx, owner)
   for (const name of OFFICIAL) assert.ok(has(c.admitted, name), name + ' stays with the switch off')
 })))
 
-await test('dynamicTools off keeps glob and grep while read stays replaced', () => withTempDir('hide-dynamic-off', async cwd => fixture(cwd, 'ops-ptc', { dynamicTools: false }, async ({ ctx, agent }) => {
+await test('dynamicTools off keeps glob and grep while read stays replaced', () => withTempDir('hide-dynamic-off', async cwd => fixture(cwd, { dynamicTools: false }, async ({ ctx, agent }) => {
   const owner = await agent()
   await waitPublish(ctx, owner, ['read'])
   const c = await capture(ctx, owner)
@@ -165,7 +175,7 @@ await test('dynamicTools off keeps glob and grep while read stays replaced', () 
   assert.doesNotMatch(c.sdk, /(?:^|\n)\s*read:/u, 'read leaves the SDK while resident')
 })))
 
-await test('a narrowed allowedTools pool keeps the official names it excludes', () => withTempDir('hide-narrow', async cwd => fixture(cwd, 'ops-ptc', { allowedTools: ['stat'] }, async ({ ctx, agent }) => {
+await test('a narrowed allowedTools pool keeps the official names it excludes', () => withTempDir('hide-narrow', async cwd => fixture(cwd, { allowedTools: ['stat'] }, async ({ ctx, agent }) => {
   const owner = await agent()
   await waitPublish(ctx, owner, ['read'])
   const c = await capture(ctx, owner)
@@ -173,14 +183,14 @@ await test('a narrowed allowedTools pool keeps the official names it excludes', 
   assert.equal(has(c.admitted, 'glob'), true, 'glob is outside the configured pool')
 })))
 
-await test('residentTools off with a narrow pool keeps every replaced official name', () => withTempDir('hide-resident-off', async cwd => fixture(cwd, 'ops-ptc', { residentTools: false, allowedTools: ['stat'] }, async ({ ctx, agent }) => {
+await test('residentTools off with a narrow pool keeps every replaced official name', () => withTempDir('hide-resident-off', async cwd => fixture(cwd, { residentTools: false, allowedTools: ['stat'] }, async ({ ctx, agent }) => {
   const owner = await agent()
   await waitPublish(ctx, owner)
   const c = await capture(ctx, owner)
   for (const name of REPLACED) assert.ok(has(c.admitted, name), name + ' has no reachable counterpart')
 })))
 
-await test('loading the SDK does not resurrect the official tools', () => withTempDir('hide-load', async cwd => fixture(cwd, 'ops-ptc', {}, async ({ ctx, agent }) => {
+await test('loading the SDK does not resurrect the official tools', () => withTempDir('hide-load', async cwd => fixture(cwd, {}, async ({ ctx, agent }) => {
   const owner = await agent()
   await waitPublish(ctx, owner, REPLACED)
   const step = await prepareStep(ctx, owner)
@@ -196,7 +206,7 @@ await test('loading the SDK does not resurrect the official tools', () => withTe
   assert.ok(has(after.admitted, 'ops_grep'), 'selected OPS grep becomes callable')
 })))
 
-await test('a native child of a PTC parent keeps the official file tools', () => withTempDir('hide-tree', async cwd => fixture(cwd, 'ops-ptc', {}, async ({ ctx, agent }) => {
+await test('a native child of a PTC parent keeps the official file tools', () => withTempDir('hide-tree', async cwd => fixture(cwd, {}, async ({ ctx, agent }) => {
   const parent = await agent('ptc')
   await waitPublish(ctx, parent, REPLACED)
   const child = await agent('native', parent)
@@ -292,7 +302,7 @@ await test('an integration preset keeps every official file tool until it opts i
   } finally { await shutdown(ctx) }
 }))
 
-await test('disposing the mode row restores the official file tools and they stay callable', () => withTempDir('hide-restore', async cwd => fixture(cwd, 'ops-ptc', {}, async ({ ctx, row, agent }) => {
+await test('disposing the mode row restores the official file tools and they stay callable', () => withTempDir('hide-restore', async cwd => fixture(cwd, {}, async ({ ctx, row, agent }) => {
   const owner = await agent()
   await waitPublish(ctx, owner, REPLACED)
   await row.dispose()
@@ -347,7 +357,7 @@ await test('an unattached projection keeps the official file tools callable', ()
   } finally { await shutdown(ctx) }
 }))
 
-await test('kept official write, edit and read_image keep their real schemas and stay callable', () => withTempDir('hide-real-schema', async cwd => fixture(cwd, 'ops-ptc', {}, async ({ ctx, agent }) => {
+await test('kept official write, edit and read_image keep their real schemas and stay callable', () => withTempDir('hide-real-schema', async cwd => fixture(cwd, {}, async ({ ctx, agent }) => {
   const imagePath = join(cwd, 'pixel.png')
   writeFileSync(imagePath, pixel)
   ctx.provide('attachments', { imageHostPath: ref => ref.attachmentId === imageRef.attachmentId ? imagePath : undefined })

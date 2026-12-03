@@ -1,8 +1,8 @@
 /**
- * The isolated OPS-PTC entry (#990).
+ * The isolated PTC entry (#990).
  *
  * A headless comparison is only evidence when the group it measured truly
- * entered the OPS-PTC routing: one run_code transport, the shipped ops-ptc row,
+ * entered the PTC routing: one run_code transport, the shipped ptc row,
  * and an executable worker. This module is that guarantee, packaged for the
  * later measurement cards (V2-V5) to reuse:
  *
@@ -37,8 +37,8 @@ import { bootLoop } from './agent-loop.mjs'
 import { WORKER } from './boundary.mjs'
 import { assert, PACKAGE_ROOT, TEST_HOME } from './harness.mjs'
 
-/** The preset this entry exists to prove: OPS (PTC), the sandboxed-code routing. */
-export const TARGET_PRESET = 'ops-ptc'
+/** The preset this entry exists to prove: PTC, the sandboxed-code routing. */
+export const TARGET_PRESET = 'ptc'
 
 /** Read a small file as trimmed text, or undefined when it cannot be read. */
 function readText(file) {
@@ -194,6 +194,11 @@ export async function bootEntryGroup(root, { preset = TARGET_PRESET, switches = 
   assert.ok(path.resolve(root).startsWith(path.resolve(TEST_HOME)),
     'the entry only boots groups inside the suite throwaway DSH_HOME, got ' + root)
   const mode = MODE_IDS.includes(preset) ? preset : undefined
+  // The row carries exactly the caller's switches and nothing else. The scaffold
+  // must never paste one preset's shipped default onto another preset: an earlier
+  // version injected `{ batchingGuidance: true }` into the ptc row, so the
+  // environment report "verified" a value the shipped row does not have
+  // (src/presets/config.ts defaults batchingGuidance on for ops-ptc only).
   const row = entryRow(mode ?? 'standard', { worker, switches })
   const environment = await collectEnvironment({ root, preset, mode, worker, row, sandboxMode })
   const ptcPresentation = executor === 'native' ? false : executor === 'ptc' ? true : mode === 'ops-ptc' || mode === 'ptc'
@@ -254,21 +259,22 @@ export async function enterPtc(group, { target = TARGET_PRESET } = {}) {
   let execution = { ok: false, requests: 0, result: undefined }
   if (routeOk) {
     // Freshly invented content only: the probe file is this entry's own fixture.
-    fs.writeFileSync(path.join(group.root, PROBE_FILE), 'ops-ptc entry probe\n')
+    fs.writeFileSync(path.join(group.root, PROBE_FILE), 'ptc entry probe\n')
     const program = '// plan: inspect the freshly made probe file once\n'
       + 'const outcome = await tools.ops_inspect_local_file({ path: ' + JSON.stringify(PROBE_FILE) + ' })\n'
       + 'return outcome'
     const executed = await host.run(agent, [
       () => [{ name: 'run_code', args: { description: 'Prove the OPS-PTC entry executes', code: program } }], []])
     const result = executed.results.find(value => value.exec.name === 'run_code')?.result
-    execution = { ok: result?.isError === false, requests: executed.requests.length, result }
+    execution = { ok: result?.isError === false, requests: executed.requests.length, result,
+      ...(result?.error ? { error: result.error } : {}) }
   }
   const findings = {
     worker: { ok: workerExecutable(worker), file: worker },
     preset: { ok: identity.preset === target, target, actual: identity.preset, declared: identity.declared, mode: identity.mode },
     route: { ok: routeOk, expected: ['run_code'], topLevel: surface.topLevel, transport: routeOk ? 'ptc' : 'unknown-or-native' },
     execution: routeOk
-      ? { ok: execution.ok, requests: execution.requests }
+      ? { ok: execution.ok, requests: execution.requests, ...(execution.error ? { error: execution.error } : {}) }
       : { ok: null, attempted: false, note: 'route invalid: nothing was executed' },
   }
   const order = ['worker', 'preset', 'route']
