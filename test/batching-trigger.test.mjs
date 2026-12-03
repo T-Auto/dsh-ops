@@ -92,7 +92,7 @@ await test('stdin filters do not accuse command output of bypassing file APIs', 
   assert.equal(analyzeProgram('await tools.ops_bash({ description: "grep file", command: "git diff" })').bypassesFileTools, false)
   assert.equal(analyzeProgram('const example = "tools.ops_bash({ command: \'cat file\' })"; return example').dispatchSites, 0)
   assert.equal(analyzeProgram('// tools.ops_bash({ command: "cat file" })').bypassesFileTools, false)
-  assert.doesNotMatch(noticeText('bypass', shape('cat file'), LOADER), /Only .* resident|load the others/)
+  assert.doesNotMatch(noticeText('bypass', LOADER), /Only .* resident|load the others/)
 })
 
 await test('a program with no dispatch site earns no category', () => {
@@ -279,58 +279,53 @@ await test('the latch counts deliveries per turn for the optional telemetry line
 })
 
 await test('the notices name the fix and never claim a runtime dispatch count', () => {
-  const shape = analyzeProgram(BYPASS)
-  assert.match(noticeText('plan', shape, LOADER), /first line/, 'the plan notice names the first line')
-  assert.doesNotMatch(noticeText('plan', shape, LOADER), /Promise\.all/, 'the plan notice stays about the comment')
-  assert.match(noticeText('bypass', shape, LOADER), /ops_glob/)
-  assert.match(noticeText('bypass', shape, LOADER), /ops_load_sdk/)
-  assert.match(noticeText('shape', shape, LOADER), /program text alone/, 'the shape notice states its own limit')
+  assert.match(noticeText('plan', LOADER), /first line/, 'the plan notice names the first line')
+  assert.doesNotMatch(noticeText('plan', LOADER), /Promise\.all/, 'the plan notice stays about the comment')
+  assert.match(noticeText('bypass', LOADER), /ops_glob/)
+  assert.match(noticeText('bypass', LOADER), /ops_load_sdk/)
+  assert.match(noticeText('shape', LOADER), /program text alone/, 'the shape notice states its own limit')
 })
 
 await test('the bypass notice names only the APIs its scope publishes', () => {
-  const shape = analyzeProgram(BYPASS)
   // With a loader the notice keeps teaching the load step.
-  assert.match(noticeText('bypass', shape, LOADER), /ops_load_sdk/)
+  assert.match(noticeText('bypass', LOADER), /ops_load_sdk/)
   // Without one it must not name a call that cannot succeed, and every other line
   // must stay inside the published surface too.
-  const direct = noticeText('bypass', shape, { loader: false, resident: ['ops_glob'], loadable: [] })
+  const direct = noticeText('bypass', { loader: false, resident: ['ops_glob'], loadable: [] })
   assert.equal(direct.includes('ops_load_sdk'), false, 'the unreachable loader is gone')
   assert.match(direct, /ops_glob/, 'the published API is named')
   for (const absent of ['ops_read_files', 'ops_grep', 'ops_edit_file']) {
     assert.equal(direct.includes(absent), false, 'an unpublished API is not named: ' + absent)
   }
   // A scope that publishes nothing points at the official tools only.
-  const none = noticeText('bypass', shape, { loader: false, resident: [], loadable: [] })
+  const none = noticeText('bypass', { loader: false, resident: [], loadable: [] })
   assert.match(none, /official tools/)
   assert.equal(/ops_[a-z_]+/.test(none), false, 'no OPS name survives an empty surface')
 })
 
 await test('a narrow pool is not told to load an API it cannot reach', () => {
-  const shape = analyzeProgram(BYPASS)
   // The pool holds stat only: naming edit_file would cost the same failed round trip.
-  const narrow = noticeText('bypass', shape, { loader: true, resident: [], loadable: ['ops_stat'] })
+  const narrow = noticeText('bypass', { loader: true, resident: [], loadable: ['ops_stat'] })
   for (const absent of ['ops_edit_file', 'ops_read_files', 'ops_glob']) {
     assert.equal(narrow.includes(absent), false, 'an unloadable API is not named: ' + absent)
   }
   assert.match(narrow, /official tools/, 'an empty file-api intersection points at the official tools')
   // The shipped wording survives while the whole list is loadable.
-  assert.match(noticeText('bypass', shape, LOADER), /List with `ops_glob`/)
+  assert.match(noticeText('bypass', LOADER), /List with `ops_glob`/)
   // A narrow pool must not invite a load with the old catch-all sentence.
   assert.doesNotMatch(narrow, /load only missing names/, 'the load sentence follows the pool too')
 })
 
 await test('a resident file API is named even when the pool cannot load it', () => {
-  const shape = analyzeProgram(BYPASS)
   // read_files is resident and callable without loading; the hint must not claim that
   // no file API exists just because the pool holds stat alone.
-  const mixed = noticeText('bypass', shape, { loader: true, resident: ['ops_read_files'], loadable: ['ops_stat'] })
+  const mixed = noticeText('bypass', { loader: true, resident: ['ops_read_files'], loadable: ['ops_stat'] })
   assert.match(mixed, /ops_read_files/, 'the resident file API is named')
   assert.doesNotMatch(mixed, /No OPS file API is available/, 'the fallback does not fire while one is reachable')
 })
 
 await test('the file-work line never names the shell it just accused', () => {
-  const shape = analyzeProgram(BYPASS)
-  const mixed = noticeText('bypass', shape, { loader: false, resident: ['ops_bash', 'ops_glob'], loadable: [] })
+  const mixed = noticeText('bypass', { loader: false, resident: ['ops_bash', 'ops_glob'], loadable: [] })
   assert.match(mixed, /ops_glob/, 'the file API is named')
   assert.equal(mixed.includes('ops_bash'), false, 'the bypass vector is never offered as the fix')
 })
@@ -345,23 +340,27 @@ await test('the latch resolves the surface per agent', () => {
 })
 
 await test('a scope with no file API does not refer to them', () => {
-  const shape = analyzeProgram(BYPASS)
   // A resident non-file API leaves the hint pointing at the official tools; the next
   // line must not then invite a call to "those APIs".
-  const statOnly = noticeText('bypass', shape, { loader: false, resident: ['ops_stat'], loadable: [] })
+  const statOnly = noticeText('bypass', { loader: false, resident: ['ops_stat'], loadable: [] })
   assert.match(statOnly, /official tools/, 'the official tools are named')
   assert.doesNotMatch(statOnly, /call those APIs/, 'the pronoun has no referent here')
 })
 
 await test('a narrow pool with a loadable file API is told the load order', () => {
-  const shape = analyzeProgram(BYPASS)
   // The acceptance scope: the loader is published and grep is loadable, so the notice
   // must teach load first and call next; a same-program call to grep would throw.
-  const narrow = noticeText('bypass', shape, { loader: true, resident: ['ops_inspect_local_file'], loadable: ['ops_grep'] })
+  const narrow = noticeText('bypass', { loader: true, resident: ['ops_inspect_local_file'], loadable: ['ops_grep'] })
   assert.match(narrow, /ops_grep/, 'the loadable file API is named')
   assert.match(narrow, /for the next program/, 'the load lands before the call')
   assert.equal(narrow.includes('ops_edit_file'), false, 'an unauthorized write API is not named')
   assert.equal(narrow.includes('ops_read_files'), false, 'an unloadable read API is not named')
+})
+
+await test('the notice text is a function of the category and the published surface only', () => {
+  // The parsed shape used to ride along as a third argument that no branch read. Arity is
+  // the contract now: a re-added dead parameter fails here instead of compiling silently.
+  assert.equal(noticeText.length, 2, 'noticeText takes (category, surface)')
 })
 
 report('batching-trigger')

@@ -28,7 +28,7 @@ import path from 'node:path'
 import * as FsTools from '@deepseek-ai/dsh-tool-fs'
 import * as SearchTools from '@deepseek-ai/dsh-tool-fs-search'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { analyzeProgram, noticeText } from '../lib/ptc/batching-guidance.js'
+import { noticeText } from '../lib/ptc/batching-guidance.js'
 import { requireWorker } from './lib/boundary.mjs'
 import { bootEntryGroup, enterPtc } from './lib/ptc-entry.mjs'
 import { prepareStep } from './lib/executor.mjs'
@@ -42,6 +42,12 @@ const HOST_PLUGINS = [[FsTools, {}], [SearchTools, { sampleOverCapGlobResults: f
 const OFFICIAL = ['read', 'glob', 'grep']
 /** A thin single-dispatch program with no plan line: it earns one plan notice. */
 const THIN_PROGRAM = "const row = await tools.ops_inspect_local_file({ path: 'ledger-note' })\ninspect(row)"
+/**
+ * The surface the notice texts are rendered against when history is classified.
+ * Only the bypass wording reads it; the plan and shape notices ignore it, so the same
+ * object keeps all three comparisons next to the fixture that earns them.
+ */
+const NOTICE_SURFACE = { loader: true, resident: [], loadable: [] }
 /** A compliant load step: plan line plus one batched dispatch; it earns no notice. */
 const LOAD_PROGRAM = '// plan: load the on-demand search APIs\n'
   + "const [loaded] = await Promise.all([tools.ops_load_sdk({ tools: ['glob', 'grep', 'read_files'] })])\n"
@@ -101,9 +107,9 @@ function historyItemsOf(messages) {
     if (message.source?.kind !== 'dsh-ops:batching-guidance' && message.source?.kind !== 'dsh-ops:batching-notice') continue
     const text = textOf(message)
     const kind = message.source.kind === 'dsh-ops:batching-guidance' && text.startsWith('# Batch tool calls') ? 'teaching'
-      : message.source.kind === 'dsh-ops:batching-notice' && text === noticeText('plan', analyzeProgram(THIN_PROGRAM)) ? 'notice:plan'
-        : message.source.kind === 'dsh-ops:batching-notice' && text === noticeText('shape', analyzeProgram(THIN_PROGRAM), { loader: true, resident: [], loadable: [] }) ? 'notice:shape'
-          : message.source.kind === 'dsh-ops:batching-notice' && text === noticeText('bypass', analyzeProgram(THIN_PROGRAM), { loader: true, resident: [], loadable: [] }) ? 'notice:bypass' : 'unknown'
+      : message.source.kind === 'dsh-ops:batching-notice' && text === noticeText('plan', NOTICE_SURFACE) ? 'notice:plan'
+        : message.source.kind === 'dsh-ops:batching-notice' && text === noticeText('shape', NOTICE_SURFACE) ? 'notice:shape'
+          : message.source.kind === 'dsh-ops:batching-notice' && text === noticeText('bypass', NOTICE_SURFACE) ? 'notice:bypass' : 'unknown'
     items.push({ role: message.role, kind, bytes: bytes(text), sha: sha(text) })
   }
   return items

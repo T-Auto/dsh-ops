@@ -787,7 +787,7 @@ export interface ProgramLatch {
  *   the scope can actually reach.
  * @returns the model-facing text, without the plugin-context envelope.
  */
-export function noticeText(category: BatchingCategory, _shape: ProgramShape, surface: GuidanceSurface): string {
+export function noticeText(category: BatchingCategory, surface: GuidanceSurface): string {
   if (category === 'plan') {
     return [
       'Your last program did not open with a plan line.',
@@ -862,7 +862,7 @@ export function createProgramLatch(surfaceOf: (agent: Agent) => GuidanceSurface)
       state.armed[category] = false
       state.sent[category] += 1
       // Read-only policy is per agent, so the surface is resolved at delivery time.
-      return { category, turn: state.turn, text: noticeText(category, shape, surfaceOf(agent)) }
+      return { category, turn: state.turn, text: noticeText(category, surfaceOf(agent)) }
     },
     isArmed(agent, category) { return stateFor(agent).armed[category] },
     stats(agent) {
