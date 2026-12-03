@@ -2,7 +2,9 @@
 import type { Agent, Context, ToolDefinition, ToolRunContext, ToolActivationContext } from '../adapter/dsh/types.js'
 import type { Outcome } from '../kernel/outcome.js'
 import { loadScopes } from '../adapter/dsh/host.js'
-import { publicationReady, publicationRegistration } from './reentry.js'
+import { publicationLeaseState, publicationReady, publicationRegistration } from './reentry.js'
+import { checkScan, publishScanName, trackScan, unpublishScanName, type ScanEntry } from './scan.js'
+import { withToolChange } from './changes.js'
 import { rootOf } from '../adapter/dsh/root.js'
 
 export interface PublicationGrant {
@@ -96,8 +98,12 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   const availableTools = ctx.get('tools')
   if (!availableTools) throw new Error('Publication requires the tools service')
   const tools = availableTools
+  // One chain snapshot per lifecycle: a publication never changes its scope.
+  const chain = [...scopeChainOf(scope), undefined]
+  // Our own registry writes name the scope they touch, so entries on unrelated
+  // chains can skip the pass instead of rescanning every publication (#1104).
+  const attributed = <T>(action: () => T): T => withToolChange(scope === undefined ? [] : [scope], action)
   const grants = new Set<PublicationGrant>()
-  const owned = new Set<ToolDefinition>()
   // P5 (#997): an agent that ever held an eligible grant and now matches none
   // has had its grants pulled — revoked, not never-available. The two verdicts
   // stay distinct so a withdrawn admission cannot read as a loadable one.
@@ -113,6 +119,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   }
   let unregister: (() => void) | undefined
   let definition: ToolDefinition | undefined
+  let registering = false
   let retired = false, busy = false, closed = false, leases = 0
   const eligible = (agent: Agent) => [...grants].filter(grant => grant.agent === agent && grant.entitled)
   const attempt = (errors: unknown[], action: () => void) => {
@@ -125,23 +132,25 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     const undo = unregister
     unregister = undefined
     definition = undefined
-    undo?.()
+    if (undo !== undefined) attributed(undo)
   }
-  const sourceExists = () => {
-    // Scan each ancestor independently: a child restriction cannot hide its source.
-    for (const ancestor of [...scopeChainOf(scope), undefined]) {
-      if (tools.definitions(ancestor).some(candidate => candidate.name === name && !owned.has(candidate))) return true
-    }
-    return false
-  }
-  const refresh = (rotate = false) => {
+  const refresh = (rotate = false, verdict?: boolean) => {
+    // A retired lifecycle that already withdrew has nothing left to protect.
+    if (retired && unregister === undefined) return
     if (busy || closed) return
     busy = true
     try {
-      if (sourceExists()) retired = true
+      if (verdict !== undefined ? verdict : checkScan(scan)) retired = true
       if (rotate || retired || grants.size === 0) withdraw()
       if (retired || grants.size === 0 || unregister) return
       const next: ToolDefinition = { ...canonical, name, execute: async (args, exec) => {
+        // A merged pass may not have run yet: revalidate before serving a
+        // definition that an unattributed change could have superseded.
+        if (scan.stale && checkScan(scan)) {
+          retired = true
+          withdraw()
+          return denied('PUBLICATION_IDENTITY_MISMATCH')
+        }
         if (definition !== next || !exec.agent || !exec.toolSet || tools.executable(name, exec.agent, exec.toolSet) !== next) {
           return denied('PUBLICATION_IDENTITY_MISMATCH')
         }
@@ -185,7 +194,6 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
           controller.signal.removeEventListener('abort', onCancel)
         }
       } }
-      owned.add(next)
       definition = next
       published.set(next, { root, current: () => definition === next && !closed && !retired })
       const decisions = new WeakMap<ToolActivationContext, Promise<boolean>>()
@@ -193,6 +201,13 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
         let decision = decisions.get(activation)
         if (!decision) {
           decision = (async () => {
+            // The step may be assembled before the merged pass observes a
+            // foreign source; one fresh chain check keeps the fallback out.
+            if (scan.stale && checkScan(scan, activation)) {
+              retired = true
+              withdraw()
+              return false
+            }
             const matching = eligible(activation.agent)
             if (!matching.length || matching.some(grant => grant.dispatch !== matching[0].dispatch)) return false
             for (const grant of matching) if (!grant.present || await grant.present(activation)) return true
@@ -203,16 +218,36 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
         return decision
       }
       admissions.set(next, admission)
-      unregister = publicationRegistration(ctx, () => tools.register(next, { when: admission }))
+      unregister = publicationRegistration(ctx, () => {
+        registering = true
+        try {
+          const undo = attributed(() => tools.register(next, { when: admission }))
+          return () => attributed(undo)
+        } finally { registering = false }
+      })
       // Registration emits synchronously; recheck after its guarded notification.
-      if (sourceExists()) { retired = true; withdraw() }
+      if (checkScan(scan)) { retired = true; withdraw() }
     } catch (error) {
       const errors: unknown[] = [error]
       attempt(errors, withdraw)
       finish(errors)
     } finally { busy = false }
   }
-  const unwatch = ctx.on('tools/change', () => refresh(), { global: true, prepend: true })
+  const scan: ScanEntry = {
+    owner: ctx,
+    scope,
+    chain,
+    name,
+    stale: false,
+    current: () => registering || definition !== undefined && unregister !== undefined
+      && publicationLeaseState(unregister) === 'settled',
+    // Nothing to protect while this lifecycle holds neither a grant nor a
+    // registration; the next grant rechecks from scratch.
+    apply: foreign => {
+      if (grants.size === 0 && unregister === undefined) return
+      refresh(false, foreign)
+    },
+  }
   const entry: Entry = { canonical, owner: ctx, lease(owner) {
     if (owner !== ctx) throw new Error('Publication consumers must share a stable owner context')
     ++leases
@@ -280,12 +315,15 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     for (const grant of remaining) cancelGrant(grant)
     if (names!.get(name) === entry) names!.delete(name)
     const errors: unknown[] = []
-    attempt(errors, unwatch)
+    attempt(errors, untrack)
+    unpublishScanName(name)
     attempt(errors, withdraw)
     for (const grant of remaining) attempt(errors, () => grant.cancel?.())
     finish(errors)
   }
   names.set(name, entry)
+  publishScanName(name)
+  const untrack = trackScan(scan)
   ctx.effect(() => close)
   refresh()
   return entry.lease(ctx)
