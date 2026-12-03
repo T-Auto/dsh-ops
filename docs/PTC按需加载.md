@@ -23,7 +23,7 @@ PTC 行配置由统一配置入口验证：
 
 ## OPS PTC JSON 工具目录
 
-`ops-ptc` 首轮只向 `run_code` 暴露 `ops_discover_tool` 与 `ops_tool_info`。旧 `ops-ptc` 的常驻工具和 `ops_load_sdk` 已移除；普通 `ptc` 保持类型化 SDK 不变。
+`ops-ptc` 首轮只向 `run_code` 暴露 `ops_discover_tool` 与 `ops_tool_info` 这两个目录 API。旧 `ops-ptc` 的常驻工具和 `ops_load_sdk` 已移除；普通 `ptc` 保持类型化 SDK 不变。插件级 `ops_status` 诊断与其他内置模式一致照常挂载；它不属于目录条目，选中任何条目也不会挂载它。
 
 - `tools.ops_discover_tool({ query: "workspace search" })` 搜索目录，返回条目 ID、名称、极短说明和 Rust 执行器挂载点。
 - 用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择；step 提交后，下一模型步骤才挂载原生 OPS 工具。

@@ -16,7 +16,7 @@ import { mountPtc } from '../lib/publication/ptc.js'
 import { withToolChange } from '../lib/tool-changes.js'
 import { isPresentationProbe } from '../lib/presentation.js'
 import { mountNativeCatalogue } from './lib/native-catalogue.mjs'
-import { definition as ptcDefinition } from '../lib/ptc/contract.js'
+import { publicToolName } from '../lib/policy.js'
 import { resolvePtcConfig } from '../lib/config.js'
 import { sdkDefinition, requestedApis } from '../lib/ptc/sdk.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
@@ -370,10 +370,13 @@ await test('ops-ptc publishes only the JSON directory and tool info, then admits
       const catalogStat = receipt.matches.data.matches.find(item => item.id === 'stat')
       assert.ok(catalogStat, 'the directory lists the stat entry')
       assert.notEqual(receipt.info.data?.description, catalogStat.description, 'tool_info must not echo the directory blurb')
-      // The publisher mounts every pool API through this exact PTC contract definition, so its
-      // description is the one tool_info owes the model. A file-component row later publishes a
-      // separate Native projection with its own text, which is why tools.get is not the oracle.
-      assert.equal(receipt.info.data?.description, ptcDefinition('stat', async () => null).description)
+      // `tool_info` owes the model the text this scope actually publishes. A shared file tool
+      // is registered from the Native runtime definition, not from the PTC projection contract,
+      // so the registry entry is the oracle: answering from the projection would describe a
+      // tool the model never mounts.
+      const mounted = ctx.get('tools').get(publicToolName('stat'), owner)
+      assert.ok(mounted, 'the stat tool is mounted in this scope')
+      assert.equal(receipt.info.data?.description, mounted.description)
       assert.equal(receipt.selected.status, 'completed', JSON.stringify(receipt.selected))
       assert.equal(receipt.selected.data?.tool, 'ops_stat', JSON.stringify(receipt.selected))
       assert.equal(receipt.mounted, false)

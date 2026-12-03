@@ -23,7 +23,7 @@ Read Outcome status before data. A partial result retains coverage and a continu
 
 ## OPS PTC JSON tool directory
 
-`ops-ptc` exposes only `ops_discover_tool` and `ops_tool_info` in the first `run_code` round. The old `ops-ptc` resident tools and `ops_load_sdk` are removed; ordinary `ptc` keeps the typed SDK unchanged.
+`ops-ptc` exposes only the two directory APIs `ops_discover_tool` and `ops_tool_info` in the first `run_code` round. The old `ops-ptc` resident tools and `ops_load_sdk` are removed; ordinary `ptc` keeps the typed SDK unchanged. The plugin-level `ops_status` diagnosis is mounted for every built-in mode, is not a directory entry, and is never mounted by a selection.
 
 - `tools.ops_discover_tool({ query: "workspace search" })` searches the directory and returns each entry's ID, name, short description and Rust executor mount point.
 - Select one entry with `{ query: "my-search" }` or `{ query: "id:my-search" }`; the mapped native OPS tool mounts only after the step commits, on the next model step.

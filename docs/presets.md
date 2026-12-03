@@ -127,7 +127,7 @@ default comes from that profile's own composition.
 | --- | --- | --- |
 | Preset declaration | `dsh-web-app` bundle's `presets/ptc.patch.yml` | registered at runtime by `dsh-ops` at apply time; definition from the shipped `presets/ops-ptc.patch.yml` fragment |
 | Plugin-manager row | a dedicated preset row | no preset row; lives and dies with the `dsh-ops` row |
-| Publication surface | official PTC tools | JSON directory only: `ops_discover_tool` and `ops_tool_info`; no `ops_load_sdk` or resident file tools |
+| Publication surface | official PTC tools | JSON directory only: `ops_discover_tool` and `ops_tool_info` as `run_code` bindings; no `ops_load_sdk` or resident file tools. The plugin-level `ops_status` diagnosis is mounted for every built-in mode and is not a directory entry |
 | Compaction | official `compaction-basic` | official `compaction-basic` as well; no `dsh-compress-codex` |
 | Batch-call guidance | none | `batchingGuidance`: defaults true in code and the packaged `ops-ptc` section, including legacy whole-row overrides that omit the section; explicit false disables it; one lesson riding the first accepted pre-step batch, then shape notices for root `run_code` programs (`bypass`/`plan`/`shape`, each latched per turn and re-armed by compliance); both are delivered as user-role messages that enter logged history, with the lesson under `dsh-ops:batching-guidance` and corrections under `dsh-ops:batching-notice` (no plugin envelope); text in the editable `prompts/batching-guidance.md` |
 | Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `batchingGuidance`; no `bashPath` or `disclosurePolicy`) |
