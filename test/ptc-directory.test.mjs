@@ -250,6 +250,9 @@ await test('user catalog entries never enter the system prompt but stay searchab
     assert.ok(receipt.found.data.matches.some(item => item.id === 'zz-probe'), JSON.stringify(receipt.found))
     assert.equal(receipt.picked.status, 'completed', JSON.stringify(receipt.picked))
     assert.equal(receipt.picked.data.tool, publicToolName('grep'))
+    // A1: a user entry must still mount on the next model step, not merely be listed.
+    await step(ctx, owner)
+    assert.equal(await callable(ctx, owner, 'grep'), true)
   } finally { await shutdown(ctx) }
 }))
 
