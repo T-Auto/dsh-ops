@@ -87,30 +87,35 @@ await test('real committed authority changes cancel pending activation while alw
   } finally { await host.close() }
 }))
 
-/** Card #990: the isolated OPS-PTC entry. Every group boots on its own throwaway
+/** Card #990: the isolated PTC entry. Every group boots on its own throwaway
  *  root under this suite's DSH_HOME and is judged by test/lib/ptc-entry.mjs. */
-await test('the isolated entry truly routes one OPS-PTC request and records its environment', () => withTempDir('ptc-entry-target', async root => {
+await test('the isolated entry truly routes one PTC request and records its environment', () => withTempDir('ptc-entry-target', async root => {
   fs.writeFileSync(path.join(root, 'entry-note'), 'fixture line\n')
   const group = await bootEntryGroup(root)
   try {
-    assert.equal(group.booted, true, 'the target group must boot on the shipped ops-ptc row')
+    assert.equal(group.booted, true, 'the target group must boot on the shipped ptc row')
     const report = await enterPtc(group)
     assert.equal(report.status, 'entered', JSON.stringify(report.findings))
-    assert.equal(report.target, 'ops-ptc')
+    assert.equal(report.target, 'ptc')
     assert.deepEqual(report.evidence.topLevel, ['run_code'], JSON.stringify(report.evidence))
-    assert.equal(report.findings.preset.actual, 'ops-ptc')
-    assert.equal(report.findings.preset.mode, 'ops-ptc')
-    assert.equal(report.environment.agentPreset, 'ops-ptc')
+    assert.equal(report.findings.preset.actual, 'ptc')
+    assert.equal(report.findings.preset.mode, 'ptc')
+    assert.equal(report.environment.agentPreset, 'ptc')
     assert.match(report.environment.plugin.commit, /^[0-9a-f]{40}$/)
     assert.match(report.environment.host.version, /^\d+\.\d+\.\d+/)
     assert.equal(report.environment.platform, process.platform + '-' + process.arch)
     assert.equal(report.environment.sandbox.mode, 'workspace-write')
     assert.equal(report.environment.provider, 'scripted', 'the scripted provider is marked on the report, never silent')
     assert.equal(report.environment.networkModelRequests, 0)
-    // The shipped row's real defaults are recorded from the resolved config, not assumed.
-    assert.equal(report.environment.switches.batchingGuidance, true)
+    // The row's real shipped defaults, read back from the resolved config. The
+    // scaffold injects nothing, so these are the actual `ptc` values: guidance
+    // defaults on for ops-ptc only (src/presets/config.ts:94), and the shell slot
+    // keeps its own default.
+    assert.equal(report.environment.switches.batchingGuidance, false,
+      'the ptc row ships batching guidance off; only ops-ptc defaults it on')
     assert.equal(report.environment.switches.residentTools, true)
     assert.equal(report.environment.switches.dynamicTools, true)
+    assert.equal(report.environment.switches.bash, true)
     // The worker fact: the recorded digest is the digest of the binary this group used.
     assert.match(report.environment.worker.sha256, /^[0-9a-f]{64}$/)
     assert.equal(report.environment.worker.sha256, createHash('sha256').update(fs.readFileSync(WORKER)).digest('hex'))
@@ -125,6 +130,19 @@ await test('the isolated entry truly routes one OPS-PTC request and records its 
     const executed = report.evidence.executed
     assert.equal(executed.isError, false, JSON.stringify(executed))
     assert.equal(executed.value.result.status, 'completed')
+  } finally { await group.close() }
+}))
+
+await test('an explicit switch is the caller\'s, never a scaffold default', () => withTempDir('ptc-entry-switches', async root => {
+  // Case coverage, not a row default: this group asks for guidance on purpose.
+  // The entry row must carry the caller's switches verbatim, which is the merge
+  // contract the cost-ledger suite depends on when it opts into guidance.
+  const group = await bootEntryGroup(root, { switches: { batchingGuidance: true, bash: false } })
+  try {
+    assert.equal(group.booted, true)
+    assert.equal(group.environment.switches.batchingGuidance, true, 'the explicit request reaches the resolved row')
+    assert.equal(group.environment.switches.bash, false, 'every explicit switch is the caller\'s value')
+    assert.equal(group.environment.switches.residentTools, true, 'an unrelated default stays the shipped one')
   } finally { await group.close() }
 }))
 

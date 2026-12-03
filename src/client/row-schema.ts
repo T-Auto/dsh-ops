@@ -55,11 +55,12 @@ export const GLOBAL: readonly FieldSpec[] = Object.freeze([
 ])
 
 /** The preset switches for the surfaces each mode exposes. */
-const MODE_FIELDS = (section: string, resident: boolean): readonly FieldSpec[] => Object.freeze([
-  ...(section === 'lean-ptc' ? [] : [
-    field(at(section, 'bash'), 'swBash', 'swBashHint', 'bash'),
-    field(at(section, 'hidePwsh'), 'swHidePwsh', 'swHidePwshHint', 'hidePwsh'),
-  ]),
+const MODE_FIELDS = (section: string, resident: boolean): readonly FieldSpec[] => Object.freeze(
+  section === 'ops-ptc'
+    ? [field(at(section, 'dynamicTools'), 'dynamicTools', 'swDynamicToolsHint', 'dynamicTools')]
+    : [
+  field(at(section, 'bash'), 'swBash', 'swBashHint', 'bash'),
+  field(at(section, 'hidePwsh'), 'swHidePwsh', 'swHidePwshHint', 'hidePwsh'),
   field(at(section, 'hideOfficialTools'), 'hideOfficialTools', 'swHideOfficialToolsHint', 'hideOfficialTools'),
   ...(resident ? [field(at(section, 'residentTools'), 'swResidentTools', 'swResidentToolsHint')] : []),
   field(at(section, 'dynamicTools'), 'dynamicTools', 'swDynamicToolsHint', 'dynamicTools'),
@@ -74,8 +75,7 @@ export const GROUPS: readonly GroupSpec[] = Object.freeze([
   modeGroup('minimal', 'featureMinimal', 'featureMinimalHint', false),
   modeGroup('standard', 'featureStandard', 'featureStandardHint', true),
   modeGroup('ptc', 'featurePtc', 'featurePtcHint', true),
-  modeGroup('ops-ptc', 'featureOpsPtc', 'featureOpsPtcHint', true),
-  modeGroup('lean-ptc', 'featureLeanPtc', 'featureLeanPtcHint', true),
+  modeGroup('ops-ptc', 'featureOpsPtc', 'featureOpsPtcHint', false),
   modeGroup('cordis', 'featureCordis', 'featureCordisHint', true),
   // The three opt-in features share one card: separate cards for one switch each
   // read as three empty shells next to the presets.
@@ -92,8 +92,7 @@ const DEFAULTS: Readonly<Record<string, boolean>> = Object.freeze({
   'minimal.enabled': true, 'minimal.bash': true, 'minimal.hidePwsh': true, 'minimal.hideOfficialTools': true, 'minimal.dynamicTools': true,
   'standard.enabled': true, 'standard.residentTools': true, 'standard.bash': true, 'standard.hidePwsh': true, 'standard.hideOfficialTools': true, 'standard.dynamicTools': true,
   'ptc.enabled': true, 'ptc.residentTools': true, 'ptc.bash': true, 'ptc.hidePwsh': true, 'ptc.hideOfficialTools': true, 'ptc.dynamicTools': true,
-  'ops-ptc.enabled': true, 'ops-ptc.residentTools': true, 'ops-ptc.bash': true, 'ops-ptc.hidePwsh': true, 'ops-ptc.hideOfficialTools': true, 'ops-ptc.dynamicTools': true,
-  'lean-ptc.enabled': true, 'lean-ptc.residentTools': true, 'lean-ptc.hideOfficialTools': true, 'lean-ptc.dynamicTools': true,
+  'ops-ptc.enabled': true, 'ops-ptc.residentTools': true, 'ops-ptc.hideOfficialTools': true, 'ops-ptc.dynamicTools': true,
   'cordis.enabled': true, 'cordis.residentTools': true, 'cordis.bash': true, 'cordis.hidePwsh': true, 'cordis.hideOfficialTools': true, 'cordis.dynamicTools': true,
   'panel.enabled': false, 'tui.enabled': false, 'other.pwsh7Link': false,
 })
@@ -222,7 +221,7 @@ export interface ExecutorChoice {
 }
 
 /** The mode sections that publish ops_bash and therefore own `bashPath`. */
-export const EXECUTOR_SECTIONS = Object.freeze(['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis'] as const)
+export const EXECUTOR_SECTIONS = Object.freeze(['minimal', 'standard', 'ptc', 'cordis'] as const)
 
 /** One `bashPath` the saved config already carries, mode or custom preset. */
 interface SavedBashPath { readonly path: readonly string[]; readonly value: string }
@@ -252,23 +251,22 @@ function savedBashPaths(raw: Record<string, unknown>): SavedBashPath[] {
 }
 
 /** The mode sections controlled by the existing PTC disclosure card. */
-export const DISCLOSURE_SECTIONS = Object.freeze(['ptc', 'ops-ptc'] as const)
+export const DISCLOSURE_SECTIONS = Object.freeze(['ptc'] as const)
 
-/** One disclosure tier as the page holds it, or \`mixed\` when the saved rows disagree. */
-export type DisclosureSelection = 'on-demand' | 'full' | 'mixed'
-
-/** The two tiers an operator can actually pick; \`mixed\` only describes saved state. */
-export type DisclosureTier = Exclude<DisclosureSelection, 'mixed'>
+/** The disclosure tier the page holds; every PTC row shares one saved choice. */
+export type DisclosureSelection = 'on-demand' | 'full'
 
 /**
  * Read the disclosure tier the saved rows stand for.
+ *
+ * `DISCLOSURE_SECTIONS` holds exactly one row, so saved state always agrees with
+ * itself and there is no "the rows disagree" value to render. If a second PTC row
+ * is ever added, reintroduce that value here and in the row form together.
  * @param raw - the saved row config.
- * @returns the agreed tier, or \`mixed\` when the PTC rows disagree.
+ * @returns the tier the PTC rows stand for.
  */
 export function readDisclosure(raw: Record<string, unknown>): DisclosureSelection {
-  const tiers = new Set(DISCLOSURE_SECTIONS.map(section =>
-    objectAt(raw[section]).disclosurePolicy === 'full' ? 'full' : 'on-demand'))
-  return tiers.size === 1 ? [...tiers][0]! : 'mixed'
+  return DISCLOSURE_SECTIONS.every(section => objectAt(raw[section]).disclosurePolicy === 'full') ? 'full' : 'on-demand'
 }
 
 /**
@@ -291,7 +289,7 @@ export function disclosureDiffers(selection: DisclosureSelection, raw: Record<st
  * @param tier - the operator's choice.
  * @returns \`set\` operations for \`full\`, \`unset\` for the default rung.
  */
-export function disclosureOps(raw: Record<string, unknown>, tier: DisclosureTier): SettingsPathOpView[] {
+export function disclosureOps(raw: Record<string, unknown>, tier: DisclosureSelection): SettingsPathOpView[] {
   const operations: SettingsPathOpView[] = []
   for (const section of DISCLOSURE_SECTIONS) {
     const saved = objectAt(raw[section]).disclosurePolicy

@@ -2,6 +2,7 @@ import type { JsonSchemaNode } from '../../adapter/dsh/types.js'
 import type { ParameterSchema } from '../../capabilities/types.js'
 import type { ToolDefinition } from '../../adapter/dsh/types.js'
 import { publicToolName } from '../../policy.js'
+import { isIndexedToolId } from '../../ptc/tool-index.js'
 import type { IndexedTool } from '../../ptc/tool-index.js'
 import { toOutcome } from './outcome.js'
 
@@ -35,7 +36,9 @@ export function requestedIndexQuery(args: unknown): { query: string; limit: numb
   if (Object.keys(input).some(key => key !== 'query' && key !== 'limit')) return undefined
   if (typeof input.query !== 'string' || input.query.trim() !== input.query || input.query.length < 1 || input.query.length > 256) return undefined
   const id = input.query.startsWith('id:') ? input.query.slice(3) : undefined
-  if (id && !/^[a-z][a-z0-9._-]{0,63}$/.test(id)) return undefined
+  // Share the catalog's own id grammar instead of a local copy: discovery must never
+  // accept an id the parser rejects (or the reverse).
+  if (id !== undefined && !isIndexedToolId(id)) return undefined
   if (id && input.limit === undefined) return { query: 'id:' + id, limit: 1 }
   const limit = input.limit ?? 8
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 16) return undefined

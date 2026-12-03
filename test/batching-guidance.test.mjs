@@ -372,4 +372,27 @@ await test('the path statement stays silent while a listing or search API is pub
   assert.ok(rendered.includes('ops_glob') && rendered.includes('ops_inspect_local_file'), 'the published pair is listed')
 })
 
+await test('a scope with the directory API is taught to choose a tool, not to load one', () => {
+  // The ops-ptc preset publishes the JSON directory instead of a loader, so its Step 3
+  // must name the directory APIs. This is the PR's only new model-facing branch, and it
+  // shipped without an assertion: reverting it left every other suite green.
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['ops_discover_tool', 'ops_tool_info'], loadable: [], outputMode: 'return' })
+  assert.ok(rendered.includes('## Step 3 - choose a tool'), 'the directory step is rendered')
+  assert.ok(rendered.includes('ops_discover_tool'), 'the search API is named')
+  assert.ok(rendered.includes('ops_tool_info'), 'the description API is named')
+  // Exactly one Step 3 may survive: two of them would teach a search step and a direct
+  // call at once, and the model would have no rule for choosing between them.
+  assert.equal(rendered.includes('## Step 3 - call what is published'), false, 'the direct-call step is not rendered')
+  assert.equal(rendered.includes('## Step 3 - what this scope publishes'), false, 'the empty-surface step is not rendered')
+  assert.equal(rendered.includes('ops_load_sdk'), false, 'the loader stays unreachable')
+})
+
+await test('a scope without the directory API is never told to choose a tool', () => {
+  // The reverse direction: an ordinary resident-only scope must not advertise a search
+  // step it cannot take, or the model spends a round trip on an unpublished call.
+  const rendered = renderBatchingGuidance(loadBatchingGuidance(), { loader: false, resident: ['ops_glob', 'ops_grep'], loadable: [], outputMode: 'return' })
+  assert.equal(rendered.includes('choose a tool'), false, 'no directory step without the directory API')
+  assert.ok(rendered.includes('## Step 3 - call what is published'), 'the direct-call step is rendered instead')
+})
+
 report('batching-guidance')

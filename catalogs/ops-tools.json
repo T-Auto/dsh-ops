@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "tools": [
+    { "id": "inspect", "name": "Inspect workspace files", "description": "Inspect bounded text, hex, metadata or lexical matches.", "executor": "inspect_local_file" },
+    { "id": "search", "name": "Search workspace", "description": "Search files by glob or regular expression with bounded results.", "executor": "grep" },
+    { "id": "list", "name": "List workspace files", "description": "Find paths using a bounded glob pattern.", "executor": "glob" },
+    { "id": "read", "name": "Read files", "description": "Read one or more workspace files as bounded text.", "executor": "read_files" },
+    { "id": "write", "name": "Write workspace file", "description": "Write UTF-8 content to a workspace file.", "executor": "write_file" },
+    { "id": "edit", "name": "Edit workspace file", "description": "Apply a literal text edit to a workspace file.", "executor": "edit_file" },
+    { "id": "replace", "name": "Replace text", "description": "Replace literal text across workspace files.", "executor": "replace" },
+    { "id": "diff", "name": "Diff files", "description": "Compare two texts or files and return a bounded diff.", "executor": "diff" },
+    { "id": "stat", "name": "Inspect file metadata", "description": "Read file type, size, and timestamps.", "executor": "stat" },
+    { "id": "copy", "name": "Copy file", "description": "Copy one workspace file to another path.", "executor": "copy" },
+    { "id": "move", "name": "Move file", "description": "Move or rename a workspace file.", "executor": "move" },
+    { "id": "remove", "name": "Remove file", "description": "Unlink one workspace file.", "executor": "remove" },
+    { "id": "table", "name": "Read table", "description": "Read bounded CSV or TSV rows as a table.", "executor": "read_table" },
+    { "id": "docx", "name": "Read DOCX", "description": "Read DOCX main-body paragraphs.", "executor": "read_docx" },
+    { "id": "pdf", "name": "Read PDF", "description": "Read a restricted PDF text layer.", "executor": "read_pdf" },
+    { "id": "batch", "name": "Run a bounded tool batch", "description": "Plan or run validated OPS operations.", "executor": "batch" },
+    { "id": "result", "name": "Page stored results", "description": "Page, inspect or release stored result references.", "executor": "result" }
+  ]
+}

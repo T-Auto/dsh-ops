@@ -97,24 +97,23 @@ await test('replacement targets map each mode to the tools it hides, platform by
   assert.equal(replacementTargets('minimal', 'linux', true).size, 0, 'minimal replaces nothing on POSIX')
   // PTC plans contribute their file targets now; whether a name is actually
   // hidden is decided per activation by the publisher accessor.
-  for (const mode of ['ptc', 'ops-ptc']) {
-    const win = replacementTargets(mode, 'win32', true)
-    assert.deepEqual([...win.keys()].sort(), ['glob', 'grep', 'pwsh', 'pwsh_persistent', 'read'].sort(), mode)
-    assert.equal(win.get('pwsh'), BASH_TOOL, mode)
-    assert.deepEqual([...replacementTargets(mode, 'linux', true).keys()].sort(), ['glob', 'grep', 'read'].sort(), mode)
-  }
+  const ptcWin = replacementTargets('ptc', 'win32', true)
+  assert.deepEqual([...ptcWin.keys()].sort(), ['glob', 'grep', 'pwsh', 'pwsh_persistent', 'read'].sort())
+  assert.equal(ptcWin.get('pwsh'), BASH_TOOL)
+  assert.deepEqual([...replacementTargets('ops-ptc', 'win32', true).keys()].sort(), ['glob', 'grep', 'read'].sort(), 'ops-ptc publishes no Bash')
+  for (const mode of ['ptc', 'ops-ptc']) assert.deepEqual([...replacementTargets(mode, 'linux', true).keys()].sort(), ['glob', 'grep', 'read'].sort(), mode)
   assert.deepEqual(residentTools('standard'), RESIDENT)
   assert.deepEqual(residentTools('cordis'), RESIDENT)
   assert.deepEqual(residentTools('minimal'), [])
   assert.deepEqual(residentTools('ptc'), [])
   assert.equal(MODE_PLANS.minimal.section, null)
   assert.equal(MODE_PLANS.ptc.section, 'ptc')
-  // The fifth mode is the PTC plan plus the batching-guidance gate: it publishes
-  // the same PTC surface, no Native residents and no discovery population.
+  // OPS PTC is the compact directory plan: no Bash, no native residents and no
+  // discovery population; the JSON directory is its first-round surface.
   assert.equal(MODE_IDS.includes('ops-ptc'), true)
   assert.equal(MODE_PRESET['ops-ptc'], 'ops-ptc')
   assert.deepEqual(residentTools('ops-ptc'), [])
-  assert.deepEqual({ ...MODE_PLANS['ops-ptc'], section: MODE_PLANS.ptc.section }, { ...MODE_PLANS.ptc })
+  assert.deepEqual(MODE_PLANS['ops-ptc'], { ...MODE_PLANS.ptc, shell: false, typedDiscovery: true, section: 'ops-ptc' })
   assert.equal(MODE_PLANS['ops-ptc'].section, 'ops-ptc')
 })
 
@@ -361,7 +360,7 @@ await test('a mode row keeps one consumer state per Cordis root', async () => {
   } finally { await ctx.fiber.dispose() }
 })
 
-await test('mode-ops-ptc serves its own preset with the PTC surface, not the plain PTC one', () => withTempDir('mode-ops-ptc', async cwd => {
+await test('mode-ops-ptc serves its own preset with the JSON directory, not the plain PTC one', () => withTempDir('mode-ops-ptc', async cwd => {
   const { ctx, names, mint } = await boot()
   try {
     const NodePtc = (await import('@deepseek-ai/dsh-ptc-runtime-node')).default
@@ -370,26 +369,20 @@ await test('mode-ops-ptc serves its own preset with the PTC surface, not the pla
     await ctx.plugin(NodePtc, {})
     const row = await ctx.plugin(OpsPtc, { required: true })
     const agent = await mint({ preset: 'ops-ptc', presentation: 'ptc', cwd })
-    await waitFor(() => names(agent).includes('ops_load_sdk'), { what: 'ops-ptc SDK publication' })
-    // dynamicTools defaults on: the loader is published beside the resident API.
-    assert.ok(names(agent).includes('ops_load_sdk'))
-    for (const raw of PTC_RESIDENT_TOOLS) assert.ok(names(agent).includes(publicToolName(raw)), raw)
-    // The scoped PTC file surface is published, not the Native one.
-    for (const raw of ['write_file', 'grep', 'glob']) assert.ok(names(agent).includes(publicToolName(raw)), raw)
-    // The PTC presentation is never a discovery population.
+    await waitFor(() => names(agent).includes('ops_discover_tool') && names(agent).includes('ops_tool_info'), { what: 'ops-ptc directory publication' })
+    for (const name of OFFICIAL) assert.ok(names(agent).includes(name), `official ${name} stays visible`)
+    assert.equal(names(agent).includes('ops_load_sdk'), false)
+    // The host may still expose its own resident tools; OPS PTC adds no resident API.
     assert.equal(names(agent).includes(publicToolName('discover_tools')), false)
-    for (const name of OFFICIAL) assert.ok(names(agent).includes(name), `the PTC file surface keeps official ${name}`)
-    // The row serves its own preset only, so the plain PTC and Standard presets get no SDK.
     const plain = await mint({ preset: 'ptc', presentation: 'ptc', cwd })
     const standard = await mint({ preset: 'standard', cwd })
     await wait(300)
-    assert.equal(names(plain).includes('ops_load_sdk'), false)
-    assert.equal(names(standard).includes('ops_load_sdk'), false)
+    assert.equal(names(plain).includes('ops_discover_tool'), false)
+    assert.equal(names(standard).includes('ops_discover_tool'), false)
     await row.dispose()
   } finally { await shutdown(ctx) }
 }))
-
-await test('mode-ops-ptc dynamicTools off withdraws the loader but keeps the resident PTC surface', () => withTempDir('mode-ops-ptc-static', async cwd => {
+await test('mode-ops-ptc dynamicTools off withdraws the directory entirely', () => withTempDir('mode-ops-ptc-static', async cwd => {
   const { ctx, names, mint } = await boot()
   try {
     const NodePtc = (await import('@deepseek-ai/dsh-ptc-runtime-node')).default
@@ -398,13 +391,11 @@ await test('mode-ops-ptc dynamicTools off withdraws the loader but keeps the res
     await ctx.plugin(NodePtc, {})
     await ctx.plugin(OpsPtc, { required: true, dynamicTools: false })
     const agent = await mint({ preset: 'ops-ptc', presentation: 'ptc', cwd })
-    await waitFor(() => names(agent).includes(publicToolName(PTC_RESIDENT_TOOLS[0])), { what: 'resident PTC API' })
-    await wait(300)
-    // The switch gates the loader and its selectable pool: the resident API and
-    // the executor hand-off stay, and the Native discovery face is never part of a PTC presentation.
+    await wait(500)
+    assert.equal(names(agent).includes('ops_discover_tool'), false, JSON.stringify(names(agent)))
+    assert.equal(names(agent).includes('ops_tool_info'), false, JSON.stringify(names(agent)))
     assert.equal(names(agent).includes('ops_load_sdk'), false)
-    for (const raw of PTC_RESIDENT_TOOLS) assert.ok(names(agent).includes(publicToolName(raw)), raw)
-    assert.equal(names(agent).includes(publicToolName('write_file')), false, 'a loader-less scope publishes no selectable pool')
+    // The host may still expose its own resident tools; OPS PTC adds no resident API.
     assert.equal(names(agent).includes(publicToolName('discover_tools')), false)
   } finally { await shutdown(ctx) }
 }))

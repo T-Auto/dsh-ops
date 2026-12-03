@@ -159,7 +159,7 @@ await test('the shipped fragment resolves from the built module and yields the h
   assert.ok(fs.existsSync(FRAGMENT_FILE), 'the fragment ships beside the compiled module')
 })
 
-await test('a root registers the full ops-ptc definition through the host preset registry', async () => {
+await test('a root registers the compact ops-ptc definition through the host preset registry', async () => {
   const registry = stubRegistry()
   const { root } = stubRoot(registry)
   registerOpsPtcPreset(root)
@@ -168,12 +168,10 @@ await test('a root registers the full ops-ptc definition through the host preset
   assert.equal(definition.id, 'ops-ptc')
   assert.equal(definition.order, 6)
   assert.equal(definition.name, 'OPS (PTC)')
-  assert.ok(definition.plugins.length >= 20, `the definition carries the upstream plugin list, got ${definition.plugins.length}`)
+  assert.deepEqual(definition.plugins.map(plugin => plugin.id).sort(), ['agent-instructions', 'persona', 'time-context', 'tool-executor-ptc'].sort())
   const names = definition.plugins.map(plugin => plugin.name)
   assert.ok(names.includes('@deepseek-ai/dsh-tool-executor-ptc'), 'the PTC executor row is present')
-  // The host dialect survives parsing: platform expressions stay unevaluated data.
-  const bash = definition.plugins.find(plugin => plugin.id === 'tool-bash')
-  assert.ok(bash !== undefined && typeof bash.disabled === 'object' && bash.disabled !== null, 'the !!js expression is preserved for the loader')
+  assert.equal(definition.plugins.some(plugin => plugin.id === 'tool-bash'), false, 'shell plugins are not part of the compact preset')
 })
 
 await test('the preset fragment is parsed by the host loader, not by this plugin', async () => {
@@ -381,7 +379,7 @@ await test('a live Loader activation, remount and disable leave the default pres
     host.ctx.provide('agentPresets', registry)
     host.ctx.provide('settings', stubSettings(registry))
     await waitFor(() => registry.state.definitions.some(definition => definition.id === PRESET_ID)
-      && registry.state.definitions.some(definition => definition.id === 'lean-ptc'), { what: 'the runtime PTC registrations in a live Loader tree' })
+      && registry.state.definitions.some(definition => definition.id === PRESET_ID), { what: 'the runtime PTC registrations in a live Loader tree' })
     await new Promise(resolve => setTimeout(resolve, 100))
     assert.equal(registry.state.updates.length, 0, 'an activation never writes the default preset')
 
@@ -389,7 +387,7 @@ await test('a live Loader activation, remount and disable leave the default pres
     fs.writeFileSync(fixture.profile.patchPath, JSON.stringify([{ id: 'dsh-ops', config: { panel: { enabled: true } } }]))
     await host.refresh()
     await waitFor(() => registry.state.definitions.filter(definition => definition.id === PRESET_ID).length === 2
-      && registry.state.definitions.filter(definition => definition.id === 'lean-ptc').length === 2, { what: 'the replacement activations' })
+      && registry.state.definitions.filter(definition => definition.id === PRESET_ID).length === 2, { what: 'the replacement activations' })
     await new Promise(resolve => setTimeout(resolve, 100))
     assert.equal(registry.state.updates.length, 0, 'a remount never rewrites the default')
 

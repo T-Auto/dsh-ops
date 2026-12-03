@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 /** Real host/PTC loader integration; no native file operation is exercised here. */
 import { createScope } from '@deepseek-ai/dsh-scope'
@@ -8,7 +10,9 @@ import FileSystem from '@deepseek-ai/dsh-fs-local'
 import { mountPtc } from '../lib/publication/ptc.js'
 import { publicToolName } from '../lib/policy.js'
 import { renderSdkDirectory } from '../lib/projections/ptc/directory.js'
-import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, TEST_HOME, waitFor, withTempDir } from './lib/harness.mjs'
+import { toolInfoDefinition } from '../lib/projections/ptc/tool-info.js'
+import { loadToolIndex } from '../lib/ptc/tool-index.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 
 let sequence = 0
@@ -49,6 +53,16 @@ async function code(ctx, agent, body) {
     agent, arguments: { description: 'Exercise PTC SDK selection', code: body } })
   assert.equal(result.isError, false, JSON.stringify(result))
   return result.value.result
+}
+async function visible(ctx, agent) {
+  const captured = await prepareStep(ctx, agent)
+  try { return ctx.get('tools').schemas(agent, captured.toolSet).map(tool => tool.name).filter(name => name.startsWith('ops_')).sort() }
+  finally { captured.dispose() }
+}
+async function direct(ctx, agent, name, args) {
+  const captured = await prepareStep(ctx, agent)
+  try { return await ctx.get('tools').executable(name, agent, captured.toolSet).execute(args, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }) }
+  finally { captured.dispose() }
 }
 const callable = (ctx, agent, raw) => code(ctx, agent, `return typeof tools.${publicToolName(raw)}==='function';`)
 const load = (ctx, agent, tools) => code(ctx, agent, `return await tools.${loader}({tools:${JSON.stringify(tools)}});`)
@@ -170,4 +184,119 @@ await test('disabled guidance, dynamic selection and unavailable worker publish 
     } finally { await shutdown(ctx) }
   }
 }))
+await test('typed directory publishes only discovery and tool info, then mounts one exact selection next step', () => withTempDir('ptc-directory-catalog', async root => {
+  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true })
+  try {
+    const owner = await mint(), sibling = await mint()
+    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    const receipt = await code(ctx, owner, `const matches = await tools.ops_discover_tool({query:'inspect file'});
+      const searchMatches = await tools.ops_discover_tool({query:'workspace search'});
+      const info = await tools.ops_tool_info({id:'stat'});
+      const selected = await tools.ops_discover_tool({query:'id:stat'});
+      return {matches, searchMatches, info, selected, mounted: Object.hasOwn(tools, 'ops_stat')};`)
+    assert.ok(receipt.matches.data.matches.some(item => item.id === 'stat'))
+    assert.ok(receipt.searchMatches.data.matches.some(item => item.id === 'search'))
+    assert.equal(receipt.info.status, 'completed', JSON.stringify(receipt.info))
+    assert.equal(receipt.info.data?.id, 'stat')
+    assert.equal(receipt.info.data?.executor, 'stat')
+    assert.equal(receipt.info.data?.status, 'completed')
+    // C7: the unreachable 'not_found' status and the constant 'available' flag are gone.
+    assert.equal('available' in receipt.info.data, false)
+    assert.equal(receipt.selected.status, 'completed', JSON.stringify(receipt.selected))
+    assert.equal(receipt.selected.data?.tool, 'ops_stat', JSON.stringify(receipt.selected))
+    assert.equal(receipt.mounted, false, 'selection never binds in the current frozen SDK')
+    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    await step(ctx, owner)
+    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_stat', 'ops_tool_info'])
+    // C8: the answer must be the mounted executor's own description, not the one-line
+    // catalog summary; a length check stayed green when the source reverted.
+    const executorDescription = ctx.get('tools').get(publicToolName('stat'), owner)?.description
+    assert.equal(typeof executorDescription, 'string')
+    assert.equal(receipt.info.data?.description, executorDescription)
+    const catalogEntry = loadToolIndex().entries.find(item => item.id === 'stat')
+    assert.ok(catalogEntry, 'the bundled catalog still lists stat')
+    assert.notEqual(receipt.info.data?.description, catalogEntry.description)
+    assert.deepEqual(await visible(ctx, sibling), ['ops_discover_tool', 'ops_tool_info'])
+    sibling.session.mode = 'read-only'
+    const blocked = await direct(ctx, sibling, 'ops_discover_tool', { query: 'id:write' })
+    assert.equal(blocked.status, 'rejected')
+    assert.equal(blocked.error.code, 'POLICY_DENIED')
+  } finally { await shutdown(ctx) }
+}))
+await test('user catalog entries never enter the system prompt but stay searchable and selectable', () => withTempDir('ptc-directory-user-catalog', async root => {
+  // A user catalog lives under the DSH home; the suite's throwaway home is the only
+  // place this file may be written.
+  const catalogs = path.join(TEST_HOME, 'catalogs')
+  fs.mkdirSync(catalogs, { recursive: true })
+  fs.writeFileSync(path.join(catalogs, 'user-probe.json'), JSON.stringify({ version: 1, tools: [
+    // The probe token sits in the description, not the id: a query equal to an id
+    // takes the exact-selection branch and would never exercise the search path.
+    { id: 'zz-probe', name: 'zz probe entry', description: 'zz-inject-probe description', executor: 'grep' },
+  ] }))
+  const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/user-probe.json' }, { typedDiscovery: true, allows: () => true, dynamic: true })
+  try {
+    const owner = await mint()
+    const guidance = await text(ctx, owner)
+    // A1: user JSON is writable by anything able to write the DSH home, so it must
+    // never speak in the authoritative "### Available tools" voice ...
+    assert.doesNotMatch(guidance, /zz-probe|zz-inject-probe/u)
+    // ... while the bundled entries must still render (no empty-directory regression).
+    assert.match(guidance, /### Available tools/u)
+    assert.match(guidance, /- inspect: /u)
+    const receipt = await code(ctx, owner, `const found = await tools.ops_discover_tool({query:'zz-inject-probe'});
+      const picked = await tools.ops_discover_tool({query:'id:zz-probe'});
+      return {found, picked};`)
+    // A1: the same entry stays reachable through the two documented read paths.
+    assert.ok(receipt.found.data.matches.some(item => item.id === 'zz-probe'), JSON.stringify(receipt.found))
+    assert.equal(receipt.picked.status, 'completed', JSON.stringify(receipt.picked))
+    assert.equal(receipt.picked.data.tool, publicToolName('grep'))
+    // A1: a user entry must still mount on the next model step, not merely be listed.
+    await step(ctx, owner)
+    assert.equal(await callable(ctx, owner, 'grep'), true)
+  } finally { await shutdown(ctx) }
+}))
+
+await test('the system-prompt directory follows the current sandbox authority', () => withTempDir('ptc-directory-authority', async root => {
+  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true })
+  try {
+    const owner = await mint()
+    const writable = await text(ctx, owner)
+    assert.match(writable, /- write: /u)
+    assert.match(writable, /- remove: /u)
+    owner.session.mode = 'read-only'
+    await ctx.serial('session/event', owner.session, { type: 'sandbox/mode' })
+    const readOnly = await text(ctx, owner)
+    // D1: advertising a call the scope would refuse costs a whole round trip to POLICY_DENIED.
+    assert.doesNotMatch(readOnly, /- write: /u)
+    assert.doesNotMatch(readOnly, /- remove: /u)
+    assert.match(readOnly, /- inspect: /u)
+  } finally { await shutdown(ctx) }
+}))
+
+await test('a corrupt user catalog degrades to the bundled directory instead of vanishing', () => withTempDir('ptc-directory-corrupt', async root => {
+  const catalogs = path.join(TEST_HOME, 'catalogs')
+  fs.mkdirSync(catalogs, { recursive: true })
+  fs.writeFileSync(path.join(catalogs, 'broken.json'), '{"version": 1, "tools": [')
+  // D2: before the fallback the mount resolved but published nothing — the row
+  // disappeared with no visible error, which is why degrading is the honest fix.
+  const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/broken.json' }, { typedDiscovery: true, allows: () => true, dynamic: true })
+  try {
+    const owner = await mint()
+    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    const guidance = await text(ctx, owner)
+    assert.match(guidance, /### Available tools/u)
+    assert.match(guidance, /- inspect: /u)
+    const receipt = await code(ctx, owner, `return await tools.ops_discover_tool({query:'inspect file'});`)
+    assert.ok(receipt.data.matches.some(item => item.id === 'inspect'))
+  } finally { await shutdown(ctx) }
+}))
+
+await test('tool info declares only the reachable success shape', () => {
+  const definition = toolInfoDefinition(async () => ({ status: 'completed' }))
+  const data = definition.output.schema.properties.data.properties
+  // C7: a missing id answers the top-level failure('NOT_FOUND'), so a data.status of
+  // 'not_found' and an 'available' flag could never be produced by any branch.
+  assert.equal('available' in data, false)
+  assert.deepEqual(data.status.enum, ['completed'])
+})
 report('ptc-directory')

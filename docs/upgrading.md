@@ -2,6 +2,10 @@
 
 中文：[升级与卸载](升级与卸载.md).
 
+## Legacy `lean-ptc` section
+
+The short-lived top-level `lean-ptc` section is read once as `ops-ptc`; if both sections exist, `ops-ptc` wins. `lean-ptc` is no longer a section or preset id, so remove the old key when convenient. Existing profile values are not silently deleted.
+
 ## Binary locations and update cleanup
 
 This candidate embeds complete Niubash 1.5.0; `@latest` remains the published release until publication. These locations apply equally to marketplace installs, `npx dsh-ops install --profile ...`, official `plugin ... add`, local tarballs, and direct npm/pnpm installs:

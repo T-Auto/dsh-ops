@@ -61,9 +61,9 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
   const gates = bundleGates(draft)
   const savedChoice = readExecutor(editor.baseline)
   const executorDirty = executorDiffers(choice, editor.baseline)
-  const savedTier = readDisclosure(editor.baseline)
-  // `mixed` only describes saved state, so it is never a choice to write.
-  const tierDirty = tier !== 'mixed' && disclosureDiffers(tier, editor.baseline)
+  // Saved state and the page share the same two-value domain, so any difference
+  // is a real pending write.
+  const tierDirty = disclosureDiffers(tier, editor.baseline)
   const candidates = executor.snapshot?.git ?? []
 
   /** Ask the Host what a path resolves to; nothing is written by this call. */
@@ -202,7 +202,6 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
         <p className="ops-field-hint">{t('disclosureHint')}</p>
       </div></div>
       <div className="ops-card-body">
-        {savedTier === 'mixed' && <p className="ops-field-hint">{t('disclosureMixed')}</p>}
         {/* The bundle switch keeps its veto (sign-off item 2): the hint names the
             suspension instead of hiding the choice, which still applies on save. */}
         {!gates.dynamicTools && <p className="ops-field-hint">{t('disclosureSuspended')}</p>}
