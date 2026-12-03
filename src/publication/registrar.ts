@@ -2,7 +2,9 @@
 import type { Agent, Context, ToolDefinition, ToolRunContext, ToolActivationContext } from '../adapter/dsh/types.js'
 import type { Outcome } from '../kernel/outcome.js'
 import { loadScopes } from '../adapter/dsh/host.js'
-import { publicationReady, publicationRegistration } from './reentry.js'
+import { publicationLeaseState, publicationReady, publicationRegistration } from './reentry.js'
+import { checkScan, publishScanName, trackScan, unpublishScanName, type ScanEntry } from './scan.js'
+import { withToolChange } from './changes.js'
 import { rootOf } from '../adapter/dsh/root.js'
 import { onToolChange } from './changes.js'
 import { assertToolDialect, executionToolStep, registerConditional, toolDefinitions, toolExecutable } from '../adapter/dsh/tools-compat.js'
@@ -149,16 +151,16 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   const availableTools = ctx.get('tools')
   if (!availableTools) throw new Error('Publication requires the tools service')
   // One named dialect check before anything is published: an unrecognizable
-  // service must fail here, not as a TypeError inside sourceExists that finish()
+  // service must fail here, not as a TypeError inside a scan read that finish()
   // rethrows as `AggregateError('Publication lifecycle cleanup failed')` (#1084).
   const tools = assertToolDialect(availableTools)
   const service: object = (tools as unknown as Record<symbol, object | undefined>)[SERVICE_ORIGINAL] ?? tools
   const found = definitionCaches.get(service)
   const cache: DefinitionsCache = found ?? { scoped: new WeakMap() }
   if (!found) definitionCaches.set(service, cache)
-  // Only sourceExists reads through this cache and it never passes a step
-  // toolSet, so the key is exactly (service, viewing scope). Anything whose answer
-  // depends on a step toolSet must read the service directly and not share this.
+  // The shared scan and the freshness checks read through this cache, and none
+  // passes a step toolSet, so the key is exactly (service, viewing scope). Anything
+  // whose answer depends on a step toolSet must read the service directly.
   const definitionsOf = (view: object | undefined): readonly ToolDefinition[] => {
     const cached = view === undefined ? cache.global : cache.scoped.get(view)
     if (cached !== undefined) return cached
@@ -167,8 +169,12 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     else cache.scoped.set(view, definitions)
     return definitions
   }
+  // One chain snapshot per lifecycle: a publication never changes its scope.
+  const chain = [...scopeChainOf(scope), undefined]
+  // Our own registry writes name the scope they touch, so entries on unrelated
+  // chains can skip the pass instead of rescanning every publication (#1104).
+  const attributed = <T>(action: () => T): T => withToolChange(scope === undefined ? [] : [scope], action)
   const grants = new Set<PublicationGrant>()
-  const owned = new Set<ToolDefinition>()
   // P5 (#997): an agent that ever held an eligible grant and now matches none
   // has had its grants pulled — revoked, not never-available. The two verdicts
   // stay distinct so a withdrawn admission cannot read as a loadable one.
@@ -184,6 +190,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   }
   let unregister: (() => void) | undefined
   let definition: ToolDefinition | undefined
+  let registering = false
   let retired = false, busy = false, closed = false, live = false, leases = 0
   const eligible = (agent: Agent) => [...grants].filter(grant => grant.agent === agent && grant.entitled)
   const attempt = (errors: unknown[], action: () => void) => {
@@ -197,20 +204,15 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     unregister = undefined
     definition = undefined
     live = false
-    undo?.()
+    if (undo !== undefined) attributed(undo)
   }
-  const sourceExists = () => {
-    // Scan each ancestor independently: a child restriction cannot hide its source.
-    for (const ancestor of [...scopeChainOf(scope), undefined]) {
-      if (definitionsOf(ancestor).some(candidate => candidate.name === name && !owned.has(candidate))) return true
-    }
-    return false
-  }
-  const refresh = (rotate = false) => {
+  const refresh = (rotate = false, verdict?: boolean) => {
+    // A retired lifecycle that already withdrew has nothing left to protect.
+    if (retired && unregister === undefined) return
     if (busy || closed) return
     busy = true
     try {
-      if (sourceExists()) retired = true
+      if (verdict !== undefined ? verdict : checkScan(scan)) retired = true
       if (rotate || retired || grants.size === 0) withdraw()
       if (retired || grants.size === 0 || unregister) return
       const next: ToolDefinition = { ...canonical, name, execute: async (args, exec) => {
@@ -258,7 +260,6 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
           controller.signal.removeEventListener('abort', onCancel)
         }
       } }
-      owned.add(next)
       definition = next
       published.set(next, { root, current: () => definition === next && !closed && !retired })
       const decisions = new WeakMap<ToolActivationContext, Promise<boolean>>()
@@ -291,31 +292,43 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
       }
       admissions.set(next, admission)
       unregister = publicationRegistration(ctx, () => {
+        registering = true
         live = true
         try {
-          const undo = registerConditional(tools, next, { when: admission, whenSync: admissionSync })
-          return () => { live = false; undo() }
+          const undo = attributed(() => registerConditional(tools, next, { when: admission, whenSync: admissionSync }))
+          return () => { live = false; attributed(undo) }
         } catch (error) {
           live = false
           throw error
-        }
+        } finally { registering = false }
       })
       // Registration emits synchronously; a listener may close this generation from
       // inside that notification, and the recheck after it must not repopulate a
       // view the guard just dropped.
       if (closed) withdraw()
-      else if (sourceExists()) { retired = true; withdraw() }
+      else if (checkScan(scan)) { retired = true; withdraw() }
     } catch (error) {
       const errors: unknown[] = [error]
       attempt(errors, withdraw)
       finish(errors)
     } finally { busy = false }
   }
-  // internal/dispatch reaches this listener before any tools/change callback runs,
-  // so the first refresh after a change reclaims exactly one view per scope and no
-  // publication ever refreshes from a view that predates the change.
-  const forget = onToolChange(ctx, () => { clearDefinitions(cache) })
-  const unwatch = ctx.on('tools/change', () => refresh(), { global: true, prepend: true })
+  const scan: ScanEntry = {
+    owner: ctx,
+    scope,
+    chain,
+    name,
+    read: definitionsOf,
+    forget: () => clearDefinitions(cache),
+    current: () => registering || definition !== undefined && unregister !== undefined
+      && publicationLeaseState(unregister) === 'settled',
+    // Nothing to protect while this lifecycle holds neither a grant nor a
+    // registration; the next grant rechecks from scratch.
+    apply: foreign => {
+      if (grants.size === 0 && unregister === undefined) return
+      refresh(false, foreign)
+    },
+  }
   const entry: Entry = { canonical, owner: ctx, currentDefinition: () => (!closed && !retired && live && grants.size > 0 ? definition : undefined), lease(owner) {
     if (owner !== ctx) throw new Error('Publication consumers must share a stable owner context')
     ++leases
@@ -383,9 +396,9 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     for (const grant of remaining) cancelGrant(grant)
     if (names!.get(name) === entry) names!.delete(name)
     const errors: unknown[] = []
-    attempt(errors, unwatch)
+    attempt(errors, untrack)
+    unpublishScanName(name)
     attempt(errors, withdraw)
-    attempt(errors, forget)
     // This generation's view must not outlive it: once its listeners are gone no
     // later change can reach these entries, and the next acquisition would serve a
     // view from before the change that closed it.
@@ -394,6 +407,8 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     finish(errors)
   }
   names.set(name, entry)
+  publishScanName(name)
+  const untrack = trackScan(scan)
   ctx.effect(() => close)
   refresh()
   return entry.lease(ctx)

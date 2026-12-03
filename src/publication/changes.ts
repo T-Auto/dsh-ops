@@ -46,8 +46,8 @@ export function onToolChange(
   ctx: Context,
   callback: (scopes?: readonly object[], origin?: 'host' | 'local') => void,
 ): () => void {
-  // The disposer is part of this contract: a cache invalidator must die with the
-  // publication that owns it, or a closed generation keeps clearing on every change.
+  // The disposer is part of this contract: a listener must die with the context
+  // that owns it, or a closed generation keeps reacting to every change.
   return ctx.on('internal/dispatch', (_type, name, args) => {
     if (name !== 'tools/change') return
     if (!dispatches.has(args)) {
