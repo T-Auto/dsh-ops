@@ -2,6 +2,7 @@
 import type { Context, ToolDefinition } from '../adapter/dsh/types.js'
 import { rootOf } from '../adapter/dsh/root.js'
 import { onToolChange } from './changes.js'
+import { publicationError } from './reentry.js'
 
 /**
  * Names this package publishes, reference counted across host roots.
@@ -36,6 +37,8 @@ export interface ScanEntry {
   readonly chain: readonly (object | undefined)[]
   /** The tool name this lifecycle publishes. */
   readonly name: string
+  /** Set when an unattributed change left this entry owing one merged pass. */
+  stale: boolean
   /** Whether this lifecycle's own definition is currently registered. */
   current(): boolean
   /** Apply one verdict: a definition this lifecycle does not own is visible. */
@@ -52,9 +55,13 @@ interface Registry {
   readonly entries: Set<ScanEntry>
   readonly views: Map<object | undefined, ReadonlySet<string>>
   listener?: { owner: Context; stop: () => void }
+  scheduled: boolean
+  passing: boolean
+  dirty: boolean
 }
 
 const registries = new WeakMap<object, Registry>()
+const stepViews = new WeakMap<object, Map<object | undefined, ReadonlySet<string>>>()
 
 function namesIn(registry: Registry, views: Map<object | undefined, ReadonlySet<string>>,
   scope: object | undefined): ReadonlySet<string> {
@@ -94,14 +101,82 @@ function affected(registry: Registry, scopes: readonly object[] | undefined): Sc
     entry.chain.some(scope => scope !== undefined && scopes.includes(scope)))
 }
 
-function dispatch(registry: Registry, scopes?: readonly object[]): void {
-  // A dispatch invalidates every cached view, including one built by an outer
-  // dispatch whose entries are still being visited.
-  registry.views.clear()
-  for (const entry of affected(registry, scopes)) {
-    if (!registry.entries.has(entry)) continue
-    entry.apply(foreign(registry, registry.views, entry))
+/** Whether the dispatch named no scope this package can narrow with. */
+function unattributed(scopes: readonly object[] | undefined): boolean {
+  return scopes === undefined || scopes.length === 0
+}
+
+function warn(registry: Registry, error: unknown): void {
+  for (const entry of registry.entries) {
+    try {
+      entry.owner.logger.warn(`dsh-ops: publication change pass failed: ${publicationError(error)}`)
+      return
+    } catch { /* the next live owner still gets the report */ }
   }
+}
+
+/**
+ * Run one pass. Every view is rebuilt at most once, and a registration made by
+ * an entry while the pass runs sets `dirty`: the pass replays instead of
+ * dropping that notification.
+ */
+function perform(registry: Registry, scopes: readonly object[] | undefined, propagate: boolean): void {
+  registry.passing = true
+  try {
+    let current = scopes
+    for (;;) {
+      registry.dirty = false
+      registry.views.clear()
+      for (const entry of affected(registry, current)) {
+        if (!registry.entries.has(entry)) continue
+        try {
+          entry.apply(foreign(registry, registry.views, entry))
+          entry.stale = false
+        } catch (error) {
+          if (propagate) throw error
+          warn(registry, error)
+        }
+      }
+      if (!registry.dirty) break
+      // A registry write during the pass invalidates every cached view; one
+      // full replay covers it without dropping the notification.
+      current = undefined
+    }
+  } finally { registry.passing = false }
+}
+
+/**
+ * Defer an unattributed change to one merged pass.
+ *
+ * The host's bare `tools/change` emit names no scope, so every entry is marked
+ * stale and a single pass per job converges them. A microtask is deliberate:
+ * a macrotask would let a step resolve against a shadow that the pass has
+ * already condemned, losing the inherited definition for that step. Staleness
+ * is what makes the remaining window safe: admission and execution revalidate
+ * before serving a definition.
+ */
+function schedule(registry: Registry): void {
+  if (registry.scheduled) return
+  registry.scheduled = true
+  queueMicrotask(() => {
+    if (!registry.scheduled) return
+    registry.scheduled = false
+    try { perform(registry, undefined, false) } catch (error) { warn(registry, error) }
+  })
+}
+
+function dispatch(registry: Registry, scopes?: readonly object[]): void {
+  if (registry.passing) {
+    registry.dirty = true
+    if (unattributed(scopes)) for (const entry of registry.entries) entry.stale = true
+    return
+  }
+  if (unattributed(scopes)) {
+    for (const entry of registry.entries) entry.stale = true
+    schedule(registry)
+    return
+  }
+  perform(registry, scopes, true)
 }
 
 function liveOwner(registry: Registry): Context | undefined {
@@ -122,6 +197,7 @@ function rearm(registry: Registry): void {
 }
 
 function teardown(registry: Registry, root: object): void {
+  registry.scheduled = false
   const listener = registry.listener
   registry.listener = undefined
   if (registries.get(root) === registry) registries.delete(root)
@@ -156,7 +232,7 @@ export function trackScan(entry: ScanEntry): () => void {
   if (registry === undefined) {
     const tools = entry.owner.get('tools')
     if (!tools) throw new Error('Publication scanning requires the tools service')
-    registry = { tools, owners: new Set(), entries: new Set(), views: new Map() }
+    registry = { tools, owners: new Set(), entries: new Set(), views: new Map(), scheduled: false, passing: false, dirty: false }
     registries.set(root, registry)
   }
   retain(registry, root, entry.owner)
@@ -177,10 +253,17 @@ export function trackScan(entry: ScanEntry): () => void {
  * Used where a decision cannot wait for the next merged pass: admission and
  * execution of a definition that may already be stale (#1104).
  * @param entry - the lifecycle to check.
+ * @param shared - an optional same-step key; every entry now checked under it
+ *   reuses the other scopes' views read for that step.
  * @returns whether a definition it does not own is visible in its chain.
  */
-export function checkScan(entry: ScanEntry): boolean {
+export function checkScan(entry: ScanEntry, shared?: object): boolean {
   const registry = registries.get(rootOf(entry.owner))
   if (registry === undefined) return false
-  return foreign(registry, new Map(), entry)
+  let views = shared === undefined ? undefined : stepViews.get(shared)
+  if (views === undefined) {
+    views = new Map()
+    if (shared !== undefined) stepViews.set(shared, views)
+  }
+  return foreign(registry, views, entry)
 }

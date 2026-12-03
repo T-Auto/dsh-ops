@@ -166,7 +166,7 @@ await test('no-entitled advisors answer in grant order; undefined or throwing on
   } finally { await shutdown(ctx) }
 })
 
-await test('late ancestor source withdraws fallback synchronously and unload stays conservative', async () => {
+await test('late ancestor source withdraws fallback on the next pass and unload stays conservative', async () => {
   const { ctx, tools } = await bootHost()
   const steps = []
   try {
@@ -178,6 +178,10 @@ await test('late ancestor source withdraws fallback synchronously and unload sta
     const stop = ctx.on('tools/change', () => { ++changes; tools.definitions(child) }, { global: true })
     const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
     const remove = parent.ctx.get('tools').register(source)
+    // An unattributed tools/change no longer scans inside the dispatch; the
+    // held fallback stays resolvable until the merged pass converges.
+    assert.notEqual(tools.get(name, child), source)
+    await new Promise(resolve => setImmediate(resolve))
     assert.equal(tools.get(name, child), source)
     assert.equal(tools.executable(name, child, before.toolSet), undefined)
     const inherited = await prepareStep(ctx, child); steps.push(inherited)
@@ -191,6 +195,29 @@ await test('late ancestor source withdraws fallback synchronously and unload sta
     assert.ok(tools.get(name, child))
     next.dispose()
   } finally { steps.forEach(s => s.dispose()); await shutdown(ctx) }
+})
+
+await test('step admission revalidates a stale fallback and withdraws it', async () => {
+  const { ctx, tools } = await bootHost()
+  const steps = []
+  try {
+    const parent = agentScope(ctx, 'parent-admission'), child = agentScope(ctx, 'child-admission', parent)
+    const lease = await acquire(child.ctx, child, name, canonical)
+    lease.grant(grant(child, 'fallback'))
+    const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
+    const remove = parent.ctx.get('tools').register(source)
+    // The bare change is still queued; assembling a step must not admit the
+    // fallback on the strength of the view the change invalidated.
+    assert.notEqual(tools.get(name, child), source)
+    const step = await prepareStep(ctx, child); steps.push(step)
+    assert.equal(tools.get(name, child), source, 'admission withdrew the stale fallback')
+    assert.equal(tools.executable(name, child, step.toolSet), undefined, 'the fallback is not admitted')
+    const fresh = await prepareStep(ctx, child); steps.push(fresh)
+    assert.equal(tools.executable(name, child, fresh.toolSet), source, 'a fresh step admits the ancestor source')
+    remove()
+    await new Promise(resolve => setImmediate(resolve))
+    lease.dispose()
+  } finally { steps.forEach(step => step.dispose()); await shutdown(ctx) }
 })
 
 await test('hidden ancestor is discovered without bypassing child or parent deny', async () => {

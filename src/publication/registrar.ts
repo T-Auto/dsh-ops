@@ -144,6 +144,13 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
       if (rotate || retired || grants.size === 0) withdraw()
       if (retired || grants.size === 0 || unregister) return
       const next: ToolDefinition = { ...canonical, name, execute: async (args, exec) => {
+        // A merged pass may not have run yet: revalidate before serving a
+        // definition that an unattributed change could have superseded.
+        if (scan.stale && checkScan(scan)) {
+          retired = true
+          withdraw()
+          return denied('PUBLICATION_IDENTITY_MISMATCH')
+        }
         if (definition !== next || !exec.agent || !exec.toolSet || tools.executable(name, exec.agent, exec.toolSet) !== next) {
           return denied('PUBLICATION_IDENTITY_MISMATCH')
         }
@@ -194,6 +201,13 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
         let decision = decisions.get(activation)
         if (!decision) {
           decision = (async () => {
+            // The step may be assembled before the merged pass observes a
+            // foreign source; one fresh chain check keeps the fallback out.
+            if (scan.stale && checkScan(scan, activation)) {
+              retired = true
+              withdraw()
+              return false
+            }
             const matching = eligible(activation.agent)
             if (!matching.length || matching.some(grant => grant.dispatch !== matching[0].dispatch)) return false
             for (const grant of matching) if (!grant.present || await grant.present(activation)) return true
@@ -224,6 +238,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     scope,
     chain,
     name,
+    stale: false,
     current: () => registering || definition !== undefined && unregister !== undefined
       && publicationLeaseState(unregister) === 'settled',
     // Nothing to protect while this lifecycle holds neither a grant nor a
