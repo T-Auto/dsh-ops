@@ -194,8 +194,12 @@ export async function bootEntryGroup(root, { preset = TARGET_PRESET, switches = 
   assert.ok(path.resolve(root).startsWith(path.resolve(TEST_HOME)),
     'the entry only boots groups inside the suite throwaway DSH_HOME, got ' + root)
   const mode = MODE_IDS.includes(preset) ? preset : undefined
-  const effectiveSwitches = preset === 'ptc' ? { batchingGuidance: true, bash: false, ...switches } : switches
-  const row = entryRow(mode ?? 'standard', { worker, switches: effectiveSwitches })
+  // The row carries exactly the caller's switches and nothing else. The scaffold
+  // must never paste one preset's shipped default onto another preset: an earlier
+  // version injected `{ batchingGuidance: true }` into the ptc row, so the
+  // environment report "verified" a value the shipped row does not have
+  // (src/presets/config.ts defaults batchingGuidance on for ops-ptc only).
+  const row = entryRow(mode ?? 'standard', { worker, switches })
   const environment = await collectEnvironment({ root, preset, mode, worker, row, sandboxMode })
   const ptcPresentation = executor === 'native' ? false : executor === 'ptc' ? true : mode === 'ops-ptc' || mode === 'ptc'
   try {
@@ -255,7 +259,7 @@ export async function enterPtc(group, { target = TARGET_PRESET } = {}) {
   let execution = { ok: false, requests: 0, result: undefined }
   if (routeOk) {
     // Freshly invented content only: the probe file is this entry's own fixture.
-    fs.writeFileSync(path.join(group.root, PROBE_FILE), 'ops-ptc entry probe\n')
+    fs.writeFileSync(path.join(group.root, PROBE_FILE), 'ptc entry probe\n')
     const program = '// plan: inspect the freshly made probe file once\n'
       + 'const outcome = await tools.ops_inspect_local_file({ path: ' + JSON.stringify(PROBE_FILE) + ' })\n'
       + 'return outcome'
