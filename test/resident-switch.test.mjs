@@ -11,6 +11,8 @@ import { modeFields, resolveModeConfig } from '../lib/modes/config.js'
 import { NATIVE_RESIDENT_RAW } from '../lib/modes/plan.js'
 import { PTC_RESIDENT_TOOLS } from '../lib/ptc/config.js'
 import { publicToolName, BASH_TOOL } from '../lib/policy.js'
+import { MODE_IDS } from '../lib/presets/types.js'
+import { resolveShells } from '../lib/shells.js'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
@@ -23,6 +25,9 @@ await test('resident settings exist only on enhanced presets, default on, and ha
   assert.equal('residentTools' in modeFields('minimal'), false)
   assert.equal('residentTools' in Config.dict.global.dict, false)
   assert.throws(() => resolveMergedConfig({ global: { residentTools: false } }), /unknown global key/)
+  // ops-ptc is deliberately absent from this loop: its row exposes a single
+  // switch (modeFields returns only dynamicTools), so it has no residentTools
+  // field to validate. Its directory behavior is covered later in this suite.
   for (const mode of ['standard', 'ptc', 'cordis']) {
     assert.equal(config[mode].config.residentTools, true, mode)
     assert.equal(Config.dict[mode].dict.residentTools.type, 'boolean')
@@ -41,6 +46,13 @@ await test('resident settings exist only on enhanced presets, default on, and ha
 })
 
 requireWorker('resident-switch')
+// The shell slot is resolved by the host, not by the resident/dynamic switches:
+// the gate's throwaway DSH_HOME on Windows carries no pinned shell, so no Bash
+// tool is published and #962 keeps the official tools the shell would replace.
+// Derive the expected presence from that same resolver, so this suite measures
+// that the switches never gate Bash instead of assuming a payload this checkout
+// may not carry (a machine with a pinned payload still asserts presence).
+const BASH_PUBLISHED = resolveShells({}).bash.available
 let sequence = 0
 const names = (ctx, agent) => ctx.get('tools').definitions(agent, agent.prepared?.toolSet).map(tool => tool.name).sort()
 const call = (ctx, agent, raw, args) => executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: publicToolName(raw), arguments: args,
@@ -64,7 +76,8 @@ async function setup(cwd, mode, switches, global = {}, override = {}) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'cordis']) config[id] = { enabled: id === mode,
+  // One row per built-in mode (ops-ptc included): only the row under test is on.
+  for (const id of MODE_IDS) config[id] = { enabled: id === mode,
     binaryPath: WORKER, required: true, ...(id === mode ? switches : {}) }
   await ctx.plugin({ name: 'resident-switch-fixture', apply: inner => apply(inner, { ...config, ...override }) })
   const id = 'resident-' + ++sequence, preset = await scoped(ctx, { preset: id })
@@ -73,7 +86,8 @@ async function setup(cwd, mode, switches, global = {}, override = {}) {
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
   const agent = { id, session: { id, mode: 'danger-full-access', header: { cwd }, append() {}, read() { return [] } } }
   agent.ctx = await scoped(preset, agent, scopeOf(preset))
-  if (mode === 'ptc') await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
+  // Both PTC rows compose the PTC presentation; the row decides what it publishes.
+  if (mode === 'ptc' || mode === 'ops-ptc') await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
   agents.push(agent)
   await ctx.serial('agent/created', { agent })
   await step(ctx, agent)
@@ -89,7 +103,7 @@ for (const mode of ['standard', 'cordis']) for (const residentTools of [true, fa
       for (const raw of NATIVE_RESIDENT_RAW) assert.equal(names(ctx, agent).includes(publicToolName(raw)), residentTools, raw)
       for (const raw of ['read_files', 'result']) assert.equal(names(ctx, agent).includes(publicToolName(raw)), false, raw + ' starts deferred regardless of the resident switch')
       assert.equal(names(ctx, agent).includes(publicToolName('discover_tools')), dynamicTools)
-      assert.equal(names(ctx, agent).includes(BASH_TOOL), process.platform === 'win32', 'resident/dynamic never gate Bash')
+      assert.equal(names(ctx, agent).includes(BASH_TOOL), BASH_PUBLISHED, 'resident/dynamic never gate Bash')
       if (!residentTools) for (const raw of ['read', 'glob', 'grep']) assert.ok(names(ctx, agent).includes(raw), raw + ' remains official')
       if (dynamicTools) {
         const selected = await call(ctx, agent, 'discover_tools', { query: 'select:' + publicToolName('glob') })
@@ -112,7 +126,7 @@ for (const mode of ['ptc']) for (const residentTools of [true, false]) for (cons
       if (dynamicTools) await waitFor(() => names(ctx, agent).includes(publicToolName('load_sdk')))
       for (const raw of [...PTC_RESIDENT_TOOLS, 'stat']) assert.equal(names(ctx, agent).includes(publicToolName(raw)), residentTools, raw)
       assert.equal(names(ctx, agent).includes(publicToolName('load_sdk')), dynamicTools, 'mode dynamicTools reaches the PTC gate')
-      assert.equal(names(ctx, agent).includes(BASH_TOOL), process.platform === 'win32', 'PTC file switches never gate Bash')
+      assert.equal(names(ctx, agent).includes(BASH_TOOL), BASH_PUBLISHED, 'PTC file switches never gate Bash')
       if (dynamicTools) {
         const requested = residentTools ? ['stat'] : ['stat', 'result']
         const selected = await executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: 'run_code',
@@ -132,6 +146,27 @@ for (const mode of ['ptc']) for (const residentTools of [true, false]) for (cons
     } finally { await shutdown(ctx) }
   }))
 }
+
+await test('ops-ptc: the typed directory ignores residentTools and publishes only discover/tool_info', () => withTempDir('resident-ops-ptc', async cwd => {
+  for (const residentTools of [true, false]) {
+    const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools, dynamicTools: true })
+    try {
+      await waitFor(() => names(ctx, agent).includes(publicToolName('discover_tool')))
+      // The typed directory publishes exactly the two discovery entries: the
+      // resident file tools belong to the ptc row, and this row's resident switch
+      // has no surface to add (mountPtc forces the catalog resident set empty).
+      assert.deepEqual(names(ctx, agent).filter(name => name.startsWith('ops_')).sort(),
+        [publicToolName('discover_tool'), publicToolName('tool_info')].sort(),
+        'resident=' + residentTools + ': the directory surface does not move')
+      assert.equal(names(ctx, agent).includes(publicToolName('inspect_local_file')), false,
+        'residentTools never adds a resident reader to the directory')
+      assert.equal(names(ctx, agent).includes(publicToolName('load_sdk')), false, 'the directory has no typed loader')
+      // The replacement controller is not mounted for typed discovery, so the
+      // official names the ptc row would hide stay visible here.
+      for (const name of ['read', 'glob', 'grep']) assert.ok(names(ctx, agent).includes(name), name + ' stays under typed discovery')
+    } finally { await shutdown(ctx) }
+  }
+}))
 
 await test('Minimal YAML cannot enable resident tools', () => withTempDir('resident-minimal', async cwd => {
   const { ctx, agent } = await setup(cwd, 'minimal', { residentTools: true, dynamicTools: true })
@@ -197,7 +232,7 @@ function commitGuidance(ctx, agent, messages) {
 /** Join the text of a list of messages. */
 const textsOf = messages => messages.map(message => message.content.map(part => part.text ?? '').join('')).join('\n')
 
-await test('ops-ptc batchingGuidance teaches once on the first pre-step as user-role text', () => withTempDir('batching-teach', async cwd => {
+await test('ptc batchingGuidance teaches once on the first pre-step as user-role text', () => withTempDir('batching-teach', async cwd => {
   const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: true,
     batchingGuidance: true, alwaysLoaded: ['stat'], allowedTools: ['stat'] })
   try {
@@ -226,7 +261,7 @@ await test('ops-ptc batchingGuidance teaches once on the first pre-step as user-
   } finally { await shutdown(ctx) }
 }))
 
-await test('a loader-less ops-ptc row teaches only what it publishes', () => withTempDir('batching-no-loader', async cwd => {
+await test('a loader-less ptc row teaches only what it publishes', () => withTempDir('batching-no-loader', async cwd => {
   const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: false,
     batchingGuidance: true, alwaysLoaded: ['stat'], allowedTools: ['stat'] })
   try {
@@ -287,7 +322,7 @@ await test('a writable loader-less lesson lists what its row always loads', () =
   } finally { await shutdown(ctx) }
 }))
 
-await test('ops-ptc without batchingGuidance teaches nothing on the first turn', () => withTempDir('batching-teach-off', async cwd => {
+await test('ptc without batchingGuidance teaches nothing on the first turn', () => withTempDir('batching-teach-off', async cwd => {
   const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: true, dynamicTools: false,
     batchingGuidance: false, alwaysLoaded: ['stat'], allowedTools: ['stat'] })
   try {

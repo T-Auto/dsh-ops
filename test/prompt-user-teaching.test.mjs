@@ -17,6 +17,7 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { apply } from '../lib/index.js'
 import { publicToolName } from '../lib/policy.js'
+import { MODE_IDS } from '../lib/presets/types.js'
 import { BATCHING_GUIDANCE_ID, BATCHING_NOTICE_ID } from '../lib/ptc/batching-guidance.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
@@ -45,8 +46,14 @@ async function setup(cwd, { batchingGuidance = true } = {}) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global: {}, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'ptc', 'cordis']) config[id] = { enabled: id === 'ptc',
+  // Exactly one row per built-in mode: the mechanical ops-ptc -> ptc replacement
+  // left 'ptc' twice and dropped ops-ptc, so the fixture silently covered four
+  // modes instead of five. Only the ptc row is enabled; ops-ptc is present and off.
+  for (const id of MODE_IDS) config[id] = { enabled: id === 'ptc',
     binaryPath: WORKER, required: true, ...(id === 'ptc' ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools: ['stat'] } : {}) }
+  // The fixture must carry every built-in mode exactly once; a dropped mode is
+  // invisible until something asks for it, which is how ops-ptc disappeared.
+  assert.deepEqual(Object.keys(config).filter(key => MODE_IDS.includes(key)).sort(), [...MODE_IDS].sort())
   await ctx.plugin({ name: 'prompt-user-teaching-fixture', apply: inner => apply(inner, config) })
   const id = 'user-teaching-' + ++sequence, preset = await scoped(ctx, { preset: id })
   presets.set(scopeOf(preset), 'ptc')

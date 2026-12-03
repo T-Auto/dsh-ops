@@ -44,6 +44,7 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, wait, waitFor, withTempDir } from './lib/harness.mjs'
 import { BASH_TOOL } from '../lib/policy.js'
+import { MODE_IDS } from '../lib/presets/types.js'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 
 requireWorker('ptc-two-tier-matrix')
@@ -109,8 +110,18 @@ async function bootPresetRow(cwd, row) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global: row.global ?? {}, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'ptc', 'cordis']) config[id] = { enabled: id === 'ptc',
-    binaryPath: WORKER, required: true, ...(id === 'ptc' ? row.switches : {}) }
+  // One row per built-in mode: the duplicated 'ptc' literal was the mechanical
+  // ops-ptc -> ptc replacement and left the fixture with four modes, not five.
+  // Only the ptc row is enabled; ops-ptc stays present and off.
+  for (const id of MODE_IDS) config[id] = { enabled: id === 'ptc', binaryPath: WORKER, required: true,
+    // The shell slot is out of scope for this matrix and must not decide the
+    // replacement surface: on a Windows host without a pinned Bash payload the
+    // row keeps the official trio (#962), which would make every official cell
+    // depend on the machine instead of on the tier under test. Pinning the slot
+    // off keeps exactly one variable, and the shell has its own suites.
+    bash: false, ...(id === 'ptc' ? row.switches : {}) }
+  // The fixture must carry every built-in mode exactly once (see the loop note).
+  assert.deepEqual(Object.keys(config).filter(key => MODE_IDS.includes(key)).sort(), [...MODE_IDS].sort())
   await ctx.plugin({ name: 'matrix-preset-fixture', apply: inner => apply(inner, config) })
   const id = 'matrix-' + row.id + '-' + ++sequence, preset = await scoped(ctx, { preset: id })
   presets.set(scopeOf(preset), 'ptc')

@@ -20,6 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { apply } from '../lib/index.js'
 import { BASH_TOOL, publicToolName } from '../lib/policy.js'
+import { MODE_IDS } from '../lib/presets/types.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, wait, waitFor, withTempDir } from './lib/harness.mjs'
@@ -53,8 +54,13 @@ async function setup(cwd, switches, global = {}, sandboxMode = 'danger-full-acce
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'ptc', 'cordis']) config[id] = { enabled: id === 'ptc',
+  // One row per built-in mode: the duplicated 'ptc' literal was the mechanical
+  // ops-ptc -> ptc replacement and left the fixture with four modes, not five.
+  // Only the ptc row is enabled; ops-ptc stays present and off.
+  for (const id of MODE_IDS) config[id] = { enabled: id === 'ptc',
     binaryPath: WORKER, required: true, ...(id === 'ptc' ? switches : {}) }
+  // The fixture must carry every built-in mode exactly once (see the loop note).
+  assert.deepEqual(Object.keys(config).filter(key => MODE_IDS.includes(key)).sort(), [...MODE_IDS].sort())
   await ctx.plugin({ name: 'full-disclosure-fixture', apply: inner => apply(inner, config) })
   const id = 'full-' + ++sequence, preset = await scoped(ctx, { preset: id })
   presets.set(scopeOf(preset), 'ptc')
