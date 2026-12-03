@@ -55,10 +55,15 @@ a preview and explicit execution; configuration saves do not deploy binaries or 
 ## OPS PTC mode (`ops-ptc`)
 
 `ops-ptc` is the fifth enhanced built-in mode (both the preset id and the single-row section are named
-`ops-ptc`). Its publication surface matches the official PTC preset: under real host PTC presentation only
-`run_code` is visible and this plugin publishes the same-stack typed SDK file tools. Compaction stays the
-official `compaction-basic`; `dsh-compress-codex` is not introduced. It accepts the same keys as the `ptc`
-section; the only behavioral difference is `batchingGuidance`. The plugin registers this preset at apply
+`ops-ptc`). Its publication surface is the compact JSON directory, not the official PTC preset's typed SDK: under real
+host PTC presentation only `run_code` is visible, and the first round exposes exactly two directory APIs as
+program bindings, `ops_discover_tool` and `ops_tool_info`; selecting an entry mounts that OPS executor on the
+next model step. The read-only `ops_status` diagnosis is mounted for every built-in mode and is not a
+directory entry. Registration keeps only `persona`, `agent-instructions`, `time-context` and
+`tool-executor-ptc`, so the upstream `compaction` group (including `compaction-basic`) is dropped and
+`dsh-compress-codex` is not introduced. It accepts the PTC policy keys, with `toolIndexFile` applying to this
+row only; the settings page exposes `dynamicTools` alone, and `batchingGuidance` defaults to true here
+(unlike `ptc`). The plugin registers this preset at apply
 time through the host `agentPresets.register`, using the shipped `presets/ops-ptc.patch.yml` fragment parsed by
 the host's `loadOverlayPatches`; there is no matching preset row in the plugin manager, and disabling the
 `dsh-ops` row removes the preset with it. In the host picker it is named `OPS (PTC)` and described as
