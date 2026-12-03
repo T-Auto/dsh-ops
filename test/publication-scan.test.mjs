@@ -3,17 +3,19 @@ import { createScope, scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import { acquire } from '../lib/publication/registrar.js'
 import { withToolChange } from '../lib/publication/changes.js'
 import { bootHost, shutdown } from './lib/host.mjs'
+import { prepareStep } from './lib/executor.mjs'
 import { probeDefinitions } from './lib/publication-scan-probe.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 
 const canonical = { description: 'Scan fixture', parameters: { type: 'object', properties: {} },
   output: { schema: { type: 'object' }, render: () => [] } }
-const agentScope = (ctx, id) => {
+const agentScope = (ctx, id, parent) => {
   const agent = { id, session: { id } }
-  agent.ctx = createScope(ctx, agent).ctx
+  agent.ctx = createScope(ctx, agent, parent ? { parent } : undefined).ctx
   return agent
 }
-const grantFor = agent => ({ consumer: {}, agent, token: {}, entitled: true, dispatch: async () => ({}) })
+const grantFor = (agent, dispatch = async () => ({})) =>
+  ({ consumer: {}, agent, token: {}, entitled: true, dispatch })
 const chainOf = scope => [...scopeChainOf(scope), undefined]
 const padding = name => ({ name, description: 'scan padding', parameters: { type: 'object', properties: {} },
   output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
@@ -75,6 +77,58 @@ await test('a local registration does not scan entries on unrelated chains', asy
       } finally { writerLeases.forEach(lease => lease.dispose()) }
     } finally { probe.restore(); bystanderLeases.forEach(lease => lease.dispose()) }
   } finally { await shutdown(ctx) }
+})
+
+await test('unattributed changes converge in one merged pass per tick', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const agent = agentScope(ctx, 'merged')
+    const leases = await publish(agent, 1, 'merge_fixture')
+    const chain = chainOf(scopeOf(agent.ctx))
+    const probe = probeDefinitions(tools)
+    try {
+      probe.reset()
+      const undo = []
+      for (let index = 0; index < 100; ++index) {
+        undo.push(agent.ctx.get('tools').register(padding(`merge_padding_${index}`)))
+      }
+      assert.equal(probe.count(), 0, 'an unattributed change must not scan inside its dispatch')
+      await new Promise(resolve => setImmediate(resolve))
+      const calls = probe.count()
+      assert.ok(calls >= chain.length && calls <= 2 * chain.length,
+        `100 unattributed events must converge in one merged pass, saw ${calls} view reads`)
+      undo.forEach(remove => remove())
+      await new Promise(resolve => setImmediate(resolve))
+    } finally { probe.restore(); leases.forEach(lease => lease.dispose()) }
+  } finally { await shutdown(ctx) }
+})
+
+await test('a stale fallback rejects execution instead of serving the window', async () => {
+  const { ctx, tools } = await bootHost()
+  const steps = []
+  try {
+    const parent = agentScope(ctx, 'fallback-parent'), child = agentScope(ctx, 'fallback-child', parent)
+    const lease = await acquire(child.ctx, child, 'stale_fallback', canonical)
+    let dispatched = 0
+    lease.grant(grantFor(child, async () => { ++dispatched; return { source: 'fallback' } }))
+    const step = await prepareStep(ctx, child); steps.push(step)
+    assert.ok(step.assembly.tools.some(tool => tool.name === 'stale_fallback'), 'the fallback is listed in the prepared step')
+    const fallback = tools.get('stale_fallback', child)
+    assert.ok(fallback, 'the fallback is the resolved definition before the source appears')
+    const source = { ...canonical, name: 'stale_fallback', execute: async () => ({ source: 'ancestor' }) }
+    const remove = parent.ctx.get('tools').register(source)
+    // Same tick: the merged pass has not run and the captured step still
+    // admits the fallback, so the reject must come from the fresh check.
+    assert.equal(tools.executable('stale_fallback', child, step.toolSet), fallback)
+    const result = await fallback.execute({}, { agent: child, toolSet: step.toolSet })
+    assert.equal(result.status, 'rejected')
+    assert.equal(result.error.code, 'PUBLICATION_IDENTITY_MISMATCH')
+    assert.equal(dispatched, 0, 'the window must reject explicitly instead of running the fallback')
+    assert.equal(tools.get('stale_fallback', child), source, 'the stale fallback is withdrawn')
+    remove()
+    await new Promise(resolve => setImmediate(resolve))
+    lease.dispose()
+  } finally { steps.forEach(step => step.dispose()); await shutdown(ctx) }
 })
 
 report('publication-scan')
