@@ -124,7 +124,11 @@ function historyItemsOf(messages) {
  * @returns {Promise<object>} the ledger, or an invalid-entry report.
  */
 async function runScenario(root, { hostPlugins = [] } = {}) {
-  const group = await bootEntryGroup(root, { hostPlugins })
+  // This scenario asserts on delivered notices, so it asks for the guidance switch
+  // itself instead of inheriting a harness default: an explicit value is spread last
+  // and therefore wins over any injected one, and it still applies once the helper
+  // stops injecting its own.
+  const group = await bootEntryGroup(root, { hostPlugins, switches: { batchingGuidance: true, bash: false } })
   try {
     const routing = await enterPtc(group)
     if (routing.status !== 'entered') return { invalid: routing }
@@ -206,6 +210,10 @@ await test('the four accounts of one PTC group: system, its SDK subset, the wire
   assert.equal(first.environment.provider, 'scripted')
   assert.equal(first.environment.networkModelRequests, 0)
   assert.equal(first.environment.agentPreset, 'ptc')
+  // The scenario owns the switch: without delivery there is no notice to account for,
+  // so a silent default change must fail here rather than shrink the history.
+  assert.equal(first.environment.switches.batchingGuidance, true, 'the scenario asks for the guidance explicitly')
+  assert.equal(first.environment.switches.bash, false, 'the scenario turns the bash tool off')
   // D: the official provider is mounted for real; absent providers are covered below.
   assert.equal(official.status, 'mounted', 'official read/glob/grep must be present: ' + JSON.stringify(official))
   // A/B: per snapshot, system is the sum of its named sections plus the pinned joins,
