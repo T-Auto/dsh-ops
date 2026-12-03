@@ -97,7 +97,6 @@ export const en = {
   disclosureOnDemandHint: 'The first step publishes resident tools plus the loader; the full declaration appears after the loader call, two steps.',
   disclosureFull: 'Full',
   disclosureFullHint: 'The first step publishes the whole permitted tool pool with no loader. Choosing this never widens permissions.',
-  disclosureMixed: 'The saved PTC rows disagree about the tier. Choosing one below unifies them on save.',
   disclosureSuspended: 'The dynamic-tools bundle switch is off, so the full tier is suspended and the PTC rows run on-demand until it is back on; the saved choice is kept.',
   disclosureAppliesOnSave: 'The choice applies to new sessions; running sessions keep their current surface.',
 }
@@ -199,7 +198,6 @@ export const zh: Record<keyof typeof en, string> = {
   disclosureOnDemandHint: '首步只发布常驻工具与加载入口；完整声明在加载调用之后出现，分两步。',
   disclosureFull: '全量',
   disclosureFullHint: '首步直接发布整个获准工具池，且无加载入口。选择全量不会扩大任何权限。',
-  disclosureMixed: '已保存的 PTC 行档位不一致。在下面选定一个，保存后会统一。',
   disclosureSuspended: '动态工具总开关已关闭，全量档暂不生效，各 PTC 行按需运行；已保存的选择原样保留，开关回开后重新生效。',
   disclosureAppliesOnSave: '选择对新会话生效；正在运行的会话保持当前工具面。',
 }

@@ -253,21 +253,20 @@ function savedBashPaths(raw: Record<string, unknown>): SavedBashPath[] {
 /** The mode sections controlled by the existing PTC disclosure card. */
 export const DISCLOSURE_SECTIONS = Object.freeze(['ptc'] as const)
 
-/** One disclosure tier as the page holds it, or \`mixed\` when the saved rows disagree. */
-export type DisclosureSelection = 'on-demand' | 'full' | 'mixed'
-
-/** The two tiers an operator can actually pick; \`mixed\` only describes saved state. */
-export type DisclosureTier = Exclude<DisclosureSelection, 'mixed'>
+/** The disclosure tier the page holds; every PTC row shares one saved choice. */
+export type DisclosureSelection = 'on-demand' | 'full'
 
 /**
  * Read the disclosure tier the saved rows stand for.
+ *
+ * `DISCLOSURE_SECTIONS` holds exactly one row, so saved state always agrees with
+ * itself and there is no "the rows disagree" value to render. If a second PTC row
+ * is ever added, reintroduce that value here and in the row form together.
  * @param raw - the saved row config.
- * @returns the agreed tier, or \`mixed\` when the PTC rows disagree.
+ * @returns the tier the PTC rows stand for.
  */
 export function readDisclosure(raw: Record<string, unknown>): DisclosureSelection {
-  const tiers = new Set(DISCLOSURE_SECTIONS.map(section =>
-    objectAt(raw[section]).disclosurePolicy === 'full' ? 'full' : 'on-demand'))
-  return tiers.size === 1 ? [...tiers][0]! : 'mixed'
+  return DISCLOSURE_SECTIONS.every(section => objectAt(raw[section]).disclosurePolicy === 'full') ? 'full' : 'on-demand'
 }
 
 /**
@@ -290,7 +289,7 @@ export function disclosureDiffers(selection: DisclosureSelection, raw: Record<st
  * @param tier - the operator's choice.
  * @returns \`set\` operations for \`full\`, \`unset\` for the default rung.
  */
-export function disclosureOps(raw: Record<string, unknown>, tier: DisclosureTier): SettingsPathOpView[] {
+export function disclosureOps(raw: Record<string, unknown>, tier: DisclosureSelection): SettingsPathOpView[] {
   const operations: SettingsPathOpView[] = []
   for (const section of DISCLOSURE_SECTIONS) {
     const saved = objectAt(raw[section]).disclosurePolicy
