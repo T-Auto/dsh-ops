@@ -46,13 +46,12 @@ await test('resident settings exist only on enhanced presets, default on, and ha
 })
 
 requireWorker('resident-switch')
-// The shell slot is resolved by the host, not by the resident/dynamic switches:
-// the gate's throwaway DSH_HOME on Windows carries no pinned shell, so no Bash
-// tool is published and #962 keeps the official tools the shell would replace.
-// Derive the expected presence from that same resolver, so this suite measures
-// that the switches never gate Bash instead of assuming a payload this checkout
-// may not carry (a machine with a pinned payload still asserts presence).
-const BASH_PUBLISHED = resolveShells({}).bash.available
+// The shell slot is resolved by the host, not by the resident/dynamic switches.
+// `ops_bash` is a Windows-only publication: a posix session runs the host bash, so
+// the resolver finding /bin/bash must never be read as "the tool is published".
+// On Windows the throwaway DSH_HOME may still carry no pinned shell, so combine the
+// platform gate with that same resolver instead of assuming a payload.
+const BASH_PUBLISHED = process.platform === 'win32' && resolveShells({}).bash.available
 let sequence = 0
 const names = (ctx, agent) => ctx.get('tools').definitions(agent, agent.prepared?.toolSet).map(tool => tool.name).sort()
 const call = (ctx, agent, raw, args) => executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: publicToolName(raw), arguments: args,
