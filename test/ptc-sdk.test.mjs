@@ -16,6 +16,7 @@ import { mountPtc } from '../lib/publication/ptc.js'
 import { withToolChange } from '../lib/tool-changes.js'
 import { isPresentationProbe } from '../lib/presentation.js'
 import { mountNativeCatalogue } from './lib/native-catalogue.mjs'
+import { definition as ptcDefinition } from '../lib/ptc/contract.js'
 import { resolvePtcConfig } from '../lib/config.js'
 import { sdkDefinition, requestedApis } from '../lib/ptc/sdk.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
@@ -104,12 +105,23 @@ await test('real host SDK stays lean without Native file row and activates reque
       assert.equal(afterStep.includes('ops_batch'), true)
       assert.equal(afterStep.includes('ops_result'), true)
       assert.deepEqual((await visible(ctx, sibling)), ['ops_inspect_local_file', 'ops_load_sdk'])
-      // Result put/page is covered by result-references; this activation test keeps the
-      // stat/batch calls and avoids the Windows PTC-runtime lossless-JSON binding edge.
+      // This fixture keeps full access for the real PTC runtime (see setup), but a result cache
+      // needs a workspace-write grant: a full-access session gets none from a host without the
+      // cache-only preparation API (test/result-storage-cache-prep.test.mjs pins that
+      // fail-closed contract). Narrowing only this window keeps both true. Without the put,
+      // page receives an undefined id and the host runtime rejects the call as "binding
+      // arguments must be lossless JSON" — a symptom that hides the real refusal.
+      owner.session.mode = 'workspace-write'
       const nextCall = await code(ctx, owner, `const stat = await tools.ops_stat({path:'note.txt'});
-        const batch = await tools.ops_batch({action:'plan',operations:[{op:'copy',path:'note.txt',to:'copy.txt'}]}); return {stat,batch};`)
+        const batch = await tools.ops_batch({action:'plan',operations:[{op:'copy',path:'note.txt',to:'copy.txt'}]});
+        const stored = await tools.ops_result({action:'put',items:[{n:1}]});
+        const page = await tools.ops_result({action:'page',id:stored.data.id}); return {stat,batch,stored,page};`)
       for (const result of Object.values(nextCall)) { assert.equal(result.status, 'completed', JSON.stringify(result)); assert.ok(result.data) }
       assert.equal(nextCall.stat.data.exists, true); assert.equal(nextCall.batch.data.status, 'planned')
+      // The reference id crosses the PTC binding as a plain string; page must return the exact
+      // stored rows rather than a lossy copy of them.
+      assert.equal(typeof nextCall.stored.data.id, 'string', 'put must return the reference id page needs')
+      assert.deepEqual(nextCall.page.data.items, [{ n: 1 }])
       owner.session.mode = 'read-only'
       const denied = await code(ctx, owner, `try { await tools.ops_batch({action:'run',operations:[{op:'remove',path:'note.txt'}]}); return {refused:false}; } catch { return {refused:true}; }`)
       assert.equal(denied.refused, true, 'a fresh read-only SDK omits the mutating batch binding')
@@ -352,8 +364,16 @@ await test('ops-ptc publishes only the JSON directory and tool info, then admits
       assert.equal(receipt.info.status, 'completed', JSON.stringify(receipt.info))
       assert.equal(receipt.info.data?.id, 'stat')
       assert.equal(receipt.info.data?.executor, 'stat')
-      assert.ok(receipt.info.data?.description.length > 0)
-      assert.equal(receipt.info.data?.available, true)
+      // The directory entry carries only a short blurb; tool_info must answer with the exact
+      // mounted executor description (parameters and failure contract included), never the
+      // blurb. Comparing both directions makes a copied short text red, not just "non-empty".
+      const catalogStat = receipt.matches.data.matches.find(item => item.id === 'stat')
+      assert.ok(catalogStat, 'the directory lists the stat entry')
+      assert.notEqual(receipt.info.data?.description, catalogStat.description, 'tool_info must not echo the directory blurb')
+      // The publisher mounts every pool API through this exact PTC contract definition, so its
+      // description is the one tool_info owes the model. A file-component row later publishes a
+      // separate Native projection with its own text, which is why tools.get is not the oracle.
+      assert.equal(receipt.info.data?.description, ptcDefinition('stat', async () => null).description)
       assert.equal(receipt.selected.status, 'completed', JSON.stringify(receipt.selected))
       assert.equal(receipt.selected.data?.tool, 'ops_stat', JSON.stringify(receipt.selected))
       assert.equal(receipt.mounted, false)
