@@ -13,6 +13,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 将 `ops-ptc` 从类型化 SDK 模式替换为PR #1080 的紧凑 JSON 目录预设：首轮只发布 `ops_discover_tool` 与 `ops_tool_info`；条目只含极短说明和 OPS executor 挂载点；内置目录位于 `catalogs/ops-tools.json`，用户目录在 DSH home 下追加。旧 `ops_load_sdk` 与常驻面从 `ops-ptc` 移除；批量调用指导保持外置。普通 `ptc` 继续使用类型化 SDK（#1093）。
 - Document the verified GitHub Release archive route for DSH alpha.2, separate npm 0.5.5 compatibility from GitHub publication, and clarify Desktop/Web/TUI installation and safe upgrades (#1071).
 - 为 DSH alpha.2 补齐已验证的 GitHub Release 归档安装入口，区分 npm 0.5.5 兼容性与 GitHub 发布，并明确 Desktop/Web/TUI 安装及安全升级步骤（#1071）。
+- Keep user JSON catalog entries out of the system prompt: bundled entries now carry an explicit `ops` trust tag on every branch, so the directory filter cannot empty the default install while user entries stay discoverable and selectable by exact id. Reject Unicode separators, zero-width and bidi characters in catalog names and descriptions, ignore an unreadable user catalog with a logged reason instead of silently dropping the whole `ops-ptc` row, filter the prompt directory by the current sandbox authority, and drop the unreachable `not_found`/`available` fields from `ops_tool_info`.
+- 用户 JSON 目录条目不再进入系统提示：内置条目在所有分支都带显式 `ops` 信任标记，渲染过滤因而不会清空默认安装的目录，用户条目仍可通过搜索与精确 id 选中。目录名称与描述拒绝 Unicode 分隔符、零宽与 bidi 字符；用户目录不可读时记录原因后忽略，不再让整个 `ops-ptc` 行静默消失；系统提示目录按当前 sandbox 权限过滤；删除 `ops_tool_info` 中不可达的 `not_found`/`available` 字段。
 
 ## [0.5.7] — 2026-11-27 — Patch release
 

@@ -2,6 +2,7 @@ import type { JsonSchemaNode } from '../../adapter/dsh/types.js'
 import type { ParameterSchema } from '../../capabilities/types.js'
 import type { ToolDefinition } from '../../adapter/dsh/types.js'
 import { publicToolName } from '../../policy.js'
+import { isIndexedToolId } from '../../ptc/tool-index.js'
 import { toOutcome } from './outcome.js'
 
 const TOOL_INFO_RAW_NAME = 'tool_info'
@@ -12,8 +13,12 @@ const TOOL_INFO_PARAMETERS: ParameterSchema = { type: 'object', additionalProper
 const TOOL_INFO_OUTPUT: JsonSchemaNode = { type: 'object', additionalProperties: false, properties: {
   status: { type: 'string', enum: ['completed', 'rejected', 'conflict', 'error', 'unknown'] },
   data: { type: 'object', additionalProperties: false, properties: {
-    status: { type: 'string', enum: ['completed', 'not_found'] },
-    id: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, executor: { type: 'string' }, available: { type: 'boolean' },
+    // Only the success shape is reachable: a missing id answers the top-level
+    // failure('NOT_FOUND'), so a data.status of 'not_found' and an `available`
+    // boolean could never be produced. A declared-but-impossible field is a dead
+    // contract that invites callers to branch on a value that never arrives.
+    status: { type: 'string', enum: ['completed'] },
+    id: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, executor: { type: 'string' },
   } },
   error: { type: 'object', additionalProperties: false, properties: { code: { type: 'string' }, message: { type: 'string' }, effectState: { type: 'string' }, retry: { type: 'string' }, nextAction: { type: 'string' } }, required: ['code', 'message', 'effectState', 'retry'] },
 }, required: ['status'] }
@@ -30,6 +35,7 @@ export function requestedToolInfoId(args: unknown): string | undefined {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined
   const input = args as Record<string, unknown>
   if (Object.keys(input).some(key => key !== 'id')) return undefined
-  if (typeof input.id !== 'string' || !/^[a-z][a-z0-9._-]{0,63}$/.test(input.id)) return undefined
+  // The catalog owns the id grammar; a local copy here would drift from it.
+  if (!isIndexedToolId(input.id)) return undefined
   return input.id
 }

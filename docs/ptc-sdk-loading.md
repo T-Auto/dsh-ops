@@ -40,9 +40,9 @@ The bundled catalog is `catalogs/ops-tools.json`, shipped at package root and di
 }
 ```
 
-JSON may only reference an implemented OPS executor admitted by config and current sandbox authority. It cannot add arguments, alter the native schema, provide shell commands or execute code. Mounting uses the original tool name, schema, permission checks and runtime. Files are limited to 256 KiB and 256 entries; `description` is capped at 96 characters; malformed JSON, duplicate IDs and unknown executors fail initialization. User paths cannot escape DSH home.
+JSON may only reference an implemented OPS executor admitted by config and current sandbox authority. It cannot add arguments, alter the native schema, provide shell commands or execute code. Mounting uses the original tool name, schema, permission checks and runtime. Files are limited to 256 KiB and 256 entries; `name` is capped at 80 characters and `description` at 96. A user file that cannot be read, parsed or trusted is named in the log and ignored, so `ops-ptc` keeps serving the bundled catalog instead of disappearing; a broken bundled catalog still fails initialization. User paths cannot escape DSH home.
 
-OPS-authored entries enter the system prompt; user JSON entries are returned only by `ops_discover_tool` searches and are never injected into the system prompt. Names and descriptions must be single-line printable text and are treated as untrusted data. `ops_tool_info` returns an executor description only for entries admitted by the current pool and authority.
+OPS-authored entries enter the system prompt, and only while the current sandbox authority lets that scope run them; user JSON entries are returned only by `ops_discover_tool` searches, are selectable by exact id, and are never injected into the system prompt. Names and descriptions must be single-line printable text: control, format (zero-width and bidi), line-separator and paragraph-separator characters are rejected, and the values are treated as untrusted data. `ops_tool_info` returns the description the scope actually publishes, only for entries admitted by the current pool and authority.
 
 ## Result shapes and host boundaries
 

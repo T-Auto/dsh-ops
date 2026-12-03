@@ -144,7 +144,14 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const full = plan.full
     const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
     const pool = new Set<ApiName>(catalog ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result'] : plan.pool)
-    const toolIndex = catalog ? loadToolIndex({ userFile: config.toolIndexFile }) : undefined
+    // A user catalog is untrusted disk input. Before this fallback existed, a
+    // malformed, oversized or symlinked user catalog threw here: the host still
+    // resolved the mount but published no tools at all, so the whole ops-ptc row
+    // vanished with no visible error (measured: zero tools, empty guidance).
+    // Degrading to the bundled catalog keeps PTC usable and records the cause once
+    // per mount; only the user document can degrade — a broken package still throws.
+    const toolIndex = catalog ? loadToolIndex({ userFile: config.toolIndexFile,
+      onUserError: reason => ctx.logger.warn('dsh-ops: user tool catalog ignored (' + reason + '); using the bundled catalog') }) : undefined
     const owns = (agent: Agent): boolean => !stopped && gate.allows(agent) && Boolean(ownership?.owns(agent))
     // One predicate for "may this agent call it": the guidance surface and the tool
     // registration must never disagree about a read-only policy.
@@ -156,6 +163,18 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       return policy !== undefined && ['read-only', 'workspace-write', 'danger-full-access'].includes(policy.mode)
         && (api === 'load_sdk' || api === 'discover_tool' || api === 'tool_info' || api === 'result' || reachable(policy.mode, api))
     }
+    /**
+     * One admission predicate for the JSON directory.
+     *
+     * An indexed entry is listable only when its executor is in this scope's pool
+     * and the current sandbox authority permits it. Discovery search results,
+     * exact-id selection, index mounting and the system-prompt directory used to
+     * compute this separately, which let a read-only prompt advertise write/remove:
+     * the model would select one and lose a whole round trip to POLICY_DENIED.
+     * Keeping one predicate means those four surfaces cannot disagree again.
+     */
+    const indexable = (agent: Agent, item: IndexedTool): boolean =>
+      pool.has(item.executor as ApiName) && permitted(agent, item.executor as ApiName)
     const loadable = catalog ? [...pool] : plan.loadable
     const allowedApis = (agent: Agent): ApiName[] => gate.dynamic === false ? [] : loadable.filter(api => permitted(agent, api))
     const selected = (entry: Entry, api: ApiName | 'load_sdk' | 'discover_tool' | 'tool_info'): boolean => api === 'discover_tool' || api === 'tool_info'
@@ -163,7 +182,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const mountIndexEntry = (entry: Entry, id: string): void => {
       const item = entry.index?.find(candidate => candidate.id === id)
       const executor = item && entry.definitions.get(publicToolName(item.executor))
-      if (!item || !executor || !entry.ctx || !owns(entry.agent) || !permitted(entry.agent, item.executor as ApiName)) return
+      if (!item || !executor || !entry.ctx || !owns(entry.agent) || !indexable(entry.agent, item)) return
       entry.selected.add(item.executor as ApiName)
       entry.indexDisposers.set(item.id, () => {
         entry.selected.delete(item.executor as ApiName)
@@ -274,10 +293,15 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         const id = explicitId ?? exact?.id
         if (!id) {
           const matches = searchToolIndex({ entries: entry.index, sourceCount: 1 }, query.query, query.limit)
-          return { status: 'completed', matches: matches.filter(item => pool.has(item.executor as ApiName) && permitted(entry.agent, item.executor as ApiName)) }
+          // The declared output shape carries only the four public fields. The trust
+          // tag is internal bookkeeping, and the PTC runtime validates this schema
+          // strictly (additionalProperties: false), so it must not leak into a result.
+          const listed = matches.filter(item => indexable(entry.agent, item))
+            .map(item => ({ id: item.id, name: item.name, description: item.description, executor: item.executor }))
+          return { status: 'completed', matches: listed }
         }
         const item = entry.index.find(candidate => candidate.id === id)
-        if (!item || !pool.has(item.executor as ApiName) || !permitted(entry.agent, item.executor as ApiName)) {
+        if (!item || !indexable(entry.agent, item)) {
           return failure('POLICY_DENIED', 'That indexed tool is not available in this scope or current policy; no tool was mounted.')
         }
         if (!entry.definitions.has(publicToolName(item.executor))) return failure('EXECUTOR_UNAVAILABLE', 'The trusted OPS executor is not mounted.')
@@ -291,12 +315,19 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         if (id === undefined) return failure('INVALID_ARGUMENT', 'Provide one exact indexed tool id.')
         const item = entry.index.find(candidate => candidate.id === id)
         if (!item) return failure('NOT_FOUND', 'No indexed tool has that id.')
-        if (!pool.has(item.executor as ApiName) || !permitted(entry.agent, item.executor as ApiName)) {
+        if (!indexable(entry.agent, item)) {
           return failure('POLICY_DENIED', 'That indexed tool is not available in this scope or current policy; no description was returned.')
         }
-        const executor = entry.definitions.get(publicToolName(item.executor))
+        const name = publicToolName(item.executor)
+        const executor = entry.definitions.get(name)
         if (!executor) return failure('EXECUTOR_UNAVAILABLE', 'The trusted OPS executor is not mounted.')
-        return { status: 'completed', id: item.id, name: item.name, description: executor.description, executor: item.executor, available: true }
+        // Report the text this scope actually publishes. Shared file tools are
+        // registered from the shared runtime definition, not from this projection's
+        // definition map, so answering from entry.definitions alone would describe a
+        // tool the model never sees. Fall back to the projection definition for
+        // non-file tools and for scopes whose lease is not acquired yet.
+        const published = tools.get(name, entry.agent)?.description
+        return { status: 'completed', id: item.id, name: item.name, description: published ?? executor.description, executor: item.executor }
       }
       if (api === 'load_sdk') {
         // Validate against the configured pool, then split permission refusals from
@@ -583,7 +614,14 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       const active = [...entry.definitions.keys()].some(name => callable.has(name))
       if (!active) return ''
       if (catalog) {
-        const directory = entry.index?.map(item => `- ${item.id}: ${item.name} — ${item.description}`).join('\n') ?? ''
+        // Only OPS-authored entries reach the system prompt. A user catalog is data
+        // that anything able to write the DSH home can influence; rendering it here
+        // would let it speak in the authoritative "### Available tools" voice on every
+        // step of every later session. User entries stay reachable through
+        // ops_discover_tool and exact-id selection, which is the documented contract.
+        // The map is filtered through the same admission predicate as search and
+        // selection, so a read-only scope never advertises a call it would refuse.
+        const directory = entry.index?.filter(item => item.source === 'ops' && indexable(agent, item)).map(item => `- ${item.id}: ${item.name} — ${item.description}`).join('\n') ?? ''
         return 'Call tools only inside run_code using await tools.name(args). Use Promise.all for independent reads (at most 128 at once), catch failures per item, await dependent calls and writes in order, and return only needed summaries. Use tools.' + publicToolName('discover_tool') + ' to search the OPS tool index or select an exact id; use tools.' + publicToolName('tool_info') + ' to read an indexed tool\'s original description. Search and info never mount or execute; a selected tool mounts on the next model step. Check Outcome status before reading data.' + (directory ? '\n\n### Available tools\n' + directory : '')
       }
       const guidance = 'OPS APIs return typed Outcome values. Inspect status before data; preserve partial coverage and continuation. Process results locally in run_code and expose only needed summaries with the active PTC runtime output API. References do not grant authority.'
