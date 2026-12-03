@@ -11,7 +11,7 @@ import { publicToolName } from '../policy.js'
 import type { ModeId } from './types.js'
 
 import { NATIVE_RESIDENT_RAW } from '../capabilities/profiles.js'
-export { NATIVE_RESIDENT_RAW, SHELL_OFFICIAL_NAMES } from '../capabilities/profiles.js'
+export { NATIVE_RESIDENT_RAW } from '../capabilities/profiles.js'
 
 /** One mode's publication and replacement policy. */
 export interface ModePlan {
