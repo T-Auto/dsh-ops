@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Preserve the Windows `PINNED` attribute when atomically replacing regular files.
+- 在 Windows 上原子替换普通文件时保留 `PINNED` 属性。
+
 - Give one-time batching lessons and corrective notices distinct message sources, so the full `dsh-ops:batching-guidance` lesson is not mislabeled as a second injection when a later shape notice is delivered.
 - 批量调用的一次性教学与后续纠偏使用不同消息来源，避免后续提醒也显示成第二条 `dsh-ops:batching-guidance` 教学注入。重新挂载时，若教学仍在模型可见历史中，则不再投递。
 - Replace the typed-SDK `ops-ptc` mode with the compact JSON-directory preset from PR #1080. Its first round exposes exactly two directory APIs as `run_code` program bindings: `ops_discover_tool` and `ops_tool_info`. The catalog is the bundled `catalogs/ops-tools.json` plus any user file appended under DSH home; entries carry a short description and an OPS executor mount point. The plugin-level `ops_status` diagnosis is mounted for `ops-ptc` exactly as for every other built-in mode: it is not a catalog entry, and no selection mounts it. The old `ops_load_sdk` and resident surface are removed from `ops-ptc`; batching guidance remains external. Ordinary `ptc` keeps the typed SDK (#1093).
