@@ -36,6 +36,40 @@ await test('diagnostics distinguishes unselected, unavailable and ready publicat
     assert.equal((await retained.execute({}, { agent })).status, 'rejected')
   } finally { await shutdown(ctx) }
 }))
+await test('status registration transfers cleanly when the same agent changes preset rows', () => withTempDir('diagnostics-handoff', async cwd => {
+  const { ctx } = await bootHost()
+  try {
+    const agents = []; ctx.provide('agents', { list: () => agents })
+    ctx.provide('agentPresets', { composedPreset: () => undefined })
+    await ctx.plugin(integration({ preset: 'handoff-two', profile: 'discovery', allowedTools: [] }))
+    await ctx.plugin(integration({ preset: 'handoff-one', profile: 'discovery', allowedTools: [] }))
+    const agent = { id: 'handoff', session: { id: 'handoff', mode: 'read-only', header: { cwd, agentPreset: 'handoff-one' } } }
+    await ctx.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent).ctx } })
+    agents.push(agent); await ctx.serial('agent/created', { agent })
+    await waitFor(() => scopedToolNames(ctx, agent).includes('ops_status'))
+    const first = ctx.get('tools').get('ops_status', agent)
+    assert.equal((await dispatch(ctx, { agent, name: 'ops_status', arguments: {}, callId: 'first', signal: new AbortController().signal })).isError, false)
+    agent.session.header.agentPreset = 'handoff-two'
+    await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' })
+    await waitFor(() => {
+      const current = ctx.get('tools').get('ops_status', agent)
+      return current !== undefined && current !== first
+    })
+    const current = ctx.get('tools').get('ops_status', agent)
+    assert.equal((await first.execute({}, { agent })).status, 'rejected', 'the retired row cannot execute after transfer')
+    assert.equal((await current.execute({}, { agent })).preset, 'handoff-two', 'the new row owns an executable scoped diagnostic')
+    assert.equal(scopedToolNames(ctx, agent).filter(name => name === 'ops_status').length, 1)
+    agent.session.header.agentPreset = 'handoff-one'
+    await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' })
+    await waitFor(() => {
+      const next = ctx.get('tools').get('ops_status', agent)
+      return next !== undefined && next !== current
+    })
+    const next = ctx.get('tools').get('ops_status', agent)
+    assert.equal((await current.execute({}, { agent })).status, 'rejected', 'the second outgoing row is retired too')
+    assert.equal((await next.execute({}, { agent })).preset, 'handoff-one')
+  } finally { await shutdown(ctx) }
+}))
 await test('built-in discovery diagnoses missing runtime and missing scoped publication', () => withTempDir('diag-discovery', async cwd => {
   const { ctx } = await bootHost()
   try {

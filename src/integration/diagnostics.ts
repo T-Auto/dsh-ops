@@ -23,6 +23,10 @@ export interface Diagnostic extends RuntimeVersion {
   issues: { code: string; message: string }[]
   external: { name: string; state: 'disabled' | 'unavailable' | 'active' | 'pending' | 'available' }[]
 }
+// Different preset rows can transiently own the same agent during a selection
+// handoff. Keep the single scoped status registration transferable across rows.
+const statusRegistrations = new WeakMap<Agent, { owner: object; dispose: () => void; retire: () => void }>()
+const desiredStatusOwners = new WeakMap<Agent, object>()
 export { observeSelection } from '../discovery/observations.js'
 export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> {
   const config = integrationFor(ctx, agent), mode = modeOf(ctx, agent)
@@ -97,35 +101,79 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
 /** A real Desktop-accessible tool, not an offline binary-presence probe. */
 export function mountDiagnostics(root: Context, gate: PublicationGate): void {
   root.inject(['tools'], async ctx => {
-    const entries = new Map<Agent, { fiber: { dispose(): Promise<void> }; dispose?: () => void }>()
+    const entries = new Map<Agent, { fiber: { dispose(): Promise<void> }; owner: object; dispose?: () => void }>()
     let stopped = false
     const ownership = await ownScopes(ctx, 'diagnostics', () => { void reconcile() }, gate.allows)
     const reconcile = async () => {
       if (stopped) return
       for (const [agent, entry] of entries) if (!gate.allows(agent) || !ownership.owns(agent)) {
-        entries.delete(agent); entry.dispose?.(); await entry.fiber.dispose()
+        entries.delete(agent)
+        if (desiredStatusOwners.get(agent) === entry.owner) desiredStatusOwners.delete(agent)
+        entry.dispose?.(); await entry.fiber.dispose()
       }
       for (const agent of ctx.get('agents')?.list?.() ?? []) await attach(agent)
     }
     const attach = async (agent: Agent) => {
       if (stopped || entries.has(agent) || !gate.allows(agent) || !ownership.owns(agent)) return
+      // Withdraw the previous row before the new publication enters the shared
+      // registry queue; withdrawing from inside its apply callback cannot run
+      // until that queue callback returns.
+      const owner = {}
+      desiredStatusOwners.set(agent, owner)
+      statusRegistrations.get(agent)?.retire()
+      statusRegistrations.get(agent)?.dispose()
       const fiber = agent.ctx.plugin({ inject: ['tools'], apply(scoped) {
-        const dispose = publicationRegistration(scoped, () => scoped.tools.register({ name: publicToolName('status'), description: 'Read current OPS scope publication diagnostics; performs no tool action or activation.',
+        let disposeLease = () => {}
+        const retire = () => {
+          const current = entries.get(agent)
+          if (current?.owner !== owner) return
+          entries.delete(agent)
+          if (desiredStatusOwners.get(agent) === owner) desiredStatusOwners.delete(agent)
+          current.dispose?.()
+          void current.fiber.dispose()
+        }
+        const slot = { owner, dispose: () => disposeLease(), retire }
+        const dispose = publicationRegistration(scoped, () => {
+          if (stopped || desiredStatusOwners.get(agent) !== owner || !gate.allows(agent) || !ownership.owns(agent)) return () => {}
+          const unregister = scoped.tools.register({ name: publicToolName('status'), description: 'Read current OPS scope publication diagnostics; performs no tool action or activation.',
           parameters: { type: 'object', properties: {}, additionalProperties: false },
           output: { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
           execute: async (_args, exec) => {
-            if (stopped || exec.agent !== agent || !entries.has(agent) || !gate.allows(agent) || !ownership.owns(agent)) return { status: 'rejected', error: { code: 'POLICY_DENIED' } }
+            if (stopped || exec.agent !== agent || entries.get(agent)?.owner !== owner || desiredStatusOwners.get(agent) !== owner
+              || statusRegistrations.get(agent) !== slot || !gate.allows(agent) || !ownership.owns(agent)) return { status: 'rejected', error: { code: 'POLICY_DENIED' } }
             return diagnose(ctx, agent)
-          } }))
+          } })
+          let released = false
+          const release = () => {
+            if (released) return
+            unregister()
+            released = true
+            if (statusRegistrations.get(agent) === slot) statusRegistrations.delete(agent)
+          }
+          statusRegistrations.set(agent, slot)
+          return release
+        })
+        disposeLease = dispose
         const entry = entries.get(agent); if (entry) entry.dispose = dispose
       } })
-      entries.set(agent, { fiber }); await fiber
+      entries.set(agent, { fiber, owner }); await fiber
     }
     ctx.on('agent/created', async ({ agent }) => { await attach(agent); return undefined })
-    ctx.on('agent/disposed', async ({ agent }) => { const entry = entries.get(agent); entries.delete(agent); entry?.dispose?.(); await entry?.fiber.dispose() })
+    ctx.on('agent/disposed', async ({ agent }) => {
+      const entry = entries.get(agent); entries.delete(agent)
+      if (entry && desiredStatusOwners.get(agent) === entry.owner) desiredStatusOwners.delete(agent)
+      entry?.dispose?.(); await entry?.fiber.dispose()
+    })
     ctx.on('session/event', (_session, event) => { if ((event as { type: string }).type === 'agent-preset/selected') void reconcile() })
     if (gate.watch) ctx.effect(() => gate.watch!(() => { void reconcile() }), 'dsh-ops: diagnostics observer')
-    ctx.effect(() => async () => { stopped = true; for (const entry of entries.values()) { entry.dispose?.(); await entry.fiber.dispose() }; entries.clear(); ownership.dispose() }, 'dsh-ops: diagnostics lifecycle')
+    ctx.effect(() => async () => {
+      stopped = true
+      for (const [agent, entry] of entries) {
+        if (desiredStatusOwners.get(agent) === entry.owner) desiredStatusOwners.delete(agent)
+        entry.dispose?.(); await entry.fiber.dispose()
+      }
+      entries.clear(); ownership.dispose()
+    }, 'dsh-ops: diagnostics lifecycle')
     await reconcile()
   })
 }
