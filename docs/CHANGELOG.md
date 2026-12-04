@@ -25,6 +25,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 为 `run_code` 内的 `ops_result` put/page 增加 PTC 绑定回归覆盖，并精确断言 `ops_tool_info` 的描述。真实运行时夹具只把 put/page 窗口收窄到 `workspace-write`，因为无 cache-only 准备能力的宿主会拒绝 full-access 的结果缓存，而该拒绝此前只表现为误导性的 lossless-JSON 绑定错误。
 - Teach the directory step to a loader-less scope that publishes `ops_discover_tool`: the batch-call guidance now renders `## Step 3 - choose a tool` for the `ops-ptc` preset, so the model is told to search the index or select an exact entry instead of being taught a loader this scope does not publish.
 - 为发布 `ops_discover_tool` 的无 loader 作用域补上选择工具这一步：批量调用指导在 `ops-ptc` 预设下渲染 `## Step 3 - choose a tool`，提示模型搜索索引或精确选择条目，不再教一个该作用域根本不发布的 loader。
+- Match `{a,b}` alternation, `[abc]`/`[!abc]` character classes and `\` escapes in `ops_glob.pattern`, `ops_grep.glob` and `ops_replace.glob`, and refuse a pattern that cannot be parsed as `INVALID_ARGUMENT` before any traversal, naming the field and index and carrying a `nextAction`; a malformed entry used to be matched literally and reported as `scanComplete: true` with `matchedTotal: 0`. `{`, `[` and `\` now have meaning, so matching a literal one needs an escape (#1110).
+- `ops_glob.pattern`、`ops_grep.glob` 与 `ops_replace.glob` 现在支持 `{a,b}` 花括号、`[abc]`/`[!abc]` 字符类与 `\` 转义；无法解析的模式在遍历前返回 `INVALID_ARGUMENT`，指明字段与下标并带 `nextAction`。此前畸形条目被当作字面量逐字节匹配，回执却是 `scanComplete: true` 加 `matchedTotal: 0`。`{`、`[`、`\` 现在有语义，匹配字面量需要转义（#1110）。
 
 ## [0.5.7] — 2026-11-27 — Patch release
 

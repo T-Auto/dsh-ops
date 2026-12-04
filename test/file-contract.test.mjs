@@ -40,6 +40,23 @@ await test('search descriptions retain matching and completeness rules without r
     assert.match(DESCRIPTIONS[tool], /never the plugin-owned \.dsh-ops sidecars/)
   }
   assert.doesNotMatch(DESCRIPTIONS.replace, /includeHidden/)
+  // #1110: every entry that takes a glob advertises the syntax it accepts, and a
+  // malformed entry is described as a refusal rather than as an empty result.
+  for (const tool of ['glob', 'grep']) {
+    assert.ok(DESCRIPTIONS[tool].includes('[abc]/[!abc]'), `${tool} does not advertise character classes`)
+    assert.ok(DESCRIPTIONS[tool].includes('{a,b}'), `${tool} does not advertise brace alternation`)
+    assert.ok(DESCRIPTIONS[tool].includes('\\ escapes'), `${tool} does not advertise backslash escapes`)
+    assert.ok(DESCRIPTIONS[tool].includes('a malformed glob is INVALID_ARGUMENT, not an empty result'), `${tool} does not describe the refusal`)
+  }
+  for (const tool of ['grep', 'replace']) {
+    // The field help is capped at 200 bytes, so it carries the syntax and the
+    // refusal in its shortest form; the tool description above carries the rest.
+    const filter = PARAMETERS[tool].properties.glob.description
+    assert.ok(filter.includes('[abc]/[!abc]'), `${tool}.glob does not advertise character classes`)
+    assert.ok(filter.includes('{a,b}'), `${tool}.glob does not advertise brace alternation`)
+    assert.ok(filter.includes('\\ escapes'), `${tool}.glob does not advertise backslash escapes`)
+    assert.ok(filter.includes('malformed is INVALID_ARGUMENT'), `${tool}.glob does not describe the refusal`)
+  }
   assert.match(PARAMETERS.glob.properties.pattern.description, /at least one positive entry/)
   assert.match(PARAMETERS.grep.properties.pattern.description, /Rust regex STRING/)
   assert.match(PARAMETERS.replace.properties.pattern.description, /Nonempty literal STRING, not a regex/)
