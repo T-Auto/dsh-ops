@@ -82,6 +82,20 @@ The discovered file-tool schemas include concise field-level help. `pattern` her
 
 Find regular files below `path`. `pattern` is an **array** of globs matched segment by segment against paths relative to `path` (ASCII case-insensitive), e.g. `["**/*.md","!vendor/**"]`: `*.md` matches the top level only and `**/*.md` any depth; a `!` prefix excludes, and at least one positive entry is required. A bare string is rejected; there is no `include` field.
 
+Each segment accepts this syntax, ASCII and case-insensitive like the literal comparison it extends:
+
+| Syntax | Meaning |
+| --- | --- |
+| `*` | Any run of bytes within one segment |
+| `?` | Exactly one byte |
+| `[abc]`, `[a-z]` | One byte from the set or the range; a leading `]` is a member (`[]]`), and `[!abc]` or `[^abc]` negates the class |
+| `\` | The next byte literally: `\{`, `\}`, `\,`, `\[`, `\]`, `\*`, `\?`, `\\` |
+| `{a,b}` | Alternation: branches nest, may contain any of the syntax above, and may contain `/`; `{a}` is the group `a` rather than the text `{a}`; `{a,}` admits the empty branch |
+
+`?` and each character class consume exactly one **byte**, not one character, so a non-ASCII name needs `*`. Braces, brackets and a backslash used to be literal bytes: a pattern that meant the text `{a}` now has to say `\{a\}`.
+
+A pattern that cannot be parsed is refused **before anything is walked**, as `INVALID_ARGUMENT` naming the field and the index (`pattern[0]`, `glob[1]`): an unclosed `{` or `[`, an inverted range such as `[z-a]`, an entry ending with `\`, an entry that expands past 256 alternatives, or a request that expands past 512. `nextAction` says to escape the byte or to split the entry into separate array items. A call never reports `matchedTotal: 0` for a pattern it could not read.
+
 `outputMode: "details"` adds `bytes` (the on-disk size) and `modified`, a real modification time in **milliseconds since the Unix epoch** — the same quantity and unit `ops_stat` reports as `modifiedMs`, and `null` when the filesystem cannot report one. `sort: "modified"` orders newest first and is stable: equal timestamps keep the walk's path order. `sort: "path"` and an omitted `sort` both keep that walk order.
 
 Dot-prefixed directories (`.github`, `.vscode`, `.config`) are pruned by default, and the pruning happens before any pattern is matched, so naming one in `pattern` cannot bring it back. Set `includeHidden: true` to traverse them. The switch lifts **only** that rule:
