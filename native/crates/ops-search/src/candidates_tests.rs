@@ -5,6 +5,7 @@
 //! cap-std, never through a platform API.
 
 use super::*;
+use crate::patterns::test_patterns;
 use crate::scan::Scan;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
@@ -338,10 +339,15 @@ fn fresh_candidates_are_revalidated_in_component_order() {
 
     let mut scan = Scan::new();
     let mut walked = Vec::new();
-    scan.walk(&fixture.root, &[], &request, |path, _, _| {
-        walked.push(path.to_path_buf());
-        Ok(())
-    })
+    scan.walk(
+        &fixture.root,
+        &test_patterns(&[]),
+        &request,
+        |path, _, _| {
+            walked.push(path.to_path_buf());
+            Ok(())
+        },
+    )
     .unwrap();
     let indexed: Vec<_> = batch.fresh.iter().map(|fresh| fresh.path.clone()).collect();
     assert_eq!(walked, indexed, "an indexed answer keeps the walk's order");
@@ -525,10 +531,15 @@ fn leaf_exclusions_and_credentials_match_the_walk_counters() {
 
     let mut scan = Scan::new();
     let mut walked = Vec::new();
-    scan.walk(&fixture.root, &[], &request, |path, _, _| {
-        walked.push(path.to_path_buf());
-        Ok(())
-    })
+    scan.walk(
+        &fixture.root,
+        &test_patterns(&[]),
+        &request,
+        |path, _, _| {
+            walked.push(path.to_path_buf());
+            Ok(())
+        },
+    )
     .unwrap();
     let indexed: Vec<_> = batch.fresh.iter().map(|fresh| fresh.path.clone()).collect();
     assert_eq!(walked, indexed);
@@ -557,10 +568,15 @@ fn a_vanished_hidden_entry_creates_no_skip_like_the_walk() {
 
     let mut scan = Scan::new();
     let mut walked = Vec::new();
-    scan.walk(&fixture.root, &[], &request, |path, _, _| {
-        walked.push(path.to_path_buf());
-        Ok(())
-    })
+    scan.walk(
+        &fixture.root,
+        &test_patterns(&[]),
+        &request,
+        |path, _, _| {
+            walked.push(path.to_path_buf());
+            Ok(())
+        },
+    )
     .unwrap();
     assert!(walked.is_empty());
     assert_eq!(scan.reasons, batch.reasons());
@@ -602,10 +618,15 @@ fn a_hidden_link_is_a_symlink_skip_like_the_walk() {
 
     let mut scan = Scan::new();
     let mut walked = Vec::new();
-    scan.walk(&fixture.root, &[], &request, |path, _, _| {
-        walked.push(path.to_path_buf());
-        Ok(())
-    })
+    scan.walk(
+        &fixture.root,
+        &test_patterns(&[]),
+        &request,
+        |path, _, _| {
+            walked.push(path.to_path_buf());
+            Ok(())
+        },
+    )
     .unwrap();
     let indexed: Vec<_> = batch.fresh.iter().map(|fresh| fresh.path.clone()).collect();
     assert_eq!(walked, indexed);
@@ -639,10 +660,15 @@ fn an_excluded_name_that_became_a_file_counts_the_live_type() {
 
     let mut scan = Scan::new();
     let mut walked = Vec::new();
-    scan.walk(&fixture.root, &[], &request, |path, _, _| {
-        walked.push(path.to_path_buf());
-        Ok(())
-    })
+    scan.walk(
+        &fixture.root,
+        &test_patterns(&[]),
+        &request,
+        |path, _, _| {
+            walked.push(path.to_path_buf());
+            Ok(())
+        },
+    )
     .unwrap();
     assert!(walked.is_empty());
     assert_eq!(scan.reasons, batch.reasons());

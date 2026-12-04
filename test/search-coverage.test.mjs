@@ -143,4 +143,56 @@ await test('streamed physical lines retain multiline anchors and before/after co
     assert.equal(anchored.matchedTotal, 4, 'a final LF never creates a phantom line')
   })
 })
+await test('brace alternation, character classes and escapes select exactly what separate entries select', async () => {
+  await withTempDir('search-glob-syntax', async root => {
+    const files = {
+      'README.md': 'links one\nlinks two\n',
+      'links.json': 'links three\n',
+      'src/README.md': 'links four\n',
+      'src/links.json': 'links five\n',
+      'notes.md': 'no match here\n',
+      'file1.txt': 'links six\n',
+      'file2.txt': 'links seven\n',
+      'filex.txt': 'links eight\n',
+      '{braces}.txt': 'links nine\n',
+    }
+    for (const [name, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true })
+      fs.writeFileSync(path.join(root, name), body)
+    }
+    // #1110: one brace entry must select what the split entries select. Before
+    // the fix `{` and `}` were literal bytes, so this returned 0 with scanComplete.
+    const braced = await run(root, 'glob', { pattern: ['**/{README*,links.json}'] })
+    const split = await run(root, 'glob', { pattern: ['**/README*', '**/links.json'] })
+    assert.equal(braced.status, 'completed', JSON.stringify(braced))
+    assert.equal(braced.scanComplete, true)
+    assert.equal(braced.matchedTotal, 4)
+    assert.equal(braced.matchedTotal, split.matchedTotal)
+    assert.deepEqual(braced.items, split.items)
+
+    // #1110: the grep form of the same reproduction.
+    const bracedGrep = await grep(root, { pattern: 'links', glob: ['**/{README.md,links.json}'], outputMode: 'summary', limit: 10 })
+    const splitGrep = await grep(root, { pattern: 'links', glob: ['**/README.md', '**/links.json'], outputMode: 'summary', limit: 10 })
+    assert.equal(bracedGrep.scanComplete, true)
+    assert.equal(bracedGrep.files, 4)
+    assert.equal(bracedGrep.matches, 5)
+    assert.equal(bracedGrep.files, splitGrep.files)
+    assert.equal(bracedGrep.matches, splitGrep.matches)
+
+    // A branch may carry its own `/`, and a single branch is still a group.
+    const branches = await run(root, 'glob', { pattern: ['{README.md,src/links.json}'] })
+    assert.equal(branches.scanComplete, true)
+    assert.deepEqual(branches.items.map(item => path.basename(item)), ['README.md', 'links.json'])
+    assert.equal((await run(root, 'glob', { pattern: ['**/{braces}.txt'] })).matchedTotal, 0, 'a group is not a literal')
+
+    // A class consumes one byte, its negation excludes one, and a backslash is
+    // how a caller asks for the syntax itself.
+    assert.deepEqual((await run(root, 'glob', { pattern: ['**/file[0-9].txt'] })).items.map(item => path.basename(item)), ['file1.txt', 'file2.txt'])
+    assert.deepEqual((await run(root, 'glob', { pattern: ['**/file[!0-9].txt'] })).items.map(item => path.basename(item)), ['filex.txt'])
+    assert.deepEqual((await run(root, 'glob', { pattern: ['**/\\{braces\\}.txt'] })).items.map(item => path.basename(item)), ['{braces}.txt'])
+    assert.equal((await run(root, 'glob', { pattern: ['**/FILE[0-9].TXT'] })).matchedTotal, 2, 'classes fold ASCII case like literals do')
+    assert.equal((await run(root, 'grep', { pattern: 'links', glob: ['**/file[0-9].txt'], outputMode: 'summary' })).matches, 2)
+  })
+})
+
 report('search-coverage')
