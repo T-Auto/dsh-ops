@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Prepare a workspace reached through a local directory junction only when the operator opts in with `DSH_OPS_ALLOW_LOCAL_DIRECTORY_LINKS=1`. Moving DSH home to another drive keeps its path through a junction, which put every workspace below one, and the unconditional refusal made every workspace-write shell in that installation unusable; the opt-in still writes the ACE to the resolved directory rather than the link, a link whose target no longer resolves is refused before any ACL work, and a missing root now rejects its promise with a named cause instead of throwing out of the call (#1114).
+- 只有操作者显式开启 `DSH_OPS_ALLOW_LOCAL_DIRECTORY_LINKS=1` 时才准备经过本地目录 junction 的工作区。把 DSH home 迁到另一块磁盘、用 junction 保持原路径是常见做法，它让每个工作区都落在一个 junction 之下，而一律拒绝会让这类安装里所有 workspace-write 的 shell 不可用；开启后 ACE 仍写在解析出的真实目录上而非链接上，目标已消失的链接在任何 ACL 操作前就被拒绝，根目录不存在时也改为返回带原因的拒绝、不再从调用处同步抛出（#1114）。
+
 - Respect scoped tool visibility and conditional registration on the DSH 0.3 registry (#1147).
 - 在 DSH 0.3 工具注册表上按作用域查询工具，并保留条件注册限制（#1147）。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
