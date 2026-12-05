@@ -7,7 +7,7 @@ import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import { assert, test, report, skipSuite, withTempDir, ownWindowsFixture } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
-import { prepareWorkspace, mountWorkspacePreparation, runPreparation, preparationEnvironment, preparationSpawnSpec } from '../lib/workspace-preparation.js'
+import { prepareWorkspace, mountWorkspacePreparation, runPreparation, preparationEnvironment, preparationSpawnSpec, ALLOW_LOCAL_DIRECTORY_LINKS_ENV } from '../lib/workspace-preparation.js'
 import { invoke as fileCall } from '../lib/file/worker.js'
 import { invoke as ptcCall } from '../lib/ptc/worker.js'
 import { tryResolveWorker } from '../lib/ptc/runtime.js'
@@ -141,6 +141,42 @@ await test('a junction above the workspace root is refused although the resolved
     // this question cannot be answered after resolving.
     assert.equal(fs.realpathSync.native(root).toLowerCase(),fs.realpathSync.native(path.join(target,'ws')).toLowerCase())
     await assert.rejects(prepareWorkspace({mode:'workspace-write',workspaceRoot:root}),/must not resolve through a junction or symlink/)
+  })
+})
+await test('the local-directory-link opt-in prepares a junction ancestor and never resolves a dangling one (#1114)', async () => {
+  if(process.platform!=='win32')return
+  await withTempDir('prepare-link-optin',async dir => {
+    const target=path.join(dir,'target'); fs.mkdirSync(path.join(target,'ws'),{recursive:true})
+    const link=path.join(dir,'link'); fs.symlinkSync(target,link,'junction')
+    const root=path.join(link,'ws')
+    const seen=[]
+    const options={platform:'win32',run(value){seen.push(value)}}
+    // The refusal names its own escape hatch, so an operator whose DSH home was
+    // moved to another drive can act on it without reading the source.
+    const refusal=await prepareWorkspace({mode:'workspace-write',workspaceRoot:root},options).then(()=>null,error=>error)
+    assert.match(refusal.message,/must not resolve through a junction or symlink/)
+    assert.match(refusal.message,new RegExp(`${ALLOW_LOCAL_DIRECTORY_LINKS_ENV}=1`))
+    assert.equal(seen.length,0,'the default posture invokes no ACL work')
+    process.env[ALLOW_LOCAL_DIRECTORY_LINKS_ENV]='1'
+    try {
+      await prepareWorkspace({mode:'workspace-write',workspaceRoot:root},options)
+      assert.equal(seen.length,1)
+      // The ACL target is the directory the junction leads to, never the link itself.
+      assert.equal(seen[0].toLowerCase(),fs.realpathSync.native(path.join(target,'ws')).toLowerCase())
+      // Removing the target leaves the junction behind: realpath cannot resolve it,
+      // so the opt-in must still refuse instead of preparing an unknown directory.
+      fs.rmSync(target,{recursive:true})
+      await assert.rejects(prepareWorkspace({mode:'workspace-write',workspaceRoot:root},options),
+        /does not resolve to an existing directory/)
+      assert.equal(seen.length,1,'a dangling link never reaches the ACL executor')
+    } finally { delete process.env[ALLOW_LOCAL_DIRECTORY_LINKS_ENV] }
+  })
+})
+await test('a root that no longer exists rejects its promise instead of throwing out of the call (#1114)', async () => {
+  if(process.platform!=='win32')return
+  await withTempDir('prepare-absent',async dir => {
+    await assert.rejects(prepareWorkspace({mode:'workspace-write',workspaceRoot:path.join(dir,'absent')}),
+      /does not resolve to an existing directory/)
   })
 })
 await test('preparation failures always say why, including a timeout (#43)', async () => {
