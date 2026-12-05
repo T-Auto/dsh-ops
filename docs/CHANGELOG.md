@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Accept `instructionFileCandidates` on the `ops-ptc` row: registration merges the list into that preset's `agent-instructions` row, so the shipped `presets/ops-ptc.patch.yml` fragment stays byte for byte upstream, `--check` is unaffected, and a profile's own instruction file candidates no longer fall back to the host defaults whenever the preset is selected (#1083).
+- `ops-ptc` 行接受 `instructionFileCandidates`：注册时把该列表合并进预设的 `agent-instructions` 行，随包片段 `presets/ops-ptc.patch.yml` 仍与上游逐字一致、`--check` 不受影响，profile 自己的指令文件候选不会再因为选中该预设而退回宿主默认（#1083）。
 - Give one-time batching lessons and corrective notices distinct message sources, so the full `dsh-ops:batching-guidance` lesson is not mislabeled as a second injection when a later shape notice is delivered.
 - 批量调用的一次性教学与后续纠偏使用不同消息来源，避免后续提醒也显示成第二条 `dsh-ops:batching-guidance` 教学注入。重新挂载时，若教学仍在模型可见历史中，则不再投递。
 - Replace the typed-SDK `ops-ptc` mode with the compact JSON-directory preset from PR #1080. Its first round exposes exactly two directory APIs as `run_code` program bindings: `ops_discover_tool` and `ops_tool_info`. The catalog is the bundled `catalogs/ops-tools.json` plus any user file appended under DSH home; entries carry a short description and an OPS executor mount point. The plugin-level `ops_status` diagnosis is mounted for `ops-ptc` exactly as for every other built-in mode: it is not a catalog entry, and no selection mounts it. The old `ops_load_sdk` and resident surface are removed from `ops-ptc`; batching guidance remains external. Ordinary `ptc` keeps the typed SDK (#1093).
