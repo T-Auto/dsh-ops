@@ -919,4 +919,49 @@ mod tests {
             "a later write cleans up the leftover it reused"
         );
     }
+
+    /// #1113: a match cut out of the budget must still be reachable. The item keeps
+    /// the file byte offset of the match, which is the only way to aim a hex window
+    /// at it — the shown prefix is the line's beginning and may not contain the hit
+    /// at all. A line that fits already shows its match, so it carries no such field.
+    #[test]
+    fn a_cut_match_reports_the_byte_offset_a_hex_window_starts_from() {
+        let fixture = Fixture::new("grep-match-byte");
+        let prefix = "x".repeat(2_100);
+        let body = format!("lead\n{prefix}needle{}\n", "y".repeat(200_000));
+        let file = fixture.file("saved-page.html", body.as_bytes(), 1_000);
+        let request = serde_json::from_value(json!({"root":fixture.root,"scope":"match-byte","tool":"grep",
+            "args":{"path":file,"pattern":"needle"}}))
+        .unwrap();
+        let value = dispatch(&request).unwrap();
+        let item = &value["items"][0];
+        assert_eq!(item["line"], json!(2), "{value}");
+        assert_eq!(item["truncatedInLine"], json!(true), "{value}");
+        // The first line is five bytes, so the hit sits at 5 + 2100.
+        assert_eq!(item["matchByte"], json!(2_105), "{value}");
+        assert_eq!(
+            item["bytesTotal"],
+            json!(2_100 + 6 + 200_000),
+            "the line's whole length, not the shown prefix"
+        );
+        assert!(item["bytesOmitted"].as_u64().unwrap() > 0);
+        assert!(
+            value["nextAction"]
+                .as_str()
+                .unwrap()
+                .contains("matchByte / 16 + 1"),
+            "the recovery advice names the formula the item now makes computable: {value}"
+        );
+
+        let small = fixture.file("small.txt", b"needle\n", 1_000);
+        let request = serde_json::from_value(json!({"root":fixture.root,"scope":"match-byte","tool":"grep",
+            "args":{"path":small,"pattern":"needle"}}))
+        .unwrap();
+        let value = dispatch(&request).unwrap();
+        assert_eq!(value["items"][0]["line"], json!(1));
+        assert!(
+            value["items"][0].get("matchByte").is_none(),
+            "a complete line pays no bytes for a position its reader can already see: {value}"
+        );
+    }
 }

@@ -121,6 +121,10 @@ await test('output truncation preserves scan totals but never advances beyond an
     assert.equal(value.complete, false); assert.equal(value.nextOffset, 0)
     assert.equal(value.continuation, undefined); assert.equal(value.items[0].truncatedInLine, true)
     assert.ok(value.items[0].bytesOmitted > 0)
+    // The match sits at byte 0 of an unreadable line: the item says where, and the
+    // advice turns that offset into the one hex row a reader can jump to (#1113).
+    assert.equal(value.items[0].matchByte, 0)
+    assert.match(value.nextAction, /matchByte \/ 16 \+ 1/)
     assert.ok(Buffer.byteLength(JSON.stringify(value)) < 128 * 1024)
     assert.match(value.nextAction, /nextOffset does not skip/)
   })

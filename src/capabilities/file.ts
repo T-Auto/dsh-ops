@@ -28,7 +28,7 @@ export const PARAMETERS = Object.freeze({
   inspect_local_file: bounded({
     path: filePath,
     offset: { type: 'integer', description: '1-based line or 16-byte hex row; default 1. Legacy 0 also reads the first unit.' },
-    limit: range(1, 10000, 'Default 200.'),
+    limit: range(1, 10000, 'Default 200. A hex window is capped at 1900 rows (30,400 bytes) per page.'),
     encoding: { type: 'string', enum: ['utf-8'], description: 'Text encoding; only utf-8 is supported.' },
     view: { type: 'string', enum: ['text', 'hex'], description: 'Text lines (default) or 16-byte hex rows.' },
   }),

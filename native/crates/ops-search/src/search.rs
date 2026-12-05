@@ -772,13 +772,14 @@ fn grep_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
                 }
                 let mut hits = 0;
                 if args.multiline {
-                    let mut hit = |first: usize, last: usize, line: usize| -> Result<bool> {
+                    let mut hit = |first: usize, last: usize, line: usize, match_byte: usize| -> Result<bool> {
                         let ordinal = match_count + hits;
                         hits += 1;
                         if content && page.wants(ordinal) {
                             page.push(
                                 json!({"path":file,"line":if args.line_numbers {line} else {0},
-                        "text":excerpt(&text, first, last, args.before_context, args.after_context)}),
+                        "text":excerpt(&text, first, last, args.before_context, args.after_context),
+                        "matchByte":match_byte}),
                                 ordinal,
                             )?;
                         }
@@ -802,6 +803,7 @@ fn grep_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
                             found.start(),
                             found.end().saturating_sub(1).max(found.start()),
                             line,
+                            found.start(),
                         )? {
                             if content {
                                 scan.stopped = Some(TruncatedBy::RowLimit);
@@ -845,13 +847,14 @@ fn grep_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
                         }
                     }
                 } else {
-                    let mut hit = |first: usize, last: usize, line: usize| -> Result<bool> {
+                    let mut hit = |first: usize, last: usize, line: usize, match_byte: usize| -> Result<bool> {
                         let ordinal = match_count + hits;
                         hits += 1;
                         if content && page.wants(ordinal) {
                             page.push(
                                 json!({"path":file,"line":if args.line_numbers {line} else {0},
-                        "text":excerpt(&text, first, last, args.before_context, args.after_context)}),
+                        "text":excerpt(&text, first, last, args.before_context, args.after_context),
+                        "matchByte":match_byte}),
                                 ordinal,
                             )?;
                         }
@@ -866,9 +869,18 @@ fn grep_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
                             .strip_suffix('\n')
                             .map(|line| line.strip_suffix('\r').unwrap_or(line))
                             .unwrap_or(raw);
-                        if regex.is_match(line)
-                            && hit(start, start + line.len().saturating_sub(1), index + 1)?
-                        {
+                        // The offset inside the line is what turns a cut line into one hex
+                        // window; adding the line's own start makes it a file offset.
+                        let matched = match regex.find(line) {
+                            Some(found) => hit(
+                                start,
+                                start + line.len().saturating_sub(1),
+                                index + 1,
+                                start + found.start(),
+                            )?,
+                            None => false,
+                        };
+                        if matched {
                             if content {
                                 scan.stopped = Some(TruncatedBy::RowLimit);
                             }
