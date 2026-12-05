@@ -24,16 +24,48 @@ function traversesReparsePoint(target: string) {
     if (parent === current) return false
   }
 }
+
+/** Opt-in that lets a workspace be reached through local directory links (#1114). */
+export const ALLOW_LOCAL_DIRECTORY_LINKS_ENV = 'DSH_OPS_ALLOW_LOCAL_DIRECTORY_LINKS'
+
+/**
+ * Whether the operator opted into preparing a workspace that sits under a junction.
+ *
+ * Read from the environment, not the row: preparation runs in the executor hook before
+ * any row's settings reach this module, and the host's authority is the path the caller
+ * named, so the answer has to be process-wide and identical on every call.
+ * @param value - the raw environment value; production passes none.
+ * @returns true for `1`, `true` or `yes`, case-insensitively.
+ */
+export function allowLocalDirectoryLinks(value = process.env[ALLOW_LOCAL_DIRECTORY_LINKS_ENV]): boolean {
+  return value !== undefined && /^(1|true|yes)$/i.test(value.trim())
+}
+
 export function prepareWorkspace(policy: Pick<SandboxExecutionPolicy, 'mode' | 'workspaceRoot'> | undefined, { platform = process.platform, run = runPreparation }: { platform?: NodeJS.Platform; run?: (root: string) => void | Promise<void> } = {}): Promise<void> {
   if (platform !== 'win32' || policy?.mode !== 'workspace-write') return Promise.resolve()
   if (typeof policy.workspaceRoot !== 'string' || !path.isAbsolute(policy.workspaceRoot)) return Promise.reject(new Error('Invalid authoritative workspace root'))
-  const root = fs.realpathSync.native(policy.workspaceRoot)
+  const allowLinks = allowLocalDirectoryLinks()
+  let root: string
+  try { root = fs.realpathSync.native(policy.workspaceRoot) } catch {
+    // A root that names nothing cannot be prepared, and a rejected promise is this
+    // function's contract: a synchronous ENOENT here would escape a `.then` caller.
+    return Promise.reject(new Error(`Invalid authoritative workspace root: ${policy.workspaceRoot} does not resolve to an existing directory`))
+  }
   // Do not silently resolve a link selected as the authority root: the authority would be a
   // directory the caller did not name. Ask that question directly instead of comparing the given
   // path with its resolved form, which also rejects an 8.3 short name (a second spelling of the
   // same directory) and any other difference realpath happens to normalise away.
-  if (traversesReparsePoint(policy.workspaceRoot)) {
-    return Promise.reject(new Error('Workspace root must not resolve through a junction or symlink'))
+  //
+  // The refusal is the default posture, not an unchangeable one: moving DSH home to another drive
+  // and keeping its path through a junction is a standard remedy for a full system disk, and it
+  // leaves every bot workspace under one (#1114). The opt-in keeps the question visible while the
+  // ACL is still written to the resolved directory the script receives, never to the link.
+  let linked = false
+  if (!allowLinks) {
+    try { linked = traversesReparsePoint(policy.workspaceRoot) } catch { linked = true }
+  }
+  if (linked) {
+    return Promise.reject(new Error(`Workspace root must not resolve through a junction or symlink. Set ${ALLOW_LOCAL_DIRECTORY_LINKS_ENV}=1 to prepare through local directory links: the ACL is written to the resolved directory, and this row still refuses a path that cannot be inspected.`))
   }
   if (prepared.has(root)) return Promise.resolve()
   if (!pending.has(root)) {
