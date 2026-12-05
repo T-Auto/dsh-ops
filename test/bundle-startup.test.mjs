@@ -161,4 +161,30 @@ await test('a missing optional Bash leaves the native file surface available', a
     } finally { await shutdown(ctx) }
   })
 })
+await test('the shipped row hands the ops-ptc instructionFileCandidates to the registered preset', async () => {
+  await withTempDir('bundle-instruction-candidates', async () => {
+    const { ctx } = await bootHost()
+    try {
+      const definitions = []
+      ctx.provide('agentPresets', {
+        config: { default: 'standard' },
+        defaultId: 'standard',
+        async register(definition) { definitions.push(definition); return async () => {} },
+      })
+      // The shipped row's own slice, with the one key this case is about: the
+      // preset declaration is registered from src/index.ts, so a key that never
+      // reaches it here is a key the operator cannot use at all.
+      const row = rows.filter(enabled)[0].config
+      await ctx.plugin(await import('../lib/index.js'), {
+        ...row,
+        'ops-ptc': { ...row['ops-ptc'], instructionFileCandidates: ['AGENTS.md', 'DSH.md'] },
+      })
+      await waitFor(() => definitions.length === 1, { what: 'the ops-ptc preset registration' })
+      const instructions = definitions[0].plugins.find(plugin => plugin.id === 'agent-instructions')
+      assert.deepEqual(instructions.config.instructionFileCandidates, ['AGENTS.md', 'DSH.md'])
+      assert.equal(instructions.config.maxBytes, 65536)
+    } finally { await shutdown(ctx) }
+  })
+})
+
 report('bundle-startup')
