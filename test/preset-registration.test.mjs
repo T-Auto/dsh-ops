@@ -23,7 +23,9 @@ import {
   readOpsPtcDefinition,
   registerOpsPtcPreset,
   resolveAppBoot,
+  withInstructionCandidates,
 } from '../lib/presets/ops-ptc/register.js'
+import { resolveModeConfig } from '../lib/presets/config.js'
 
 const boot = await import('@deepseek-ai/dsh-app-boot')
 
@@ -443,6 +445,60 @@ await test('an unresolvable host package only warns; it never throws into apply'
     assert.equal(warnings.length, 1)
     assert.match(warnings[0], /cannot resolve @deepseek-ai\/dsh-app-boot/)
   })
+})
+
+await test('the row\'s instruction file candidates reach the registered agent-instructions row', async () => {
+  const registry = stubRegistry()
+  const { root } = stubRoot(registry)
+  registerOpsPtcPreset(root, {}, { instructionFileCandidates: ['AGENTS.md', 'DSH.md'] })
+  await settle(registry)
+  const definition = registry.state.definitions[0]
+  const instructions = definition.plugins.find(plugin => plugin.id === 'agent-instructions')
+  assert.ok(instructions !== undefined, 'the compact preset keeps its instruction row')
+  assert.deepEqual(instructions.config.instructionFileCandidates, ['AGENTS.md', 'DSH.md'])
+  assert.equal(instructions.config.maxBytes, 65536, 'the merged row keeps the host\'s own keys')
+  assert.deepEqual(definition.plugins.map(plugin => plugin.id).sort(),
+    ['agent-instructions', 'persona', 'time-context', 'tool-executor-ptc'].sort(),
+    'merging candidates adds no plugin row')
+})
+
+await test('a row without candidates keeps the host\'s own instruction list', async () => {
+  const registry = stubRegistry()
+  const { root } = stubRoot(registry)
+  registerOpsPtcPreset(root)
+  await settle(registry)
+  const instructions = registry.state.definitions[0].plugins.find(plugin => plugin.id === 'agent-instructions')
+  assert.equal(Object.hasOwn(instructions.config, 'instructionFileCandidates'), false,
+    'an unconfigured row must not shadow the host default with an empty list')
+})
+
+await test('merging candidates copies the rows and leaves the parsed definition untouched', () => {
+  const plugins = [{ id: 'agent-instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } }]
+  const merged = withInstructionCandidates(plugins, ['AGENTS.md'])
+  assert.deepEqual(plugins[0].config, { maxBytes: 65536 }, 'the fragment parse is not mutated')
+  assert.notEqual(merged[0], plugins[0], 'the merged row is a copy')
+  assert.deepEqual(merged[0].config, { maxBytes: 65536, instructionFileCandidates: ['AGENTS.md'] })
+  assert.equal(withInstructionCandidates(plugins, undefined)[0], plugins[0], 'an unconfigured row passes through unchanged')
+})
+
+await test('instructionFileCandidates is validated and belongs to the ops-ptc row only', () => {
+  assert.deepEqual(resolveModeConfig({ instructionFileCandidates: ['AGENTS.md', 'DSH.md'] }, 'ops-ptc').instructionFileCandidates,
+    ['AGENTS.md', 'DSH.md'])
+  assert.equal(resolveModeConfig({}).instructionFileCandidates, undefined, 'an absent key leaves the host default')
+  assert.throws(() => resolveModeConfig({ instructionFileCandidates: ['AGENTS.md'] }, 'standard'),
+    /instructionFileCandidates applies to the ops-ptc row only/)
+  assert.throws(() => resolveModeConfig({ instructionFileCandidates: 'AGENTS.md' }, 'ops-ptc'),
+    /must be an array of relative file names/)
+  assert.throws(() => resolveModeConfig({ instructionFileCandidates: [''] }, 'ops-ptc'),
+    /must contain non-empty relative file names/)
+  assert.throws(() => resolveModeConfig({ instructionFileCandidates: [' AGENTS.md'] }, 'ops-ptc'),
+    /must contain non-empty relative file names/)
+  // The list is joined against every directory above the workspace and injected
+  // into the system prompt: a value that escapes the directory is an arbitrary read.
+  for (const escaping of ['../AGENTS.md', '..\\AGENTS.md', '/etc/AGENTS.md', 'C:\\AGENTS.md']) {
+    assert.throws(() => resolveModeConfig({ instructionFileCandidates: [escaping] }, 'ops-ptc'),
+      /must stay relative to the directory they are read from/, escaping)
+  }
 })
 
 report('preset-registration')
