@@ -1,6 +1,6 @@
 //! Serialized-byte accounting shared by inspection, search, and batched reads.
 use super::*;
-const HEX_RECOVERY: &str = "A line was cut by the output budget. Inspect this file with view=hex and page its 16-byte rows; nextOffset retains the incomplete line, so text paging alone cannot recover its suffix.";
+const HEX_RECOVERY: &str = "A line was cut by the output budget. Read the suffix with view=hex: start at offset = floor((bytesTotal - bytesOmitted) / 16) + 1 and page 16-byte rows; nextOffset retains the incomplete line, so text paging alone cannot recover its suffix.";
 
 fn encoded_cost(character: char) -> usize {
     match character {
