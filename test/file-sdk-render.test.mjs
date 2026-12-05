@@ -32,6 +32,8 @@ await test('inspect prints one file heading and physical line labels without cha
     truncated: true, omitted: 1, items: Array.from({ length: 200 }, (_, i) => ({ path, line: i + 1, text: 'αβ"\\中' })) }
   value.items[199].truncatedInLine = true
   value.items[199].bytesTotal = 200000
+  value.items[199].bytesOmitted = 199000
+  value.items[199].matchByte = 199500
   const original = JSON.stringify(value)
   const view = render('inspect_local_file', value)
   assert.ok(view.startsWith(`=== FILE: ${path} (Lines 1-200 of 201) ===`))
@@ -42,6 +44,10 @@ await test('inspect prints one file heading and physical line labels without cha
   assert.match(view, /complete=false/)
   assert.match(view, /nextOffset=201/)
   assert.match(view, /Line 200.*incomplete; bytesTotal=200000/)
+  // The suffix starts where the shown prefix ends: 1000 bytes in, row 63 of the
+  // 16-byte hex view. Naming the row is what makes the notice an entry point.
+  assert.match(view, /Read the suffix with view=hex, offset=63/)
+  assert.match(view, /the match starts at byte 199500/)
   assert.match(view, /next line offset does not recover/)
   assert.equal(JSON.stringify(value), original, 'raw PTC/execute data is not mutated')
   assert.equal(await definition('inspect_local_file', async () => value).execute({}, {}), value)
