@@ -35,7 +35,7 @@ fn cursor_for(
 fn walk_request<F>(
     scan: &mut Scan,
     root: &Path,
-    patterns: &[String],
+    patterns: &patterns::Patterns,
     request: &Request,
     allow_index: bool,
     source: Option<&dyn FsDataSource>,
@@ -513,7 +513,7 @@ mod include_hidden_tests {
 
         let walked = files_for(
             fixture.root.to_str().unwrap(),
-            &["**/*.ts".to_string()],
+            &patterns::test_patterns(&["**/*.ts"]),
             &fixture.request("replace", json!({"pattern": "x", "replacement": "y"})),
         )
         .unwrap();
@@ -588,6 +588,9 @@ fn glob_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
     }
     let (cursor, expected) = cursor_for(request, args.offset, args.continuation.as_deref())?;
     let mut scan = Scan::new();
+    let compiled = scan.profile.start();
+    let patterns = patterns::Patterns::compile("pattern", &args.pattern)?;
+    scan.profile.record("globCompile", compiled);
     scan.include_directories = matches!(args.kind.as_str(), "directory" | "all");
     scan.include_hidden = args.include_hidden;
     let allow_index = !scan.include_directories;
@@ -595,7 +598,7 @@ fn glob_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
     let used = walk_request(
         &mut scan,
         &root,
-        &args.pattern,
+        &patterns,
         request,
         allow_index,
         source,
@@ -734,6 +737,9 @@ fn grep_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
     reject_internal_root(&root)?;
     let (cursor, expected) = cursor_for(request, args.offset, args.continuation.as_deref())?;
     let mut scan = Scan::new();
+    let compiled = scan.profile.start();
+    let patterns = patterns::Patterns::compile("glob", &args.glob)?;
+    scan.profile.record("globCompile", compiled);
     scan.include_hidden = args.include_hidden;
     let mut page = Page::new(cursor.offset, args.limit, request.output_sink.clone());
     let mut file_count = 0;
@@ -746,7 +752,7 @@ fn grep_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
     let used = walk_request(
         &mut scan,
         &root,
-        &args.glob,
+        &patterns,
         request,
         false,
         source,

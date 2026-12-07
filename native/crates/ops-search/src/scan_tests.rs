@@ -38,10 +38,15 @@ fn partial_directory_scan_reports_budget_and_bounded_gap_examples() {
     scan.max_depth = 0;
     scan.include_directories = true;
     let mut paths = Vec::new();
-    scan.walk(&root, &["**".into()], &request, |path, _, _| {
-        paths.push(path.to_owned());
-        Ok(())
-    })
+    scan.walk(
+        &root,
+        &crate::patterns::test_patterns(&["**"]),
+        &request,
+        |path, _, _| {
+            paths.push(path.to_owned());
+            Ok(())
+        },
+    )
     .unwrap();
     let output = report(&paths, scan, &request, 0, 100);
     assert_eq!(output["scanComplete"], false);
@@ -99,8 +104,13 @@ fn linux_non_utf8_directory_names_are_reported_as_gaps() {
     fs::create_dir(root.join(std::ffi::OsStr::from_bytes(b"bad-\xff"))).unwrap();
     let mut scan = Scan::new();
     scan.include_directories = true;
-    scan.walk(&root, &["*".into()], &request, |_, _, _| Ok(()))
-        .unwrap();
+    scan.walk(
+        &root,
+        &crate::patterns::test_patterns(&["*"]),
+        &request,
+        |_, _, _| Ok(()),
+    )
+    .unwrap();
     assert!(!scan.complete());
     assert_eq!(scan.reasons["non-utf8-path"], 1);
     assert_eq!(scan.gap_examples[0]["path"], json!(root));
@@ -138,7 +148,7 @@ fn candidate(root: &Path, rel: &str) -> Candidate {
 fn scan_path(
     root: &Path,
     request: &Request,
-    patterns: &[String],
+    patterns: &crate::patterns::Patterns,
     source: Option<&dyn FsDataSource>,
 ) -> (Vec<PathBuf>, Scan) {
     let mut scan = Scan::new();
@@ -229,10 +239,15 @@ fn windows_delegation_keeps_reserved_names_as_scan_gaps_and_denials_case_insensi
     request.deny_roots = vec![root.join("private").to_string_lossy().into_owned()];
     let mut scan = Scan::new();
     let mut paths = Vec::new();
-    scan.walk(&root, &[], &request, |path, _, _| {
-        paths.push(path.file_name().unwrap().to_owned());
-        Ok(())
-    })
+    scan.walk(
+        &root,
+        &crate::patterns::test_patterns(&[]),
+        &request,
+        |path, _, _| {
+            paths.push(path.file_name().unwrap().to_owned());
+            Ok(())
+        },
+    )
     .unwrap();
     assert_eq!(paths.len(), 3);
     assert!(!scan.complete());
@@ -247,10 +262,15 @@ fn file_entry_time_and_io_limits_never_claim_a_complete_scan() {
     let mut scan = Scan::new();
     scan.max_files = 2;
     let mut paths = Vec::new();
-    scan.walk(&root, &[], &request, |path, _, _| {
-        paths.push(path.file_name().unwrap().to_owned());
-        Ok(())
-    })
+    scan.walk(
+        &root,
+        &crate::patterns::test_patterns(&[]),
+        &request,
+        |path, _, _| {
+            paths.push(path.file_name().unwrap().to_owned());
+            Ok(())
+        },
+    )
     .unwrap();
     assert_eq!(paths.len(), 2);
     assert_eq!(scan.scanned, 2);
@@ -276,23 +296,35 @@ fn file_entry_time_and_io_limits_never_claim_a_complete_scan() {
     let mut indexed = Scan::new();
     indexed.max_files = 2;
     indexed
-        .walk_indexed(&root, &indexed_source, &[], &request, |_, _, _| Ok(()))
+        .walk_indexed(
+            &root,
+            &indexed_source,
+            &crate::patterns::test_patterns(&[]),
+            &request,
+            |_, _, _| Ok(()),
+        )
         .unwrap();
     assert_eq!(indexed.reasons["file-limit"], 1);
     let mut scan = Scan::new();
     scan.entries = MAX_WALK_ENTRIES;
-    scan.walk(&root, &[], &request, |_, _, _| {
-        panic!("entry limit must stop before file processing")
-    })
+    scan.walk(
+        &root,
+        &crate::patterns::test_patterns(&[]),
+        &request,
+        |_, _, _| panic!("entry limit must stop before file processing"),
+    )
     .unwrap();
     assert!(!scan.complete());
     assert_eq!(scan.stopped, Some(TruncatedBy::ScanBudget));
     assert_eq!(scan.reasons["entry-limit"], 1);
     let mut scan = Scan::new();
     scan.timeout = Duration::ZERO;
-    scan.walk(&root, &[], &request, |_, _, _| {
-        panic!("expired scan must not run")
-    })
+    scan.walk(
+        &root,
+        &crate::patterns::test_patterns(&[]),
+        &request,
+        |_, _, _| panic!("expired scan must not run"),
+    )
     .unwrap();
     assert!(!scan.complete());
     assert_eq!(scan.stopped, Some(TruncatedBy::Time));
@@ -315,10 +347,15 @@ fn depth_limit_skips_only_the_subtree_and_preserves_later_siblings() {
     let mut scan = Scan::new();
     scan.max_depth = 1;
     let mut paths = Vec::new();
-    scan.walk(&root, &[], &request, |path, _, _| {
-        paths.push(path.to_path_buf());
-        Ok(())
-    })
+    scan.walk(
+        &root,
+        &crate::patterns::test_patterns(&[]),
+        &request,
+        |path, _, _| {
+            paths.push(path.to_path_buf());
+            Ok(())
+        },
+    )
     .unwrap();
     let relative: Vec<String> = paths
         .iter()
@@ -346,8 +383,13 @@ fn exclusions_are_counted_without_turning_them_into_unreadable_gaps() {
     let (root, request) = fixture();
     fs::write(root.join(".hidden"), "hit").unwrap();
     let mut scan = Scan::new();
-    scan.walk(&root, &["a".into()], &request, |_, _, _| Ok(()))
-        .unwrap();
+    scan.walk(
+        &root,
+        &crate::patterns::test_patterns(&["a"]),
+        &request,
+        |_, _, _| Ok(()),
+    )
+    .unwrap();
     assert!(scan.complete());
     assert_eq!(scan.scanned, 3);
     assert_eq!(scan.skipped, 3);
@@ -363,7 +405,7 @@ fn exclusions_are_counted_without_turning_them_into_unreadable_gaps() {
 fn indexed_and_walked_answers_are_byte_identical() {
     let (root, request) = fixture();
     fs::write(root.join(".hidden"), "hit").unwrap();
-    let patterns: Vec<String> = vec!["b".into()];
+    let patterns = crate::patterns::test_patterns(&["b"]);
     let source = source(&root, &["a", "b", "c", ".hidden"]);
 
     let (walked, walk_scan) = scan_path(&root, &request, &patterns, None);
@@ -391,7 +433,7 @@ fn indexed_and_walked_answers_are_byte_identical() {
 #[test]
 fn walk_indexed_consults_the_source_once_and_falls_back_to_the_walk() {
     let (root, request) = fixture();
-    let patterns: Vec<String> = vec!["*".into()];
+    let patterns = crate::patterns::test_patterns(&["*"]);
     let (walked, walk_scan) = scan_path(&root, &request, &patterns, None);
 
     // No source wired: the walk, with the walk's counters.
@@ -421,7 +463,7 @@ fn walk_indexed_consults_the_source_once_and_falls_back_to_the_walk() {
 #[test]
 fn a_truncated_indexed_answer_is_never_complete() {
     let (root, request) = fixture();
-    let patterns: Vec<String> = vec!["*".into()];
+    let patterns = crate::patterns::test_patterns(&["*"]);
     let truncated = source(&root, &["a", "b", "c"]).with_truncated(true);
     let (files, scan) = scan_path(&root, &request, &patterns, Some(&truncated));
 
@@ -438,7 +480,7 @@ fn a_truncated_indexed_answer_is_never_complete() {
 #[test]
 fn page_two_of_an_indexed_query_is_not_stale() {
     let (root, request) = fixture();
-    let patterns: Vec<String> = vec!["*".into()];
+    let patterns = crate::patterns::test_patterns(&["*"]);
     let source = source(&root, &["a", "b", "c"]);
     let (files, scan) = scan_path(&root, &request, &patterns, Some(&source));
     let cursor = Cursor::new_for(&request, scan.source, 0, None).unwrap();
@@ -470,7 +512,7 @@ fn page_two_of_an_indexed_query_is_not_stale() {
 #[test]
 fn walk_continuations_keep_the_existing_cursor_shape() {
     let (root, request) = fixture();
-    let patterns: Vec<String> = vec!["*".into()];
+    let patterns = crate::patterns::test_patterns(&["*"]);
     let (files, scan) = scan_path(&root, &request, &patterns, None);
     let cursor = Cursor::new(&request, 0, None).unwrap();
     let mut page = Page::new(0, 2, None);
@@ -494,7 +536,7 @@ fn walk_continuations_keep_the_existing_cursor_shape() {
 fn a_denied_root_is_never_enumerated() {
     let (root, mut request) = fixture();
     request.deny_roots = vec![root.to_string_lossy().into_owned()];
-    let patterns: Vec<String> = vec!["*".into()];
+    let patterns = crate::patterns::test_patterns(&["*"]);
     let counting = CountingSource::new(source(&root, &["a", "b", "c"]));
     let mut scan = Scan::new();
     let error = scan
@@ -520,7 +562,7 @@ fn a_denied_root_is_never_enumerated() {
 #[test]
 fn snapshot_domains_differ_even_when_the_answers_match() {
     let (root, request) = fixture();
-    let patterns: Vec<String> = vec!["*".into()];
+    let patterns = crate::patterns::test_patterns(&["*"]);
     let source = source(&root, &["a", "b", "c"]);
     let (walked, walk_scan) = scan_path(&root, &request, &patterns, None);
     let (indexed, index_scan) = scan_path(&root, &request, &patterns, Some(&source));
@@ -538,7 +580,7 @@ fn snapshot_domains_differ_even_when_the_answers_match() {
 #[test]
 fn finish_rejects_a_cursor_from_another_source_kind() {
     let (root, request) = fixture();
-    let patterns: Vec<String> = vec!["*".into()];
+    let patterns = crate::patterns::test_patterns(&["*"]);
     let source = source(&root, &["a", "b", "c"]);
     let (files, scan) = scan_path(&root, &request, &patterns, Some(&source));
     let cursor = Cursor::new_for(&request, scan.source, 0, None).unwrap();
