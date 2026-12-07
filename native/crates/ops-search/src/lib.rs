@@ -3,6 +3,7 @@
 pub mod candidates;
 mod definitions;
 mod exclusions;
+mod glob;
 pub mod index_source;
 mod paging;
 mod patterns;
@@ -275,7 +276,7 @@ fn unc_display(display: &Path) -> bool {
     )
 }
 
-fn files_for(path: &str, patterns: &[String], request: &Request) -> Result<WalkResult> {
+fn files_for(path: &str, patterns: &patterns::Patterns, request: &Request) -> Result<WalkResult> {
     let root = target(path, false)?;
     reject_internal_root(&root)?;
     request.authorize_path(&root)?;
@@ -287,7 +288,6 @@ fn files_for(path: &str, patterns: &[String], request: &Request) -> Result<WalkR
         });
     }
     let walked = walk(&root, request)?;
-    let patterns = patterns::Patterns::new(patterns);
     Ok(WalkResult {
         files: walked
             .files
@@ -297,40 +297,6 @@ fn files_for(path: &str, patterns: &[String], request: &Request) -> Result<WalkR
         skipped: walked.skipped,
         truncated: walked.truncated,
     })
-}
-fn glob_segments(p: &[&str], v: &[&str]) -> bool {
-    if p.is_empty() {
-        return v.is_empty();
-    }
-    if p[0] == "**" {
-        return glob_segments(&p[1..], v) || (!v.is_empty() && glob_segments(p, &v[1..]));
-    }
-    !v.is_empty() && segment_match(p[0], v[0]) && glob_segments(&p[1..], &v[1..])
-}
-fn segment_match(pattern: &str, value: &str) -> bool {
-    let (mut pi, mut vi, mut star, mut mark) = (0usize, 0usize, None, 0usize);
-    let p = pattern.as_bytes();
-    let v = value.as_bytes();
-    while vi < v.len() {
-        if pi < p.len() && (p[pi] == b'?' || p[pi].eq_ignore_ascii_case(&v[vi])) {
-            pi += 1;
-            vi += 1;
-        } else if pi < p.len() && p[pi] == b'*' {
-            star = Some(pi);
-            pi += 1;
-            mark = vi;
-        } else if let Some(s) = star {
-            pi = s + 1;
-            mark += 1;
-            vi = mark;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == b'*' {
-        pi += 1;
-    }
-    pi == p.len()
 }
 /// Check the UTF-8 byte expansion before allocating replacement text or publishing any file.
 fn replacement_size(
@@ -386,11 +352,12 @@ where
             "pattern and maxReplacements are required",
         ));
     }
+    let patterns = patterns::Patterns::compile("glob", &args.glob)?;
     let WalkResult {
         files,
         mut skipped,
         mut truncated,
-    } = files_for(&args.path, &args.glob, request)?;
+    } = files_for(&args.path, &patterns, request)?;
     let mut plans = Vec::new();
     let mut total = 0usize;
     // A directory that holds one binary file (an icon, an archive) is a normal repository, not a

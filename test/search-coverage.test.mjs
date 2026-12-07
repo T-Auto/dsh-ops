@@ -81,6 +81,53 @@ await test('glob pages bind path membership and metadata while retaining determi
   })
 })
 
+await test('brace alternation, character classes and escapes select exactly what separate entries select', async () => {
+  // #1110: a brace group used to be matched as literal bytes, so the call
+  // reported `matchedTotal: 0` with `scanComplete: true` — indistinguishable
+  // from "this repository has no such file". Both forms must now agree.
+  await withTempDir('search-glob-syntax', async root => {
+    const files = ['README.md', 'links.json', 'src/README.md', 'src/links.json']
+    fs.mkdirSync(path.join(root, 'src'))
+    for (const file of files) fs.writeFileSync(path.join(root, file), 'links\n')
+    fs.writeFileSync(path.join(root, 'notes.txt'), 'links\n')
+
+    const grouped = await run(root, 'glob', { pattern: ['**/{README*,links.json}'] })
+    const split = await run(root, 'glob', { pattern: ['**/README*', '**/links.json'] })
+    assert.equal(grouped.status, 'completed', JSON.stringify(grouped))
+    assert.equal(grouped.scanComplete, true)
+    assert.equal(grouped.matchedTotal, 4, 'the issue reports 0 before this change')
+    assert.deepEqual([...grouped.items].sort(), [...split.items].sort(), 'a group must equal its expanded entries')
+    assert.equal(grouped.skipReasons.pattern, 1, 'only notes.txt is filtered, and by the existing reason')
+
+    const classes = await run(root, 'glob', { pattern: ['**/README.[mn][dj]*'] })
+    assert.equal(classes.matchedTotal, 2, 'a class selects one byte per position')
+    const negated = await run(root, 'glob', { pattern: ['**/[!n]*'] })
+    assert.equal(negated.status, 'completed')
+    assert.equal(negated.matchedTotal, 4, 'a negation class excludes notes.txt rather than matching its text')
+
+    const escaped = await run(root, 'glob', { pattern: ['\\{README*,links.json\\}'] })
+    assert.equal(escaped.status, 'completed')
+    assert.equal(escaped.matchedTotal, 0, 'an escaped group is literal text, and no file has that name')
+    assert.equal(escaped.scanComplete, true)
+
+    const grepGrouped = await grep(root, { pattern: 'links', glob: ['**/{README.md,links.json}'], outputMode: 'summary', limit: 100 })
+    const grepSplit = await grep(root, { pattern: 'links', glob: ['**/README.md', '**/links.json'], outputMode: 'summary', limit: 100 })
+    assert.equal(grepGrouped.files, 4); assert.equal(grepGrouped.matches, 4)
+    assert.equal(grepGrouped.files, grepSplit.files); assert.equal(grepGrouped.matches, grepSplit.matches)
+
+    // `shallow()` is judged on the expanded alternatives, so a group whose
+    // branches reach different depths must not prune `src/`: the `*.md` branch
+    // is one segment deep, the `src/*.json` branch is two.
+    const deep = await run(root, 'glob', { pattern: ['{*.md,src/*.json}'] })
+    assert.equal(deep.matchedTotal, 2, 'the deep branch must still be walked')
+    assert.deepEqual(
+      deep.items.map(item => path.basename(item)).sort(),
+      ['README.md', 'links.json'],
+      'a shallow branch must not hide a deep one',
+    )
+  })
+})
+
 await test('oversized and non-UTF8 files are coverage gaps with no invented total or continuation', async () => {
   await withTempDir('search-gaps', async root => {
     fs.writeFileSync(path.join(root, 'a.txt'), 'hit\nhit\nhit\n')

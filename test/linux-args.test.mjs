@@ -108,6 +108,49 @@ await test('glob pattern lists are validated: empty is refused, 200 patterns sta
   })
 })
 
+await test('malformed glob syntax is refused in preflight instead of matching nothing', async () => {
+  // #1110: `{` was a literal byte, so `{a,b}` matched nothing and the call
+  // still reported success. A malformed group or class is now a named refusal.
+  await withTempDir('linux-args-glob-syntax', async workspace => {
+    for (const file of ['README.md', 'links.json']) fs.writeFileSync(path.join(workspace, file), 'links\n')
+    const nextAction = 'Escape a literal "{", "}", "[", "]", "," or "\\" with a backslash, or split the entry into separate array items.'
+    const refusals = [
+      ['glob', { pattern: ['{README,links'] }, 'glob: pattern[0] has an unclosed "{" (escape a literal "{" as "\\{")'],
+      ['glob', { pattern: ['a', '[README'] }, 'glob: pattern[1] has an unclosed "["'],
+      ['glob', { pattern: ['[z-a]'] }, 'glob: pattern[0] has an invalid character range "z-a"'],
+      ['glob', { pattern: ['a', 'b', 'links\\'] }, 'glob: pattern[2] ends with a dangling "\\"'],
+      ['grep', { pattern: 'links', glob: ['{a,b'] }, 'grep: glob[0] has an unclosed "{" (escape a literal "{" as "\\{")'],
+      ['replace', { pattern: 'links', glob: ['[a'], replacement: 'x' }, 'replace: glob[0] has an unclosed "["'],
+    ]
+    for (const [tool, args, message] of refusals) {
+      const refused = envelopeOf(await callTool(tool, { path: workspace, ...args }, { root: workspace }), assert)
+      assert.equal(refused.status, 'error', `${tool} ${JSON.stringify(args)} was accepted`)
+      assert.equal(refused.error.code, 'INVALID_ARGUMENT')
+      assert.equal(refused.error.message, message)
+      assert.equal(refused.error.phase, 'preflight')
+      assert.equal(refused.error.effectState, 'none')
+      assert.equal(refused.error.nextAction, nextAction)
+    }
+
+    // The ceilings are refusals too, not a hang and not a silent truncation.
+    const group = count => `{${Array.from({ length: count }, (_, index) => `f${index}`).join(',')}}`
+    const one = envelopeOf(await callTool('glob', { path: workspace, pattern: [group(300)] }, { root: workspace }), assert)
+    assert.equal(one.status, 'error')
+    assert.equal(one.error.code, 'INVALID_ARGUMENT')
+    assert.equal(one.error.message, 'glob: pattern[0] expands to more than 256 alternatives; split it into separate array items')
+    const wide = envelopeOf(await callTool('glob', { path: workspace, pattern: [group(200), group(200), group(200)] }, { root: workspace }), assert)
+    assert.equal(wide.status, 'error')
+    assert.equal(wide.error.code, 'INVALID_ARGUMENT')
+    assert.equal(wide.error.message, 'glob: pattern[2] would make the request expand to more than 512 alternatives; split it into separate array items')
+
+    // Escapes make the same syntax literal, so a real file can carry those bytes.
+    fs.writeFileSync(path.join(workspace, '{README,links}'), 'links\n')
+    const literal = envelopeOf(await callTool('glob', { path: workspace, pattern: ['\\{README,links\\}'] }, { root: workspace }), assert)
+    assert.equal(literal.status, 'completed')
+    assert.equal(literal.matched, 1)
+  })
+})
+
 await test('grep refuses an invalid regex without hanging; a hostile pattern stays linear', async () => {
   await withTempDir('linux-args-regex', async workspace => {
     const target = numbered(workspace, 'redos.txt', 1)

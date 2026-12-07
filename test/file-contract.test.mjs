@@ -109,6 +109,17 @@ await test('discoverable core file fields have concise help and distinguish glob
   assert.match(PARAMETERS.grep.properties.lineNumbers.description, /default true/)
 })
 
+await test('glob syntax and its refusal are advertised where the matcher accepts them (#1110)', () => {
+  // The three descriptions that reach the model must say what the matcher now
+  // accepts, and that a malformed entry is a refusal rather than an empty result.
+  assert.match(PARAMETERS.glob.properties.pattern.description, /Braces \{a,b\}, classes \[a-z\] and \\ escapes expand to several patterns/)
+  for (const name of ['grep', 'replace']) {
+    assert.match(PARAMETERS[name].properties.glob.description, /Braces \{a,b\}, classes \[a-z\], \? and \\ escapes are supported/)
+  }
+  assert.match(DESCRIPTIONS.glob, /Braces \{a,b\}, classes \[a-z\] and \\ escapes expand before matching/)
+  assert.match(DESCRIPTIONS.glob, /a malformed entry is INVALID_ARGUMENT naming pattern\[i\] rather than a silent no-match/)
+})
+
 await test('current component routing does not advertise removed inspect capabilities', () => {
   for (const name of ['component-reference.md', '组件参考.md']) {
     const doc = fs.readFileSync(new URL(`../docs/${name}`, import.meta.url), 'utf8')
