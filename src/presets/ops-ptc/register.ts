@@ -13,7 +13,7 @@
  *
  * @module dsh-ops/presets/ops-ptc/register
  */
-import { existsSync, readdirSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -503,21 +503,25 @@ export function registerOpsPtcPreset(root: Context, options: RegistrationOptions
 }
 
 /**
- * Read and register the definition inside one injected context.
- * @param ctx - the context the registry service is injected into.
+ * Read and register the full ops-ptc definition in the injected scope.
+ * @param ctx - scope containing the preset registry.
  * @param registry - the host preset registry.
- * @param slot - release holder the fiber cleanup reads.
+ * @param slot - release holder owned by the injection lifetime.
  * @param options - test seams; production passes none.
- * @param live - the holder the operator action reads; the child clears it on teardown.
- * @param served - the holder the unload lease reads; it survives the child teardown.
- * @returns resolves once the registration is owned by {@link slot}.
+ * @param live - holder used by the operator action.
+ * @param served - holder used by the unload lease.
  */
 async function activate(ctx: Context, registry: PresetRegistry, slot: Slot, options: RegistrationOptions, live: LiveRegistration, served: LiveRegistration): Promise<void> {
   const definition = await readOpsPtcDefinition(options, ctx)
   if (definition === undefined || slot.disposed) return
+  // The compact OPS PTC preset keeps only agent identity, instructions, time
+  // context and the PTC executor; the JSON directory is the whole tool surface.
+  const keep = new Set(['persona', 'agent-instructions', 'time-context', 'tool-executor-ptc'])
+  const plugins = definition.plugins.filter(plugin => keep.has(plugin.id ?? ''))
+  if (!plugins.some(plugin => plugin.id === 'tool-executor-ptc')) throw new Error('PTC executor is missing')
   // A failed registration leaves the default preset exactly as it was: this row
   // never points new sessions at a preset it could not register.
-  const release = await registry.register(definition)
+  const release = await registry.register({ ...definition, plugins })
   if (slot.disposed) {
     await release()
     return

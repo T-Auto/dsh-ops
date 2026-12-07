@@ -140,7 +140,7 @@ async function firstRoundOps(mode, switches, global, anchor) {
 const rowSets = {}
 
 await test('row 1 (defaults): first round is inspect + loader; grep loads for the next step', () => withTempDir('truth-row1', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', {})
+  const { ctx, agent } = await setup(cwd, 'ptc', {})
   try {
     await waitFor(() => opsNames(ctx, agent).includes('ops_inspect_local_file'), { what: 'ops_inspect_local_file published' })
     await wait(100)
@@ -158,26 +158,26 @@ await test('row 1 (defaults): first round is inspect + loader; grep loads for th
 }))
 
 await test('row 2 (global dynamicTools:false): first round is inspect only, no loader', async () => {
-  rowSets.r2 = await firstRoundOps('ops-ptc', {}, { dynamicTools: false }, 'ops_inspect_local_file')
+  rowSets.r2 = await firstRoundOps('ptc', {}, { dynamicTools: false }, 'ops_inspect_local_file')
   assert.deepEqual(rowSets.r2, ROW_GLOBAL_OFF)
   assert.equal(rowSets.r2.includes('ops_load_sdk'), false)
 })
 
 await test('row 3 (row dynamicTools:false): the same PTC set as the global switch, row-scoped', async () => {
-  rowSets.r3 = await firstRoundOps('ops-ptc', { dynamicTools: false }, {}, 'ops_inspect_local_file')
+  rowSets.r3 = await firstRoundOps('ptc', { dynamicTools: false }, {}, 'ops_inspect_local_file')
   assert.deepEqual(rowSets.r3, ROW_ROW_OFF)
   assert.equal(rowSets.r3.includes('ops_load_sdk'), false)
   assert.deepEqual(rowSets.r3, rowSets.r2, 'global and row off coincide at the PTC surface; only their scope differs')
 })
 
 await test('row 4 (row off + alwaysLoaded:[stat]): first round is inspect + stat, no loader', async () => {
-  rowSets.r4 = await firstRoundOps('ops-ptc', { dynamicTools: false, alwaysLoaded: ['stat'] }, {}, 'ops_inspect_local_file')
+  rowSets.r4 = await firstRoundOps('ptc', { dynamicTools: false, alwaysLoaded: ['stat'] }, {}, 'ops_inspect_local_file')
   assert.deepEqual(rowSets.r4, ROW_ROW_OFF_ALWAYS)
   assert.equal(rowSets.r4.includes('ops_load_sdk'), false)
 })
 
 await test('row 5 (residentTools:false): first round is the loader only; inspect is unloadable', () => withTempDir('truth-row5', async cwd => {
-  const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools: false })
+  const { ctx, agent } = await setup(cwd, 'ptc', { residentTools: false })
   try {
     await waitFor(() => opsNames(ctx, agent).includes('ops_load_sdk'), { what: 'ops_load_sdk published' })
     await wait(100)
@@ -204,12 +204,12 @@ await test('legacy off with allowedTools=[grep,stat] is not a full-tier set', as
   // The counterexample #985 requires: old-off and a full selection are different
   // inputs. Reading dynamicTools:false as "publish everything allowed" would
   // put ops_grep and ops_stat in this first round; today it publishes neither.
-  const offSet = await firstRoundOps('ops-ptc', { dynamicTools: false, allowedTools: ['grep', 'stat'] }, {}, 'ops_inspect_local_file')
+  const offSet = await firstRoundOps('ptc', { dynamicTools: false, allowedTools: ['grep', 'stat'] }, {}, 'ops_inspect_local_file')
   assert.deepEqual(offSet, ROW_ROW_OFF)
   assert.equal(offSet.includes('ops_grep'), false)
   assert.equal(offSet.includes('ops_stat'), false)
   assert.equal(offSet.includes('ops_load_sdk'), false)
-  const demandSet = await firstRoundOps('ops-ptc', { allowedTools: ['grep', 'stat'] }, {}, 'ops_inspect_local_file')
+  const demandSet = await firstRoundOps('ptc', { allowedTools: ['grep', 'stat'] }, {}, 'ops_inspect_local_file')
   assert.deepEqual(demandSet, ROW_DEFAULT, 'the same cap on-demand still starts from inspect + loader')
   assert.notDeepEqual(offSet, demandSet, 'one flipped line, different first-round set')
   assert.equal(demandSet.includes('ops_grep'), false, 'on-demand also keeps grep off the first round')

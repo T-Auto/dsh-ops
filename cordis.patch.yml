@@ -35,8 +35,8 @@
           spillRetentionDays: 30
           spillTotalBudgetMiB: 256
           spillSweepEnabled: true
-        # The batching-guidance arm: its preset inherits the PTC tool surface and
-        # turns the guidance on. Other modes keep the key absent (default false).
+        # OPS PTC publishes only the JSON directory first and keeps the external
+        # batching guidance on. Other modes keep the key absent (default false).
         ops-ptc:
           enabled: true
           residentTools: true

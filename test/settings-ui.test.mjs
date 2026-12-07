@@ -141,7 +141,7 @@ await test('an invalid typed path blocks the save and names the host reason', as
   } finally { await view.close() }
 })
 
-await test('the disclosure card picks the tier, cancels edits, and never writes an untouched old profile', async () => {
+await test('the existing PTC disclosure card picks the tier', async () => {
   const writes = []
   const form = { state: ready({}), mutate: async ops => { writes.push(ops); return true } }
   const view = await mount(RowForm, { form, Switch: TestSwitch })
@@ -163,20 +163,12 @@ await test('the disclosure card picks the tier, cancels edits, and never writes 
     await click(button(view.container, en.reset))
     assert.equal(card.querySelectorAll('input[type=radio]')[0].checked, true, 'reset restores the saved tier')
     assert.deepEqual(writes, [], 'a cancelled edit is never written')
-    // Saving the full tier writes both PTC rows once.
+    // Saving the full tier writes all PTC rows once.
     await click(card.querySelectorAll('input[type=radio]')[1])
     await click(button(view.container, en.save))
     assert.deepEqual(writes[0], [
       { op: 'set', path: ['ptc', 'disclosurePolicy'], value: 'full' },
-      { op: 'set', path: ['ops-ptc', 'disclosurePolicy'], value: 'full' },
     ])
-    // Disagreeing saved rows are named, never reduced to a favourite.
-    const mixed = { state: ready({ 'ops-ptc': { disclosurePolicy: 'full' } }, 'v2'), mutate: async ops => { writes.push(ops); return true } }
-    await view.render({ form: mixed, Switch: TestSwitch })
-    const mixedCard = group(view.container, en.disclosureTitle)
-    assert.ok(mixedCard.textContent.includes(en.disclosureMixed), 'a disagreement is named')
-    assert.equal(mixedCard.querySelectorAll('input[type=radio]')[0].checked, false, 'mixed checks neither radio')
-    assert.equal(mixedCard.querySelectorAll('input[type=radio]')[1].checked, false)
   } finally { await view.close() }
 })
 
@@ -202,7 +194,6 @@ await test('a saved full tier reads back through the real host and other saves k
     await click(card.querySelectorAll('input[type=radio]')[1])
     await click(button(view.container, en.save)); await act(async () => { await pending })
     assert.equal(observed.ptc.disclosurePolicy, 'full')
-    assert.equal(observed['ops-ptc'].disclosurePolicy, 'full')
     // Reopening the page reads the saved choice back.
     await view.render({ form, Switch: TestSwitch })
     assert.equal(group(view.container, en.disclosureTitle).querySelectorAll('input[type=radio]')[1].checked, true)
@@ -211,7 +202,6 @@ await test('a saved full tier reads back through the real host and other saves k
     await click(button(view.container, en.save)); await act(async () => { await pending })
     assert.equal(observed.panel.enabled, true)
     assert.equal(observed.ptc.disclosurePolicy, 'full', 'the saved tier survives an unrelated save')
-    assert.equal(observed['ops-ptc'].disclosurePolicy, 'full')
   } finally { await view.close(); await shutdown(fixture.ctx) }
 })
 

@@ -17,6 +17,8 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { apply } from '../lib/index.js'
 import { publicToolName } from '../lib/policy.js'
+import { MODE_IDS } from '../lib/presets/types.js'
+import { BATCHING_GUIDANCE_ID, BATCHING_NOTICE_ID } from '../lib/ptc/batching-guidance.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
@@ -36,6 +38,13 @@ async function scoped(parent, key, parentKey) {
 }
 
 /** The same merged-row fixture resident-switch uses, restricted to the ops-ptc row. */
+async function setExecutor(agent, mode) {
+  agent.disposeExecutor?.()
+  await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) {
+    agent.disposeExecutor = selectExecutor(inner, mode)
+  } })
+}
+
 async function setup(cwd, { batchingGuidance = true, executor = 'ptc' } = {}) {
   const { ctx } = await bootHost({ withWorkingDirectory: true })
   await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem); await ctx.plugin(NodePtc)
@@ -44,18 +53,35 @@ async function setup(cwd, { batchingGuidance = true, executor = 'ptc' } = {}) {
   ctx.provide('agents', { list: () => [...agents] })
   ctx.provide('agentPresets', { composedPreset: inner => presets.get(scopeParentOf(scopeOf(inner))) })
   const config = { global: {}, discovery: { binaryPath: WORKER, required: true } }
-  for (const id of ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']) config[id] = { enabled: id === 'ops-ptc',
-    binaryPath: WORKER, required: true, ...(id === 'ops-ptc' ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools: ['stat'] } : {}) }
+  // Exactly one row per built-in mode: the mechanical ops-ptc -> ptc replacement
+  // left 'ptc' twice and dropped ops-ptc, so the fixture silently covered four
+  // modes instead of five. Only the ptc row is enabled; ops-ptc is present and off.
+  for (const id of MODE_IDS) config[id] = { enabled: id === 'ptc',
+    binaryPath: WORKER, required: true, ...(id === 'ptc' ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools: ['stat'] } : {}) }
+  // The fixture must carry every built-in mode exactly once; a dropped mode is
+  // invisible until something asks for it, which is how ops-ptc disappeared.
+  assert.deepEqual(Object.keys(config).filter(key => MODE_IDS.includes(key)).sort(), [...MODE_IDS].sort())
   await ctx.plugin({ name: 'prompt-user-teaching-fixture', apply: inner => apply(inner, config) })
   const id = 'user-teaching-' + ++sequence, preset = await scoped(ctx, { preset: id })
-  presets.set(scopeOf(preset), 'ops-ptc')
-  const agent = { id, session: { id, mode: 'danger-full-access', header: { cwd }, append() {}, read() { return [] } } }
-  agent.ctx = await scoped(preset, agent, scopeOf(preset))
-  await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, executor) } })
-  agents.push(agent)
-  await ctx.serial('agent/created', { agent })
-  agent.prepared = await prepareStep(ctx, agent)
-  return { ctx, agent }
+  presets.set(scopeOf(preset), 'ptc')
+  const session = { id, mode: 'danger-full-access', header: { cwd }, messages: [],
+    deriveMessages() { return [...this.messages] }, append() {}, read() { return [] } }
+  const createAgent = async agentId => {
+    const agent = { id: agentId, session }
+    agent.ctx = await scoped(preset, agent, scopeOf(preset))
+    await setExecutor(agent, executor)
+    agents.push(agent)
+    await ctx.serial('agent/created', { agent })
+    agent.prepared = await prepareStep(ctx, agent)
+    return agent
+  }
+  const agent = await createAgent(id)
+  const resumeAgent = async previous => {
+    agents.splice(agents.indexOf(previous), 1)
+    await ctx.serial('agent/disposed', { agent: previous })
+    return createAgent(id + '-resumed')
+  }
+  return { ctx, agent, session, resumeAgent }
 }
 
 /** Drive the real agent pre-step waterfall once, exactly as the host loop does. */
@@ -67,8 +93,10 @@ const drivePreStep = async (agent, turn) => {
   }, async () => ({ kind: 'enter', messages: [accepted] }))
   return { accepted, decision }
 }
-/** Guidance appended to the accepted batch as user-role text under the plugin source; never the accepted message itself. */
+/** Full opening lesson appended as user-role text; never the accepted message itself. */
 const guidanceOf = ({ accepted, decision }) => decision.messages.filter(message => message.id !== accepted.id && message.source?.kind === 'dsh-ops:batching-guidance')
+/** Short corrections use a separate source so the opening lesson is never shown as repeated. */
+const noticesOf = ({ accepted, decision }) => decision.messages.filter(message => message.id !== accepted.id && message.source?.kind === 'dsh-ops:batching-notice')
 const textsOf = messages => messages.map(message => message.content.map(part => part.text ?? '').join('')).join('\n')
 
 /** A compliant root program: plan line, two dispatches under Promise.all, no bypass. */
@@ -85,6 +113,7 @@ await test('the opening lesson rides the first accepted pre-step as user-role te
     const taught = guidanceOf(first)
     assert.equal(taught.length, 1, JSON.stringify(first.decision.messages))
     assert.equal(taught[0].source.kind, 'dsh-ops:batching-guidance', 'the guidance carries its producer source, never the user source')
+    assert.equal(taught[0].source.contributor, BATCHING_GUIDANCE_ID, 'the lesson has its own contributor identity')
     assert.equal(taught[0].role, 'user', 'the model still receives it as user-role text')
     const text = textsOf(taught)
     assert.match(text, /^# Batch tool calls/, 'the lesson opens the message, with no envelope')
@@ -98,8 +127,8 @@ await test('the opening lesson rides the first accepted pre-step as user-role te
   } finally { await shutdown(ctx) }
 }))
 
-await test('the lesson is spent only after its durable commit, and a thin program queues one notice', () => withTempDir('user-teach-once', async cwd => {
-  const { ctx, agent } = await setup(cwd)
+await test('the lesson is spent only after its durable commit, survives reattachment, and a thin program queues one notice', () => withTempDir('user-teach-once', async cwd => {
+  const { ctx, agent, resumeAgent } = await setup(cwd)
   try {
     await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
     assert.equal(guidanceOf(await drivePreStep(agent, 1)).length, 1)
@@ -107,19 +136,32 @@ await test('the lesson is spent only after its durable commit, and a thin progra
     const second = await drivePreStep(agent, 2)
     assert.equal(guidanceOf(second).length, 1, 'an uncommitted delivery re-teaches')
     // Commit the delivered message exactly as the host does, then the lesson is spent.
-    for (const message of guidanceOf(second)) ctx.emit('session/event', agent.session, { type: 'user/message', data: message })
+    for (const message of guidanceOf(second)) {
+      agent.session.messages.push(message)
+      ctx.emit('session/event', agent.session, { type: 'user/message', data: message })
+    }
     assert.equal(guidanceOf(await drivePreStep(agent, 3)).length, 0, 'the durable commit spends the lesson')
+    // A newly attached agent on the same session must not teach the full lesson again.
+    const resumed = await resumeAgent(agent)
+    assert.equal(guidanceOf(await drivePreStep(resumed, 3)).length, 0, 'a resumed agent reuses the committed lesson')
     // A thin program earns one notice on the next pre-step; the tool result stays clean.
-    const run = await rootCall(ctx, agent, 'user-teach-thin', thinProgram)
+    const run = await rootCall(ctx, resumed, 'user-teach-thin', thinProgram)
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal((run.additionalContexts ?? []).length, 0, 'guidance never rides the tool result')
-    const notice = guidanceOf(await drivePreStep(agent, 3))
-    assert.equal(notice.length, 1, JSON.stringify(notice))
+    await setExecutor(resumed, 'native')
+    assert.equal(noticesOf(await drivePreStep(resumed, 3)).length, 0, 'Native gets no queued notice')
+    await setExecutor(resumed, 'ptc')
+    const noticeBatch = await drivePreStep(resumed, 3)
+    const notice = noticesOf(noticeBatch)
+    assert.equal(notice.length, 1, JSON.stringify(noticeBatch.decision.messages))
+    assert.equal(guidanceOf(noticeBatch).length, 0, 'a corrective notice must not reuse the one-time lesson source')
+    assert.equal(notice[0].role, 'user', 'the model still receives the correction as user-role text')
+    assert.equal(notice[0].source.contributor, BATCHING_NOTICE_ID, 'the notice has its own contributor identity')
     assert.match(textsOf(notice), /did not open with a plan line/)
     // A compliant program earns nothing.
-    const good = await rootCall(ctx, agent, 'user-teach-good')
+    const good = await rootCall(ctx, resumed, 'user-teach-good')
     assert.equal(good.isError, false, JSON.stringify(good))
-    assert.equal(guidanceOf(await drivePreStep(agent, 3)).length, 0)
+    assert.equal(guidanceOf(await drivePreStep(resumed, 3)).length, 0)
   } finally { await shutdown(ctx) }
 }))
 
@@ -134,13 +176,23 @@ await test('a disabled switch delivers no lesson and no notice', () => withTempD
 }))
 
 await test('a Native executor publishes no run_code and therefore receives no lesson', () => withTempDir('user-teach-native', async cwd => {
-  // #1045 §3: the ops-ptc row can be mounted under a Native executor. The
+  // #1045 §3: the ptc row can be mounted under a Native executor. The
   // lesson teaches the shape of a root `run_code` program, which that step
   // cannot run, so it must not be injected at all.
   const { ctx, agent } = await setup(cwd, { executor: 'native' })
   try {
     await waitFor(() => names(ctx, agent).length > 0)
+    let assemblies = 0
+    const stopCounting = ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+      if (context.scope === agent) assemblies += 1
+      return next()
+    })
     const first = await drivePreStep(agent, 1)
+    assert.ok(assemblies > 0, 'the first step inspects the presentation')
+    const initialAssemblies = assemblies
+    await drivePreStep(agent, 1)
+    assert.equal(assemblies, initialAssemblies, 'the unchanged Native surface reuses its verdict')
+    stopCounting()
     assert.equal(guidanceOf(first).length, 0, JSON.stringify(first.decision.messages))
     assert.equal(textsOf(first.decision.messages).includes('# Batch tool calls'), false)
   } finally { await shutdown(ctx) }

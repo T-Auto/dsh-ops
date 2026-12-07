@@ -21,9 +21,32 @@ Selections belong to the exact live agent and persist until its component or age
 
 Read Outcome status before data. A partial result retains coverage and a continuation; failures retain code, effect state and retry policy. The loader performs no file work and grants no filesystem permission. No token benchmark or IO speedup is claimed here.
 
+## OPS PTC JSON tool directory
+
+`ops-ptc` exposes only the two directory APIs `ops_discover_tool` and `ops_tool_info` in the first `run_code` round. The old `ops-ptc` resident tools and `ops_load_sdk` are removed; ordinary `ptc` keeps the typed SDK unchanged. The plugin-level `ops_status` diagnosis is mounted for every built-in mode, is not a directory entry, and is never mounted by a selection.
+
+- `tools.ops_discover_tool({ query: "workspace search" })` searches the directory and returns each entry's ID, name, short description and Rust executor mount point.
+- Select one entry with `{ query: "my-search" }` or `{ query: "id:my-search" }`; the mapped native OPS tool mounts only after the step commits, on the next model step.
+- `tools.ops_tool_info({ id: "my-search" })` returns that tool's original description. It is read-only and never mounts or executes.
+
+The bundled catalog is `catalogs/ops-tools.json`, shipped at package root and directly reviewable and editable. A user may create another JSON file under DSH home and set `toolIndexFile: catalogs/tools.json` on the `ops-ptc` row. User entries append and cannot shadow bundled IDs. Format:
+
+```json
+{
+  "version": 1,
+  "tools": [
+    { "id": "my-search", "name": "Search project", "description": "Search workspace files", "executor": "grep" }
+  ]
+}
+```
+
+JSON may only reference an implemented OPS executor admitted by config and current sandbox authority. It cannot add arguments, alter the native schema, provide shell commands or execute code. Mounting uses the original tool name, schema, permission checks and runtime. Files are limited to 256 KiB and 256 entries; `name` is capped at 80 characters and `description` at 96. A user file that cannot be read, parsed or trusted is named in the log and ignored, so `ops-ptc` keeps serving the bundled catalog instead of disappearing; a broken bundled catalog still fails initialization. User paths cannot escape DSH home.
+
+OPS-authored entries enter the system prompt, and only while the current sandbox authority lets that scope run them; user JSON entries are returned only by `ops_discover_tool` searches, are selectable by exact id, and are never injected into the system prompt. Names and descriptions must be single-line printable text: control, format (zero-width and bidi), line-separator and paragraph-separator characters are rejected, and the values are treated as untrusted data. `ops_tool_info` returns the description the scope actually publishes, only for entries admitted by the current pool and authority.
+
 ## Result shapes and host boundaries
 
-Glob `paths` returns strings; `details` returns `{path, bytes, modified, kind?}`. Grep
+Glob `details` returns `{path, bytes, modified, kind?}`. Grep
 `files_with_matches` returns `{path}`, `count` returns `{path, count}`, `content` returns
 `{path, line, text}`, and `definitions` adds `kind`; `summary` returns no rows and puts
 totals in `files` and `matches`. Text rows can also carry clipping facts. `read_files`

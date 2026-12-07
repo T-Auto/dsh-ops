@@ -29,15 +29,32 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - ops-ptc 的批量调用教学不再注入 Native executor。挂在没有 `run_code` 的执行器下时，模型无法执行
   教学所讲的根程序，因此投递改用与工具注册相同的 PTC 呈现判定。无内容可投递的步骤整体跳过呈现探测，
   Native 步骤用不上的提醒保留在队列中而非被丢弃（#1045）。
-- A page whose last kept line was cut by the output budget offers no continuation cursor.
-  That line is not consumed, so `nextOffset` equals the resumption base; for a legacy `offset: 0`
-  request the base is 1, so the cursor pointed at a different offset and re-read the same cut line.
-  Both offsets now refuse the cursor and leave the page's own `nextAction` (view=hex) as the
-  recovery route, instead of relying on the numeric coincidence (#1045).
-- 最后一行被输出预算截断的一页不再提供续页游标。该行未计入已消费，`nextOffset` 等于续页基准；
-  对 legacy `offset: 0` 请求而言基准是 1，于是游标指向了另一个 offset 并重读同一截断行。现在两种
-  offset 都拒绝该游标，改由该页自身的 `nextAction`（view=hex）作为恢复途径，不再依赖数值巧合
-  （#1045）。
+- Text inspection treats legacy `offset: 0` as line 1 when checking continuation progress.
+  It offers a cursor for the first unconsumed line after a page that read at least one complete
+  line, and leaves the hex recovery action available if the page made no progress (#1045).
+- 文本查看按第 1 行判断 legacy `offset: 0` 的续页进度。读完至少一整行时，游标指向第一条尚未
+  读完的行。没有进展时，可继续使用十六进制查看操作（#1045）。
+- Give one-time batching lessons and corrective notices distinct message sources, so the full `dsh-ops:batching-guidance` lesson is not mislabeled as a second injection when a later shape notice is delivered.
+- 批量调用的一次性教学与后续纠偏使用不同消息来源，避免后续提醒也显示成第二条 `dsh-ops:batching-guidance` 教学注入。重新挂载时，若教学仍在模型可见历史中，则不再投递。
+- Replace the typed-SDK `ops-ptc` mode with the compact JSON-directory preset from PR #1080. Its first round exposes exactly two directory APIs as `run_code` program bindings: `ops_discover_tool` and `ops_tool_info`. The catalog is the bundled `catalogs/ops-tools.json` plus any user file appended under DSH home; entries carry a short description and an OPS executor mount point. The plugin-level `ops_status` diagnosis is mounted for `ops-ptc` exactly as for every other built-in mode: it is not a catalog entry, and no selection mounts it. The old `ops_load_sdk` and resident surface are removed from `ops-ptc`; batching guidance remains external. Ordinary `ptc` keeps the typed SDK (#1093).
+- 将 `ops-ptc` 从类型化 SDK 模式替换为 PR #1080 的紧凑 JSON 目录预设。首轮以 `run_code` 程序绑定的形式只暴露两个目录 API：`ops_discover_tool` 与 `ops_tool_info`。目录由内置的 `catalogs/ops-tools.json` 与 DSH home 下追加的用户文件组成；条目只含极短说明和 OPS executor 挂载点。插件级 `ops_status` 诊断在 `ops-ptc` 下与其他内置模式一致照常挂载：它不是目录条目，选中任何条目也不会挂载它。旧 `ops_load_sdk` 与常驻面从 `ops-ptc` 移除；批量调用指导保持外置。普通 `ptc` 继续使用类型化 SDK（#1093）。
+- Document the verified GitHub Release archive route for DSH alpha.2, separate npm 0.5.5 compatibility from GitHub publication, and clarify Desktop/Web/TUI installation and safe upgrades (#1071).
+- 为 DSH alpha.2 补齐已验证的 GitHub Release 归档安装入口，区分 npm 0.5.5 兼容性与 GitHub 发布，并明确 Desktop/Web/TUI 安装及安全升级步骤（#1071）。
+- Mount the read-only `ops_status` diagnosis on `ops-ptc` sessions like every other built-in mode; the directory preset previously answered no scope diagnosis while the mount comment claimed all built-in modes did.
+- 与其他内置模式一致，为 `ops-ptc` 会话挂载只读诊断 `ops_status`；此前目录预设不回答任何作用域诊断，而挂载处注释却声称所有内置模式都回答。
+- Correct the `ops-ptc` compaction claim in both presets documents: registration keeps only `persona`, `agent-instructions`, `time-context` and `tool-executor-ptc`, so the upstream `compaction` group (including `compaction-basic`) is dropped and the comparison table no longer says it stays official.
+- 修正两份预设文档中 `ops-ptc` 的压缩说明：注册时只保留 `persona`、`agent-instructions`、`time-context` 与 `tool-executor-ptc`，上游 `compaction` 组（含 `compaction-basic`）整组被丢弃，对比表不再声称沿用官方实现。
+- Rewrite the `ops-ptc` section of the configuration reference, which still described the removed typed-SDK surface: state the JSON directory, the two first-round directory APIs, the dropped compaction group, and that `toolIndexFile` is this row's own key while the settings page exposes only `dynamicTools`.
+- 重写配置参考里的 `ops-ptc` 一节：原先仍在描述已移除的类型化 SDK 面。改为写明 JSON 目录、首轮两个目录 API、被丢弃的压缩组，以及 `toolIndexFile` 为本行专有键、设置页只暴露 `dynamicTools`。
+- Keep user JSON catalog entries out of the system prompt: bundled entries now carry an explicit `ops` trust tag on every branch, so the directory filter cannot empty the default install while user entries stay discoverable and selectable by exact id. Reject Unicode separators, zero-width and bidi characters in catalog names and descriptions, ignore an unreadable user catalog with a logged reason instead of silently dropping the whole `ops-ptc` row, filter the prompt directory by the current sandbox authority, and drop the unreachable `not_found`/`available` fields from `ops_tool_info`.
+- 用户 JSON 目录条目不再进入系统提示：内置条目在所有分支都带显式 `ops` 信任标记，渲染过滤因而不会清空默认安装的目录，用户条目仍可通过搜索与精确 id 选中。目录名称与描述拒绝 Unicode 分隔符、零宽与 bidi 字符；用户目录不可读时记录原因后忽略，不再让整个 `ops-ptc` 行静默消失；系统提示目录按当前 sandbox 权限过滤；删除 `ops_tool_info` 中不可达的 `not_found`/`available` 字段。
+- Add PTC binding regression coverage for `ops_result` put/page inside `run_code` and an exact `ops_tool_info` description assertion. The real-runtime fixture narrows only the put/page window to `workspace-write` because hosts without cache-only preparation refuse a full-access result cache, and that refusal previously appeared only as a misleading lossless-JSON binding error.
+- 为 `run_code` 内的 `ops_result` put/page 增加 PTC 绑定回归覆盖，并精确断言 `ops_tool_info` 的描述。真实运行时夹具只把 put/page 窗口收窄到 `workspace-write`，因为无 cache-only 准备能力的宿主会拒绝 full-access 的结果缓存，而该拒绝此前只表现为误导性的 lossless-JSON 绑定错误。
+- Teach the directory step to a loader-less scope that publishes `ops_discover_tool`: the batch-call guidance now renders `## Step 3 - choose a tool` for the `ops-ptc` preset, so the model is told to search the index or select an exact entry instead of being taught a loader this scope does not publish.
+- 为发布 `ops_discover_tool` 的无 loader 作用域补上选择工具这一步：批量调用指导在 `ops-ptc` 预设下渲染 `## Step 3 - choose a tool`，提示模型搜索索引或精确选择条目，不再教一个该作用域根本不发布的 loader。
+
+## [0.5.7] — 2026-11-27 — Patch release
+
 - Preserve sealed panel reports when a merge overlaps session close. Concurrent folds share
   viewer updates, invalid workspaces share one warning per activation, and a live fold hashes
   the same bytes it parses (#976).
@@ -63,6 +80,15 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   安装入口（#750）。
 - Recognize Entra user SIDs when setting the owner of a temporary Windows test fixture (#1031).
 - 设置 Windows 临时测试夹具的所有者时支持 Entra 用户 SID（#1031）。
+- Per-host state is now keyed through `rootOf(ctx)`, which reads the `Symbol.for('cordis.root')` key
+  before the legacy `ctx.root` property. Cordis 4.2 refuses undeclared property reads, so the 21 direct
+  `ctx.root` reads failed activation with `cannot get property "root" without inject`. Cordis 4.1 remains supported. (#1047)
+- 每主机状态的键改由 `rootOf(ctx)` 取得：先读 `Symbol.for('cordis.root')`，再回退旧的 `ctx.root` 属性。
+  Cordis 4.2 拒绝读取未声明的属性，21 处直接读取 `ctx.root` 会令激活失败并报
+  `cannot get property "root" without inject`。Cordis 4.1 行为不变。（#1047）
+
+- Admit DSH `0.2.3-alpha.2` alongside the existing `0.2.2` range and adapt PTC guidance and output detection to the scoped Node REPL. Update working-directory and result lifecycle integration for the new host. (#1059)
+- 在原有 `0.2.2` 范围之外接受 DSH `0.2.3-alpha.2`。适配 Node scoped REPL 的 PTC 提示与输出识别，并更新工作目录和结果生命周期的宿主接入。（#1059）
 
 ## [0.5.6] — 2026-11-21 — Patch release
 

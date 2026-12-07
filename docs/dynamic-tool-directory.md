@@ -73,15 +73,15 @@ recheck current authority rather than treating that configured list as authoriza
 ## ops-ptc and the progressive-disclosure switches
 
 A PTC presentation never publishes the Native `ops_discover_tools` entry: that is by design, not a fault.
-PTC-only agents load typed APIs exclusively through `ops_load_sdk`, and the Native directory is suppressed.
-Under the `ops-ptc` mode, therefore, the SDK loader is the only progressive-disclosure entry:
-`ops_load_sdk` is published only while both `ops-ptc.dynamicTools` and the bundle-level
-`global.dynamicTools` are on (an AND gate; the plugin page renders the bundle switch as the master switch).
-See the OPS PTC mode section of the [configuration reference](configuration-reference.md) for every key.
+Ordinary `ptc` loads typed APIs through `ops_load_sdk`; `ops-ptc` instead exposes the JSON directory
+`ops_discover_tool` and `ops_tool_info`, and the Native directory stays suppressed. The `ops-ptc` directory is
+published only while both `ops-ptc.dynamicTools` and the bundle-level `global.dynamicTools` are on; ordinary
+`ptc` publishes `ops_load_sdk` under the same gate. See the OPS PTC mode section of the
+[configuration reference](configuration-reference.md) for every key.
 
-- Turning `dynamicTools` off removes the loader, so no on-demand API can be newly loaded. Resident and
-  explicitly published APIs are untouched (`ops_inspect_local_file` and any `alwaysLoaded` API stay visible),
-  and APIs already loaded in this session keep working.
+- Turning `dynamicTools` off removes the directory (`ops-ptc`) or the loader (`ptc`), so no new API can be
+  mounted. The `ops-ptc` resident surface is empty; ordinary `ptc` keeps `ops_inspect_local_file` and any
+  `alwaysLoaded` API visible, and APIs already loaded in this session keep working.
 - `result` is the loader's implicit selection exception (loadable even with `allowedTools: []`), but without a
   loader there is no entry point. If result references must survive the switch, put `result` in that section's
   `alwaysLoaded`.

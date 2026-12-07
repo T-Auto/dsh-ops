@@ -17,7 +17,7 @@ const Switch = ({ checked, label, disabled, onChange }) => h('button', {
 })
 const ready = (value, revision = 1) => ({ status: 'ready', writable: true, value, base: {}, user: {}, revision })
 const selectedPath = 'C:/draft/bash.exe'
-const modes = ['minimal', 'standard', 'ptc', 'ops-ptc', 'cordis']
+const modes = ['minimal', 'standard', 'ptc', 'cordis']
 const pathOps = file => modes.map(mode => ({ op: 'set', path: [mode, 'bashPath'], value: file }))
 const pathRow = file => Object.fromEntries(modes.map(mode => [mode, { bashPath: file }]))
 const switchOp = { op: 'set', path: ['global', 'hideOfficialTools'], value: false }
@@ -218,11 +218,10 @@ await test('disclosure-only drafts keep their revision across host refresh and r
     await click(view.save())
     assert.deepEqual(calls, [[[
       { op: 'set', path: ['ptc', 'disclosurePolicy'], value: 'full' },
-      { op: 'set', path: ['ops-ptc', 'disclosurePolicy'], value: 'full' },
     ], 1]])
     assert.equal(view.status(), zh.rejected)
     await click(view.reset())
-    assert.equal(full().checked, false, 'reset adopts the latest mixed tier')
+    assert.equal(full().checked, true, 'reset adopts the latest tier')
     assert.equal(view.save().disabled, true)
     await view.render(en)
     await click(view.switch()); await click(view.save())
@@ -236,7 +235,7 @@ await test('executor drafts do not adopt or overwrite a concurrently changed dis
   const view = await mount(form)
   try {
     await click(view.radio('git')); await type(view, selectedPath)
-    form.state = ready({ ptc: { disclosurePolicy: 'full' }, 'ops-ptc': { disclosurePolicy: 'full' } }, 2)
+    form.state = ready({ ptc: { disclosurePolicy: 'full' } }, 2)
     await view.render()
     assert.equal(view.container.querySelector('input[name=ops-disclosure]').checked, true)
     await click(view.save())

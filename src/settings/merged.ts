@@ -113,7 +113,15 @@ export function resolveMergedConfig(raw?: unknown): MergedConfig {
   if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw))) {
     throw new ConfigError('config must be an object')
   }
-  const input = (raw ?? {}) as Record<string, unknown>
+  const input = { ...((raw ?? {}) as Record<string, unknown>) }
+  // One-version upgrade path: the short-lived `lean-ptc` section is the same
+  // directory mode. Move it to `ops-ptc` before unknown-section validation, so a
+  // saved old row cannot bring down the whole merged row.
+  if (Object.hasOwn(input, 'lean-ptc')) {
+    const legacy = input['lean-ptc']
+    delete input['lean-ptc']
+    if (!Object.hasOwn(input, 'ops-ptc')) input['ops-ptc'] = legacy
+  }
   for (const key of Object.keys(input)) {
     if (key !== 'global' && key !== 'presets' && !(FEATURES as readonly string[]).includes(key)) {
       throw new ConfigError(`unknown section ${JSON.stringify(key)}; accepted sections are global, ${FEATURES.join(', ')}`)
@@ -249,22 +257,26 @@ export function dynamicForMode(state: FeatureState<ModeConfig>, global: GlobalSw
 const boolean = (description: string): Field => editable('boolean', description)
 
 const MODE_SWITCHES: Record<string, Field> = {
-  bash: boolean('Publish Bash for authorized sessions.'),
-  hidePwsh: boolean('Hide the official Windows shell; off leaves it visible to the model.'),
   hideOfficialTools: boolean('Hide the official file tools this mode replaces (bundle switch must be on).'),
   dynamicTools: boolean('Publish the discovery entry to this mode (bundle switch must be on).'),
 }
 
 function modeSection(mode: ModeKey): Field {
+  if (mode === 'ops-ptc') return { type: 'object', dict: {
+    enabled: boolean('Apply this mode to its sessions.'),
+    dynamicTools: boolean('Publish the JSON tool directory to this mode (bundle switch must be on).'),
+  } }
   return { type: 'object', dict: { enabled: boolean('Apply this mode to its sessions.'),
     ...(mode === 'minimal' ? {} : { residentTools: boolean('Publish baseline file tools independently of dynamic loading.') }),
     // Only the PTC rows own a disclosure tier; the key is volatile because the
     // row page's disclosure card writes it, exactly like the executor card
     // writes bashPath. Absent stays the on-demand default (#989).
-    ...(mode === 'ptc' || mode === 'ops-ptc'
+    ...(mode === 'ptc'
       ? { disclosurePolicy: editable('string', 'Optional explicit first-round disclosure tier selected on the row page.') }
       : {}),
     bashPath: editable('string', 'Optional explicit Bash executable selected on the runtime page.'),
+    bash: boolean('Publish Bash for authorized sessions.'),
+    hidePwsh: boolean('Hide the official Windows shell; off leaves it visible to the model.'),
     ...MODE_SWITCHES } }
 }
 

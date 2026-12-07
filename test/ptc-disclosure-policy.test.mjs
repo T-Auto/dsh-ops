@@ -33,9 +33,9 @@ await test('input class 2 (legal value): on-demand and full parse and ride the s
   }
   // D5 (#989) moved the key onto the merged row page as a volatile string the
   // disclosure card owns; the legacy per-mode form keeps it YAML-only.
-  assert.equal('disclosurePolicy' in modeFields('ops-ptc'), false)
-  assert.equal('disclosurePolicy' in Config.dict['ops-ptc'].dict, true)
-  assert.equal(Config.dict['ops-ptc'].dict.disclosurePolicy.meta.volatile, true)
+  assert.equal('disclosurePolicy' in modeFields('ptc'), false)
+  assert.equal('disclosurePolicy' in Config.dict.ptc.dict, true)
+  assert.equal(Config.dict.ptc.dict.disclosurePolicy.meta.volatile, true)
 })
 
 await test('input class 3 (misspelled value): the diagnostic names the key and the value', () => {
@@ -62,32 +62,32 @@ await test('modes without a PTC surface reject the key with a readable diagnosti
   // precedent for cross-surface keys).
   for (const mode of ['minimal', 'standard', 'cordis']) {
     assert.throws(() => resolveModeConfig({ disclosurePolicy: 'full' }, mode),
-      /disclosurePolicy applies to the ptc and ops-ptc rows only/, mode)
+      /disclosurePolicy applies to PTC rows only \(ptc, ops-ptc\)/, mode)
     assert.throws(() => resolveModeConfig({ disclosurePolicy: 'full' }, mode), /disclosurePolicy/, mode)
   }
 })
 
 await test('round trip: read → save an unrelated setting → read again keeps the explicit choice', () => {
-  const raw = { 'ops-ptc': { disclosurePolicy: 'full', allowedTools: ['grep', 'stat'] } }
+  const raw = { ptc: { disclosurePolicy: 'full', allowedTools: ['grep', 'stat'] } }
   const first = resolveMergedConfig(raw)
-  assert.equal(first['ops-ptc'].config.disclosurePolicy, 'full')
-  assert.equal(first['ops-ptc'].raw?.disclosurePolicy, 'full')
+  assert.equal(first.ptc.config.disclosurePolicy, 'full')
+  assert.equal(first.ptc.raw?.disclosurePolicy, 'full')
   // The host settings layer serializes through hostConfig and validates through
   // the row descriptor; both preserve the key.
-  assert.equal(hostConfig(raw)['ops-ptc'].disclosurePolicy, 'full')
-  assert.equal(Config['~standard'].validate(raw).value['ops-ptc'].disclosurePolicy, 'full')
+  assert.equal(hostConfig(raw).ptc.disclosurePolicy, 'full')
+  assert.equal(Config['~standard'].validate(raw).value.ptc.disclosurePolicy, 'full')
   // The component's own settings descriptor keeps raw ordinary keys too.
-  const form = modeConfigForm('ops-ptc')
+  const form = modeConfigForm('ptc')
   assert.equal(form['~standard'].validate({ disclosurePolicy: 'full' }).value.disclosurePolicy, 'full')
   // The page writes only the field the operator touched: saving panel capture
-  // produces exactly one op and never touches the ops-ptc section.
+  // produces exactly one op and never touches the ptc section.
   const draft = readRowValues(raw)
   draft['panel.enabled'] = true
   assert.deepEqual(changedFields(draft, raw), [{ op: 'set', path: ['panel', 'enabled'], value: true }])
   // The host applies that one op; reading again still sees the explicit choice.
   const after = resolveMergedConfig({ ...raw, panel: { enabled: true } })
-  assert.equal(after['ops-ptc'].config.disclosurePolicy, 'full', 'the explicit selection is not lost')
-  assert.deepEqual(after['ops-ptc'].config.allowedTools, ['grep', 'stat'])
+  assert.equal(after.ptc.config.disclosurePolicy, 'full', 'the explicit selection is not lost')
+  assert.deepEqual(after.ptc.config.allowedTools, ['grep', 'stat'])
 })
 
 await test('legacy configs never gain the key; the global switch never rewrites it', () => {
