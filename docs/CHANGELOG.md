@@ -7,6 +7,33 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Text inspection no longer repeats the last line of the previous page when paging a legacy
+  `offset: 0` request. `offset` is a 1-based line number, but `0` is legacy for "first line", so
+  `offset=0` and `offset=1` both start at line 1 and must both resume at line 2; the resumption base
+  was the raw argument, so `offset=0` reported `nextOffset: 1` and returned line 1 again. The base is
+  now the skipped line count plus one, matching the hex path's `end.div_ceil(16) + 1` (#1045).
+- 文本查看在 legacy `offset: 0` 续页时不再重复上一页末行。`offset` 是 1-based 行号，但 `0` 是
+  "从第 1 行开始" 的旧写法，因此 `offset=0` 与 `offset=1` 都从第 1 行开始、也都应续到第 2 行；原
+  实现把原始参数当作续页基准，于是 `offset=0` 返回 `nextOffset: 1` 并再次返回第 1 行。现在基准改为
+  "已跳过的行数 + 1"，与 hex 路径的 `end.div_ceil(16) + 1` 一致（#1045）。
+- `ops_grep` in `outputMode: "definitions"` now honours `lineNumbers: false`. That branch hard-coded
+  `index + 1`, so the declarations kept real line numbers while `content` returned `0`; both modes now
+  answer the same way (#1045).
+- `ops_grep` 的 `outputMode: "definitions"` 现在遵守 `lineNumbers: false`。该分支写死了 `index + 1`，
+  导致声明行仍带真实行号，而 `content` 模式返回 `0`；现在两种模式行为一致（#1045）。
+- The ops-ptc batching lesson is no longer injected into a Native executor. A row mounted under an
+  executor without `run_code` cannot run the root program the lesson teaches, so delivery now checks
+  the same PTC-presentation predicate that gates tool registration. A step with nothing to deliver
+  also skips the presentation probe entirely, and a notice a Native step could not use stays queued
+  instead of being dropped (#1045).
+- ops-ptc 的批量调用教学不再注入 Native executor。挂在没有 `run_code` 的执行器下时，模型无法执行
+  教学所讲的根程序，因此投递改用与工具注册相同的 PTC 呈现判定。无内容可投递的步骤整体跳过呈现探测，
+  Native 步骤用不上的提醒保留在队列中而非被丢弃（#1045）。
+- Text inspection treats legacy `offset: 0` as line 1 when checking continuation progress.
+  It offers a cursor for the first unconsumed line after a page that read at least one complete
+  line, and leaves the hex recovery action available if the page made no progress (#1045).
+- 文本查看按第 1 行判断 legacy `offset: 0` 的续页进度。读完至少一整行时，游标指向第一条尚未
+  读完的行。没有进展时，可继续使用十六进制查看操作（#1045）。
 - Give one-time batching lessons and corrective notices distinct message sources, so the full `dsh-ops:batching-guidance` lesson is not mislabeled as a second injection when a later shape notice is delivered.
 - 批量调用的一次性教学与后续纠偏使用不同消息来源，避免后续提醒也显示成第二条 `dsh-ops:batching-guidance` 教学注入。重新挂载时，若教学仍在模型可见历史中，则不再投递。
 - Replace the typed-SDK `ops-ptc` mode with the compact JSON-directory preset from PR #1080. Its first round exposes exactly two directory APIs as `run_code` program bindings: `ops_discover_tool` and `ops_tool_info`. The catalog is the bundled `catalogs/ops-tools.json` plus any user file appended under DSH home; entries carry a short description and an OPS executor mount point. The plugin-level `ops_status` diagnosis is mounted for `ops-ptc` exactly as for every other built-in mode: it is not a catalog entry, and no selection mounts it. The old `ops_load_sdk` and resident surface are removed from `ops-ptc`; batching guidance remains external. Ordinary `ptc` keeps the typed SDK (#1093).

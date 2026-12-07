@@ -79,6 +79,7 @@ interface Entry {
   disposers: (() => void)[]
   /** Whether the one-time lesson was committed to this agent's durable history. */
   taught: boolean
+  nativeGuidanceRevision?: number
   /** Identity of the lesson message awaiting the host's durable commit. */
   lessonId?: string
   /** Plain user-text guidance waiting for the next pre-step. */
@@ -127,7 +128,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const entries = new Map<Agent, Entry>(), retired = new WeakSet<Agent>()
     let stopped = false
     let presentationRevision = 0
-    ctx.on('system-prompt/change', () => { ++presentationRevision })
+    ctx.on('system-prompt/change', () => { ++presentationRevision }, { global: true })
     let ownership: Awaited<ReturnType<typeof ownPtcScopes>> | undefined
     // D3 (#987, #979 §2): an explicit full tier carries the whole permitted
     // allowedTools pool — plus `result`, the D1 sign-off item 1 decision, so a ref
@@ -412,6 +413,15 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               entry.guidanceTurn = payload.turn
               entry.queuedGuidance.length = 0
             }
+            if (entry.taught && entry.queuedGuidance.length === 0) return decision
+            // Keep notices queued until this turn presents a surface that can use them.
+            const revision = presentationRevision
+            if (entry.nativeGuidanceRevision === revision) return decision
+            const ptc = await isPtc(agent, payload.signal).catch(() => undefined)
+            if (payload.signal.aborted || stopped || entries.get(agent) !== entry
+              || presentationRevision !== revision) return decision
+            if (ptc === false) entry.nativeGuidanceRevision = revision
+            if (!ptc) return decision
             const queuedNotices = entry.queuedGuidance.splice(0)
             let lesson: string | undefined
             // Teach once, before the model's first request: the lesson rides the

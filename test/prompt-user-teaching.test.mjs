@@ -38,7 +38,14 @@ async function scoped(parent, key, parentKey) {
 }
 
 /** The same merged-row fixture resident-switch uses, restricted to the ops-ptc row. */
-async function setup(cwd, { batchingGuidance = true } = {}) {
+async function setExecutor(agent, mode) {
+  agent.disposeExecutor?.()
+  await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) {
+    agent.disposeExecutor = selectExecutor(inner, mode)
+  } })
+}
+
+async function setup(cwd, { batchingGuidance = true, executor = 'ptc' } = {}) {
   const { ctx } = await bootHost({ withWorkingDirectory: true })
   await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem); await ctx.plugin(NodePtc)
   ctx.provide('sandboxPolicy', { resolve: ({ session } = {}) => ({ mode: session?.mode ?? 'danger-full-access', workspaceRoot: cwd, sessionId: session?.id }) })
@@ -62,7 +69,7 @@ async function setup(cwd, { batchingGuidance = true } = {}) {
   const createAgent = async agentId => {
     const agent = { id: agentId, session }
     agent.ctx = await scoped(preset, agent, scopeOf(preset))
-    await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
+    await setExecutor(agent, executor)
     agents.push(agent)
     await ctx.serial('agent/created', { agent })
     agent.prepared = await prepareStep(ctx, agent)
@@ -141,6 +148,9 @@ await test('the lesson is spent only after its durable commit, survives reattach
     const run = await rootCall(ctx, resumed, 'user-teach-thin', thinProgram)
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal((run.additionalContexts ?? []).length, 0, 'guidance never rides the tool result')
+    await setExecutor(resumed, 'native')
+    assert.equal(noticesOf(await drivePreStep(resumed, 3)).length, 0, 'Native gets no queued notice')
+    await setExecutor(resumed, 'ptc')
     const noticeBatch = await drivePreStep(resumed, 3)
     const notice = noticesOf(noticeBatch)
     assert.equal(notice.length, 1, JSON.stringify(noticeBatch.decision.messages))
@@ -162,6 +172,29 @@ await test('a disabled switch delivers no lesson and no notice', () => withTempD
     assert.equal(guidanceOf(await drivePreStep(agent, 1)).length, 0)
     await rootCall(ctx, agent, 'user-teach-off-thin', thinProgram)
     assert.equal(guidanceOf(await drivePreStep(agent, 1)).length, 0)
+  } finally { await shutdown(ctx) }
+}))
+
+await test('a Native executor publishes no run_code and therefore receives no lesson', () => withTempDir('user-teach-native', async cwd => {
+  // #1045 §3: the ptc row can be mounted under a Native executor. The
+  // lesson teaches the shape of a root `run_code` program, which that step
+  // cannot run, so it must not be injected at all.
+  const { ctx, agent } = await setup(cwd, { executor: 'native' })
+  try {
+    await waitFor(() => names(ctx, agent).length > 0)
+    let assemblies = 0
+    const stopCounting = ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+      if (context.scope === agent) assemblies += 1
+      return next()
+    })
+    const first = await drivePreStep(agent, 1)
+    assert.ok(assemblies > 0, 'the first step inspects the presentation')
+    const initialAssemblies = assemblies
+    await drivePreStep(agent, 1)
+    assert.equal(assemblies, initialAssemblies, 'the unchanged Native surface reuses its verdict')
+    stopCounting()
+    assert.equal(guidanceOf(first).length, 0, JSON.stringify(first.decision.messages))
+    assert.equal(textsOf(first.decision.messages).includes('# Batch tool calls'), false)
   } finally { await shutdown(ctx) }
 }))
 
