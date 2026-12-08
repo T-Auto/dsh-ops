@@ -55,7 +55,25 @@ function notices(value: Row, displayed: number, represented: readonly string[] =
   const output = [`[Notice: ${details.join('; ')}.]`]
   for (const item of rows(value.items)) {
     if (item.truncatedInLine === true) {
-      output.push(`[Notice: Line ${label(item.line)} in ${label(item.path)} is incomplete; ${facts(item, ['bytesTotal', 'bytesOmitted'])}. Use a smaller or binary range; the next line offset does not recover its missing suffix.]`)
+      // Bytes are the only unit a line offset cannot reach: the shown prefix is the
+      // line's beginning, so the suffix — and often the match itself — is behind
+      // `view=hex`. Name the row instead of asking the reader to derive it from a
+      // budget it cannot see; a notice that says "smaller range" names no entry.
+      const totalRaw = item.bytesTotal
+      const omittedRaw = item.bytesOmitted
+      const matchRaw = item.matchByte
+      const total = count(totalRaw) ? totalRaw : undefined
+      const omitted = count(omittedRaw) ? omittedRaw : undefined
+      const suffix = total === undefined || omitted === undefined ? undefined : Math.max(0, total - omitted)
+      // A hex row is 16 bytes and `offset` counts rows from 1, so the row holding the
+      // first omitted byte is floor(suffix / 16) + 1. Print that arithmetic next to its
+      // result: a bare number cannot be recomputed for the next item, and an entry the
+      // model cannot recompute is the defect #1113 reports.
+      const recovery = suffix === undefined
+        ? 'Read the suffix with view=hex and page its 16-byte rows'
+        : `Read the suffix with view=hex, offset=(bytesTotal-bytesOmitted)/16+1=${Math.floor(suffix / 16) + 1}; that row begins at or before the suffix, so the suffix is not 16-byte aligned`
+      const found = count(matchRaw) ? `; the match starts at byte ${matchRaw}` : ''
+      output.push(`[Notice: Line ${label(item.line)} in ${label(item.path)} is incomplete; ${facts(item, ['bytesTotal', 'bytesOmitted'])}${found}. ${recovery}; the next line offset does not recover the missing suffix.]`)
     }
     if (item.metadataWarnings !== undefined) output.push(`[Notice: ${label(item.path)} metadataWarnings=${field(item.metadataWarnings)}.]`)
   }

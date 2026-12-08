@@ -32,6 +32,8 @@ await test('inspect prints one file heading and physical line labels without cha
     truncated: true, omitted: 1, items: Array.from({ length: 200 }, (_, i) => ({ path, line: i + 1, text: 'αβ"\\中' })) }
   value.items[199].truncatedInLine = true
   value.items[199].bytesTotal = 200000
+  value.items[199].bytesOmitted = 199000
+  value.items[199].matchByte = 199500
   const original = JSON.stringify(value)
   const view = render('inspect_local_file', value)
   assert.ok(view.startsWith(`=== FILE: ${path} (Lines 1-200 of 201) ===`))
@@ -42,10 +44,29 @@ await test('inspect prints one file heading and physical line labels without cha
   assert.match(view, /complete=false/)
   assert.match(view, /nextOffset=201/)
   assert.match(view, /Line 200.*incomplete; bytesTotal=200000/)
+  // The suffix starts where the shown prefix ends: 1000 bytes in, row 63 of the
+  // 16-byte hex view. The notice prints the arithmetic beside the row, not the number
+  // alone, so the entry stays recomputable for any other item (#1113).
+  assert.match(view, /Read the suffix with view=hex, offset=\(bytesTotal-bytesOmitted\)\/16\+1=63/)
+  // 1000 is not a multiple of 16, so row 63 opens 8 bytes before the suffix; the notice
+  // must not promise a landing point the 16-byte grid cannot deliver.
+  assert.match(view, /the suffix is not 16-byte aligned/)
+  assert.match(view, /the match starts at byte 199500/)
   assert.match(view, /next line offset does not recover/)
   assert.equal(JSON.stringify(value), original, 'raw PTC/execute data is not mutated')
   assert.equal(await definition('inspect_local_file', async () => value).execute({}, {}), value)
   assert.ok(Buffer.byteLength(view) < Buffer.byteLength(original) / 2)
+})
+
+await test('a match at byte 0 still prints its byte instead of falling back to no position', () => {
+  // Byte 0 is a real offset and the commonest one for a cut line, so a truthiness
+  // check would silently drop it and leave the reader without the one number that
+  // aims a hex row at the match (#1113).
+  const value = { status: 'completed', complete: false, lineCount: 1, nextOffset: 0, truncated: true,
+    items: [{ path: '/zero.txt', line: 1, text: 'hit', truncatedInLine: true, bytesTotal: 90000, bytesOmitted: 89000, matchByte: 0 }] }
+  const view = render('inspect_local_file', value)
+  assert.match(view, /the match starts at byte 0/)
+  assert.match(view, /offset=\(bytesTotal-bytesOmitted\)\/16\+1=63/)
 })
 
 await test('empty, mixed paths, byte offsets and incomplete pages remain explicit', () => {
