@@ -49,6 +49,29 @@ interface Entry {
   releaseObservation?: () => void
 }
 const DISCOVER = publicToolName(DISCOVERY_TOOL_NAME)
+/** A discoverable-but-unselected capability points its caller at the selector (#764). */
+const selectPath = (name: string): Outcome<never> => ({ status: 'error', error: {
+  code: 'CAPABILITY_NOT_SELECTED', effectState: 'none', retry: 'never',
+  message: `Capability '${name}' is discoverable for this scope but is not selected yet; no action was executed.`,
+  nextAction: `Call ${DISCOVER} with a select: query naming it (for example query: "select:${name}"); the tool becomes available on the next model step.`,
+} })
+/**
+ * A capability that is already selected (or config-loaded) but owns no entitled
+ * publication grant is a different verdict from "never selected": publication
+ * grants are applied at the step boundary, and a narrowed sandbox policy withdraws
+ * them. Both recover, so a bare, undifferentiated grant denial sends the caller
+ * into a retry loop it cannot win — worse, the registrar's retired verdict says the
+ * grant "cannot be reinstated" when a sandbox mode change reinstates it (#784).
+ */
+const regrantPath = (name: string, permitted: boolean): Outcome<never> => ({ status: 'error', error: {
+  code: 'CAPABILITY_NOT_ENTITLED', effectState: 'none', retry: 'never',
+  message: permitted
+    ? `Capability '${name}' is selected for this scope but its publication grant is not applied yet; no action was executed.`
+    : `Capability '${name}' is selected for this scope but the scope no longer permits it, so its publication grant was withdrawn; no action was executed.`,
+  nextAction: permitted
+    ? `Wait for the next model step: publication grants are applied at its boundary, so the call is admitted then. Do not replay it now, and a select: query for '${name}' is already satisfied.`
+    : `Restore permission for this scope — a mutating capability needs workspace-write or danger-full-access — and the selection is re-granted at the next step boundary. Replaying the call under the current mode fails the same way.`,
+} })
 
 /** Mount the selected consumer's complete pool once; selection never changes registration identity. */
 export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate): void {
@@ -94,22 +117,22 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       const api = apiByName.get(name)
       return api !== undefined && selectable(agent, api) && (config.alwaysLoaded.includes(api) || entry.selected.has(api))
     }
-    /** Point a declared-but-unselected capability at the selector; undefined when discovery cannot select it (#764). */
+    /** Point a caller whose capability has no entitled grant at its exact recovery; undefined when nothing can help (#764, #784). */
     const deferredRejection = (agent: Agent, entry: Entry, name: string, provider?: Provider): Outcome<never> | undefined => {
       if (!selected(agent, entry, DISCOVER)) return undefined
       if (provider !== undefined) {
         if (!externalPool(agent).includes(provider) || !externalAvailable(provider, agent)
           || gate.external?.alwaysLoaded.includes(name) || provider.capability.disclosure === 'resident'
           || entry.externalSelected.has(provider.token)) return undefined
-      } else {
-        const api = apiByName.get(name)
-        if (api === undefined || !selectable(agent, api) || config.alwaysLoaded.includes(api) || entry.selected.has(api)) return undefined
+        return selectPath(name)
       }
-      return { status: 'error', error: {
-        code: 'CAPABILITY_NOT_SELECTED', effectState: 'none', retry: 'never',
-        message: `Capability '${name}' is discoverable for this scope but is not selected yet; no action was executed.`,
-        nextAction: `Call ${DISCOVER} with a select: query naming it (for example query: "select:${name}"); the tool becomes available on the next model step.`,
-      } }
+      const api = apiByName.get(name)
+      if (api === undefined) return undefined
+      // Already chosen: no select: query can grant it, so the selector pointer would be dishonest.
+      if (config.alwaysLoaded.includes(api) || entry.selected.has(api)) return regrantPath(name, selectable(agent, api))
+      // Never chosen and not choosable: no loader step can make this call legal, so keep the generic refusal.
+      if (!selectable(agent, api)) return undefined
+      return selectPath(name)
     }
     const rotateFiles = (agent: Agent, entry: Entry): void => {
       for (const [api, file] of entry.files) {
