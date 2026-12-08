@@ -11,10 +11,21 @@ import { editable, settingsConfig, type Field } from '../settings/schema.js'
 import { configObject } from '../settings/schema.js'
 import type { ModeId } from './types.js'
 
+/** Maximum UTF-8 byte length accepted for `ops-ptc` `personaSuffix`. */
+export const MAX_PERSONA_SUFFIX_BYTES = 8192
+/** Maximum line count accepted for `ops-ptc` `personaSuffix`. */
+export const MAX_PERSONA_SUFFIX_LINES = 120
+
 /** One mode row's resolved configuration. */
 export interface ModeConfig extends ResolvedConfig {
   allowedTools: PtcConfig['allowedTools']
   toolIndexFile: PtcConfig['toolIndexFile']
+  /** Optional persona suffix appended to the `ops-ptc` preset's `persona` row; undefined keeps upstream untouched. */
+  personaSuffix: string | undefined
+  /** Optional `thresholdRatio` for `ops-ptc`'s `compaction-basic` row (opts in the upstream `compaction` group); undefined leaves compaction dropped. */
+  compactionThresholdRatio: number | undefined
+  /** Optional `compactionRetries` for `ops-ptc`'s `compaction-basic` row (opts in the upstream `compaction` group); undefined leaves compaction dropped. */
+  compactionRetries: number | undefined
   alwaysLoaded: PtcConfig['alwaysLoaded']
   /** Explicit first-round disclosure tier; the default 'on-demand' is the legacy path (#986). */
   disclosurePolicy: DisclosurePolicy
@@ -41,15 +52,57 @@ export const MODE_CONFIG_KEYS: readonly string[] = Object.freeze([
   'bashPath', 'publishBashTool', 'allowSystemShellFallback', 'configUpdateVersion',
   'spillRetentionDays', 'spillTotalBudgetMiB', 'spillSweepEnabled',
   'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile',
+  'personaSuffix', 'compactionThresholdRatio', 'compactionRetries',
   'bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools',
   'batchingGuidance', 'batchingTelemetry',
 ])
 
 const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile'])
+/** Keys that configure the `ops-ptc` preset declaration rather than this row's own surface. */
+const PRESET_KEYS = new Set(['personaSuffix', 'compactionThresholdRatio', 'compactionRetries'])
 /** The mode rows that own a PTC publication surface, hence the disclosure policy. */
 export const PTC_POLICY_MODES: readonly ModeId[] = Object.freeze(['ptc', 'ops-ptc'])
 /** Boolean switches and gates, each supplying its own default below. */
 const SWITCH_KEYS = new Set(['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools', 'batchingGuidance', 'batchingTelemetry'])
+
+/** Reject control, Unicode format and line/paragraph separators while allowing multi-line LF and TAB. */
+const PERSONA_SUFFIX_DISALLOWED = /(?!\n|\t)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
+
+/** Validate the optional `personaSuffix` appended to `ops-ptc`'s `persona.config.suffix`. */
+function parsePersonaSuffix(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error('personaSuffix must be a non-empty string')
+  }
+  if (PERSONA_SUFFIX_DISALLOWED.test(value)) {
+    throw new Error('personaSuffix must not contain control, format, or line/paragraph separator characters')
+  }
+  if (Buffer.byteLength(value, 'utf8') > MAX_PERSONA_SUFFIX_BYTES) {
+    throw new Error(`personaSuffix must be at most ${MAX_PERSONA_SUFFIX_BYTES} bytes`)
+  }
+  if (value.split('\n').length > MAX_PERSONA_SUFFIX_LINES) {
+    throw new Error(`personaSuffix must be at most ${MAX_PERSONA_SUFFIX_LINES} lines`)
+  }
+  return value
+}
+
+/** Validate the optional `compactionThresholdRatio` forwarded to `compaction-basic.config.thresholdRatio`. */
+function parseCompactionThresholdRatio(value: unknown): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1) {
+    throw new Error('compactionThresholdRatio must be a number in (0, 1]')
+  }
+  return value
+}
+
+/** Validate the optional `compactionRetries` forwarded to `compaction-basic.config.compactionRetries`. */
+function parseCompactionRetries(value: unknown): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error('compactionRetries must be a non-negative integer')
+  }
+  return value
+}
 
 /**
  * Validate one mode row's config.
@@ -69,12 +122,17 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
     }
   }
   if (Object.hasOwn(raw, 'toolIndexFile') && mode !== undefined && mode !== 'ops-ptc') throw new Error('toolIndexFile applies to the ops-ptc row only')
+  for (const key of PRESET_KEYS) {
+    if (Object.hasOwn(raw, key) && mode !== undefined && mode !== 'ops-ptc') {
+      throw new Error(`${key} applies to the ops-ptc row only`)
+    }
+  }
   // The disclosure policy names a PTC publication tier: a row without a PTC
   // surface must fail loud instead of silently carrying the key.
   if (Object.hasOwn(raw, 'disclosurePolicy') && mode !== undefined && !PTC_POLICY_MODES.includes(mode)) {
     throw new Error('disclosurePolicy applies to PTC rows only (ptc, ops-ptc)')
   }
-  const core = Object.fromEntries(Object.entries(raw).filter(([key]) => !PTC_KEYS.has(key) && !SWITCH_KEYS.has(key)))
+  const core = Object.fromEntries(Object.entries(raw).filter(([key]) => !PTC_KEYS.has(key) && !SWITCH_KEYS.has(key) && !PRESET_KEYS.has(key)))
   const ptc = Object.fromEntries(Object.entries(raw).filter(([key]) => PTC_KEYS.has(key)))
   const switches = Object.fromEntries(Object.entries(raw).filter(([key]) => SWITCH_KEYS.has(key)))
   for (const [key, value] of Object.entries(switches)) {
@@ -88,6 +146,9 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
   const api = parsePtcConfig(ptc)
   return { ...resolved, allowedTools: api.allowedTools, alwaysLoaded: api.alwaysLoaded,
     disclosurePolicy: api.disclosurePolicy ?? 'on-demand', toolIndexFile: api.toolIndexFile,
+    personaSuffix: parsePersonaSuffix(raw.personaSuffix),
+    compactionThresholdRatio: parseCompactionThresholdRatio(raw.compactionThresholdRatio),
+    compactionRetries: parseCompactionRetries(raw.compactionRetries),
     bash, hidePwsh: sw('hidePwsh', true),
     hideOfficialTools: sw('hideOfficialTools', true), dynamicTools: sw('dynamicTools', true),
     residentTools: mode !== 'minimal' && sw('residentTools', true),
