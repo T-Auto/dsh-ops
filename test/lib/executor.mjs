@@ -15,7 +15,7 @@ export async function prepareStep(ctx, agent, signal = new AbortController().sig
   const modelSelection = agent?.model?.current?.() ?? { provider: 'fixture', model: 'scripted' }
   console.error('DBG step resolve-before')
   const toolSet = await ctx.get('tools').resolve({ agent, modelSelection, signal })
-  console.error('DBG step resolve-after tools=' + (() => { try { return ctx.get('tools').definitions(agent, toolSet).map(d => d.name).sort().join(',') } catch (error) { return 'ERR:' + String(error) } })())
+  console.error('DBG step resolve-after tools=' + (() => { try { return ctx.get('tools').definitions(agent, toolSet).map(d => d.name).sort().join(',') } catch (error) { return 'ERR:' + String(error) } })() + ' raw=' + (() => { try { return ctx.get('tools').definitions(agent).map(d => d.name).sort().join(',') } catch (error) { return 'ERR:' + String(error) } })())
   try {
     console.error('DBG step assemble-before')
     const assembly = await ctx.get('systemPrompt').assemble({ scope: agent, modelSelection, signal, toolSet })
