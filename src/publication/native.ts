@@ -166,7 +166,7 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
       const visible = new Set(visibleNames(tools, agent, toolSet))
       const published = [...entry.owned].filter(name => visible.has(name))
       // The same consumer's live Bash section owns deployment guidance first.
-      return renderToolingPolicy({ published, shellComponent: false,
+      return renderToolingPolicy({ published, hosted: visible, shellComponent: false,
         extraGuidance: publication.extraGuidanceOwner?.(agent) ? '' : config.extraGuidance })
     }
     ownsGuidance = agent => Boolean(config.extraGuidance.trim()) && !publication.extraGuidanceOwner?.(agent) && Boolean(renderGuidance(agent))

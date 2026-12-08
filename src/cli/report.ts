@@ -270,6 +270,10 @@ export function commandLadder({ json, configFile }: { json: boolean; configFile?
         ...(levels.bash ? [BASH_TOOL] : []),
         ...(levels.pwsh ? ['pwsh'] : []),
       ],
+      // The host file component owns the image reader alongside the published names, and a
+      // resolved worker is what stands in for that component here; without it the `Images`
+      // row and its one-line disambiguation stay out of the ladder this prints (#1085).
+      hosted: worker.resolved ? ['read_image'] : [],
       extraGuidance: config.extraGuidance,
     }),
   }

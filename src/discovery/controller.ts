@@ -295,7 +295,10 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       const published = [...entry.registrations.keys(), ...[...entry.files.keys()].map(publicToolName)].filter(name => callable.has(name))
       if (!published.length) return ''
       const directory = callable.has(DISCOVER) ? renderNativeDirectory(nativeCatalog(config.allowedTools.filter(api => selectable(agent, api)), externalDiscoverable(agent), callable)) : ''
-      const policy = renderToolingPolicy({ published, shellComponent: false, extraGuidance: gate.extraGuidanceOwner?.(agent) ? '' : gate.extraGuidance })
+      // The admitted set, not the published one, carries the host image reader: the
+      // `Images` row and its one-line disambiguation are the only routing a hidden `read`
+      // leaves behind, so this presentation feeds them too (#1085).
+      const policy = renderToolingPolicy({ published, hosted: callable, shellComponent: false, extraGuidance: gate.extraGuidanceOwner?.(agent) ? '' : gate.extraGuidance })
       return [policy, directory].filter(Boolean).join('\n\n')
     } }), 'dsh-ops: discovered capability guidance')
     ctx.effect(() => async () => { stopped = true; await Promise.allSettled([...entries.keys()].map(detach)); ownership?.dispose() }, 'dsh-ops: discovery lifecycle')
