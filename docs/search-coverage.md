@@ -63,6 +63,7 @@ An oversized matching line may return a bounded prefix marked `truncatedInLine`,
 and `bytesOmitted`, plus `matchByte`: the file byte offset of the match. That makes `pageComplete`
 false. No continuation skips the missing suffix; `nextOffset` stays at the incomplete item, and the
 advice names the entry that recovers it — `view=hex` at `offset = matchByte / 16 + 1`, a few hundred
-bytes at a time. The shown prefix is the line's beginning, so the match itself may be behind it.
+bytes at a time. The row is floored, so it begins at or before the match: the match is not 16-byte
+aligned. The shown prefix is the line's beginning, so the match itself may be behind it.
 Whole omitted rows can continue normally after a complete scan. Output is bounded by
 serialized JSON bytes, not source-character counts, and search creates no audit/reference store.
