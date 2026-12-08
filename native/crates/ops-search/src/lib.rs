@@ -964,4 +964,28 @@ mod tests {
             "a complete line pays no bytes for a position its reader can already see: {value}"
         );
     }
+
+    /// #1113: a multiline match is found while scanning the whole file, so its
+    /// `matchByte` must be a file byte offset too. The prefix below is two bytes per
+    /// character, so a character index would report 1_105 while the byte offset a hex
+    /// row needs is 2_205 — the two must not be confused.
+    #[test]
+    fn a_multiline_cut_match_reports_a_file_byte_offset() {
+        let fixture = Fixture::new("grep-multiline-match-byte");
+        let prefix = "é".repeat(1_100);
+        let body = format!("lead\n{prefix}needle{}\n", "y".repeat(200_000));
+        let file = fixture.file("page.html", body.as_bytes(), 1_000);
+        let request = serde_json::from_value(json!({"root":fixture.root,"scope":"multiline-match-byte","tool":"grep",
+            "args":{"path":file,"pattern":"needle","multiline":true}}))
+        .unwrap();
+        let value = dispatch(&request).unwrap();
+        let item = &value["items"][0];
+        assert_eq!(item["truncatedInLine"], json!(true), "{value}");
+        // `lead\n` is five bytes and the prefix is 2_200, so the hit starts at 2_205.
+        assert_eq!(
+            item["matchByte"],
+            json!(5 + 2_200),
+            "a multiline match reports the file byte offset, not a character index: {value}"
+        );
+    }
 }
