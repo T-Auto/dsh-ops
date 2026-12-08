@@ -1,13 +1,13 @@
 import type { JsonSchemaNode } from '../../adapter/dsh/types.js'
 import type { ParameterSchema } from '../../capabilities/types.js'
 import type { ToolDefinition } from '../../adapter/dsh/types.js'
-import { publicToolName } from '../../policy.js'
+import { TOOL_PREFIX, publicToolName } from '../../policy.js'
 import { isIndexedToolId } from '../../ptc/tool-index.js'
 import type { IndexedTool } from '../../ptc/tool-index.js'
 import { toOutcome } from './outcome.js'
 
 export const DISCOVERY_RAW_NAME = 'discover_tool'
-export const DISCOVERY_DESCRIPTION = 'Search the compact OPS tool index and select one exact indexed entry for the next model step. Selection does not execute the tool.'
+export const DISCOVERY_DESCRIPTION = `Search the compact OPS tool index and select one exact indexed entry for the next model step (call mounted tools as tools.<data.tool>, with the ${TOOL_PREFIX} prefix). Selection does not execute the tool.`
 export const DISCOVERY_PARAMETERS: ParameterSchema = { type: 'object', additionalProperties: false, required: ['query'], properties: {
   query: { type: 'string', description: 'Search terms for index lookup, or exact index id to select a tool for the next step.' }, limit: { type: 'integer', enum: [1, 2, 4, 8, 16] },
 } }

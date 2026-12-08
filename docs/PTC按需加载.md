@@ -2,7 +2,7 @@
 
 PTC 组件独立于 Native 文件组件提供文件 API。PTC-only 代理通常初始只包含 ops_inspect_local_file 和 ops_load_sdk。对返回引用分页或释放前，先通过 `tools.ops_load_sdk({ tools: ['result'] })` 按需加载 result；即使 `allowedTools: []`，它仍可选择。宿主根据已注册的参数与 Outcome 输出 schema 生成类型化 SDK；Native 模式不显示 SDK 加载器。
 
-在 run_code 内调用 tools.ops_load_sdk({ tools: ['grep', 'read_files'] })。成功 Outcome 的 data.tools 列出请求名称，data.nextTurn 为 true。当前工具轮次结束、所属会话提交 step/end 后，请求的 API 会在紧接着的供应商请求中发布；当前冻结的 SDK 快照无法调用新 API。该边界前的系统提示组装、诊断组装以及工具注册通知不会提前激活排队请求。组装会等待本插件发布并按需通过公开服务获取新快照；内部呈现探测跳过此屏障，防止递归等待。
+在 run_code 内调用 `tools.ops_load_sdk({ tools: ['grep', 'read_files'] })`（也接受带公开前缀的绑定名，例如 `'ops_grep'`）。成功 Outcome 的 `data.tools` 列出规范原始名称，`data.bindings` 列出下轮可调用的 `ops_` 前缀绑定名（通过 `tools.<binding>(args)` 调用），`data.nextTurn` 为 true。当前工具轮次结束、所属会话提交 step/end 后，请求的 API 会在紧接着的供应商请求中以 `tools.ops_<name>(args)` 形式发布；当前冻结的 SDK 快照无法调用新 API。该边界前的系统提示组装、诊断组装以及工具注册通知不会提前激活排队请求。组装会等待本插件发布并按需通过公开服务获取新快照；内部呈现探测跳过此屏障，防止递归等待。
 
 PTC 与 discovery 对独立根会话分别探测。祖先与后代的工具叠加层相互依赖，仍作为同一继承族发布。如果宿主提示词 hook 永不返回，该族无法获得新验证的工具，但其他根会话仍可创建、组装、变更权限及销毁。被取代的探测收到取消信号；即使 hook 忽略信号，销毁与卸载也会结束 OPS 自身的等待，迟到结果不得发布。本改动隔离共享队列故障类型，不据此断定 [#359](https://github.com/T-Auto/dsh-ops/issues/359) 所述多插件 Desktop 冻结的原因或恢复结果。
 
@@ -15,7 +15,7 @@ PTC 行配置由统一配置入口验证：
 | binaryPath | 打包的 worker | 可选的绝对 worker 可执行文件路径。 |
 | required | false | worker 不可用时令组件启动失败。 |
 
-高级名称为 grep、glob、replace、write_file、edit_file、diff、stat、copy、move、remove、read_files、read_table、read_docx、read_pdf、batch、result。每次原子验证 1–5 个名称；未知键、带公开前缀的名称、常驻 API 与未实现功能均拒绝。内置 PTC 行表单可编辑这些经过验证的数组及 required、binaryPath，并通过宿主持久化。可选自定义浏览器页面目前覆盖发现、替换和 shell，不含 PTC。新 profile 默认派生全部已实现高级 API；已保存的显式 allowedTools 数组继续优先。包括两个初始入口与按需加载的 result 在内，完整 SDK 有 18 个 API。详见[配置参考](配置参考.md)与[文档边界](原生内核.md)。
+高级名称为 grep、glob、replace、write_file、edit_file、diff、stat、copy、move、remove、read_files、read_table、read_docx、read_pdf、batch、result。配置键 `allowedTools` 与 `alwaysLoaded` 仍只接受精确原始名称（拒绝带 `ops_` 前缀的名称）；运行时 `ops_load_sdk` 调用每次原子验证 1–5 个名称，同时接受原始名（`grep`）或带 `ops_` 前缀的绑定名（`ops_grep`），加载后在 `run_code` 中统一通过 `tools.ops_<name>(args)` 调用。未知键、常驻 API 与未实现功能均拒绝。内置 PTC 行表单可编辑这些经过验证的数组及 required、binaryPath，并通过宿主持久化。可选自定义浏览器页面目前覆盖发现、替换和 shell，不含 PTC。新 profile 默认派生全部已实现高级 API；已保存的显式 allowedTools 数组继续优先。包括两个初始入口与按需加载的 result 在内，完整 SDK 有 18 个 API。详见[配置参考](配置参考.md)与[文档边界](原生内核.md)。
 
 选择绑定准确的活动代理；同级与子代理不继承其他代理加载的 SDK。同一代理内，已加载选择可保留至组件或代理卸载。沙箱模式变化会清空排队请求并取消活动调用；每次 worker 调用仍重新检查当前权限。卸载会撤回自身注册并拒绝保留的回调。切换至 Native 会移除 PTC API，并仅恢复文件组件此前可见的 Native 定义；重叠 PTC 配置行由最近作用域的行负责，同一作用域内后挂载行优先，卸载后恢复此前的行；不修改共享注册表。
 

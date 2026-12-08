@@ -44,6 +44,8 @@ await test('select: and SDK requests resolve a pre-rename public name', () => {
   assert.deepEqual(search('select:ops_missing_tool', ['read_files', 'stat'], 5), [])
   assert.deepEqual(requestedApis({ tools: ['read_many', 'edit_many'] }, ['read_files', 'edit_file']), ['read_files', 'edit_file'])
   assert.deepEqual(requestedApis({ tools: ['read_many', 'read_files'] }, ['read_files']), ['read_files'])
+  assert.deepEqual(requestedApis({ tools: ['ops_read_many', 'ops_edit_many'] }, ['read_files', 'edit_file']), ['read_files', 'edit_file'])
+  assert.deepEqual(requestedApis({ tools: ['ops_read_many', 'read_files'] }, ['read_files']), ['read_files'])
   assert.equal(typeof requestedApis({ tools: ['missing_tool'] }, ['read_files']), 'string')
 })
 

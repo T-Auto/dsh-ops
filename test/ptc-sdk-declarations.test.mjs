@@ -19,6 +19,7 @@ await test('the SDK loader declaration is its selection receipt, not a generic f
   const loader = member('ops_load_sdk')
   assert.match(loader, /nextTurn: true/)
   assert.match(loader, /tools: string\[\]/)
+  assert.match(loader, /bindings: string\[\]/)
   assert.doesNotMatch(loader, /items\?:/, 'the loader does not return file-operation rows')
   assert.doesNotMatch(loader, /reference\?:/, 'the loader does not return storage references')
 })

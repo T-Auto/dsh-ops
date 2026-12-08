@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Accept both raw (`grep`) and public-prefixed (`ops_grep`) names in `ops_load_sdk`, return `data.bindings` (`['ops_grep']`) alongside `data.tools`, and make the `tools.ops_<name>` calling convention and next-step visibility explicit in `ops_load_sdk`, `ops_discover_tool`, directory guidance, and `SDK_NOT_LOADED` errors (#1122).
+- `ops_load_sdk` 同时接受原始名（`grep`）与带公开前缀的绑定名（`ops_grep`），在回执中同步返回 `data.bindings`（`['ops_grep']`），并在 `ops_load_sdk`、`ops_discover_tool`、目录提示与 `SDK_NOT_LOADED` 错误中明确 `tools.ops_<name>` 调用约定及下一轮生效语义（#1122）。
 - Give one-time batching lessons and corrective notices distinct message sources, so the full `dsh-ops:batching-guidance` lesson is not mislabeled as a second injection when a later shape notice is delivered.
 - 批量调用的一次性教学与后续纠偏使用不同消息来源，避免后续提醒也显示成第二条 `dsh-ops:batching-guidance` 教学注入。重新挂载时，若教学仍在模型可见历史中，则不再投递。
 - Replace the typed-SDK `ops-ptc` mode with the compact JSON-directory preset from PR #1080. Its first round exposes exactly two directory APIs as `run_code` program bindings: `ops_discover_tool` and `ops_tool_info`. The catalog is the bundled `catalogs/ops-tools.json` plus any user file appended under DSH home; entries carry a short description and an OPS executor mount point. The plugin-level `ops_status` diagnosis is mounted for `ops-ptc` exactly as for every other built-in mode: it is not a catalog entry, and no selection mounts it. The old `ops_load_sdk` and resident surface are removed from `ops-ptc`; batching guidance remains external. Ordinary `ptc` keeps the typed SDK (#1093).
