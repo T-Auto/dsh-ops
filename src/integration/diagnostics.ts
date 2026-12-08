@@ -1,5 +1,5 @@
 /** Read-only operator diagnostics for the current scope; no execution or selection side effects. */
-import type { Context, Agent } from '../adapter/dsh/types.js'
+import type { Context, Agent, ToolDefinition, ToolRunContext } from '../adapter/dsh/types.js'
 import { inspectPresentation } from '../publication/presentation.js'
 import { visibleNames } from '../publication/surface.js'
 import { resolveWorker } from '../execution/files.js'
@@ -14,7 +14,9 @@ import type { PublicationGate } from '../publication/types.js'
 import { presetOf } from '../consumer/identity.js'
 import { modeOf } from '../presets/detect.js'
 import { enabledModes } from '../presets/registry.js'
-import { publicationRegistration } from '../publication/reentry.js'
+import { publicationError } from '../publication/reentry.js'
+import { acquire } from '../publication/registrar.js'
+import type { PublicationLease } from '../publication/registrar.js'
 import { runtimeVersion, type RuntimeVersion } from '../adapter/dsh/runtime-version.js'
 export interface Diagnostic extends RuntimeVersion {
   preset?: string
@@ -94,38 +96,95 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
     tools: [...names].sort(), issues, external, ...await runtimeVersion(ctx) }
 }
 
+/**
+ * The one published shape of `ops_status`.
+ *
+ * Every row acquires this exact object because the publication registrar only
+ * reuses an existing lease while the canonical definition is reference-identical;
+ * a copy would be a conflicting publication, not a handoff (#1098).
+ */
+const STATUS_CANONICAL: Omit<ToolDefinition, 'name' | 'execute'> = {
+  description: 'Read current OPS scope publication diagnostics; performs no tool action or activation.',
+  parameters: { type: 'object', properties: {}, additionalProperties: false },
+  output: { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+}
+/** No agent scope survives to be diagnosed: refuse instead of guessing. */
+const STATUS_DENIED = { status: 'rejected' as const, error: { code: 'POLICY_DENIED', effectState: 'none' as const, retry: 'never' as const,
+  message: 'The OPS status publication has no live scope to diagnose.' } }
+/**
+ * The dispatch every row grants for `ops_status`.
+ *
+ * The diagnosis is a property of the agent's own scope — its preset, its visible
+ * tools, its host services — and not of the plugin row that happened to mount it.
+ * One row-independent function is therefore both the honest answer and a
+ * requirement: the registrar refuses an invocation whose eligible grants disagree
+ * on dispatch, so per-row closures would deny calls during a handoff.
+ * @param _args - no arguments are read; the tool accepts none.
+ * @param exec - the invocation context carrying the calling agent.
+ * @returns the diagnostic payload, or a rejected outcome for an agent without a scope.
+ */
+async function dispatchStatus(_args: unknown, exec: ToolRunContext): Promise<unknown> {
+  const agent = exec.agent
+  if (!agent?.ctx) return STATUS_DENIED
+  return diagnose(agent.ctx, agent)
+}
 /** A real Desktop-accessible tool, not an offline binary-presence probe. */
 export function mountDiagnostics(root: Context, gate: PublicationGate): void {
   root.inject(['tools'], async ctx => {
-    const entries = new Map<Agent, { fiber: { dispose(): Promise<void> }; dispose?: () => void }>()
+    /** One agent's share of this row: the shared lease plus this row's own grant. */
+    interface Entry { lease?: PublicationLease; revoke?: () => void }
+    const entries = new Map<Agent, Entry>()
     let stopped = false
     const ownership = await ownScopes(ctx, 'diagnostics', () => { void reconcile() }, gate.allows)
-    const reconcile = async () => {
-      if (stopped) return
-      for (const [agent, entry] of entries) if (!gate.allows(agent) || !ownership.owns(agent)) {
-        entries.delete(agent); entry.dispose?.(); await entry.fiber.dispose()
+    /** Whether this row still wants `agent`: mounted, gate-open, and the nearest owning row. */
+    const cover = (agent: Agent): boolean => !stopped && gate.allows(agent) && ownership.owns(agent)
+    /**
+     * Drop this row's share of the agent.
+     *
+     * The grant is revoked before the lease is released so the shared registration
+     * is already reusable-or-withdrawn when the next row acquires it; disposing the
+     * lease alone would leave this row's dispatch grantable onto a later caller.
+     */
+    const detach = (agent: Agent): void => {
+      const entry = entries.get(agent)
+      if (!entry) return
+      entries.delete(agent)
+      try { entry.revoke?.() } catch (error) { ctx.logger.warn(`dsh-ops: diagnostics grant withdrawal failed: ${publicationError(error)}`) }
+      try { entry.lease?.dispose() } catch (error) { ctx.logger.warn(`dsh-ops: diagnostics publication release failed: ${publicationError(error)}`) }
+    }
+    const attach = async (agent: Agent): Promise<void> => {
+      if (stopped || entries.has(agent) || !cover(agent) || !agent.ctx) return
+      // Install the entry before the first await. The old shape read the dispose
+      // handle back out of this map from inside the registration callback, which
+      // cannot see an entry written after the fiber was created — so its cleanup
+      // was never reachable and the next row hit the duplicate-name check (#1098).
+      const entry: Entry = {}
+      entries.set(agent, entry)
+      try {
+        const lease = await acquire(agent.ctx, agent, publicToolName('status'), STATUS_CANONICAL)
+        // Re-check after every await: a detach may have run while the lease was
+        // resolving, and a lease nobody owns must never publish a tool.
+        if (stopped || entries.get(agent) !== entry || !cover(agent)) { lease.dispose(); return }
+        entry.lease = lease
+        entry.revoke = lease.grant({ consumer: entry, agent, token: {}, entitled: true,
+          dispatch: dispatchStatus,
+          present: activation => activation.agent === agent && cover(agent) })
+        await lease.ready()
+      } catch (error) {
+        if (entries.get(agent) === entry) detach(agent)
+        ctx.logger.warn(`dsh-ops: diagnostics publication failed: ${publicationError(error)}`)
       }
+    }
+    const reconcile = async (): Promise<void> => {
+      if (stopped) return
+      for (const agent of [...entries.keys()]) if (!cover(agent)) detach(agent)
       for (const agent of ctx.get('agents')?.list?.() ?? []) await attach(agent)
     }
-    const attach = async (agent: Agent) => {
-      if (stopped || entries.has(agent) || !gate.allows(agent) || !ownership.owns(agent)) return
-      const fiber = agent.ctx.plugin({ inject: ['tools'], apply(scoped) {
-        const dispose = publicationRegistration(scoped, () => scoped.tools.register({ name: publicToolName('status'), description: 'Read current OPS scope publication diagnostics; performs no tool action or activation.',
-          parameters: { type: 'object', properties: {}, additionalProperties: false },
-          output: { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-          execute: async (_args, exec) => {
-            if (stopped || exec.agent !== agent || !entries.has(agent) || !gate.allows(agent) || !ownership.owns(agent)) return { status: 'rejected', error: { code: 'POLICY_DENIED' } }
-            return diagnose(ctx, agent)
-          } }))
-        const entry = entries.get(agent); if (entry) entry.dispose = dispose
-      } })
-      entries.set(agent, { fiber }); await fiber
-    }
     ctx.on('agent/created', async ({ agent }) => { await attach(agent); return undefined })
-    ctx.on('agent/disposed', async ({ agent }) => { const entry = entries.get(agent); entries.delete(agent); entry?.dispose?.(); await entry?.fiber.dispose() })
+    ctx.on('agent/disposed', async ({ agent }) => { detach(agent) })
     ctx.on('session/event', (_session, event) => { if ((event as { type: string }).type === 'agent-preset/selected') void reconcile() })
     if (gate.watch) ctx.effect(() => gate.watch!(() => { void reconcile() }), 'dsh-ops: diagnostics observer')
-    ctx.effect(() => async () => { stopped = true; for (const entry of entries.values()) { entry.dispose?.(); await entry.fiber.dispose() }; entries.clear(); ownership.dispose() }, 'dsh-ops: diagnostics lifecycle')
+    ctx.effect(() => async () => { stopped = true; for (const agent of [...entries.keys()]) detach(agent); ownership.dispose() }, 'dsh-ops: diagnostics lifecycle')
     await reconcile()
   })
 }

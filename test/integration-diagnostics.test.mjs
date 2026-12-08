@@ -36,6 +36,73 @@ await test('diagnostics distinguishes unselected, unavailable and ready publicat
     assert.equal((await retained.execute({}, { agent })).status, 'rejected')
   } finally { await shutdown(ctx) }
 }))
+/** Capture host warnings without replacing the registry or the logger sink. */
+function warningsFrom(ctx) {
+  const warnings = []
+  ctx.logger.exporter({
+    levels: { default: 4 },
+    export(message) { if (message.type === 'warn') warnings.push(message.args.join(' ')) },
+  })
+  return warnings
+}
+/** How many live registrations of `ops_status` this agent's scope exposes. */
+const statusCount = (ctx, agent) => scopedToolNames(ctx, agent).filter(name => name === 'ops_status').length
+await test('ops_status survives two preset handoffs as one reused registration', () => withTempDir('diagnostics-handoff', async cwd => {
+  const { ctx } = await bootHost()
+  try {
+    const warnings = warningsFrom(ctx)
+    const agents = []; ctx.provide('agents', { list: () => agents })
+    ctx.provide('agentPresets', { composedPreset: () => undefined })
+    // Mounted in this order so `handoff-one` is the nearest owning row at start.
+    await ctx.plugin(integration({ preset: 'handoff-two', profile: 'discovery', allowedTools: [] }))
+    await ctx.plugin(integration({ preset: 'handoff-one', profile: 'discovery', allowedTools: [] }))
+    const agent = { id: 'handoff', session: { id: 'handoff', mode: 'read-only', header: { cwd, agentPreset: 'handoff-one' } } }
+    await ctx.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent).ctx } })
+    agents.push(agent); await ctx.serial('agent/created', { agent })
+    const call = callId => dispatch(ctx, { agent, name: 'ops_status', arguments: {}, callId, signal: new AbortController().signal })
+    const handoff = async preset => {
+      agent.session.header.agentPreset = preset
+      await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' })
+    }
+    await waitFor(() => statusCount(ctx, agent) === 1, { what: 'the first ops_status publication' })
+    const opening = await call('opening')
+    assert.equal(opening.isError, false)
+    assert.equal(opening.value.preset, 'handoff-one', 'the nearest owning row serves the first diagnosis')
+    const first = ctx.get('tools').get('ops_status', agent)
+    // A model step admitted before the handoff keeps the definition it saw.
+    const admitted = await prepareStep(ctx, agent)
+    try {
+      await handoff('handoff-two')
+      await waitFor(async () => {
+        const served = await call('second')
+        return served.isError === false && served.value.preset === 'handoff-two'
+      }, { what: 'the handoff-two row serving ops_status' })
+      assert.equal(statusCount(ctx, agent), 1, 'a handoff leaves exactly one ops_status registration')
+      assert.notEqual(ctx.get('tools').get('ops_status', agent), undefined)
+      // The outgoing row must not keep answering: a call routed through the step
+      // admitted before the handoff either rejects (the definition rotated) or
+      // reports the new owner — it can never report the retired preset.
+      const stale = await executeCall(ctx, { agent, name: 'ops_status', arguments: {}, callId: 'stale',
+        signal: new AbortController().signal, toolSet: admitted.toolSet })
+      assert.ok(stale.isError === true || stale.value.preset === 'handoff-two', 'a pre-handoff step never serves the retired row')
+    } finally { admitted.dispose() }
+    await handoff('handoff-one')
+    await waitFor(async () => {
+      const served = await call('third')
+      return served.isError === false && served.value.preset === 'handoff-one'
+    }, { what: 'the handoff-one row serving ops_status again' })
+    assert.equal(statusCount(ctx, agent), 1, 'the second handoff also leaves exactly one registration')
+    const second = ctx.get('tools').get('ops_status', agent)
+    assert.notEqual(second, undefined)
+    // Leaving both rows withdraws the publication instead of stranding the last row.
+    await handoff('handoff-retired')
+    await waitFor(() => statusCount(ctx, agent) === 0, { timeoutMs: 10_000, what: 'the withdrawn ops_status publication' })
+    assert.equal((await call('retired')).isError, true, 'a scope no row owns no longer answers ops_status')
+    assert.equal((await first.execute({}, { agent })).status, 'rejected', 'the first row entry cannot execute after both handoffs')
+    assert.equal((await second.execute({}, { agent })).status, 'rejected', 'the second row entry cannot execute after both handoffs')
+    assert.deepEqual(warnings.filter(message => /diagnostics|already|duplicate/i.test(message)), [], 'no row reports a duplicate or failed publication')
+  } finally { await shutdown(ctx) }
+}))
 await test('built-in discovery diagnoses missing runtime and missing scoped publication', () => withTempDir('diag-discovery', async cwd => {
   const { ctx } = await bootHost()
   try {
