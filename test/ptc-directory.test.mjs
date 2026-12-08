@@ -72,6 +72,8 @@ await test('resident directory is at most one pointer; the loader schema owns na
   assert.equal(renderSdkDirectory(['grep'], new Set([publicToolName('grep')])), '')
   const value = renderSdkDirectory(['grep', 'batch'], new Set())
   assert.match(value, /tools\.ops_load_sdk/)
+  assert.match(value, /tools\.ops_<name>/)
+  assert.match(value, /next model step/)
   assert.equal(value.split('\n').length, 1)
   assert.doesNotMatch(value, /- grep:|- batch:|discover_tools|select:/)
 })
@@ -129,6 +131,7 @@ await test('current authority narrows configured names; unavailable policy does 
     const forbidden = (await load(ctx, agent, ['write_file'])).error
     assert.equal(forbidden.code, 'POLICY_DENIED')
     assert.ok(!forbidden.message.includes('ops_load_sdk'), 'a permission refusal never points at the loader')
+    assert.equal((await load(ctx, agent, ['ops_write_file'])).error.code, 'POLICY_DENIED')
     assert.equal((await load(ctx, agent, ['batch'])).error.code, 'POLICY_DENIED')
     assert.equal((await load(ctx, agent, ['grep', 'result'])).status, 'completed')
     state.available = false
@@ -299,4 +302,35 @@ await test('tool info declares only the reachable success shape', () => {
   assert.equal('available' in data, false)
   assert.deepEqual(data.status.enum, ['completed'])
 })
+await test('live run_code accepts ops_grep, returns data.bindings, rejects double prefix, and binds ops_<name> next step', () => withTempDir('ptc-directory-bindings', async root => {
+  const { ctx, mint } = await setup(root, { allowedTools: ['grep', 'stat'] })
+  try {
+    const agent = await mint()
+    const first = await code(ctx, agent, `const loaded = await tools.${loader}({ tools: ['ops_grep', 'stat', 'grep'] });
+      const doublePrefixed = await tools.${loader}({ tools: ['${publicToolName('ops_grep')}'] });
+      return {
+        loaded,
+        doublePrefixed,
+        sameStep: {
+          opsGrep: typeof tools.${publicToolName('grep')},
+          opsStat: typeof tools.${publicToolName('stat')},
+          bareGrep: typeof tools.grep,
+        },
+      };`)
+    assert.equal(first.loaded.status, 'completed', JSON.stringify(first.loaded))
+    assert.deepEqual(first.loaded.data.tools, ['grep', 'stat'])
+    assert.deepEqual(first.loaded.data.bindings, [publicToolName('grep'), publicToolName('stat')])
+    assert.equal(first.loaded.data.nextTurn, true)
+    assert.deepEqual(first.sameStep, { opsGrep: 'undefined', opsStat: 'undefined', bareGrep: 'undefined' })
+    assert.equal(first.doublePrefixed.status, 'error', JSON.stringify(first.doublePrefixed))
+    assert.equal(first.doublePrefixed.error.code, 'INVALID_ARGUMENT')
+    await step(ctx, agent)
+    const next = await code(ctx, agent, `return {
+      opsGrep: typeof tools.${publicToolName('grep')},
+      opsStat: typeof tools.${publicToolName('stat')},
+      bareGrep: typeof tools.grep,
+    };`)
+    assert.deepEqual(next, { opsGrep: 'function', opsStat: 'function', bareGrep: 'undefined' })
+  } finally { await shutdown(ctx) }
+}))
 report('ptc-directory')
