@@ -4,6 +4,7 @@ import type { Outcome } from '../kernel/outcome.js'
 import { loadScopes } from '../adapter/dsh/host.js'
 import { publicationReady, publicationRegistration } from './reentry.js'
 import { rootOf } from '../adapter/dsh/root.js'
+import { onToolChange } from './changes.js'
 
 export interface PublicationGrant {
   readonly consumer: object
@@ -45,6 +46,35 @@ interface Entry {
 const roots = new WeakMap<object, Map<object | undefined, Map<string, Entry>>>()
 const published = new WeakMap<ToolDefinition, { root: object; current(): boolean }>()
 const admissions = new WeakMap<ToolDefinition, (activation: ToolActivationContext) => Promise<boolean>>()
+/**
+ * One tools service rebuilds its complete visible table on every `definitions()`
+ * call, and a live publication re-reads that table on every `tools/change`. With
+ * every publication registering its own global listener, that cost grew with the
+ * number of published tools (#1050, #1104). Publications sharing one underlying
+ * service now share one answer per viewing scope, so one change costs one rebuild
+ * per distinct scope instead of one per published tool.
+ *
+ * The key is the service itself, never the per-context proxy that
+ * `ctx.get('tools')` returns: every call resolves a fresh proxy, so a proxy-keyed
+ * cache would be rebuilt on every read. A host that does not expose
+ * `cordis.original` falls back to that proxy — correct, but sharing nothing.
+ *
+ * Invalidation is owned, never incidental: a `tools/change` dispatch empties the
+ * cache before any refresh reads it, and a closing generation empties it because
+ * the listener that would invalidate those entries later dies with that close.
+ * Acquisitions deliberately never clear it: a warm view is the whole saving, and
+ * clearing on read would evict entries a live sibling had just computed.
+ */
+interface DefinitionsCache {
+  /** The global view keys as `undefined`, which a WeakMap cannot hold. */
+  global?: readonly ToolDefinition[]
+  /** Scoped views are held weakly so a warm cache never retains a dead scope. */
+  scoped: WeakMap<object, readonly ToolDefinition[]>
+}
+const definitionCaches = new WeakMap<object, DefinitionsCache>()
+const clearDefinitions = (cache: DefinitionsCache): void => { cache.global = undefined; cache.scoped = new WeakMap() }
+/** Cordis publishes the service behind a per-context proxy under this key. */
+const SERVICE_ORIGINAL = Symbol.for('cordis.original')
 /** Reuse the source registration's exact decision for a conditional official fallback. */
 export function publicationAdmission(tool: ToolDefinition): ((activation: ToolActivationContext) => Promise<boolean>) | undefined {
   return admissions.get(tool)
@@ -96,6 +126,21 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   const availableTools = ctx.get('tools')
   if (!availableTools) throw new Error('Publication requires the tools service')
   const tools = availableTools
+  const service: object = (tools as unknown as Record<symbol, object | undefined>)[SERVICE_ORIGINAL] ?? tools
+  const found = definitionCaches.get(service)
+  const cache: DefinitionsCache = found ?? { scoped: new WeakMap() }
+  if (!found) definitionCaches.set(service, cache)
+  // Only sourceExists reads through this cache and it never passes a step
+  // toolSet, so the key is exactly (service, viewing scope). Anything whose answer
+  // depends on a step toolSet must read the service directly and not share this.
+  const definitionsOf = (view: object | undefined): readonly ToolDefinition[] => {
+    const cached = view === undefined ? cache.global : cache.scoped.get(view)
+    if (cached !== undefined) return cached
+    const definitions = tools.definitions(view)
+    if (view === undefined) cache.global = definitions
+    else cache.scoped.set(view, definitions)
+    return definitions
+  }
   const grants = new Set<PublicationGrant>()
   const owned = new Set<ToolDefinition>()
   // P5 (#997): an agent that ever held an eligible grant and now matches none
@@ -130,7 +175,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   const sourceExists = () => {
     // Scan each ancestor independently: a child restriction cannot hide its source.
     for (const ancestor of [...scopeChainOf(scope), undefined]) {
-      if (tools.definitions(ancestor).some(candidate => candidate.name === name && !owned.has(candidate))) return true
+      if (definitionsOf(ancestor).some(candidate => candidate.name === name && !owned.has(candidate))) return true
     }
     return false
   }
@@ -204,14 +249,21 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
       }
       admissions.set(next, admission)
       unregister = publicationRegistration(ctx, () => tools.register(next, { when: admission }))
-      // Registration emits synchronously; recheck after its guarded notification.
-      if (sourceExists()) { retired = true; withdraw() }
+      // Registration emits synchronously; a listener may close this generation from
+      // inside that notification. Withdraw the registration that close could not see
+      // yet instead of leaking it, and never repopulate the view it just dropped.
+      if (closed) withdraw()
+      else if (sourceExists()) { retired = true; withdraw() }
     } catch (error) {
       const errors: unknown[] = [error]
       attempt(errors, withdraw)
       finish(errors)
     } finally { busy = false }
   }
+  // internal/dispatch reaches this listener before any tools/change callback runs,
+  // so the first refresh after a change reclaims exactly one view per scope and no
+  // publication ever refreshes from a view that predates the change.
+  const forget = onToolChange(ctx, () => { clearDefinitions(cache) })
   const unwatch = ctx.on('tools/change', () => refresh(), { global: true, prepend: true })
   const entry: Entry = { canonical, owner: ctx, lease(owner) {
     if (owner !== ctx) throw new Error('Publication consumers must share a stable owner context')
@@ -282,6 +334,11 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     const errors: unknown[] = []
     attempt(errors, unwatch)
     attempt(errors, withdraw)
+    attempt(errors, forget)
+    // This generation's view must not outlive it: once its listeners are gone no
+    // later change can reach these entries, and the next acquisition would serve a
+    // view from before the change that closed it.
+    attempt(errors, () => clearDefinitions(cache))
     for (const grant of remaining) attempt(errors, () => grant.cancel?.())
     finish(errors)
   }
