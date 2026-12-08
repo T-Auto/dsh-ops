@@ -1,11 +1,37 @@
-/** Command family the frozen Niubash winuxcmd actually implements (#966).
+/** Command family the frozen Niubash winuxcmd actually implements (#966, #973).
  *
- * Derived from upstream's activate-winuxcmd.sh, minus the applets the frozen
- * multi-call binary answers with "command not found" (measured: jq, link): a
- * generated argv0 stub for those would only shadow the system command with an
- * entry that cannot run it. bash/sh keep their original Niubash shims.
+ * Two measured sources: upstream's activate-winuxcmd.sh and the applet list the
+ * frozen payload advertises through `winuxcmd wpm links list` (171 applets), plus
+ * the six external utility faces non-shell callers need (`env`, `false`, `kill`,
+ * `test`, `[`, `true`), minus the applets the multi-call binary answers with
+ * "command not found" (measured: jq, link): a generated argv0 stub for those would
+ * only shadow the system command with an entry that cannot run it. bash/sh keep
+ * their original Niubash shims.
+ *
+ * The list must stay in step with the binary in both directions: an omitted
+ * applet is simply missing from the prepared PATH (#973), while a face the
+ * binary no longer implements keeps shadowing a system command (#966).
  */
-export const NIUBASH_FACES: readonly string[] = Object.freeze(["arch", "b2sum", "base32", "base64", "basename", "basenc", "cal", "cat", "chcon", "chgrp", "chmod", "chown", "chroot", "cksum", "clear", "cmp", "col", "column", "comm", "cp", "cpio", "csplit", "cut", "cygpath", "d2u", "date", "dd", "df", "diff", "diff3", "dirname", "dir", "dircolors", "dos2unix", "du", "echo", "env", "expand", "expr", "factor", "false", "file", "find", "fmt", "fold", "free", "getconf", "grep", "groups", "head", "hexdump", "hmac256", "hostid", "hostname", "id", "infocmp", "install", "join", "kill", "less", "ln", "locale", "logname", "ls", "lsof", "man", "md5sum", "mkdir", "mkfifo", "mknod", "mktemp", "more", "mpicalc", "mv", "nice", "nl", "nohup", "nproc", "numfmt", "od", "paste", "patch", "pathchk", "pinky", "pr", "printenv", "printf", "ps", "ptx", "pwd", "readlink", "realpath", "reset", "rev", "rm", "rmdir", "runcon", "sdiff", "sed", "seq", "sha1sum", "sha224sum", "sha256sum", "sha384sum", "sha512sum", "shred", "shuf", "sleep", "sort", "split", "stat", "stdbuf", "strings", "stty", "sum", "sync", "tac", "tail", "tee", "test", "[", "tic", "timeout", "toe", "top", "touch", "tput", "tr", "tree", "true", "truncate", "tsort", "tty", "tzset", "u2d", "uname", "unexpand", "uniq", "unix2dos", "unlink", "uptime", "users", "vdir", "watch", "wc", "which", "who", "whoami", "xargs", "xxd", "yes"])
+export const NIUBASH_FACES: readonly string[] = Object.freeze([
+  'arch', 'b2sum', 'base32', 'base64', 'basename', 'basenc', 'cal', 'cat', 'chattr', 'chcon',
+  'chgrp', 'chmod', 'chown', 'chroot', 'cksum', 'clear', 'cmp', 'col', 'column', 'comm',
+  'cp', 'cpio', 'csplit', 'cut', 'cygpath', 'd2u', 'date', 'dd', 'df', 'diff',
+  'diff3', 'dirname', 'dir', 'dircolors', 'dos2unix', 'du', 'echo', 'env', 'egrep', 'envsubst',
+  'expand', 'expr', 'factor', 'false', 'fgrep', 'file', 'find', 'fmt', 'fold', 'free',
+  'getconf', 'getfacl', 'getopt', 'grep', 'groups', 'head', 'hexdump', 'hmac256', 'hostid', 'hostname',
+  'id', 'infocmp', 'install', 'join', 'kill', 'killall', 'ldd', 'less', 'ln', 'locale',
+  'locate', 'logger', 'logname', 'look', 'ls', 'lsattr', 'lsof', 'man', 'md5sum', 'mkdir',
+  'mkfifo', 'mkgroup', 'mknod', 'mkpasswd', 'mktemp', 'more', 'mpicalc', 'mv', 'namei', 'nice',
+  'nl', 'nohup', 'nproc', 'numfmt', 'od', 'paste', 'patch', 'pathchk', 'pgrep', 'pidof',
+  'pinky', 'pkill', 'pldd', 'pr', 'printenv', 'printf', 'ps', 'ptx', 'pwd', 'readlink',
+  'realpath', 'regtool', 'renice', 'reset', 'rev', 'rm', 'rmdir', 'runcon', 'sdiff', 'sed',
+  'seq', 'sha1sum', 'sha224sum', 'sha256sum', 'sha384sum', 'sha512sum', 'shred', 'shuf', 'sleep', 'sort',
+  'split', 'stat', 'stdbuf', 'strings', 'stty', 'sum', 'sync', 'tac', 'tail', 'tee',
+  'test', '[', 'tic', 'timeout', 'toe', 'top', 'touch', 'tput', 'tr', 'tree',
+  'true', 'truncate', 'tsort', 'tty', 'tzset', 'u2d', 'uname', 'unexpand', 'uniq', 'unix2dos',
+  'unlink', 'updatedb', 'uptime', 'users', 'vdir', 'vmstat', 'w', 'watch', 'wc', 'whereis',
+  'which', 'who', 'whoami', 'wpm', 'xargs', 'xxd', 'yes'
+])
 /** The multi-call binary every face dispatches to. */
 export const NIUBASH_WINUXCMD = 'winuxcmd/usr/bin/winuxcmd.exe'
 /** Payload-relative path of one argv0 face. */
