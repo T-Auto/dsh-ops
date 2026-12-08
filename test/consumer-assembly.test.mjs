@@ -97,8 +97,10 @@ for (const retire of ['consumer', 'agent', 'preset', 'authority', 'presentation'
     const agent = await mint('acme')
     console.error('DBG ' + retire + ' mint-after')
     const running = executeCall(ctx, { name: 'acme_lookup', arguments: {}, agent, signal: new AbortController().signal })
+      .catch(error => { console.error('DBG ' + retire + ' execute-rejected ' + (error && error.stack ? error.stack : String(error))); throw error })
     console.error('DBG ' + retire + ' execute-called')
-    await started
+    const watchdog = setInterval(() => console.error('DBG ' + retire + ' waiting-started'), 10000)
+    try { await started } finally { clearInterval(watchdog) }
     console.error('DBG ' + retire + ' started-after')
     if (retire === 'consumer') await row.dispose()
     if (retire === 'agent') await ctx.serial('agent/disposed', { agent })
