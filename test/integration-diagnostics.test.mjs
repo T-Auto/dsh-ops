@@ -154,4 +154,40 @@ await test('external-only diagnostics need no worker and distinguish pending fro
     assert.equal((await diagnose(ctx, agent)).external[0].state, 'active')
   } finally { await shutdown(ctx) }
 }))
+/**
+ * A publication is shared with the agents below the agent that published it.
+ *
+ * `acquire` routes a descendant to its ancestor's single definition, and any
+ * grant rotates that definition outside step preparation. Admitting a descendant
+ * would therefore retire the definition an ancestor's earlier step already holds,
+ * so the row serves the outermost covered agent of a scope chain only. This
+ * asserts both halves: the ancestor's admitted step keeps working after a
+ * descendant appears, and the chain never grows a second registration.
+ */
+await test('a descendant agent never retires the ancestor step that already holds ops_status', () => withTempDir('diagnostics-descendant', async cwd => {
+  const { ctx } = await bootHost()
+  try {
+    const agents = []; ctx.provide('agents', { list: () => agents })
+    ctx.provide('agentPresets', { composedPreset: () => undefined })
+    await ctx.plugin(integration({ preset: 'chain-one', profile: 'discovery', allowedTools: [] }))
+    const parent = { id: 'chain-parent', session: { id: 'chain-parent', mode: 'read-only', header: { cwd, agentPreset: 'chain-one' } } }
+    await ctx.plugin({ inject: ['tools'], apply(inner) { parent.ctx = createScope(inner, parent).ctx } })
+    agents.push(parent); await ctx.serial('agent/created', { agent: parent })
+    await waitFor(() => statusCount(ctx, parent) === 1, { what: 'the ancestor ops_status publication' })
+    const step = await prepareStep(ctx, parent)
+    try {
+      // The descendant is created while the ancestor's step is still admitted.
+      const child = { id: 'chain-child', session: { id: 'chain-child', mode: 'read-only', header: { cwd, agentPreset: 'chain-one' } } }
+      await parent.ctx.plugin({ inject: ['tools'], apply(inner) { child.ctx = createScope(inner, child, { parent }).ctx } })
+      agents.push(child); await ctx.serial('agent/created', { agent: child })
+      const served = await executeCall(ctx, { agent: parent, name: 'ops_status', arguments: {}, callId: 'ancestor-step',
+        signal: new AbortController().signal, toolSet: step.toolSet })
+      assert.equal(served.isError, false, 'a descendant agent never retires the definition its ancestor already admitted')
+      assert.equal(served.value.preset, 'chain-one')
+      assert.equal(statusCount(ctx, parent), 1, 'the ancestor keeps exactly one registration')
+      assert.ok(statusCount(ctx, child) <= 1, 'a descendant scope inherits the registration instead of adding one')
+      assert.equal(scopedToolNames(ctx, child).filter(name => name === 'ops_status').length, 1)
+    } finally { step.dispose() }
+  } finally { await shutdown(ctx) }
+}))
 report('integration-diagnostics')

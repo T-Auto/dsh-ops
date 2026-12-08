@@ -19,6 +19,7 @@ import { acquire } from '../publication/registrar.js'
 import type { PublicationLease } from '../publication/registrar.js'
 import { runtimeVersion, type RuntimeVersion } from '../adapter/dsh/runtime-version.js'
 import { getTools, isAlpha3Tools, toolDefinitions } from '../adapter/dsh/tools-compat.js'
+import { loadScopes } from '../adapter/dsh/host.js'
 export interface Diagnostic extends RuntimeVersion {
   preset?: string
   state: 'not-selected' | 'disabled' | 'ready' | 'degraded'
@@ -144,7 +145,40 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
     interface Entry { lease?: PublicationLease; revoke?: () => void }
     const entries = new Map<Agent, Entry>()
     let stopped = false
+    // Scope ancestry is read from the host's own copy so a second module copy
+    // cannot collapse every ancestor lookup to the scope itself. It loads beside
+    // the ownership join, which already loads the same module, so the mount
+    // settles on the same tick: the built-in loop mounts and a session can be
+    // created before the inject callback finishes (#753).
+    const scopesReady = loadScopes()
     const ownership = await ownScopes(ctx, 'diagnostics', () => { void reconcile() }, gate.allows)
+    const { scopeOf, scopeChainOf } = await scopesReady
+    /**
+     * Whether an already served agent stands above this agent's scope.
+     *
+     * `acquire` routes a descendant's publication to the nearest ancestor that
+     * already publishes the same canonical name and shares its single definition
+     * ("Descendant leases share the ancestor source owner and its single
+     * definition"). A grant always rotates that definition outside step
+     * preparation, so admitting a descendant would invalidate every step its
+     * ancestor admitted earlier: that step keeps a retired definition and loses
+     * `ops_status` until the next preparation (#1098 regression). One publication
+     * therefore serves the outermost covered agent of a scope chain: a descendant
+     * scope inherits that one registration instead of acquiring a lease on it and
+     * carries no separate status tool of its own. Nothing here registers the name
+     * twice, and no descendant can retire a definition an ancestor already holds.
+     */
+    const servedByAncestor = (agent: Agent): boolean => {
+      if (!agent.ctx) return false
+      const scope = scopeOf(agent.ctx)
+      if (!scope) return false
+      const ancestors = new Set(scopeChainOf(scope).slice(1))
+      for (const other of entries.keys()) {
+        if (other === agent || !other.ctx) continue
+        if (ancestors.has(scopeOf(other.ctx) as object)) return true
+      }
+      return false
+    }
     /** Whether this row still wants `agent`: mounted, gate-open, and the nearest owning row. */
     const cover = (agent: Agent): boolean => !stopped && gate.allows(agent) && ownership.owns(agent)
     /**
@@ -162,7 +196,7 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
       try { entry.lease?.dispose() } catch (error) { ctx.logger.warn(`dsh-ops: diagnostics publication release failed: ${publicationError(error)}`) }
     }
     const attach = async (agent: Agent): Promise<void> => {
-      if (stopped || entries.has(agent) || !cover(agent) || !agent.ctx) return
+      if (stopped || entries.has(agent) || !cover(agent) || !agent.ctx || servedByAncestor(agent)) return
       // Install the entry before the first await. The old shape read the dispose
       // handle back out of this map from inside the registration callback, which
       // cannot see an entry written after the fiber was created — so its cleanup
