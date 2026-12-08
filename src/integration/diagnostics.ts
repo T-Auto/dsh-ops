@@ -150,9 +150,12 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
     // the ownership join, which already loads the same module, so the mount
     // settles on the same tick: the built-in loop mounts and a session can be
     // created before the inject callback finishes (#753).
+    console.error('DBG diag mount start')
     const scopesReady = loadScopes()
     const ownership = await ownScopes(ctx, 'diagnostics', () => { void reconcile() }, gate.allows)
+    console.error('DBG diag ownership done')
     const { scopeOf, scopeChainOf } = await scopesReady
+    console.error('DBG diag scopes done')
     /**
      * Whether an already served agent stands above this agent's scope.
      *
@@ -203,8 +206,10 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
       // was never reachable and the next row hit the duplicate-name check (#1098).
       const entry: Entry = {}
       entries.set(agent, entry)
+      console.error('DBG diag attach acquire-before ' + String(agent.id))
       try {
         const lease = await acquire(agent.ctx, agent, publicToolName('status'), STATUS_CANONICAL)
+        console.error('DBG diag attach acquire-after ' + String(agent.id))
         // Re-check after every await: a detach may have run while the lease was
         // resolving, and a lease nobody owns must never publish a tool.
         if (stopped || entries.get(agent) !== entry || !cover(agent)) { lease.dispose(); return }
@@ -212,7 +217,9 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
         entry.revoke = lease.grant({ consumer: entry, agent, token: {}, entitled: true,
           dispatch: dispatchStatus,
           present: activation => activation.agent === agent && cover(agent) })
+        console.error('DBG diag attach granted ' + String(agent.id))
         await lease.ready()
+        console.error('DBG diag attach ready ' + String(agent.id))
       } catch (error) {
         if (entries.get(agent) === entry) detach(agent)
         ctx.logger.warn(`dsh-ops: diagnostics publication failed: ${publicationError(error)}`)
