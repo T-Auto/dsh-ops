@@ -70,8 +70,12 @@ function queueFor(ctx: Context): Queue {
   const warn = (message: string): void => { root.logger.warn(message) }
   const arm = (): void => {
     if (timer || !pending.size) return
+    // Pending publication work is an owed write, not background housekeeping:
+    // a caller can be awaiting its settlement (and an ancestor step already holds
+    // the definition it will rotate). An unref'd retry timer therefore let a
+    // process whose only outstanding work was this retry report an unsettled
+    // top-level await and exit 13 before the registration could land (#1098).
     timer = setTimeout(() => { timer = undefined; flush() }, delays[Math.min(level++, delays.length - 1)])
-    timer.unref?.()
   }
   const flush = (propagate?: Work): void => {
     if (busy || timer) return
