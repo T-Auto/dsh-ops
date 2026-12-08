@@ -183,4 +183,61 @@ await test('a native step aligns the tool list, the prompt and the callable set 
     assert.equal(restored.note, '', 'no replacement note without a replacement')
   } finally { await publisher?.dispose(); await replacements?.dispose(); await shutdown(ctx) }
 }))
+// #1085: the Native presentation renders the policy twice — the publisher's own section and
+// the discovery controller's. Both read the same function, so both have to hand it the
+// admitted names, or the `Images` row and its one-line disambiguation stay missing from the
+// discovery table exactly as they did from the publisher's.
+await test('the discovery presentation retires read and routes the host image reader (#1085)', () => withTempDir('native-discovery', async cwd => {
+  const { ctx } = await bootHost()
+  const live = []
+  const target = publicToolName('inspect_local_file')
+  const gate = { allows: () => true, watch: () => () => {} }
+  let replacements, discovery
+  try {
+    for (const plugin of [Subprocess, Sandbox, FileSystem]) await ctx.plugin(plugin, {})
+    ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access', workspaceRoot: cwd }) })
+    ctx.provide('agents', { list: () => [...live] })
+    // The image reader registers only while a durable attachment store is mounted.
+    ctx.provide('attachments', { imageHostPath: () => undefined })
+    await ctx.plugin(ToolFs, { read: true, readImage: true, write: false, edit: false, applyPatch: false,
+      readLimit: 2000, readMaxLineLength: 2000, readMaxBytes: 51200, readStreamMinSize: 1048576 })
+    const agent = { id: 'native-discovery', session: { id: 'native-discovery', mode: 'danger-full-access', header: { cwd } } }
+    await ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { agent.ctx = createScope(inner, agent).ctx } })
+    live.push(agent)
+    replacements = await ctx.plugin({ apply(inner) {
+      mountReplacements(inner, { id: 'discovery', targets: new Map([['read', target]]), gate, keepOfficial: () => false })
+    } })
+    // One always-loaded reader is enough: the discovery table needs a text reader to
+    // disambiguate the image reader from, and a published name to render at all.
+    discovery = await ctx.plugin({ apply(inner) {
+      mountDiscovery(inner, { required: true, binaryPath: WORKER, enabled: true,
+        allowedTools: ['inspect_local_file'], alwaysLoaded: ['inspect_local_file'] }, { ...gate, guidance: true })
+    } })
+    await ctx.serial('agent/created', { agent })
+    const capture = async () => {
+      const step = await prepareStep(ctx, agent)
+      try {
+        const byName = new Map(step.assembly.sections.map(section => [section.name, section.text ?? '']))
+        const notes = [...byName].filter(([name]) => name.includes('discovery-tools')).map(([, text]) => text)
+        return {
+          admitted: ctx.get('tools').definitions(agent, step.toolSet).map(tool => tool.name),
+          texts: step.assembly.sections.filter(section => section.text).map(section => section.text),
+          discovery: notes.join('\n'),
+          note: byName.get('dsh-ops:replaced-official:discovery') ?? '',
+          hostRead: byName.get('tool:read'),
+        }
+      } finally { step.dispose() }
+    }
+    await waitFor(async () => (await capture()).admitted.includes(target), { what: 'discovery reader publication' })
+    const hidden = await capture()
+    assert.equal(hidden.admitted.includes('read'), false, 'the replacement hides read in this presentation too')
+    assert.equal(hidden.hostRead, undefined, 'the retired host section must not outlive the admission')
+    for (const text of hidden.texts) assert.doesNotMatch(text, /Use the read tool/, 'no surface keeps the retired sentence')
+    assert.match(hidden.note, new RegExp(`call ${target} instead`), 'the note maps read to its executable counterpart')
+    assert.match(hidden.discovery, new RegExp(`^\\| Bounded UTF-8 lines / hex \\| ${target} \\|$`, 'm'), 'the discovery table advertises the reader')
+    assert.match(hidden.discovery, /^\| Images \| read_image \(host\) \|$/m, 'the discovery table routes the mounted host image reader')
+    assert.match(hidden.discovery, /^- `read_image` reads images only\.$/m, 'and says once what the image reader is for')
+    console.log(`  Discovery routing carries Images and the note: admitted=${hidden.admitted.join(',')}`)
+  } finally { await discovery?.dispose(); await replacements?.dispose(); await shutdown(ctx) }
+}))
 report('native-guidance')
