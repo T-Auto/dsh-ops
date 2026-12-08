@@ -13,9 +13,13 @@ export function selectExecutor(ctx, mode) {
 /** Capture the same admission set used by the loop, without advancing a Session. */
 export async function prepareStep(ctx, agent, signal = new AbortController().signal) {
   const modelSelection = agent?.model?.current?.() ?? { provider: 'fixture', model: 'scripted' }
+  console.error('DBG step resolve-before')
   const toolSet = await ctx.get('tools').resolve({ agent, modelSelection, signal })
+  console.error('DBG step resolve-after')
   try {
+    console.error('DBG step assemble-before')
     const assembly = await ctx.get('systemPrompt').assemble({ scope: agent, modelSelection, signal, toolSet })
+    console.error('DBG step assemble-after')
     return { toolSet, assembly, dispose: () => toolSet.dispose() }
   } catch (error) { toolSet.dispose(); throw error }
 }
@@ -25,10 +29,14 @@ export async function executeCall(ctx, request) {
   const { name, callId, arguments: originalArgs, agent, signal = new AbortController().signal, toolSet } = request
   const adapted = name === 'run_code' && typeof originalArgs?.code === 'string' ? adaptPtcCode(originalArgs.code) : undefined
   const args = adapted?.capturesReturn ? { ...originalArgs, code: adapted.code } : originalArgs
+  console.error('DBG call ' + name + ' prepare-before')
   const step = toolSet ? undefined : await prepareStep(ctx, agent, signal)
+  console.error('DBG call ' + name + ' prepare-after')
   try {
+    console.error('DBG call ' + name + ' execute-before')
     const batch = await ctx.get('tools').execute({ agent, signal, toolSet: toolSet ?? step.toolSet,
       calls: [{ type: 'tool-call', id: callId ?? 'fixture-call', name, arguments: JSON.stringify(args) }] })
+    console.error('DBG call ' + name + ' execute-after')
     return capturePtcReturn(batch.results[0].result, adapted?.capturesReturn === true)
   } finally { step?.dispose() }
 }
