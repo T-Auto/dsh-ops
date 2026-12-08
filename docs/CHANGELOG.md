@@ -7,6 +7,29 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
+- 在 Windows 上保留本次写入的 `LastWriteTime`：原子替换不再回填编辑前的时间戳，等长编辑也会推进 mtime，Git 与 Python 不再复用旧字节（#1070、#1072）。
+- Accept the restorable Windows `PINNED` and `UNPINNED` attributes in the metadata whitelist, so pinned files can be replaced atomically (#1096).
+- 在元数据白名单中放行可恢复的 Windows `PINNED` 与 `UNPINNED` 属性，被固定的文件也能原子替换（#1096）。
+- Share one `definitions` view per scope across publications and invalidate it at `internal/dispatch`, so one `tools/change` costs one scan per scope instead of one per publication (#1104, #1050).
+- 同一作用域内共享一份 `definitions` 视图，并在 `internal/dispatch` 阶段失效；一次 `tools/change` 从“每发布项各扫一次”降为“每作用域扫一次”（#1104、#1050）。
+- Retire the dead official `tool:read` section in native assemblies by judging each assembly's own admission set, and route the mounted image reader with a disambiguation line (#1085, #1101).
+- 按每次装配自身的准入集合退役 native 下失效的官方 `tool:read` 段，并为已挂载的图片读取器补上归属消歧句（#1085、#1101）。
+- Bridge both host tool dialects: adapt the DSH 0.2.3-alpha.3 tool registry and Cordis 4.2 contexts through one compatibility layer, and name an unrecognizable tools surface instead of throwing `AggregateError` (#1084).
+- 兼容宿主的两种工具方言：通过一层兼容层适配 DSH 0.2.3-alpha.3 的工具注册表与 Cordis 4.2 上下文；工具面无法识别时给出具名错误，而不是 `AggregateError`（#1084）。
+- Publish `ops_status` through the shared publication lease so a preset handoff reuses one registration instead of re-registering into a live scope (#1098).
+- `ops_status` 改走共享发布租约，预设交接时复用同一注册，不再向活动作用域重复注册（#1098）。
+- Support brace alternation, character classes and escaping in glob patterns, and reject malformed patterns with `INVALID_ARGUMENT` before traversal instead of answering zero matches with `scanComplete: true` (#1110).
+- glob 模式支持花括号选择、字符类与转义；畸形模式在遍历前以 `INVALID_ARGUMENT` 拒绝，不再返回 0 条却报 `scanComplete: true`（#1110）。
+- Make a truncated line reachable through its byte offset: the native hint prints the hex row arithmetic instead of pointing at a non-existent “smaller or binary range” (#1113).
+- 截断行可通过字节偏移到达：native 提示改为给出 hex 行偏移算式，不再指向不存在的 “smaller or binary range”（#1113）。
+- Keep the batching-guidance completions JSON-safe with `?? null` and conditional spreads, state the lossless-JSON rule, and correct the read-only trajectory comment that contradicted the shipped lesson (#1060, #1062).
+- 批量调用教学的完成值改为 JSON 安全（`?? null` 与条件展开），写明 lossless JSON 规则，并修正与随包教案矛盾的只读轨迹注释（#1060、#1062）。
+- Materialize the 26 winuxcmd applets the frozen Niubash payload implements and pin the face list to the applet inventory and to real command probes (#973).
+- 补齐冻结 Niubash 载荷实际实现的 26 个 winuxcmd applet，并把 face 清单钉到 applet 账目与真实命令探测上（#973）。
+- Name the re-grant path when a selected capability has no grant, distinguishing “never selected” from “grant withdrawn” (#784).
+- 当已选能力缺少授权时给出恢复路径，区分“从未选中”与“授权被收回”（#784）。
+
 - Give one-time batching lessons and corrective notices distinct message sources, so the full `dsh-ops:batching-guidance` lesson is not mislabeled as a second injection when a later shape notice is delivered.
 - 批量调用的一次性教学与后续纠偏使用不同消息来源，避免后续提醒也显示成第二条 `dsh-ops:batching-guidance` 教学注入。重新挂载时，若教学仍在模型可见历史中，则不再投递。
 - Replace the typed-SDK `ops-ptc` mode with the compact JSON-directory preset from PR #1080. Its first round exposes exactly two directory APIs as `run_code` program bindings: `ops_discover_tool` and `ops_tool_info`. The catalog is the bundled `catalogs/ops-tools.json` plus any user file appended under DSH home; entries carry a short description and an OPS executor mount point. The plugin-level `ops_status` diagnosis is mounted for `ops-ptc` exactly as for every other built-in mode: it is not a catalog entry, and no selection mounts it. The old `ops_load_sdk` and resident surface are removed from `ops-ptc`; batching guidance remains external. Ordinary `ptc` keeps the typed SDK (#1093).
