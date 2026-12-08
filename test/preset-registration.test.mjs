@@ -18,7 +18,9 @@ import {
   FRAGMENT_FILE,
   PRESET_ID,
   PRESET_PLUGIN,
+  adaptPresetForHost,
   appBootAnchors,
+  compactPresetPlugins,
   definitionFromPatches,
   readOpsPtcDefinition,
   registerOpsPtcPreset,
@@ -170,7 +172,10 @@ await test('a root registers the compact ops-ptc definition through the host pre
   assert.equal(definition.name, 'OPS (PTC)')
   assert.deepEqual(definition.plugins.map(plugin => plugin.id).sort(), ['agent-instructions', 'persona', 'time-context', 'tool-executor-ptc'].sort())
   const names = definition.plugins.map(plugin => plugin.name)
-  assert.ok(names.includes('@deepseek-ai/dsh-tool-executor-ptc'), 'the PTC executor row is present')
+  // The locked devDependencies graph matches DSH 0.2.3-alpha.2 (executor-ptc, no registry-ptc/document),
+  // so host adaptation swaps tool-registry-ptc -> tool-executor-ptc before the compact projection runs.
+  assert.ok(names.includes('@deepseek-ai/dsh-tool-executor-ptc'), 'the legacy PTC executor row is adapted for 0.2.2/alpha.2')
+  assert.equal(names.includes('@deepseek-ai/dsh-tool-document'), false, 'the alpha.3 document row is not part of the compact preset')
   assert.equal(definition.plugins.some(plugin => plugin.id === 'tool-bash'), false, 'shell plugins are not part of the compact preset')
 })
 
@@ -178,6 +183,49 @@ await test('the preset fragment is parsed by the host loader, not by this plugin
   const definition = await readOpsPtcDefinition({}, { logger: { warn: () => {} } })
   assert.ok(definition !== undefined)
   assert.equal(definition.id, 'ops-ptc')
+  const names = definition.plugins.map(plugin => plugin.name)
+  assert.ok(names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'the alpha.3 PTC registry row is declared in the fragment')
+  assert.ok(names.includes('@deepseek-ai/dsh-tool-document'), 'the alpha.3 document tool row is declared in the fragment')
+  await withTempDir('preset-alpha3-adapt', async dir => {
+    const anchorDir = path.join(dir, 'node_modules', '@deepseek-ai', 'dsh-tool-registry-ptc')
+    fs.mkdirSync(anchorDir, { recursive: true })
+    fs.writeFileSync(path.join(anchorDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-tool-registry-ptc', version: '0.2.3-alpha.3' }))
+    const anchor = path.join(dir, 'host.js')
+    fs.writeFileSync(anchor, '')
+    const alpha3Adapted = adaptPresetForHost(definition, undefined, [anchor])
+    const alpha3Names = alpha3Adapted.plugins.map(plugin => plugin.name)
+    assert.ok(alpha3Names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'alpha.3 hosts retain tool-registry-ptc')
+    assert.ok(alpha3Names.includes('@deepseek-ai/dsh-tool-document'), 'alpha.3 hosts retain tool-document')
+    assert.equal(alpha3Names.includes('@deepseek-ai/dsh-tool-executor-ptc'), false)
+  })
+})
+
+await test('the compact projection keeps the PTC row of either host dialect', async () => {
+  const definition = await readOpsPtcDefinition({}, { logger: { warn: () => {} } })
+  assert.ok(definition !== undefined)
+  // The host dialect survives parsing: platform expressions stay unevaluated data.
+  const bash = definition.plugins.find(plugin => plugin.id === 'tool-bash')
+  assert.ok(bash !== undefined && typeof bash.disabled === 'object' && bash.disabled !== null, 'the !!js expression is preserved for the loader')
+  // alpha.3: the shipped fragment declares tool-registry-ptc, and the compact
+  // projection must keep that id — keeping only the legacy executor id threw
+  // "PTC executor is missing" on every alpha.3 activation (#1084).
+  assert.deepEqual(compactPresetPlugins(definition).map(plugin => plugin.id).sort(),
+    ['agent-instructions', 'persona', 'time-context', 'tool-registry-ptc'])
+  // 0.2.2 / alpha.2: adaptation renames the row to tool-executor-ptc first.
+  await withTempDir('preset-legacy-compact', async dir => {
+    const anchorDir = path.join(dir, 'node_modules', '@deepseek-ai', 'dsh-tool-executor-ptc')
+    fs.mkdirSync(anchorDir, { recursive: true })
+    fs.writeFileSync(path.join(anchorDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-tool-executor-ptc', version: '0.2.3-alpha.2' }))
+    const anchor = path.join(dir, 'host.js')
+    fs.writeFileSync(anchor, '')
+    const legacy = compactPresetPlugins(adaptPresetForHost(definition, undefined, [anchor]))
+    assert.deepEqual(legacy.map(plugin => plugin.id).sort(),
+      ['agent-instructions', 'persona', 'time-context', 'tool-executor-ptc'])
+  })
+  // A fragment with neither dialect row is a named error, never a silently
+  // empty preset that fails later inside the loader as an AggregateError.
+  const withoutPtc = { ...definition, plugins: definition.plugins.filter(plugin => plugin.id !== 'tool-registry-ptc' && plugin.id !== 'tool-executor-ptc') }
+  assert.throws(() => compactPresetPlugins(withoutPtc), /PTC tool row is missing/)
 })
 
 await test('disposing the injected fiber releases the registration', async () => {
