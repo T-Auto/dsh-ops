@@ -74,10 +74,23 @@ await test('SDK config and request validation name unknown keys and reject unsup
   assert.throws(() => resolvePtcConfig({ surprise: true }), /surprise/)
   assert.throws(() => resolvePtcConfig({ allowedTools: ['ops_grep'] }), /allowedTools.*ops_grep/)
   assert.throws(() => resolvePtcConfig({ alwaysLoaded: ['load_sdk'] }), /alwaysLoaded.*sdk/)
-  for (const input of [{ tools: [] }, { tools: Array(6).fill('grep') }, { tools: ['grep', 'foreign'] }, { tools: ['grep'], root: '/' }]) assert.equal(typeof requestedApis(input, ['grep']), 'string')
+  for (const input of [{ tools: [] }, { tools: Array(6).fill('grep') }, { tools: ['grep', 'foreign'] }, { tools: ['grep'], root: '/' },
+    { tools: ['ops_ops_grep'] }, { tools: ['ops_'] }, { tools: ['ops_inspect_local_file'] }, { tools: [123] }, { tools: ['ops_grep', 'unknown'] }]) {
+    assert.equal(typeof requestedApis(input, ['grep']), 'string')
+  }
   assert.deepEqual(requestedApis({ tools: ['grep', 'grep'] }, ['grep']), ['grep'])
-  const schema = sdkDefinition(['grep'], async () => ({})).output.schema
-  assertSupportedJsonSchema(schema); assert.match(jsonSchemaToTs(schema), /nextTurn: true/)
+  assert.deepEqual(requestedApis({ tools: ['ops_grep'] }, ['grep', 'stat']), ['grep'])
+  assert.deepEqual(requestedApis({ tools: ['grep', 'ops_grep', 'ops_stat'] }, ['grep', 'stat']), ['grep', 'stat'])
+  const loaderDef = sdkDefinition(['grep'], async () => ({}))
+  assert.match(loaderDef.description, /tools\.ops_<name>/)
+  assert.match(loaderDef.description, /next model step/)
+  assert.match(loaderDef.parameters.properties.tools.description, /tools\.ops_<name>/)
+  assert.match(loaderDef.parameters.properties.tools.description, /next model step/)
+  const schema = loaderDef.output.schema
+  assertSupportedJsonSchema(schema)
+  const outputTs = jsonSchemaToTs(schema)
+  assert.match(outputTs, /bindings: string\[\]/)
+  assert.match(outputTs, /nextTurn: true/)
   const unavailable = await sdkDefinition([], async () => { throw new Error('fixture') }).execute({}, {})
   assert.equal(unavailable.error.code, 'EXECUTOR_UNAVAILABLE'); assert.equal(unavailable.error.effectState, 'none')
 })
@@ -96,6 +109,7 @@ await test('real host SDK stays lean without Native file row and activates reque
         let refused = false; try { await tools.ops_stat({path:'note.txt'}); } catch { refused = true; }
         const read = await tools.ops_inspect_local_file({path:'note.txt',offset:0,limit:1}); return {invalid,loaded,refused,read};`)
       assert.equal(sameCall.invalid.error.code, 'INVALID_ARGUMENT'); assert.equal(sameCall.loaded.status, 'completed'); assert.equal(sameCall.loaded.data.nextTurn, true)
+      assert.deepEqual(sameCall.loaded.data.bindings, ['ops_stat', 'ops_grep', 'ops_read_files', 'ops_batch', 'ops_result'])
       assert.equal(sameCall.refused, true); assert.equal(sameCall.read.status, 'partial', JSON.stringify(sameCall.read)); assert.ok(sameCall.read.data.items)
       await assembleFor(ctx, owner); await ctx.serial('tools/change')
       assert.equal((await visible(ctx, owner)).includes('ops_stat'), false, 'assembly and registry events cannot activate pending selections')
@@ -126,6 +140,31 @@ await test('real host SDK stays lean without Native file row and activates reque
       const denied = await code(ctx, owner, `try { await tools.ops_batch({action:'run',operations:[{op:'remove',path:'note.txt'}]}); return {refused:false}; } catch { return {refused:true}; }`)
       assert.equal(denied.refused, true, 'a fresh read-only SDK omits the mutating batch binding')
       assert.equal(fs.existsSync(path.join(root, 'note.txt')), true)
+    } finally { await shutdown(ctx) }
+  })
+})
+await test('ops_load_sdk accepts ops_-prefixed names, reports bindings, and mounts ops_ bindings next step', async () => {
+  await withTempDir('ptc-load-sdk-prefixed', async root => {
+    const { ctx, agent } = await setup(root, { real: true })
+    try {
+      fs.writeFileSync(path.join(root, 'note.txt'), 'first\nsecond\n')
+      const owner = await agent()
+      const sameCall = await code(ctx, owner, `const loaded = await tools.ops_load_sdk({ tools: ['ops_grep', 'stat'] });
+        return { loaded, opsGrep: typeof tools.ops_grep, bareGrep: typeof tools.grep, opsStat: typeof tools.ops_stat, bareStat: typeof tools.stat };`)
+      assert.equal(sameCall.loaded.status, 'completed', JSON.stringify(sameCall.loaded))
+      assert.deepEqual(sameCall.loaded.data.tools, ['grep', 'stat'])
+      assert.deepEqual(sameCall.loaded.data.bindings, ['ops_grep', 'ops_stat'])
+      assert.equal(sameCall.loaded.data.nextTurn, true)
+      assert.equal(sameCall.opsGrep, 'undefined')
+      assert.equal(sameCall.bareGrep, 'undefined')
+      assert.equal(sameCall.opsStat, 'undefined')
+      assert.equal(sameCall.bareStat, 'undefined')
+      await step(ctx, owner)
+      const nextCall = await code(ctx, owner, `const outcome = await tools.ops_grep({ pattern: 'first', path: 'note.txt' });
+        return { opsGrep: typeof tools.ops_grep, bareGrep: typeof tools.grep, status: outcome.status };`)
+      assert.equal(nextCall.opsGrep, 'function')
+      assert.equal(nextCall.bareGrep, 'undefined')
+      assert.equal(nextCall.status, 'completed', JSON.stringify(nextCall))
     } finally { await shutdown(ctx) }
   })
 })

@@ -6,7 +6,7 @@ import { acquirePtcFile, acquireSharedFile, isSharedFileApi } from './scope-owne
 import type { PublicationLease } from './registrar.js'
 import type { FileToolName } from '../capabilities/registry.js'
 import { capability } from '../capabilities/registry.js'
-import { publicToolName } from '../policy.js'
+import { TOOL_PREFIX, publicToolName } from '../policy.js'
 import { definition, PTC_SECTION } from '../projections/ptc/contract.js'
 import { requestedApis, sdkDefinition } from '../projections/ptc/loader.js'
 import { discoveryDefinition, requestedIndexQuery } from '../projections/ptc/discovery.js'
@@ -275,8 +275,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       if (gate.dynamic === false || !loadable.includes(api) || !permitted(entry.agent, api) || selected(entry, api)) return undefined
       return { status: 'error', error: {
         code: 'SDK_NOT_LOADED', effectState: 'none', retry: 'never',
-        message: `API '${api}' is in this scope's allowed pool but is not loaded into the typed SDK yet; no action was executed. Call ${publicToolName('load_sdk')} with tools:["${api}"] and use it on the next model step.`,
-        nextAction: `Call ${publicToolName('load_sdk')} with tools:["${api}"] and use the API on the next model step; retrying this call without loading fails the same way.`,
+        message: `API '${api}' is in this scope's allowed pool but is not loaded into the typed SDK yet; no action was executed. Call ${publicToolName('load_sdk')} with tools:["${api}"] (or ["${publicToolName(api)}"]) and call tools.${publicToolName(api)} on the next model step.`,
+        nextAction: `Call ${publicToolName('load_sdk')} with tools:["${api}"] and call tools.${publicToolName(api)} on the next model step; retrying this call without loading fails the same way.`,
       } }
     }
     const execute = (entry: Entry, api: ApiName | 'load_sdk' | 'discover_tool' | 'tool_info'): ToolDefinition['execute'] => async (args, exec) => {
@@ -314,7 +314,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           const deferred = api === 'load_sdk' || api === 'discover_tool' || api === 'tool_info' || full || catalog ? undefined : deferredRejection(entry, api)
           if (deferred !== undefined) return deferred
           return api !== 'load_sdk' && api !== 'discover_tool' && api !== 'tool_info' && gate.dynamic !== false && !full && !catalog
-            ? failure('SDK_NOT_LOADED', `This API (${String(api)}) is not loaded for the current step. Call tools.${publicToolName('load_sdk')} with its raw name; the selection takes effect on the next model step.`)
+            ? failure('SDK_NOT_LOADED', `This API (${publicToolName(api)}) is not loaded for the current step. Call tools.${publicToolName('load_sdk')} with ["${api}"] or ["${publicToolName(api)}"]; tools.${publicToolName(api)} takes effect on the next model step.`)
             : failure('POLICY_DENIED', 'This API is not admitted for the current step and no loader can select it; no action executed.')
         }
         return failure('POLICY_DENIED', 'This API must be admitted for the calling PTC scope; no action executed.')
@@ -386,7 +386,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         if (forbidden.length) return failure('POLICY_DENIED',
           'The current sandbox policy does not permit ' + forbidden.join(', ') + ' for the calling PTC scope; no action executed.')
         for (const name of requested) entry.pending.add(name)
-        return { status: 'completed', tools: requested, nextTurn: true }
+        return { status: 'completed', tools: requested, bindings: requested.map(publicToolName), nextTurn: true }
       }
       try {
         const result = await entry.calls.run(exec.signal, (_signal, controller) => monitoredInvoke(ctx, file, api, args, exec as ToolRunContext, controller, config), undefined, WORKER_TIMEOUT_MS)
@@ -726,7 +726,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         // an entry missing from the directory was refused by admission, not by origin.
         const directory = entry.index?.filter(item => indexable(agent, item))
           .map(item => `- ${item.id}: ${item.name} — ${item.description}`).join('\n') ?? ''
-        return 'Call tools only inside run_code using await tools.name(args). Use Promise.all for independent reads (at most 128 at once), catch failures per item, await dependent calls and writes in order, and return only needed summaries. Use tools.' + publicToolName('discover_tool') + ' to search the tool index or select an exact id; use tools.' + publicToolName('tool_info') + ' to read an indexed tool\'s original description. Search and info never mount or execute; a selected entry mounts an OPS executor, or reveals the named host tool, on the next model step. Check Outcome status before reading data.' + (directory ? '\n\n### Available tools\n' + directory : '')
+        return 'Call tools only inside run_code using await tools.name(args). Use Promise.all for independent reads (at most 128 at once), catch failures per item, await dependent calls and writes in order, and return only needed summaries. Use tools.' + publicToolName('discover_tool') + ' to search the tool index or select an exact id; use tools.' + publicToolName('tool_info') + ' to read an indexed tool\'s original description. Search and info never mount or execute; a selected entry mounts an OPS executor, or reveals the named host tool, on the next model step — an OPS executor mounts as tools.<data.tool> (always with the ' + TOOL_PREFIX + ' prefix, never unprefixed). Check Outcome status before reading data.' + (directory ? '\n\n### Available tools\n' + directory : '')
       }
       const guidance = 'OPS APIs return typed Outcome values. Inspect status before data; preserve partial coverage and continuation. Process results locally in run_code and expose only needed summaries with the active PTC runtime output API. References do not grant authority.'
       const directory = callable.has(publicToolName('load_sdk')) ? renderSdkDirectory(allowedApis(agent), callable) : ''
