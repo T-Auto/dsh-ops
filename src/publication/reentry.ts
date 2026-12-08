@@ -242,13 +242,5 @@ export function publicationPending(dispose: () => void): boolean {
 }
 
 export function publicationReady(dispose: () => void): Promise<void> {
-  const work = registrations.get(dispose)
-  if (work === undefined || work.state !== 'pending') return work?.ready ?? Promise.resolve()
-  // A deferred registration is retried on an unref'd cooldown timer, so a process
-  // whose only outstanding work is that retry has nothing keeping its loop alive:
-  // Node then reports an unsettled top-level await and exits 13 before the host
-  // can accept the owed write. A caller that awaits readiness is owed the write,
-  // so hold one ref'd timer until this registration settles (#1098).
-  const keeper = setTimeout(() => {}, 1 << 30)
-  return work.ready.finally(() => { clearTimeout(keeper) })
+  return registrations.get(dispose)?.ready ?? Promise.resolve()
 }

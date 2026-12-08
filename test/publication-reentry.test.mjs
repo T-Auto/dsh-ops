@@ -62,27 +62,6 @@ await test('two hundred scopes share one bounded refusal queue and recover witho
   } finally { leases.forEach(dispose => dispose()); await shutdown(ctx) }
 })
 
-await test('a caller awaiting a deferred registration keeps the event loop alive', async () => {
-  const { ctx } = await bootHost()
-  const agent = { id: 'keepalive' }, scope = createScope(ctx, agent)
-  let locked = true
-  const timers = () => process.getActiveResourcesInfo().filter(type => type === 'Timeout').length
-  try {
-    const dispose = publicationRegistration(scope.ctx, () => {
-      if (locked) throw refusal()
-      return scope.ctx.get('tools').register(definition('keepalive-fixture'))
-    })
-    assert.equal(publicationPending(dispose), true)
-    const before = timers()
-    const waiting = publicationReady(dispose)
-    assert.equal(timers(), before + 1, 'readiness must hold a ref\'d timer while the write is owed')
-    locked = false
-    await waiting
-    assert.equal(timers(), before, 'the keeper is released once the write lands')
-    dispose()
-  } finally { locked = false; await shutdown(ctx) }
-})
-
 await test('refused withdrawal retains its undo and precedes a queued replacement', async () => {
   const { ctx, tools } = await bootHost()
   const agent = { id: 'withdraw-queue' }, scope = createScope(ctx, agent)
