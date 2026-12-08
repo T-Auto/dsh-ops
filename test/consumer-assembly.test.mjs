@@ -76,19 +76,30 @@ for (const integrationFirst of [true, false]) await test(`explicit built-in iden
   } finally { await shutdown(ctx) }
 }))
 for (const retire of ['consumer', 'agent', 'preset', 'authority', 'presentation']) await test(`external in-flight calls cancel with ${retire} retirement`, () => withTempDir('consumer-cancel', async cwd => {
+  console.error('DBG ' + retire + ' host-before')
   const { ctx, mint } = await host(cwd, false)
+  console.error('DBG ' + retire + ' host-after')
   let entered, seen
   const started = new Promise(resolve => { entered = resolve })
   try {
+    console.error('DBG ' + retire + ' register-before')
     await registerNativeCapability(ctx, capability(async (_args, exec) => {
+      console.error('DBG ' + retire + ' capability-entered')
       seen = exec.signal; entered()
       await new Promise(resolve => exec.signal.aborted ? resolve() : exec.signal.addEventListener('abort', resolve, { once: true }))
       return { cancelled: true }
     }))
+    console.error('DBG ' + retire + ' register-after')
+    console.error('DBG ' + retire + ' plugin-before')
     const row = await ctx.plugin(integration({ preset: 'acme', profile: 'discovery', allowedTools: [], externalTools: ['acme_lookup'], externalAlwaysLoaded: ['acme_lookup'] }))
+    console.error('DBG ' + retire + ' plugin-after')
+    console.error('DBG ' + retire + ' mint-before')
     const agent = await mint('acme')
+    console.error('DBG ' + retire + ' mint-after')
     const running = executeCall(ctx, { name: 'acme_lookup', arguments: {}, agent, signal: new AbortController().signal })
+    console.error('DBG ' + retire + ' execute-called')
     await started
+    console.error('DBG ' + retire + ' started-after')
     if (retire === 'consumer') await row.dispose()
     if (retire === 'agent') await ctx.serial('agent/disposed', { agent })
     if (retire === 'preset') { agent.session.header.agentPreset = 'other'; await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' }) }
