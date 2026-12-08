@@ -161,4 +161,35 @@ await test('a missing optional Bash leaves the native file surface available', a
     } finally { await shutdown(ctx) }
   })
 })
+await test('the shipped row hands ops-ptc personaSuffix and compaction overrides to the registered preset', async () => {
+  await withTempDir('bundle-ops-ptc-overrides', async () => {
+    const { ctx } = await bootHost()
+    try {
+      const definitions = []
+      ctx.provide('agentPresets', {
+        config: { default: 'standard' },
+        defaultId: 'standard',
+        async register(definition) { definitions.push(definition); return async () => {} },
+      })
+      const row = rows.filter(enabled)[0].config
+      await ctx.plugin(await import('../lib/index.js'), {
+        ...row,
+        'ops-ptc': {
+          ...row['ops-ptc'],
+          personaSuffix: '1. Batch reads.\n2. Prefer OPS.',
+          compactionThresholdRatio: 0.25,
+          compactionRetries: 1,
+        },
+      })
+      await waitFor(() => definitions.length === 1, { what: 'the ops-ptc preset registration' })
+      const persona = definitions[0].plugins.find(plugin => plugin.id === 'persona')
+      assert.equal(persona.config.prefix, 'You are a coding agent powered by the {{model}} model.')
+      assert.equal(persona.config.suffix, '1. Batch reads.\n2. Prefer OPS.')
+      const compaction = definitions[0].plugins.find(plugin => plugin.id === 'compaction')
+      assert.ok(compaction !== undefined && compaction.group === true, 'compaction group is opted in')
+      const basic = compaction.config.find(child => child.id === 'compaction-basic')
+      assert.deepEqual(basic.config, { thresholdRatio: 0.25, compactionRetries: 1 })
+    } finally { await shutdown(ctx) }
+  })
+})
 report('bundle-startup')
