@@ -52,10 +52,18 @@ await test('search descriptions retain matching and completeness rules without r
     // The field help is capped at 200 bytes, so it carries the syntax and the
     // refusal in its shortest form; the tool description above carries the rest.
     const filter = PARAMETERS[tool].properties.glob.description
-    assert.ok(filter.includes('[abc]/[!abc]'), `${tool}.glob does not advertise character classes`)
+    assert.ok(filter.includes('[a-z]'), `${tool}.glob does not advertise character ranges`)
+    assert.ok(filter.includes('[!a-z]'), `${tool}.glob does not advertise negated classes`)
     assert.ok(filter.includes('{a,b}'), `${tool}.glob does not advertise brace alternation`)
     assert.ok(filter.includes('\\ escapes'), `${tool}.glob does not advertise backslash escapes`)
     assert.ok(filter.includes('malformed is INVALID_ARGUMENT'), `${tool}.glob does not describe the refusal`)
+    // #1110: an omitted glob still skips links, dot directories, the sidecars and
+    // the dependency build directories, so the field must not promise "all files".
+    assert.ok(filter.includes('all eligible files'), `${tool}.glob overstates what an omitted glob selects`)
+    // #1110: the first wording spent 196 of the 200 bytes, leaving no room for the
+    // next syntax addition, so the field keeps at least 10 bytes of headroom.
+    const bytes = Buffer.byteLength(filter, 'utf8')
+    assert.ok(bytes <= 190, `${tool}.glob uses ${bytes} bytes; the 200-byte cap needs 10 in reserve`)
   }
   assert.match(PARAMETERS.glob.properties.pattern.description, /at least one positive entry/)
   assert.match(PARAMETERS.grep.properties.pattern.description, /Rust regex STRING/)

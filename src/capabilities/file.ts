@@ -15,7 +15,7 @@ const revision: JsonSchemaNode = { type: 'string', description: 'Required: obser
 const existingRevision: JsonSchemaNode = { type: 'string', description: 'Required observed 64 lowercase hex SHA-256 from inspect/stat; the literal "absent" is not accepted.' }
 const filePath: JsonSchemaNode = { ...string, description: 'File path; relative to session cwd.' }
 const searchPath: JsonSchemaNode = { ...string, description: 'Search root; relative to session cwd, default ".".' }
-const globFilter: JsonSchemaNode = { type: 'array', description: 'Relative glob ARRAY, e.g. ["**/*.ts","!vendor/**"]; "*.md" matches the top level only, "!" excludes. Also ?, [abc]/[!abc], {a,b}, \\ escapes; malformed is INVALID_ARGUMENT. Omitted means all files.', items: string }
+const globFilter: JsonSchemaNode = { type: 'array', description: 'Relative glob ARRAY; "*.md" matches the top level only, "!" excludes. Also *, ?, [a-z], [!a-z], {a,b}, \\ escapes; malformed is INVALID_ARGUMENT. Omitted means all eligible files.', items: string }
 const dryRun: JsonSchemaNode = { type: 'boolean', description: 'Preview without writing; default false.' }
 
 const edits = bounded({ path: filePath, expectedRevision: existingRevision, edits: { type: 'array', description: '1-100 nonoverlapping edits against the same original bytes.', items: bounded({ oldText: { ...string, description: 'Nonempty text that occurs exactly once in the original.' }, newText: { ...string, description: 'Literal replacement text; empty deletes the matched text.' } }, ['oldText', 'newText']) }, dryRun }, ['path', 'expectedRevision', 'edits'])
