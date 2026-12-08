@@ -380,4 +380,21 @@ await test('ptc, native, and discovery controllers publish via include() + whenS
   }
 })
 
+await test('publication on an unrecognizable tools service rejects with one named error, never an AggregateError', async () => {
+  const ctx = new Context(); ctx.logger.level = 0
+  // Neither dialect: no registered/include (alpha.3) and no definitions/get (legacy).
+  // Removing the named guard makes publication silently succeed here, on a surface
+  // that can never admit the tool; the #1084 shape it replaces read
+  // tools.definitions() directly and let finish() report the TypeError as
+  // AggregateError('Publication lifecycle cleanup failed').
+  ctx.provide('tools', { register: () => () => {} })
+  const canonical = { description: 'fixture', parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] } }
+  try {
+    const outcome = await acquire(ctx, undefined, publicToolName('glob'), canonical).then(() => undefined, error => error)
+    assert.ok(outcome instanceof Error, 'publication rejects on a host it cannot bridge')
+    assert.equal(outcome instanceof AggregateError, false, 'the failure is not a lifecycle AggregateError')
+    assert.match(outcome.message, /neither the alpha\.3 registry .* nor the legacy definition API/)
+  } finally { await ctx.fiber.dispose() }
+})
+
 report('alpha3-publication-compat')

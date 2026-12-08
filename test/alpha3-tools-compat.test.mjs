@@ -10,6 +10,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { rootOf } from '../lib/adapter/dsh/root.js'
 import {
+  assertToolDialect,
   buildToolStepSnapshot,
   executionToolStep,
   isAlpha3Tools,
@@ -313,6 +314,24 @@ await test('session-shells checks restrictable names via tools.names(scope).rest
   await waitFor(() => restricted.length === 1, { timeoutMs: 2000, what: 'alpha.3 bash restriction via names().restrictable' })
   assert.deepEqual(restricted[0], { deny: [BASH_TOOL] })
   await ctx.fiber.dispose()
+})
+
+await test('assertToolDialect names both surfaces instead of failing as a TypeError', () => {
+  // Both real dialects pass through unchanged.
+  const legacy = { definitions: () => [], executable: () => undefined, register: () => () => {} }
+  const alpha3 = alpha3MockTools({ ptc: false })
+  assert.equal(assertToolDialect(legacy), legacy)
+  assert.equal(assertToolDialect(alpha3), alpha3)
+  // A surface naming neither dialect is the #1084 shape: the old registrar called
+  // tools.definitions() here, sourceExists threw a TypeError, and finish() rethrew
+  // it as AggregateError('Publication lifecycle cleanup failed'). It must now be
+  // one named error that says which surfaces the build bridges.
+  const unrecognizable = { register: () => () => {} }
+  assert.throws(() => assertToolDialect(unrecognizable), /neither the alpha\.3 registry/)
+  assert.throws(() => assertToolDialect(undefined), /neither the alpha\.3 registry/)
+  let thrown
+  try { assertToolDialect(unrecognizable) } catch (error) { thrown = error }
+  assert.equal(thrown instanceof AggregateError, false, 'a dialect mismatch is never a lifecycle AggregateError')
 })
 
 report('alpha3-tools-compat')
