@@ -15,7 +15,7 @@ export async function prepareStep(ctx, agent, signal = new AbortController().sig
   const modelSelection = agent?.model?.current?.() ?? { provider: 'fixture', model: 'scripted' }
   console.error('DBG step resolve-before')
   const toolSet = await ctx.get('tools').resolve({ agent, modelSelection, signal })
-  console.error('DBG step resolve-after')
+  console.error('DBG step resolve-after tools=' + (() => { try { return ctx.get('tools').definitions(agent, toolSet).map(d => d.name).sort().join(',') } catch (error) { return 'ERR:' + String(error) } })())
   try {
     console.error('DBG step assemble-before')
     const assembly = await ctx.get('systemPrompt').assemble({ scope: agent, modelSelection, signal, toolSet })
@@ -36,7 +36,7 @@ export async function executeCall(ctx, request) {
     console.error('DBG call ' + name + ' execute-before')
     const batch = await ctx.get('tools').execute({ agent, signal, toolSet: toolSet ?? step.toolSet,
       calls: [{ type: 'tool-call', id: callId ?? 'fixture-call', name, arguments: JSON.stringify(args) }] })
-    console.error('DBG call ' + name + ' execute-after')
+    console.error('DBG call ' + name + ' execute-after result=' + JSON.stringify(batch.results[0].result).slice(0, 400))
     return capturePtcReturn(batch.results[0].result, adapted?.capturesReturn === true)
   } finally { step?.dispose() }
 }
