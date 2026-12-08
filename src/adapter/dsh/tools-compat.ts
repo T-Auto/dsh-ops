@@ -59,6 +59,25 @@ export interface ToolsServiceCompat {
   guard?(fn: unknown): () => void
 }
 
+/**
+ * Assert the host tools service speaks one of the two supported dialects, and
+ * return it typed. A service the adapter cannot recognize has no publishable
+ * surface at all: failing here names the two dialects the build bridges, where
+ * the old code reached `tools.definitions()` on an alpha.3 host, threw a
+ * TypeError from `sourceExists`, and resurfaced from `finish()` as
+ * `AggregateError('Publication lifecycle cleanup failed')` (#1084).
+ * @param tools - the value `ctx.get('tools')` returned.
+ * @returns the same service, narrowed to {@link ToolsServiceCompat}.
+ * @throws {Error} names both registry surfaces when neither is present.
+ */
+export function assertToolDialect(tools: unknown): ToolsServiceCompat {
+  const candidate = asCompat(tools)
+  if (candidate && (typeof candidate.registered === 'function' || typeof candidate.definitions === 'function'
+    || typeof candidate.include === 'function' || typeof candidate.get === 'function')) return candidate
+  throw new Error('The host tools service exposes neither the alpha.3 registry (registered/registrations/include) nor the '
+    + 'legacy definition API (definitions/executable/get); dsh-ops cannot publish tools on this host')
+}
+
 type LegacyToolsWithView = ToolsServiceCompat & {
   view?(scope?: object): { readonly restrictableNames?: Set<string> } | undefined
 }

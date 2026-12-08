@@ -5,7 +5,7 @@ import { loadScopes } from '../adapter/dsh/host.js'
 import { publicationReady, publicationRegistration } from './reentry.js'
 import { rootOf } from '../adapter/dsh/root.js'
 import { onToolChange } from './changes.js'
-import { executionToolStep, registerConditional, toolDefinitions, toolExecutable } from '../adapter/dsh/tools-compat.js'
+import { assertToolDialect, executionToolStep, registerConditional, toolDefinitions, toolExecutable } from '../adapter/dsh/tools-compat.js'
 
 export interface PublicationGrant {
   readonly consumer: object
@@ -148,7 +148,10 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   }
   const availableTools = ctx.get('tools')
   if (!availableTools) throw new Error('Publication requires the tools service')
-  const tools = availableTools
+  // One named dialect check before anything is published: an unrecognizable
+  // service must fail here, not as a TypeError inside sourceExists that finish()
+  // rethrows as `AggregateError('Publication lifecycle cleanup failed')` (#1084).
+  const tools = assertToolDialect(availableTools)
   const service: object = (tools as unknown as Record<symbol, object | undefined>)[SERVICE_ORIGINAL] ?? tools
   const found = definitionCaches.get(service)
   const cache: DefinitionsCache = found ?? { scoped: new WeakMap() }
@@ -159,7 +162,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   const definitionsOf = (view: object | undefined): readonly ToolDefinition[] => {
     const cached = view === undefined ? cache.global : cache.scoped.get(view)
     if (cached !== undefined) return cached
-    const definitions = tools.definitions(view)
+    const definitions = toolDefinitions(tools, view)
     if (view === undefined) cache.global = definitions
     else cache.scoped.set(view, definitions)
     return definitions
