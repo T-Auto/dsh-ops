@@ -176,30 +176,35 @@ if (process.platform === 'win32') {
       }
     })
   })
-  await test('Windows overwrite, edit and replace preserve ARCHIVE and PINNED attributes', async () => {
+  await test('Windows overwrite, edit and replace preserve ARCHIVE, PINNED and UNPINNED attributes', async () => {
     await withTempDir('file-windows-pinned', async root => {
-      const target = path.join(root, 'pinned.md')
-      fs.writeFileSync(target, 'before')
-      execFileSync('attrib.exe', ['+A', '+P', target])
-      const attributes = () => Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        '[int][IO.File]::GetAttributes($env:OPS_PINNED_FIXTURE)'],
-      { encoding: 'utf8', env: { ...process.env, OPS_PINNED_FIXTURE: target, PSModulePath: '' } }).trim())
-      assert.equal(attributes(), 0x80020)
-      const call = async (tool, args) => envelopeOf(await callTool(tool, { path: target, ...args }, { root }), assert)
-      const conflict = await call('write_file', { content: 'wrong', expectedRevision: '0'.repeat(64) })
-      assert.equal(conflict.error?.code, 'REVISION_CONFLICT')
-      assert.equal(fs.readFileSync(target, 'utf8'), 'before')
-      assert.equal(attributes(), 0x80020)
-      for (const [tool, args, expected] of [
-        ['write_file', { content: 'written' }, 'written'],
-        ['edit_file', { edits: [{ oldText: 'written', newText: 'edited' }] }, 'edited'],
-        ['replace', { pattern: 'edited', replacement: 'replaced' }, 'replaced'],
-      ]) {
-        const { revision } = await call('stat', {})
-        const result = await call(tool, { ...(tool === 'replace' ? {} : { expectedRevision: revision }), ...args })
-        assert.equal(result.status, 'completed', JSON.stringify(result))
-        assert.equal(fs.readFileSync(target, 'utf8'), expected)
-        assert.equal(attributes(), 0x80020)
+      const attributesOf = target => Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        '[int][IO.File]::GetAttributes($env:OPS_ATTRIBUTE_FIXTURE)'],
+      { encoding: 'utf8', env: { ...process.env, OPS_ATTRIBUTE_FIXTURE: target, PSModulePath: '' } }).trim())
+      // attrib.exe accumulates flags on the file it is handed, so each retention hint
+      // starts from a fresh fixture carrying ARCHIVE alone; that keeps the expected
+      // attribute word exact instead of inheriting the other hint's leftovers.
+      for (const [name, flag, expected] of [['pinned.md', '+P', 0x80020], ['unpinned.md', '+U', 0x100020]]) {
+        const target = path.join(root, name)
+        fs.writeFileSync(target, 'before')
+        execFileSync('attrib.exe', ['+A', flag, target])
+        assert.equal(attributesOf(target), expected, `${flag} fixture must start at 0x${expected.toString(16)}`)
+        const call = async (tool, args) => envelopeOf(await callTool(tool, { path: target, ...args }, { root }), assert)
+        const conflict = await call('write_file', { content: 'wrong', expectedRevision: '0'.repeat(64) })
+        assert.equal(conflict.error?.code, 'REVISION_CONFLICT')
+        assert.equal(fs.readFileSync(target, 'utf8'), 'before')
+        assert.equal(attributesOf(target), expected)
+        for (const [tool, args, content] of [
+          ['write_file', { content: 'written' }, 'written'],
+          ['edit_file', { edits: [{ oldText: 'written', newText: 'edited' }] }, 'edited'],
+          ['replace', { pattern: 'edited', replacement: 'replaced' }, 'replaced'],
+        ]) {
+          const { revision } = await call('stat', {})
+          const result = await call(tool, { ...(tool === 'replace' ? {} : { expectedRevision: revision }), ...args })
+          assert.equal(result.status, 'completed', JSON.stringify(result))
+          assert.equal(fs.readFileSync(target, 'utf8'), content)
+          assert.equal(attributesOf(target), expected, `${tool} must keep ${flag} on ${name}`)
+        }
       }
     })
   })
