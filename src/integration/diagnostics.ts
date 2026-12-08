@@ -140,19 +140,30 @@ async function dispatchStatus(_args: unknown, exec: ToolRunContext): Promise<unk
 }
 /** A real Desktop-accessible tool, not an offline binary-presence probe. */
 export function mountDiagnostics(root: Context, gate: PublicationGate): void {
-  root.inject(['tools'], async ctx => {
+  // The inject callback stays synchronous on purpose. Cordis runs injected callbacks
+  // in registration order and awaits each one, so resolving the scope module here
+  // delayed every later injected callback of the same row: on a slow loader the
+  // consumer's registrations then missed `agent/created` and the first step resolved
+  // an empty tool surface (#1129). The scope join is lazy now and awaited only by the
+  // handlers that need it, never by the mount.
+  root.inject(['tools'], ctx => {
     /** One agent's share of this row: the shared lease plus this row's own grant. */
     interface Entry { lease?: PublicationLease; revoke?: () => void }
+    type ScopeApi = Awaited<ReturnType<typeof loadScopes>>
+    type Scopes = Pick<ScopeApi, 'scopeOf' | 'scopeChainOf'> & { ownership: Awaited<ReturnType<typeof ownScopes>> }
     const entries = new Map<Agent, Entry>()
     let stopped = false
-    // Scope ancestry is read from the host's own copy so a second module copy
-    // cannot collapse every ancestor lookup to the scope itself. It loads beside
-    // the ownership join, which already loads the same module, so the mount
-    // settles on the same tick: the built-in loop mounts and a session can be
-    // created before the inject callback finishes (#753).
-    const scopesReady = loadScopes()
-    const ownership = await ownScopes(ctx, 'diagnostics', () => { void reconcile() }, gate.allows)
-    const { scopeOf, scopeChainOf } = await scopesReady
+    let ownership: Scopes['ownership'] | undefined
+    let kick: () => void = () => {}
+    let joined: Promise<Scopes> | undefined
+    /** The host scope helpers plus this row's ownership join, loaded once on first use. */
+    const scopes = (): Promise<Scopes> => joined ??= (async () => {
+      const ready = loadScopes()
+      const owned = await ownScopes(ctx, 'diagnostics', () => kick(), gate.allows)
+      const { scopeOf, scopeChainOf } = await ready
+      ownership = owned
+      return { scopeOf, scopeChainOf, ownership: owned }
+    })()
     /**
      * Whether an already served agent stands above this agent's scope.
      *
@@ -168,19 +179,19 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
      * carries no separate status tool of its own. Nothing here registers the name
      * twice, and no descendant can retire a definition an ancestor already holds.
      */
-    const servedByAncestor = (agent: Agent): boolean => {
+    const servedByAncestor = (agent: Agent, view: Scopes): boolean => {
       if (!agent.ctx) return false
-      const scope = scopeOf(agent.ctx)
+      const scope = view.scopeOf(agent.ctx)
       if (!scope) return false
-      const ancestors = new Set(scopeChainOf(scope).slice(1))
+      const ancestors = new Set(view.scopeChainOf(scope).slice(1))
       for (const other of entries.keys()) {
         if (other === agent || !other.ctx) continue
-        if (ancestors.has(scopeOf(other.ctx) as object)) return true
+        if (ancestors.has(view.scopeOf(other.ctx) as object)) return true
       }
       return false
     }
     /** Whether this row still wants `agent`: mounted, gate-open, and the nearest owning row. */
-    const cover = (agent: Agent): boolean => !stopped && gate.allows(agent) && ownership.owns(agent)
+    const cover = (agent: Agent): boolean => !stopped && gate.allows(agent) && (ownership?.owns(agent) ?? false)
     /**
      * Drop this row's share of the agent.
      *
@@ -196,7 +207,9 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
       try { entry.lease?.dispose() } catch (error) { ctx.logger.warn(`dsh-ops: diagnostics publication release failed: ${publicationError(error)}`) }
     }
     const attach = async (agent: Agent): Promise<void> => {
-      if (stopped || entries.has(agent) || !cover(agent) || !agent.ctx || servedByAncestor(agent)) return
+      if (stopped || entries.has(agent) || !agent.ctx) return
+      const view = await scopes()
+      if (stopped || entries.has(agent) || !cover(agent) || servedByAncestor(agent, view)) return
       // Install the entry before the first await. The old shape read the dispose
       // handle back out of this map from inside the registration callback, which
       // cannot see an entry written after the fiber was created — so its cleanup
@@ -220,14 +233,23 @@ export function mountDiagnostics(root: Context, gate: PublicationGate): void {
     }
     const reconcile = async (): Promise<void> => {
       if (stopped) return
+      await scopes()
+      if (stopped) return
       for (const agent of [...entries.keys()]) if (!cover(agent)) detach(agent)
       for (const agent of ctx.get('agents')?.list?.() ?? []) await attach(agent)
     }
     ctx.on('agent/created', async ({ agent }) => { await attach(agent); return undefined })
     ctx.on('agent/disposed', async ({ agent }) => { detach(agent) })
-    ctx.on('session/event', (_session, event) => { if ((event as { type: string }).type === 'agent-preset/selected') void reconcile() })
-    if (gate.watch) ctx.effect(() => gate.watch!(() => { void reconcile() }), 'dsh-ops: diagnostics observer')
-    ctx.effect(() => async () => { stopped = true; for (const agent of [...entries.keys()]) detach(agent); ownership.dispose() }, 'dsh-ops: diagnostics lifecycle')
-    await reconcile()
+    kick = () => { void reconcile() }
+    ctx.on('session/event', (_session, event) => { if ((event as { type: string }).type === 'agent-preset/selected') kick() })
+    if (gate.watch) ctx.effect(() => gate.watch!(() => kick()), 'dsh-ops: diagnostics observer')
+    ctx.effect(() => async () => {
+      stopped = true
+      for (const agent of [...entries.keys()]) detach(agent)
+      try { (await joined)?.ownership.dispose() } catch { /* the join already failed: nothing owns scopes */ }
+    }, 'dsh-ops: diagnostics lifecycle')
+    // Kick the first pass without blocking the inject callback: mounting must not wait
+    // for the scope join, or it delays every later injected callback of this row (#1129).
+    kick()
   })
 }
