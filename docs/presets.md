@@ -39,7 +39,7 @@ the sync script, how to make it the default, and the ordering required before di
   `ops-ptc` / `OPS (PTC)` / a one-sentence description / `6`. The fragment keeps upstream `config.plugins`
   byte for byte. Registration keeps only five entries (`persona`, `agent-instructions`,
   `time-context`, `delegation`, and `tool-executor-ptc`). It keeps `delegation` because the `run_code` JSON
-  directory has no equivalent for subagent delegation (#1139). The group's workflow plugins are disabled upstream. Registration drops the entire upstream `compaction` group.
+  directory has no equivalent for subagent delegation (#1139). The group's workflow plugins are disabled upstream. Registration drops the entire upstream `compaction` group, and opts it back in only when the row sets `compactionThresholdRatio` or `compactionRetries`; those keys are merged into `compaction-basic`, and `personaSuffix` is merged into the `persona` row, all in the registered declaration without touching the fragment.
 - The file header records the source and its `sha256`; the generator writes the new digest.
 
 Common commands:
@@ -128,10 +128,10 @@ default comes from that profile's own composition.
 | Preset declaration | `dsh-web-app` bundle's `presets/ptc.patch.yml` | registered at runtime by `dsh-ops` at apply time; definition from the shipped `presets/ops-ptc.patch.yml` fragment |
 | Plugin-manager row | a dedicated preset row | no preset row; lives and dies with the `dsh-ops` row |
 | Publication surface | official PTC tools | The OPS JSON directory exposes `ops_discover_tool` and `ops_tool_info` as `run_code` bindings; no `ops_load_sdk` or resident file tools. The plugin-level `ops_status` diagnosis is mounted for every built-in mode and is not a directory entry |
-| Compaction | official `compaction-basic` | Registration keeps only five entries (`persona`, `agent-instructions`, `time-context`, `delegation`, and `tool-executor-ptc`) and drops the entire upstream `compaction` group, including `compaction-basic` |
+| Compaction | official `compaction-basic` | Registration keeps only five entries (`persona`, `agent-instructions`, `time-context`, `delegation`, and `tool-executor-ptc`) and drops the entire upstream `compaction` group, including `compaction-basic`. Setting `compactionThresholdRatio` or `compactionRetries` on the row opts the group back in and merges those keys into `compaction-basic` |
 | Subagent delegation | upstream `delegation` group | Retains the upstream `delegation` group (`subagent`, `subagent_fork`, and `subagent-control`) because the `run_code` directory has no equivalent (#1139). The group's workflow plugins are disabled upstream |
 | Batch-call guidance | none | `batchingGuidance`: defaults true in code and the packaged `ops-ptc` section, including legacy whole-row overrides that omit the section; explicit false disables it; one lesson riding the first accepted pre-step batch, then shape notices for root `run_code` programs (`bypass`/`plan`/`shape`, each latched per turn and re-armed by compliance); both are delivered as user-role messages that enter logged history, with the lesson under `dsh-ops:batching-guidance` and corrections under `dsh-ops:batching-notice` (no plugin envelope); text in the editable `prompts/batching-guidance.md` |
-| Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `instructionFileCandidates`, `batchingGuidance`; no `bashPath` or `disclosurePolicy`) |
+| Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `instructionFileCandidates`, `personaSuffix`, `compactionThresholdRatio`, `compactionRetries`, `batchingGuidance`; no `bashPath` or `disclosurePolicy`) |
 | Default preset | decided by the host/operator | set once by the detail page's button (`applied`/`no-update`); never forced; unloading restores the host default only when the current selection is still `ops-ptc` |
 | Ordering | order 2 | order 6, sorted after the official rows |
 

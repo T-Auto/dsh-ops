@@ -66,6 +66,7 @@ export interface PresetPlugin {
   readonly id?: string
   readonly name: string
   readonly group?: boolean
+  readonly isolate?: unknown
   readonly disabled?: unknown
   readonly config?: unknown
 }
@@ -117,6 +118,12 @@ export interface RegistrationOptions {
   hostEntry?: string
 }
 
+/** Compaction settings merged into `compaction-basic.config` when the `ops-ptc` row sets them. */
+export interface CompactionOverride {
+  readonly thresholdRatio?: number
+  readonly compactionRetries?: number
+}
+
 /**
  * What the `ops-ptc` row contributes to the declaration it registers.
  *
@@ -127,6 +134,12 @@ export interface RegistrationOptions {
 export interface PresetContribution {
   /** The `ops-ptc` row's `instructionFileCandidates`; undefined keeps the host's own list. */
   readonly instructionFileCandidates?: readonly string[]
+  /** Appended to `persona.config.suffix`; undefined leaves the fragment's persona row alone. */
+  readonly personaSuffix?: string
+  /** Optional `thresholdRatio` for `compaction-basic`; opts in the upstream `compaction` group. */
+  readonly compactionThresholdRatio?: number
+  /** Optional `compactionRetries` for `compaction-basic`; opts in the upstream `compaction` group. */
+  readonly compactionRetries?: number
 }
 
 /** The subset of the host boot package this registration needs. */
@@ -461,6 +474,73 @@ export function definitionFromPatches(patches: readonly unknown[]): PresetDefini
   return undefined
 }
 
+function isRecordObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isCompactionBasic(plugin: unknown): plugin is PresetPlugin & { readonly id: 'compaction-basic' } {
+  return isRecordObject(plugin) && plugin.id === 'compaction-basic'
+}
+
+function hasCompactionBasicRow(plugins: readonly PresetPlugin[]): boolean {
+  return plugins.some(plugin => isCompactionBasic(plugin)
+    || (plugin.group === true && Array.isArray(plugin.config) && plugin.config.some(isCompactionBasic)))
+}
+
+/**
+ * Apply or append the row's `personaSuffix` to the parsed `persona` child row.
+ *
+ * Returns a copy without mutating the parsed fragment so remounts re-read clean
+ * defaults. When `suffix` is undefined the row array is returned untouched.
+ * @param plugins - the child rows this registration keeps.
+ * @param suffix - validated persona suffix text, or undefined to leave `persona` alone.
+ * @returns child rows with the suffix merged into `persona.config.suffix`.
+ */
+export function withPersonaSuffix(plugins: readonly PresetPlugin[], suffix: string | undefined): readonly PresetPlugin[] {
+  if (suffix === undefined) return plugins
+  return plugins.map(plugin => {
+    if (plugin.id !== 'persona') return plugin
+    const config = isRecordObject(plugin.config) ? plugin.config : {}
+    const existing = typeof config.suffix === 'string' && config.suffix.trim() !== ''
+      ? config.suffix.replace(/\n+$/u, '')
+      : undefined
+    const mergedSuffix = existing === undefined ? suffix : `${existing}\n\n${suffix}`
+    return { ...plugin, config: { ...config, suffix: mergedSuffix } }
+  })
+}
+
+/**
+ * Merge `compactionThresholdRatio` / `compactionRetries` into `compaction-basic.config`.
+ *
+ * Handles both a top-level `compaction-basic` row and a nested one inside the
+ * upstream `compaction` `cordis:group`, copying modified group/child rows without
+ * mutating the parsed fragment.
+ * @param plugins - the child rows this registration keeps.
+ * @param override - defined compaction settings to merge, or undefined to leave rows untouched.
+ * @returns child rows with the defined keys merged into `compaction-basic.config`.
+ */
+export function withCompactionConfig(plugins: readonly PresetPlugin[], override: CompactionOverride | undefined): readonly PresetPlugin[] {
+  if (override === undefined) return plugins
+  const patch: Record<string, unknown> = {}
+  if (override.thresholdRatio !== undefined) patch.thresholdRatio = override.thresholdRatio
+  if (override.compactionRetries !== undefined) patch.compactionRetries = override.compactionRetries
+  if (Object.keys(patch).length === 0) return plugins
+  const mergeCompactionRow = (row: PresetPlugin): PresetPlugin => {
+    const config = isRecordObject(row.config) ? row.config : {}
+    return { ...row, config: { ...config, ...patch } }
+  }
+  return plugins.map(plugin => {
+    if (isCompactionBasic(plugin)) return mergeCompactionRow(plugin)
+    if (plugin.group === true && Array.isArray(plugin.config) && plugin.config.some(isCompactionBasic)) {
+      return {
+        ...plugin,
+        config: plugin.config.map(child => (isCompactionBasic(child) ? mergeCompactionRow(child) : child)),
+      }
+    }
+    return plugin
+  })
+}
+
 /**
  * Apply the row's instruction file candidates to the parsed child rows.
  *
@@ -518,7 +598,7 @@ export async function readOpsPtcDefinition(options: RegistrationOptions, root: C
  * injects a new context and registers again.
  * @param root - this plugin row's context.
  * @param options - test seams; production passes none.
- * @param contribution - the `ops-ptc` row's own config that shapes the declaration.
+ * @param contribution - the `ops-ptc` row's own YAML-only overrides that shape the declaration.
  * @returns the registration's one operator action; the work itself continues in the background.
  */
 export function registerOpsPtcPreset(root: Context, options: RegistrationOptions = {}, contribution: PresetContribution = {}): OpsPtcPreset {
@@ -632,7 +712,7 @@ export function compactPresetPlugins(definition: PresetDefinition): PresetPlugin
  * @param options - test seams; production passes none.
  * @param live - holder used by the operator action.
  * @param served - holder used by the unload lease.
- * @param contribution - the `ops-ptc` row's own config that shapes the declaration.
+ * @param contribution - the `ops-ptc` row's own YAML-only overrides that shape the declaration.
  */
 async function activate(ctx: Context, registry: PresetRegistry, slot: Slot, options: RegistrationOptions, live: LiveRegistration, served: LiveRegistration, contribution: PresetContribution): Promise<void> {
   const parsed = await readOpsPtcDefinition(options, ctx)
@@ -643,12 +723,31 @@ async function activate(ctx: Context, registry: PresetRegistry, slot: Slot, opti
   // The compact OPS PTC preset keeps agent identity, instructions, time context,
   // the delegation group and the PTC tool row of either host dialect; the JSON
   // directory is the whole tool surface, so every other row is dropped (#1106).
-  const keep = new Set(COMPACT_PLUGIN_KEEP)
+  // Compaction stays dropped unless the row opts into compaction overrides.
+  const compactionRequested = contribution.compactionThresholdRatio !== undefined || contribution.compactionRetries !== undefined
+  const keep = new Set([
+    ...COMPACT_PLUGIN_KEEP,
+    ...(compactionRequested ? ['compaction', 'compaction-basic'] : []),
+  ])
   const kept = definition.plugins.filter(plugin => keep.has(plugin.id ?? '') || PTC_TOOL_ROWS.has(plugin.id ?? ''))
   const candidates = contribution.instructionFileCandidates
-  const plugins = withInstructionCandidates(kept, candidates)
+  const plugins = withCompactionConfig(
+    withPersonaSuffix(withInstructionCandidates(kept, candidates), contribution.personaSuffix),
+    compactionRequested
+      ? {
+          ...(contribution.compactionThresholdRatio === undefined ? {} : { thresholdRatio: contribution.compactionThresholdRatio }),
+          ...(contribution.compactionRetries === undefined ? {} : { compactionRetries: contribution.compactionRetries }),
+        }
+      : undefined,
+  )
   if (candidates !== undefined && !kept.some(plugin => plugin.id === 'agent-instructions')) {
     warn(options, ctx, 'dsh-ops: the ops-ptc preset declares no agent-instructions row, so instructionFileCandidates had no row to apply to.')
+  }
+  if (contribution.personaSuffix !== undefined && !kept.some(plugin => plugin.id === 'persona')) {
+    warn(options, ctx, 'dsh-ops: the ops-ptc preset declares no persona row, so personaSuffix had no row to apply to.')
+  }
+  if (compactionRequested && !hasCompactionBasicRow(kept)) {
+    warn(options, ctx, 'dsh-ops: the ops-ptc preset declares no compaction-basic row, so compaction overrides had no row to apply to.')
   }
   if (!plugins.some(plugin => PTC_TOOL_ROWS.has(plugin.id ?? ''))) throw new Error('PTC tool row is missing')
   // A failed registration leaves the default preset exactly as it was: this row
