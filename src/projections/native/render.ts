@@ -65,9 +65,13 @@ function notices(value: Row, displayed: number, represented: readonly string[] =
       const total = count(totalRaw) ? totalRaw : undefined
       const omitted = count(omittedRaw) ? omittedRaw : undefined
       const suffix = total === undefined || omitted === undefined ? undefined : Math.max(0, total - omitted)
+      // A hex row is 16 bytes and `offset` counts rows from 1, so the row holding the
+      // first omitted byte is floor(suffix / 16) + 1. Print that arithmetic next to its
+      // result: a bare number cannot be recomputed for the next item, and an entry the
+      // model cannot recompute is the defect #1113 reports.
       const recovery = suffix === undefined
         ? 'Read the suffix with view=hex and page its 16-byte rows'
-        : `Read the suffix with view=hex, offset=${Math.floor(suffix / 16) + 1}`
+        : `Read the suffix with view=hex, offset=(bytesTotal-bytesOmitted)/16+1=${Math.floor(suffix / 16) + 1}; that row begins at or before the suffix, so the suffix is not 16-byte aligned`
       const found = count(matchRaw) ? `; the match starts at byte ${matchRaw}` : ''
       output.push(`[Notice: Line ${label(item.line)} in ${label(item.path)} is incomplete; ${facts(item, ['bytesTotal', 'bytesOmitted'])}${found}. ${recovery}; the next line offset does not recover the missing suffix.]`)
     }

@@ -260,7 +260,7 @@ pub fn finish(
     }
     if !complete {
         output["nextAction"] = json!(if scan.stopped == Some(TruncatedBy::RowLimit) {
-            "Stopped at the requested row limit (exactTotal=false). matchedObserved is a lower bound; no stable continuation is available. Start a fresh query with exactTotal=true for totals, resolving any reported scan gaps. If a line is only partly displayed, read its suffix with view=hex from offset = matchByte / 16 + 1."
+            "Stopped at the requested row limit (exactTotal=false). matchedObserved is a lower bound; no stable continuation is available. Start a fresh query with exactTotal=true for totals, resolving any reported scan gaps. If a line is only partly displayed, read its suffix with view=hex from offset = matchByte / 16 + 1 (floored, so the row begins at or before the match and the landing point is not 16-byte aligned)."
         } else {
             "Narrow path to a smaller readable subdirectory and start a fresh query. Check skipReasons for exclusions and scan gaps. No stable continuation is available for an incomplete traversal."
         });
@@ -273,7 +273,7 @@ pub fn finish(
         }
     } else if page.partial_item {
         output["nextAction"] = json!(
-            "A matching line is only partially displayed. The item carries matchByte (the file byte offset of the match) with bytesTotal and bytesOmitted: read the suffix with view=hex, offset = matchByte / 16 + 1, a few hundred bytes each page. nextOffset does not skip the undisplayed suffix."
+            "A matching line is only partially displayed. The item carries matchByte (the file byte offset of the match) with bytesTotal and bytesOmitted: read the suffix with view=hex, offset = matchByte / 16 + 1 (floored, so that row begins at or before the match and the landing point is not 16-byte aligned), a few hundred bytes each page. nextOffset does not skip the undisplayed suffix."
         );
     }
     output
