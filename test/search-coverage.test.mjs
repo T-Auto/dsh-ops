@@ -185,6 +185,14 @@ await test('brace alternation, character classes and escapes select exactly what
     assert.deepEqual(branches.items.map(item => path.basename(item)), ['README.md', 'links.json'])
     assert.equal((await run(root, 'glob', { pattern: ['**/{braces}.txt'] })).matchedTotal, 0, 'a group is not a literal')
 
+    // #1110: a branch may hold its own group, so expansion has to recurse.
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(root, name), 'links nested\n')
+    const nested = await run(root, 'glob', { pattern: ['{a,{b,c}}.txt'] })
+    assert.equal(nested.status, 'completed', JSON.stringify(nested))
+    assert.equal(nested.scanComplete, true)
+    assert.deepEqual(nested.items.map(item => path.basename(item)), ['a.txt', 'b.txt', 'c.txt'])
+    assert.equal((await run(root, 'glob', { pattern: ['**/{a,{b,c}}.txt'] })).matchedTotal, 3)
+
     // A class consumes one byte, its negation excludes one, and a backslash is
     // how a caller asks for the syntax itself.
     assert.deepEqual((await run(root, 'glob', { pattern: ['**/file[0-9].txt'] })).items.map(item => path.basename(item)), ['file1.txt', 'file2.txt'])
@@ -192,6 +200,41 @@ await test('brace alternation, character classes and escapes select exactly what
     assert.deepEqual((await run(root, 'glob', { pattern: ['**/\\{braces\\}.txt'] })).items.map(item => path.basename(item)), ['{braces}.txt'])
     assert.equal((await run(root, 'glob', { pattern: ['**/FILE[0-9].TXT'] })).matchedTotal, 2, 'classes fold ASCII case like literals do')
     assert.equal((await run(root, 'grep', { pattern: 'links', glob: ['**/file[0-9].txt'], outputMode: 'summary' })).matches, 2)
+  })
+})
+
+// #1110: a pattern the compiler cannot parse is refused before any path is
+// opened. The bug was the silence: a literal "{" matched no name, so the call
+// completed with matchedTotal 0 and scanComplete true, which reads as an empty
+// tree rather than as a bad request.
+await test('a malformed glob is refused as INVALID_ARGUMENT, never as an empty complete scan', async () => {
+  await withTempDir('search-glob-malformed', async root => {
+    fs.writeFileSync(path.join(root, 'a.txt'), 'hit\n')
+    fs.writeFileSync(path.join(root, 'b.txt'), 'hit\n')
+    const cases = [
+      ['glob', { pattern: ['**/{a'] }, 'pattern[0] has an unclosed "{"'],
+      ['glob', { pattern: ['ok*', '**/[a'] }, 'pattern[1] has an unclosed "["'],
+      ['glob', { pattern: ['[z-a]'] }, 'pattern[0] has an invalid character range "z-a"'],
+      ['grep', { pattern: 'hit', glob: ['**/a\\'] }, 'glob[0] ends with a dangling "\\"'],
+      ['glob', { pattern: [Array.from({ length: 9 }, () => '{a,b}').join('')] }, 'expands to more than 256 alternatives'],
+    ]
+    for (const [tool, args, message] of cases) {
+      const refused = await run(root, tool, args)
+      assert.equal(refused.status, 'error', `${tool} accepted ${JSON.stringify(args)}: ${JSON.stringify(refused)}`)
+      assert.equal(refused.error.code, 'INVALID_ARGUMENT')
+      assert.equal(refused.error.phase, 'preflight', 'the pattern is compiled before any path is opened')
+      assert.equal(refused.error.effectState, 'none')
+      assert.ok(refused.error.message.includes(message), refused.error.message)
+      assert.match(refused.error.nextAction, /Escape a literal/)
+      // A refusal is not a scan: nothing here may claim a total or completeness.
+      assert.equal(refused.scanComplete, undefined)
+      assert.equal(refused.matchedTotal, undefined)
+      assert.equal(refused.items, undefined)
+    }
+    // The same shapes stay usable when well formed: the refusal is about syntax.
+    const accepted = await run(root, 'glob', { pattern: ['{a,b}.txt'] })
+    assert.equal(accepted.status, 'completed')
+    assert.equal(accepted.matchedTotal, 2)
   })
 })
 
