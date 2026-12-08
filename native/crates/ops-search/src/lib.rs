@@ -899,8 +899,10 @@ mod tests {
         let prefix = "x".repeat(2_100);
         let body = format!("lead\n{prefix}needle{}\n", "y".repeat(200_000));
         let file = fixture.file("saved-page.html", body.as_bytes(), 1_000);
-        let request = serde_json::from_value(json!({"root":fixture.root,"scope":"match-byte","tool":"grep",
-            "args":{"path":file,"pattern":"needle"}}))
+        let request = serde_json::from_value(
+            json!({"root":fixture.root,"scope":"match-byte","tool":"grep",
+            "args":{"path":file,"pattern":"needle"}}),
+        )
         .unwrap();
         let value = dispatch(&request).unwrap();
         let item = &value["items"][0];
@@ -923,8 +925,10 @@ mod tests {
         );
 
         let small = fixture.file("small.txt", b"needle\n", 1_000);
-        let request = serde_json::from_value(json!({"root":fixture.root,"scope":"match-byte","tool":"grep",
-            "args":{"path":small,"pattern":"needle"}}))
+        let request = serde_json::from_value(
+            json!({"root":fixture.root,"scope":"match-byte","tool":"grep",
+            "args":{"path":small,"pattern":"needle"}}),
+        )
         .unwrap();
         let value = dispatch(&request).unwrap();
         assert_eq!(value["items"][0]["line"], json!(1));
@@ -944,8 +948,10 @@ mod tests {
         let prefix = "é".repeat(1_100);
         let body = format!("lead\n{prefix}needle{}\n", "y".repeat(200_000));
         let file = fixture.file("page.html", body.as_bytes(), 1_000);
-        let request = serde_json::from_value(json!({"root":fixture.root,"scope":"multiline-match-byte","tool":"grep",
-            "args":{"path":file,"pattern":"needle","multiline":true}}))
+        let request = serde_json::from_value(
+            json!({"root":fixture.root,"scope":"multiline-match-byte","tool":"grep",
+            "args":{"path":file,"pattern":"needle","multiline":true}}),
+        )
         .unwrap();
         let value = dispatch(&request).unwrap();
         let item = &value["items"][0];

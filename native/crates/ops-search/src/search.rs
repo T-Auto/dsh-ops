@@ -781,7 +781,11 @@ fn grep_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
                 }
                 let mut hits = 0;
                 if args.multiline {
-                    let mut hit = |first: usize, last: usize, line: usize, match_byte: usize| -> Result<bool> {
+                    let mut hit = |first: usize,
+                                   last: usize,
+                                   line: usize,
+                                   match_byte: usize|
+                     -> Result<bool> {
                         let ordinal = match_count + hits;
                         hits += 1;
                         if content && page.wants(ordinal) {
@@ -856,7 +860,11 @@ fn grep_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
                         }
                     }
                 } else {
-                    let mut hit = |first: usize, last: usize, line: usize, match_byte: usize| -> Result<bool> {
+                    let mut hit = |first: usize,
+                                   last: usize,
+                                   line: usize,
+                                   match_byte: usize|
+                     -> Result<bool> {
                         let ordinal = match_count + hits;
                         hits += 1;
                         if content && page.wants(ordinal) {
