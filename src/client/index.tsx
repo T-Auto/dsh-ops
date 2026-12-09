@@ -12,7 +12,8 @@ interface RemoteHost {
   $mount(remote: typeof RUNTIME_REMOTE): Promise<unknown>
 }
 import { RowSettings } from './row-settings.js'
-import { DiagnosticsSection } from './detail.js'
+import { DiagnosticsSection, hasStatus } from './detail.js'
+import { WizardCard } from './wizard.js'
 import type { PluginInstaller } from './detail.js'
 import type { SettingsProps } from './forms.js'
 import { ROW_ID } from './row-schema.js'
@@ -45,7 +46,8 @@ export async function apply(ctx: Context): Promise<void> {
     ? `dsh-ops: the opsSettings remote is unavailable${mountError === undefined ? '' : `: ${mountError}`}`
     : ''
   const miss = async (): Promise<never> => { throw new Error(reason) }
-  const api: RuntimeRemote = mounted ?? { snapshot: miss, plan: miss, select: miss, execute: miss, applyDefaultPreset: miss }
+  const api: RuntimeRemote = mounted ?? { snapshot: miss, plan: miss, select: miss, execute: miss, applyDefaultPreset: miss,
+    wizardModels: miss, wizardRun: miss, wizardRemember: miss }
   // This namespace mounts separately from the gateway. Its lifetime only
   // controls the companion controls, so the row and its draft can stay mounted.
   let plugins: PluginInstaller | undefined
@@ -72,6 +74,14 @@ export async function apply(ctx: Context): Promise<void> {
   function Diagnostics(props: PluginDetailProps & { t: Translator }) {
     return <DiagnosticsSection {...props} plugins={useSyncExternalStore(subscribe, snapshot, snapshot)} api={api} />
   }
+  function Wizard(props: PluginDetailProps & { t: Translator }) {
+    // The slot is mounted for every plugin's detail page, and a disabled row publishes
+    // no directory to fill: the card stays on pages where its write would be read.
+    if (!hasStatus(props.subject)) return null
+    const enabled = props.subject.kind === 'bundle' ? props.subject.pkg.enabled
+      : props.subject.kind === 'row' ? props.subject.row.enabled : false
+    return enabled ? <WizardCard t={props.t} api={api} /> : null
+  }
   ctx.effect(() => {
     const style = document.createElement('style')
     style.dataset.dshOpsSettings = 'true'; style.textContent = SETTINGS_CSS; document.head.append(style)
@@ -92,5 +102,9 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.slots.inject('plugins.detail.section', function* () {
     yield ctx.slots.register({ name: 'plugins.detail.section', id: 'dsh-ops.diagnostics', order: 50, locale: 'dshOps' },
       Diagnostics)
+    // The wizard is its own card: it costs the operator model quota, so it must not
+    // ride the status card that renders on every plugin detail page.
+    yield ctx.slots.register({ name: 'plugins.detail.section', id: 'dsh-ops.wizard', order: 60, locale: 'dshOps' },
+      Wizard)
   })
 }

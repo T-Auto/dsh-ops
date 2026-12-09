@@ -1,0 +1,305 @@
+/**
+ * The catalog wizard: list routes, ask one model, write what survives the parser.
+ *
+ * This is the only place in the package that spends an operator's model quota, so it
+ * is built to fail closed: no route or no catalog path means no call, and a call that
+ * errors, times out or answers unusably writes nothing.
+ *
+ * The host services are reached through `ctx.get` and narrowed locally, the same way
+ * the surface lock reaches `tools.restrict`: the plugin must not value-import another
+ * package at load time.
+ *
+ * @module dsh-ops/settings/wizard-actions
+ */
+import path from 'node:path'
+import type { Context } from '../adapter/dsh/types.js'
+import { CATALOG_EXECUTORS, loadToolIndex, parseToolIndex } from '../ptc/tool-index.js'
+import { dshHome } from '../paths.js'
+import { resolveModeConfig } from '../presets/config.js'
+import { effectiveMode, resolveMergedConfig } from './merged.js'
+import { enumerableHostTools } from './wizard-tools.js'
+import { WIZARD_SYSTEM, wizardUserMessage } from './wizard-prompt.js'
+import { parseWizardAnswer } from './wizard-parse.js'
+import { catalogDocument, readCatalog, resolveCatalogTarget, writeCatalogAtomic } from './wizard-file.js'
+import { wizardKey } from './wizard-contract.js'
+import type { WizardCatalog, WizardChoice, WizardResult, WizardModel } from './wizard-contract.js'
+
+/** The model service this module needs; narrowed because the plugin cannot use the host types. */
+export interface WizardLlm {
+  listProviders(): readonly { id: string; name?: string }[]
+  listModels(provider: string): Promise<readonly { id: string; name?: string }[]>
+  stream(options: Record<string, unknown>): AsyncIterable<{ type: string; text?: string; reason?: { kind?: string } }>
+}
+
+/** The tool registry slice the enumeration needs. */
+export interface WizardToolRegistry { definitions(): readonly { name: string; description?: string }[] }
+
+/** The settings service, narrowed to the one write the wizard performs. */
+export interface WizardSettings { update(namespace: string, value: unknown): Promise<unknown> }
+
+/** How one wizard service is constructed. */
+export interface WizardActionOptions {
+  context: Context
+  /** The composed row configuration the mounted fiber owns. */
+  config?: () => unknown
+  env?: NodeJS.ProcessEnv
+  /** Wall-clock budget of one model call. */
+  timeoutMs?: number
+  /** Injected in tests; each defaults to the host service of that name. */
+  llm?: () => WizardLlm | undefined
+  tools?: () => WizardToolRegistry | undefined
+  settings?: () => WizardSettings | undefined
+}
+
+/** The file the operator's last route is remembered in, under the DSH home. */
+const MEMORY = path.join('dsh-ops', 'wizard.json')
+/** The catalog the wizard writes when the row names none; also what it then configures. */
+export const WIZARD_CATALOG_FILE = 'ops-tools.user.json'
+const MAX_PROVIDERS = 20
+const MAX_MODELS = 200
+const DEFAULT_TIMEOUT_MS = 120_000
+
+const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
+
+export class WizardActions {
+  private readonly options: WizardActionOptions
+  private running = false
+  constructor(options: WizardActionOptions) { this.options = options }
+  private home(): string { return dshHome(this.options.env ?? process.env) }
+  private llm(): WizardLlm | undefined {
+    return this.options.llm?.() ?? (this.options.context.get?.('llm') as unknown as WizardLlm | undefined)
+  }
+  private registry(): WizardToolRegistry | undefined {
+    return this.options.tools?.() ?? (this.options.context.get?.('tools') as unknown as WizardToolRegistry | undefined)
+  }
+  private settings(): WizardSettings | undefined {
+    return this.options.settings?.() ?? (this.options.context.get?.('settings') as unknown as WizardSettings | undefined)
+  }
+  /**
+   * The catalog document the `ops-ptc` row is configured to read.
+   *
+   * A row whose configuration cannot be parsed is reported, not treated as unset: the
+   * reader will refuse that row on mount, so silently writing the default document
+   * would leave the operator with a file nothing loads and no reason why.
+   * @returns the configured value, the parse error, or neither when the row names none.
+   */
+  targetState(): { configured?: string; error?: string } {
+    try {
+      const merged = resolveMergedConfig(this.options.config?.())
+      const value = resolveModeConfig(effectiveMode(merged['ops-ptc'], merged.global, false), 'ops-ptc').toolIndexFile
+      return value === undefined ? {} : { configured: value }
+    } catch (error) { return { error: text(error) } }
+  }
+  /** The configured catalog path, when the row names one and parses. */
+  target(): string | undefined { return this.targetState().configured }
+  /** The route the operator used last, when one is remembered. */
+  remembered(): WizardChoice | undefined {
+    try {
+      const raw = readCatalog(path.join(this.home(), MEMORY))
+      if (raw === undefined) return undefined
+      const value = JSON.parse(raw) as { provider?: unknown; model?: unknown }
+      return typeof value.provider === 'string' && typeof value.model === 'string'
+        ? { provider: value.provider, model: value.model } : undefined
+    } catch { return undefined }
+  }
+  /**
+   * A promise that only ever rejects, used to bound one model call.
+   *
+   * `AbortSignal.timeout` is a request, not a guarantee: an AsyncIterable that never
+   * returns and never observes the signal would keep the operator's click pending
+   * forever. Racing the iteration with this is what makes the deadline real.
+   * @param ms - the wall-clock budget.
+   * @returns a promise that rejects once the budget expires.
+   */
+  private deadline(ms: number): { promise: Promise<undefined>; cancel: () => void } {
+    let timer: NodeJS.Timeout | undefined
+    const promise = new Promise<undefined>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('the model call timed out after ' + ms + 'ms; nothing was written')), ms)
+    })
+    // The timer stays referenced while it can still decide the race, and is cleared as
+    // soon as the race settles: an unref'd timer would let a hanging stream end the
+    // process instead of failing the call.
+    return { promise, cancel: () => { if (timer !== undefined) clearTimeout(timer) } }
+  }
+  /**
+   * List every route the host offers, plus this row's catalog path.
+   * @returns the dropdown contents; an empty list carries the reason.
+   */
+  async models(): Promise<WizardCatalog> {
+    const state = this.targetState()
+    const target = state.configured
+    const problem = state.error
+    const llm = this.llm()
+    if (llm === undefined) {
+      return { status: 'unavailable', models: [], note: 'the host model service is unavailable',
+        ...(target === undefined ? {} : { target }), ...(problem === undefined ? {} : { problem }) }
+    }
+    const models: WizardModel[] = []
+    const failures: string[] = []
+    let providers: readonly { id: string; name?: string }[] = []
+    try { providers = llm.listProviders() } catch (error) { failures.push(text(error)) }
+    for (const provider of providers.slice(0, MAX_PROVIDERS)) {
+      try {
+        const listed = await llm.listModels(provider.id)
+        for (const model of listed.slice(0, MAX_MODELS)) {
+          models.push({ key: wizardKey(provider.id, model.id), provider: provider.id, model: model.id,
+            label: provider.id + ' · ' + (model.name ?? model.id) })
+        }
+      } catch (error) { failures.push(provider.id + ': ' + text(error)) }
+    }
+    const last = this.remembered()
+    const note = models.length === 0
+      ? (failures.length === 0 ? 'no configured provider offers a model' : failures.join('; '))
+      : last === undefined ? undefined : 'last used ' + last.provider + ' · ' + last.model
+    return { status: models.length === 0 ? 'unavailable' : 'completed', models,
+      ...(note === undefined ? {} : { note }), ...(target === undefined ? {} : { target }),
+      ...(last === undefined ? {} : { selected: wizardKey(last.provider, last.model) }),
+      // The error travels with the list: without it the page cannot tell "unset" (one
+      // click fixes it) from "invalid" (the row refuses to mount until it is fixed).
+      ...(problem === undefined ? {} : { problem }) }
+  }
+  /**
+   * Ask one model for catalog entries and write the accepted ones.
+   * @param choice - the route the operator picked.
+   * @returns what was written, or why nothing was.
+   */
+  async run(choice: WizardChoice): Promise<WizardResult> {
+    // One run at a time: two cards, two tabs or a double click would otherwise race on
+    // the same document, and the loser would silently overwrite the winner's catalog.
+    if (this.running) return { status: 'failed', message: 'a catalog run is already in progress' }
+    this.running = true
+    try { return await this.executeRun(choice) } finally { this.running = false }
+  }
+  /**
+   * The body of one run, serialized by {@link run}.
+   * @param choice - the route the operator picked.
+   * @returns what was written, or why nothing was.
+   */
+  private async executeRun(choice: WizardChoice): Promise<WizardResult> {
+    const home = this.home()
+    const state = this.targetState()
+    if (state.error !== undefined) {
+      return { status: 'failed', message: 'the row configuration must be fixed before a catalog can be written: ' + state.error }
+    }
+    // An unconfigured row still gets a catalog: the write goes to the default document
+    // and `remember` configures the row to read it, so one click leaves a working row
+    // instead of a file nobody loads.
+    const resolved = resolveCatalogTarget(state.configured ?? WIZARD_CATALOG_FILE, home)
+    if ('reason' in resolved) return { status: 'failed', message: resolved.reason }
+    const llm = this.llm()
+    if (llm === undefined) return { status: 'unavailable', message: 'the host model service is unavailable' }
+    const registry = this.registry()
+    if (registry === undefined) return { status: 'unavailable', message: 'the host tool registry is unavailable' }
+    const tools = enumerableHostTools(registry.definitions())
+    if (tools.length === 0) return { status: 'failed', message: 'this profile publishes no tool a catalog could describe' }
+    let answer = ''
+    try {
+      const budget = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+      const signal = AbortSignal.timeout(budget)
+      // The signal only asks the adapter to stop; an adapter that ignores it, or a
+      // transport that never ends the stream, would otherwise hold the card forever.
+      // The deadline races the iteration itself, so the call is bounded regardless.
+      const chunks = llm.stream({
+        provider: choice.provider, model: choice.model,
+        system: WIZARD_SYSTEM,
+        messages: [{ role: 'user', content: [{ type: 'text', text: wizardUserMessage(tools) }] }],
+        maxTokens: 2000, signal,
+      })
+      const pump = (async (): Promise<string | undefined> => {
+        for await (const chunk of chunks) {
+          if (chunk.type === 'text-delta' && typeof chunk.text === 'string') answer += chunk.text
+          else if (chunk.type === 'finish' && chunk.reason?.kind !== undefined && chunk.reason.kind !== 'stop' && chunk.reason.kind !== 'length') {
+            return 'the model call ended as ' + chunk.reason.kind
+          }
+        }
+        return undefined
+      })()
+      const deadline = this.deadline(budget)
+      let ended: string | undefined
+      try { ended = await Promise.race([pump, deadline.promise]) } finally { deadline.cancel() }
+      if (ended !== undefined) return { status: 'failed', message: ended }
+    } catch (error) { return { status: 'failed', message: 'the model call failed: ' + text(error) } }
+    const parsed = parseWizardAnswer(answer, CATALOG_EXECUTORS)
+    if (!parsed.ok) return { status: 'failed', message: 'the answer was unusable: ' + parsed.reason }
+    // The user document is appended after the bundled one, and the reader refuses a
+    // duplicate id with the whole document: writing one would degrade the row to the
+    // bundled catalog on the next mount while this run reported success.
+    const bundled = new Set(loadToolIndex().entries.map(entry => entry.id))
+    const conflicts = parsed.tools.filter(entry => bundled.has(entry.id))
+    const toolsToWrite = parsed.tools.filter(entry => !bundled.has(entry.id))
+    const discarded = [...parsed.discarded,
+      ...conflicts.map(entry => ({ id: entry.id, reason: 'the bundled catalog already uses this id' }))]
+    if (toolsToWrite.length === 0) {
+      return { status: 'failed', message: 'every proposed entry was refused, so nothing was written', discarded }
+    }
+    const document = catalogDocument(toolsToWrite)
+    let previous: string | undefined
+    try { previous = readCatalog(resolved.absolute) } catch (error) { return { status: 'failed', message: 'the existing catalog cannot be read: ' + text(error) } }
+    if (previous === document) {
+      return { status: 'unchanged', message: 'the catalog already matches this answer', file: resolved.relative,
+        kept: toolsToWrite.length, discarded }
+    }
+    try {
+      writeCatalogAtomic(resolved.absolute, document, home)
+      // Read back through the authoritative parser: the run is only successful when
+      // the document the `ops-ptc` row will load is the one that passed validation.
+      parseToolIndex(JSON.parse(readCatalog(resolved.absolute) ?? 'null'), 'wizard catalog', 'user')
+    } catch (error) {
+      return { status: 'failed', message: 'the catalog was not written: ' + text(error) }
+    }
+    // Both follow-up writes are reported, not swallowed: a catalog the row will never
+    // read, or a route that cannot be remembered, must not look like a clean success.
+    const problems = [this.writeMemory(choice), await this.configureRow().then(error => error).catch((error: unknown) => text(error))]
+      .filter((problem): problem is string => problem !== undefined)
+    const written = 'wrote ' + toolsToWrite.length + ' entr' + (toolsToWrite.length === 1 ? 'y' : 'ies') + ' to ' + resolved.relative
+    // A document the row will not read is not a success. The file is on disk and the
+    // result still says where, but the status is the failure the operator has to fix.
+    return problems.length === 0
+      ? { status: 'written', message: written, file: resolved.relative, kept: toolsToWrite.length, discarded }
+      : { status: 'failed', message: written + ', but ' + problems.join('; '),
+        file: resolved.relative, kept: toolsToWrite.length, discarded }
+  }
+  /**
+   * Remember one route without calling it.
+   * @param choice - the route to store.
+   * @returns the refreshed list.
+   */
+  async remember(choice: WizardChoice): Promise<WizardCatalog> {
+    const problems = [this.writeMemory(choice), await this.configureRow().catch((error: unknown) => text(error))]
+      .filter((problem): problem is string => problem !== undefined)
+    const catalog = await this.models()
+    // The route was not stored, so this is not a completed call: the page must not show
+    // "remembered" for a write the host refused.
+    return problems.length === 0 ? catalog
+      : { ...catalog, status: 'unavailable', problem: problems.join('; ') }
+  }
+  /**
+   * Store the route the operator used last.
+   * @param choice - the route to store.
+   * @returns the failure text, or undefined when it was stored.
+   */
+  private writeMemory(choice: WizardChoice): string | undefined {
+    try {
+      writeCatalogAtomic(path.join(this.home(), MEMORY),
+        JSON.stringify({ provider: choice.provider, model: choice.model }, null, 2) + '\n', this.home())
+      return undefined
+    } catch (error) { return 'the route could not be remembered: ' + text(error) }
+  }
+  /**
+   * Point the row at the document the wizard wrote, but only when it names none.
+   *
+   * Writing the file without this leaves a catalog nothing reads, so the setting is
+   * part of the action rather than a separate step the operator has to discover.
+   * @returns the failure text, or undefined when the row already reads it or the host
+   *   accepted the write.
+   */
+  private async configureRow(): Promise<string | undefined> {
+    if (this.targetState().configured !== undefined) return undefined
+    const settings = this.settings()
+    if (settings === undefined) return 'the host settings service is unavailable, so the row still reads the bundled catalog'
+    try {
+      await settings.update('dsh-ops', { 'ops-ptc': { toolIndexFile: WIZARD_CATALOG_FILE } })
+      return undefined
+    } catch (error) { return 'the row still reads the bundled catalog: ' + text(error) }
+  }
+}

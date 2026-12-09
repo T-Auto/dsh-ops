@@ -1,0 +1,235 @@
+/** The catalog wizard's host half: routes, one call, and what may reach the disk. */
+import fs from 'node:fs'
+import path from 'node:path'
+import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { WizardActions } from '../lib/settings/wizard-actions.js'
+import { parseToolIndex } from '../lib/ptc/tool-index.js'
+
+const catalog = JSON.stringify({ version: 2, tools: [
+  { id: 'web', name: 'Web tools', description: 'Fetch and search web pages.', kind: 'host', target: 'webctl_tools' },
+  { id: 'office', name: 'Office files', description: 'Read and write office documents.', kind: 'host', target: 'office_tools' },
+  { id: 'bogus', name: 'Bogus', description: 'Refused target.', kind: 'host', target: 'ops_bash' },
+] })
+const answer = (body = catalog) => 'Here you go:\n\n' + body
+
+/** One fake model service: every call is recorded so a test can prove none happened. */
+const model = (chunks) => ({ calls: [], providers: [{ id: 'prov', name: 'Provider' }],
+  listProviders() { return this.providers },
+  async listModels() { return [{ id: 'model-a', name: 'Model A' }, { id: 'model-b' }] },
+  stream(options) { this.calls.push(options); return (async function* () { for (const chunk of chunks) yield chunk })() },
+})
+const tools = (...names) => ({ definitions: () => names.map(name => ({ name, description: name + ' does things. More text.' })) })
+const settings = () => ({ written: [], async update(namespace, value) { this.written.push({ namespace, value }) } })
+const host = (home, overrides = {}) => new WizardActions({
+  context: { get: () => undefined }, env: { DSH_HOME: home },
+  config: () => ({ 'ops-ptc': { toolIndexFile: 'ops-tools.user.json' } }),
+  ...overrides,
+})
+
+await test('the dropdown lists every route the host offers and the row catalog path', () => withTempDir('wizard-routes', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const wizard = host(home, { llm: () => model([]), tools: () => tools('webctl_tools') })
+  const listed = await wizard.models()
+  assert.equal(listed.status, 'completed')
+  assert.deepEqual(listed.models.map(entry => entry.provider + '/' + entry.model), ['prov/model-a', 'prov/model-b'])
+  assert.equal(listed.target, 'ops-tools.user.json')
+  assert.equal(listed.selected, undefined, 'nothing is remembered before the first run')
+}))
+
+await test('one run writes a validated catalog, reports its refusals and remembers the route', () => withTempDir('wizard-run', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const llm = model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }])
+  const store = settings()
+  const wizard = host(home, { llm: () => llm, tools: () => tools('webctl_tools', 'office_tools'), settings: () => store })
+  const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(result.status, 'written', JSON.stringify(result))
+  assert.equal(result.file, 'ops-tools.user.json')
+  assert.equal(result.kept, 2)
+  assert.deepEqual(result.discarded.map(entry => entry.id), ['bogus'])
+  // The document on disk is what the row will read, and the catalog parser accepts it.
+  const text = fs.readFileSync(path.join(home, 'ops-tools.user.json'), 'utf8')
+  assert.deepEqual(parseToolIndex(JSON.parse(text), 'written', 'user').map(entry => entry.id), ['web', 'office'])
+  assert.equal(JSON.parse(text).version, 2)
+  assert.equal(fs.statSync(path.join(home, 'ops-tools.user.json')).mode & 0o777, 0o600)
+  // The model saw the two enumerable tools and the rules, and the route it was told.
+  assert.equal(llm.calls.length, 1)
+  assert.equal(llm.calls[0].provider, 'prov')
+  assert.equal(llm.calls[0].model, 'model-a')
+  assert.match(llm.calls[0].system, /Do not invent|Never invent a tool name/u)
+  assert.match(llm.calls[0].messages[0].content[0].text, /- webctl_tools:/u)
+  assert.deepEqual(store.written, [], 'a configured row needs no settings write')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'dsh-ops', 'wizard.json'), 'utf8')).model, 'model-a')
+  assert.equal((await wizard.models()).selected, 'prov\u0000model-a')
+}))
+
+await test('a second identical run reports unchanged and does not rewrite the file', () => withTempDir('wizard-same', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const chunks = () => [{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }]
+  const wizard = host(home, { llm: () => model(chunks()), tools: () => tools('webctl_tools', 'office_tools') })
+  assert.equal((await wizard.run({ provider: 'prov', model: 'model-a' })).status, 'written')
+  const before = fs.statSync(path.join(home, 'ops-tools.user.json')).mtimeMs
+  const again = host(home, { llm: () => model(chunks()), tools: () => tools('webctl_tools', 'office_tools') })
+  assert.equal((await again.run({ provider: 'prov', model: 'model-a' })).status, 'unchanged')
+  assert.equal(fs.statSync(path.join(home, 'ops-tools.user.json')).mtimeMs, before)
+}))
+
+await test('a failed call, an unusable answer and a missing tool list all write nothing', () => withTempDir('wizard-failures', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const file = path.join(home, 'ops-tools.user.json')
+  const failing = host(home, { llm: () => model([{ type: 'finish', reason: { kind: 'error' } }]), tools: () => tools('webctl_tools') })
+  const failed = await failing.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(failed.status, 'failed')
+  assert.match(failed.message, /ended as error/u)
+  assert.equal(fs.existsSync(file), false)
+  const garbled = host(home, { llm: () => model([{ type: 'text-delta', text: 'no json at all' }, { type: 'finish', reason: { kind: 'stop' } }]), tools: () => tools('webctl_tools') })
+  assert.match((await garbled.run({ provider: 'prov', model: 'model-a' })).message, /unusable/u)
+  assert.equal(fs.existsSync(file), false)
+  const empty = host(home, { llm: () => model([]), tools: () => tools() })
+  const none = await empty.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(none.status, 'failed')
+  assert.match(none.message, /no tool a catalog could describe/u)
+  assert.equal(fs.existsSync(file), false)
+}))
+
+await test('a catalog path that would escape the DSH home is refused before any model call', () => withTempDir('wizard-escape', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const llm = model([])
+  for (const configured of ['../outside.json', '/etc/passwd', 'nested/../../up.json']) {
+    const wizard = new WizardActions({ context: { get: () => undefined }, env: { DSH_HOME: home },
+      config: () => ({ 'ops-ptc': { toolIndexFile: configured } }), llm: () => llm, tools: () => tools('webctl_tools') })
+    const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+    assert.equal(result.status, 'failed', configured)
+    // The row's own validation names the key; the wizard forwards it instead of
+    // falling back to the default document, which the row would never read.
+    assert.match(result.message, /toolIndexFile/u, result.message)
+  }
+  assert.equal(llm.calls.length, 0, 'no quota is spent on a request that cannot be written')
+  assert.equal(fs.existsSync(path.join(root, 'outside.json')), false)
+}))
+
+await test('an unconfigured row gets the default catalog and the setting that reads it', () => withTempDir('wizard-default', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const store = settings()
+  const wizard = new WizardActions({ context: { get: () => undefined }, env: { DSH_HOME: home }, config: () => ({}),
+    llm: () => model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }]),
+    tools: () => tools('webctl_tools', 'office_tools'), settings: () => store })
+  const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(result.status, 'written', JSON.stringify(result))
+  assert.equal(result.file, 'ops-tools.user.json')
+  assert.ok(fs.existsSync(path.join(home, 'ops-tools.user.json')))
+  assert.deepEqual(store.written, [{ namespace: 'dsh-ops', value: { 'ops-ptc': { toolIndexFile: 'ops-tools.user.json' } } }])
+}))
+
+await test('an id the bundled catalog already uses is refused instead of written', () => withTempDir('wizard-collision', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  // 'stat' ships with the package. The reader rejects a user document that shadows it,
+  // so writing one would degrade the whole row while reporting success.
+  const shadow = JSON.stringify({ tools: [
+    { id: 'stat', name: 'Shadowed', description: 'Collides with the bundled catalog.', kind: 'host', target: 'webctl_tools' },
+    { id: 'web', name: 'Web tools', description: 'Fetch web pages.', kind: 'host', target: 'webctl_tools' },
+  ] })
+  const wizard = host(home, { llm: () => model([{ type: 'text-delta', text: answer(shadow) }, { type: 'finish', reason: { kind: 'stop' } }]), tools: () => tools('webctl_tools') })
+  const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(result.status, 'written', JSON.stringify(result))
+  assert.equal(result.kept, 1)
+  assert.deepEqual(result.discarded.map(entry => entry.id), ['stat'])
+  const written = JSON.parse(fs.readFileSync(path.join(home, 'ops-tools.user.json'), 'utf8'))
+  assert.deepEqual(written.tools.map(entry => entry.id), ['web'])
+  assert.deepEqual(parseToolIndex(written, 'collision', 'user').map(entry => entry.id), ['web'])
+  // A document made only of collisions would be rejected as a whole: refuse it.
+  const onlyShadow = JSON.stringify({ tools: [
+    { id: 'stat', name: 'Shadowed', description: 'Only a collision.', kind: 'host', target: 'webctl_tools' },
+  ] })
+  const second = host(home, { llm: () => model([{ type: 'text-delta', text: answer(onlyShadow) }, { type: 'finish', reason: { kind: 'stop' } }]), tools: () => tools('webctl_tools') })
+  const refused = await second.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(refused.status, 'failed')
+  assert.deepEqual(refused.discarded.map(entry => entry.id), ['stat'])
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'ops-tools.user.json'), 'utf8')).tools.map(entry => entry.id), ['web'])
+}))
+
+await test('a second click during a run is refused instead of racing the same document', () => withTempDir('wizard-concurrent', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const slow = { calls: [], listProviders: () => [{ id: 'prov' }], async listModels() { return [{ id: 'model-a' }] },
+    stream(options) { this.calls.push(options); return (async function* () { await gate; yield { type: 'text-delta', text: answer() } })() } }
+  const wizard = host(home, { llm: () => slow, tools: () => tools('webctl_tools', 'office_tools') })
+  const first = wizard.run({ provider: 'prov', model: 'model-a' })
+  const second = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(second.status, 'failed')
+  assert.match(second.message, /already in progress/u)
+  assert.equal(slow.calls.length, 1, 'the second click never reaches the model')
+  release()
+  assert.equal((await first).status, 'written')
+}))
+
+await test('a symlinked directory cannot carry the write outside the DSH home', () => withTempDir('wizard-symlink', async root => {
+  const home = path.join(root, 'home')
+  const outside = path.join(root, 'outside')
+  fs.mkdirSync(home, { recursive: true }); fs.mkdirSync(outside, { recursive: true })
+  fs.symlinkSync(outside, path.join(home, 'nested'), 'dir')
+  const llm = model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }])
+  const wizard = new WizardActions({ context: { get: () => undefined }, env: { DSH_HOME: home },
+    config: () => ({ 'ops-ptc': { toolIndexFile: 'nested/ops-tools.json' } }), llm: () => llm, tools: () => tools('webctl_tools', 'office_tools') })
+  const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+  // The lexical path is inside the home; the resolved parent is not.
+  assert.equal(result.status, 'failed', JSON.stringify(result))
+  assert.match(result.message, /outside the DSH home/u)
+  assert.deepEqual(fs.readdirSync(outside), [], 'nothing was written through the link')
+}))
+
+await test('a row that cannot be configured reports it instead of claiming a clean write', () => withTempDir('wizard-setting-failure', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const failing = { async update() { throw new Error('settings are read-only here') } }
+  const wizard = new WizardActions({ context: { get: () => undefined }, env: { DSH_HOME: home }, config: () => ({}),
+    llm: () => model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }]),
+    tools: () => tools('webctl_tools', 'office_tools'), settings: () => failing })
+  const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+  // A written document the row will never read is not a success: the file is reported,
+  // but the status says what still has to be fixed.
+  assert.equal(result.status, 'failed', JSON.stringify(result))
+  assert.equal(result.file, 'ops-tools.user.json')
+  assert.match(result.message, /still reads the bundled catalog/u, 'the operator learns the file is not read')
+  assert.match(result.message, /settings are read-only here/u)
+}))
+
+await test('a stream that never ends still returns instead of holding the card', () => withTempDir('wizard-timeout', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  // An adapter that ignores the abort signal: only the raced deadline bounds the call.
+  const hanging = { calls: [], listProviders: () => [{ id: 'prov' }], async listModels() { return [{ id: 'model-a' }] },
+    stream(options) { this.calls.push(options); return { [Symbol.asyncIterator]() { return { next: () => new Promise(() => {}) } } } } }
+  const wizard = new WizardActions({ context: { get: () => undefined }, env: { DSH_HOME: home }, timeoutMs: 20,
+    config: () => ({ 'ops-ptc': { toolIndexFile: 'ops-tools.user.json' } }),
+    llm: () => hanging, tools: () => tools('webctl_tools') })
+  const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(result.status, 'failed', JSON.stringify(result))
+  assert.match(result.message, /timed out after 20ms/u)
+  assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
+}))
+
+await test('the host services are reached through context.get, not only through injected hooks', () => withTempDir('wizard-context', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const llm = model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }])
+  const services = { llm, tools: tools('webctl_tools', 'office_tools'), settings: settings() }
+  // No `llm`/`tools`/`settings` options: this is the shipped wiring, where the three
+  // services are resolved from the live context by name.
+  const wizard = new WizardActions({ context: { get: name => services[name] }, env: { DSH_HOME: home },
+    config: () => ({ 'ops-ptc': { toolIndexFile: 'ops-tools.user.json' } }) })
+  assert.equal((await wizard.models()).status, 'completed')
+  const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(result.status, 'written', JSON.stringify(result))
+  assert.equal(llm.calls.length, 1)
+}))
+
+report('settings-wizard')

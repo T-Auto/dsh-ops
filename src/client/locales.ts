@@ -99,6 +99,17 @@ export const en = {
   disclosureFullHint: 'The first step publishes the whole permitted tool pool with no loader. Choosing this never widens permissions.',
   disclosureSuspended: 'The dynamic-tools bundle switch is off, so the full tier is suspended and the PTC rows run on-demand until it is back on; the saved choice is kept.',
   disclosureAppliesOnSave: 'The choice applies to new sessions; running sessions keep their current surface.',
+  wizardTitle: 'Tool catalog wizard',
+  wizardHint: 'Ask one model to describe the tools this profile publishes as catalog entries, then write the accepted ones to this row toolIndexFile. The call uses your own provider credentials and spends your quota; nothing is written when it fails, times out or answers unusably.',
+  wizardModel: 'Model',
+  wizardNoModels: 'No configured provider offers a model',
+  wizardRun: 'Generate catalog',
+  wizardBusy: 'Asking the model…',
+  wizardWritten: 'Wrote',
+  wizardUnchanged: 'The catalog already matches this answer; nothing was written.',
+  wizardFailed: 'Nothing was written:',
+  wizardTargetUnset: 'This row names no toolIndexFile yet. Running writes ops-tools.user.json and configures the row to read it, so one click leaves a working row.',
+  wizardDiscarded: '{count} proposed entries were refused by the catalog grammar.',
 }
 export const zh: Record<keyof typeof en, string> = {
   ptcFilesRequired: '类型化 PTC 必须启用文件能力；用常驻开关控制启动 API。',
@@ -200,6 +211,17 @@ export const zh: Record<keyof typeof en, string> = {
   disclosureFullHint: '首步直接发布整个获准工具池，且无加载入口。选择全量不会扩大任何权限。',
   disclosureSuspended: '动态工具总开关已关闭，全量档暂不生效，各 PTC 行按需运行；已保存的选择原样保留，开关回开后重新生效。',
   disclosureAppliesOnSave: '选择对新会话生效；正在运行的会话保持当前工具面。',
+  wizardTitle: '工具目录向导',
+  wizardHint: '让一个模型把这个 profile 已发布的工具整理成目录条目，再把通过校验的条目写进本行的 toolIndexFile。这次调用用你自己的 provider 凭据、消耗你的额度；失败、超时或回答不可用时什么都不会写。',
+  wizardModel: '模型',
+  wizardNoModels: '当前没有可用的模型',
+  wizardRun: '生成目录',
+  wizardBusy: '正在询问模型…',
+  wizardWritten: '已写入',
+  wizardUnchanged: '目录与这次回答一致，没有写入。',
+  wizardFailed: '没有写入：',
+  wizardTargetUnset: '本行还没有配置 toolIndexFile。运行会写入 ops-tools.user.json 并把它配到本行，一次点击就得到一个能用的行。',
+  wizardDiscarded: '有 {count} 条提议未通过目录语法被拒绝。',
 }
 declare module '@deepseek-ai/dsh-client-ui-slots' { interface LocaleNamespaceMap { dshOps: keyof typeof en } }
 export type Translator = TranslateNS<'dshOps'>
