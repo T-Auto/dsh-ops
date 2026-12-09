@@ -110,4 +110,30 @@ await test('every wizard string the card needs exists in both dictionaries', asy
     }
   }
 })
+await test('a failed run that also refused entries stays a failure, and a finished run re-reads the row', async () => {
+  const seen = []
+  const api = {
+    // The first read says the row names no catalog; after the run the host reports one,
+    // which is what the card has to show instead of its own stale hint.
+    wizardModels: async () => { seen.push('models'); return ok(seen.length === 1
+      ? { status: 'completed', models: catalog.models, selected: catalog.selected }
+      : { ...catalog, status: 'completed' }) },
+    wizardRun: async () => ok({ status: 'failed', message: 'wrote 1 entry, but the row still reads the bundled catalog',
+      file: 'ops-tools.user.json', kept: 1, discarded: [{ id: 'x', reason: 'refused' }] }),
+    wizardRemember: async () => ok(catalog),
+  }
+  const card = await mount(api)
+  await flush()
+  assert.match(card.container.textContent, new RegExp(t('wizardTargetUnset'), 'u'), 'the unset hint is shown while the row names nothing')
+  const run = [...card.container.querySelectorAll('button')].find(node => node.textContent === t('wizardRun'))
+  await act(async () => { run.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  await flush()
+  const status = card.container.querySelector('[role=status]')
+  assert.match(status.textContent, /still reads the bundled catalog/u)
+  assert.match(status.textContent, new RegExp(t('wizardDiscarded').replace('{count}', '1'), 'u'), 'the refusal count rides the same sentence')
+  assert.equal(status.className, 'ops-field-error', 'a failure keeps the failure styling')
+  assert.equal(seen.length, 2, 'the card re-read the host after the run')
+  assert.equal(card.container.textContent.includes(t('wizardTargetUnset')), false, 'the row now names a catalog')
+  await card.close()
+})
 report('settings-wizard-ui')

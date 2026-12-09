@@ -7,7 +7,7 @@
  *
  * @module dsh-ops/client/wizard
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { RuntimeRemote } from '../settings/runtime-contract.js'
 import type { WizardCatalog, WizardResult } from '../settings/wizard-contract.js'
 import type { Translator } from './locales.js'
@@ -26,18 +26,25 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
   const [choice, setChoice] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ ok: boolean; text: string }>()
-  useEffect(() => {
-    let live = true
-    void api.wizardModels().then(answer => {
-      if (!live) return
+  // One read of the host's state, reused by the mount and by every finished run: after a
+  // run the row may have been configured for the first time, so the snapshot the card
+  // renders must come from the host again rather than from its own optimism.
+  const load = useCallback(async (live: () => boolean): Promise<void> => {
+    try {
+      const answer = await api.wizardModels()
+      if (!live()) return
       if (!answer.ok) { setNote({ ok: false, text: answer.error.message }); return }
       setCatalog(answer.value)
-      setChoice(answer.value.selected ?? '')
-    }).catch((error: unknown) => {
-      if (live) setNote({ ok: false, text: error instanceof Error ? error.message : String(error) })
-    })
-    return () => { live = false }
+      setChoice(current => current === '' ? answer.value.selected ?? '' : current)
+    } catch (error) {
+      if (live()) setNote({ ok: false, text: error instanceof Error ? error.message : String(error) })
+    }
   }, [api])
+  useEffect(() => {
+    let live = true
+    void load(() => live)
+    return () => { live = false }
+  }, [load])
   const run = async (): Promise<void> => {
     const model = catalog?.models.find(entry => entry.key === choice)
     if (model === undefined || busy) return
@@ -46,10 +53,14 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
       const answer = await api.wizardRun({ provider: model.provider, model: model.model })
       if (!answer.ok) { setNote({ ok: false, text: answer.error.message }); return }
       const value = answer.value
-      setNote({ ok: value.status === 'written' || value.status === 'unchanged', text: resultText(value, t) })
-      if (value.discarded !== undefined && value.discarded.length > 0) {
-        setNote({ ok: true, text: resultText(value, t) + ' · ' + t('wizardDiscarded', { count: String(value.discarded.length) }) })
-      }
+      // One sentence, one verdict. A failure that also refused some entries must stay a
+      // failure: appending the refusal count must not repaint it as a success.
+      const refused = value.discarded?.length ?? 0
+      setNote({
+        ok: value.status === 'written' || value.status === 'unchanged',
+        text: resultText(value, t) + (refused === 0 ? '' : ' · ' + t('wizardDiscarded', { count: String(refused) })),
+      })
+      void load(() => true)
     } catch (error) { setNote({ ok: false, text: error instanceof Error ? error.message : String(error) }) }
     finally { setBusy(false) }
   }
