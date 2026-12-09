@@ -97,4 +97,17 @@ await test('a second click while the first run is pending does not spend the quo
   await card.close()
 })
 
+await test('every wizard string the card needs exists in both dictionaries', async () => {
+  // Comparing en and zh key sets cannot catch a key both sides are missing; the card's
+  // own keys are asserted literal so a rename shows up here rather than on the page.
+  const { zh } = await import('../lib/client/locales.js')
+  for (const key of ['wizardTitle', 'wizardHint', 'wizardModel', 'wizardNoModels', 'wizardRun', 'wizardBusy',
+    'wizardWritten', 'wizardUnchanged', 'wizardFailed', 'wizardTargetUnset', 'wizardDiscarded']) {
+    for (const [language, dictionary] of [['en', en], ['zh', zh]]) {
+      const value = dictionary[key]
+      assert.equal(typeof value, 'string', language + '.' + key + ' is missing')
+      assert.ok(String(value).trim().length > 0, language + '.' + key + ' is empty')
+    }
+  }
+})
 report('settings-wizard-ui')

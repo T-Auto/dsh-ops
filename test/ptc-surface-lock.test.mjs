@@ -103,4 +103,22 @@ await test('a restriction that announces itself synchronously cannot recurse', a
   assert.deepEqual(installs, [['codeidx_tools', 'webctl_tools'], ['webctl_tools']], JSON.stringify(installs))
   lock.dispose()
 })
+await test('a refused restriction degrades to no lock and says so once', async () => {
+  // The contract the docs promise: a host that refuses the filter leaves every profile
+  // tool visible and logs one warning, instead of taking the row down.
+  const warnings = []
+  const reports = []
+  const fake = {
+    view: () => ({ restrictableNames: new Set(['webctl_tools', 'codeidx_tools']) }),
+    restrict() { throw new Error('restriction refused by the host') },
+  }
+  const agent = { id: 'lock-refused', ctx: { get: name => name === 'tools' ? fake : undefined } }
+  const lock = mountSurfaceLock(agent, () => [], message => warnings.push(message), names => reports.push([...names]))
+  assert.deepEqual(warnings.length, 1, JSON.stringify(warnings))
+  assert.match(warnings[0], /surface lock was not installed/u)
+  assert.deepEqual(reports, [], 'a refused filter never claims to have hidden anything')
+  lock.refresh()
+  assert.equal(warnings.length, 2, 'each attempt reports its own refusal')
+  lock.dispose()
+})
 report('ptc-surface-lock')
