@@ -166,6 +166,9 @@ await test('a second click during a run is refused instead of racing the same do
   const second = await wizard.run({ provider: 'prov', model: 'model-a' })
   assert.equal(second.status, 'failed')
   assert.match(second.message, /already in progress/u)
+  // The flag is set before the first await, so the refusal does not depend on how far
+  // the first run has got; the stream is reached once the route check resolves.
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(slow.calls.length, 1, 'the second click never reaches the model')
   release()
   assert.equal((await first).status, 'written')
@@ -232,4 +235,25 @@ await test('the host services are reached through context.get, not only through 
   assert.equal(llm.calls.length, 1)
 }))
 
+await test('a route the host does not offer is refused before anything is streamed', async () => withTempDir('wizard-route', async root => {
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  const llm = model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('webctl_tools') })
+  // The dropdown is a convenience: a remote caller can name any provider and model,
+  // and spending the operator's quota on one the host does not serve is not allowed.
+  const refused = await wizard.run({ provider: 'elsewhere', model: 'model-z' })
+  assert.equal(refused.status, 'failed', JSON.stringify(refused))
+  assert.match(refused.message, /does not offer elsewhere · model-z/u)
+  assert.equal(llm.calls.length, 0, 'no model call is made for an unoffered route')
+  assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
+  // A cap means the model ran out of room, not that the call failed: the parser decides.
+  const capped = host(home, { llm: () => model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'max-tokens' } }]),
+    tools: () => tools('webctl_tools') })
+  assert.equal((await capped.run({ provider: 'prov', model: 'model-a' })).status, 'written')
+  const toolsy = host(home, { llm: () => model([{ type: 'finish', reason: { kind: 'tool-calls' } }]), tools: () => tools('webctl_tools') })
+  const asked = await toolsy.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(asked.status, 'failed')
+  assert.match(asked.message, /asked for tools/u)
+}))
 report('settings-wizard')

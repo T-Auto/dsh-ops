@@ -122,6 +122,33 @@ export class WizardActions {
     return { promise, cancel: () => { if (timer !== undefined) clearTimeout(timer) } }
   }
   /**
+   * The routes the host will actually serve right now.
+   *
+   * `run` cannot trust the dropdown: a remote caller can name any provider and model it
+   * likes, and spending the operator's quota on a route the host does not offer — or one
+   * a row deliberately hid — is exactly the kind of request this check refuses before
+   * the first byte is streamed.
+   * @returns the offered routes and, when nothing is offered, why.
+   */
+  private async offered(): Promise<{ models: WizardModel[]; failures: string[] }> {
+    const llm = this.llm()
+    const models: WizardModel[] = []
+    const failures: string[] = []
+    if (llm === undefined) return { models, failures }
+    let providers: readonly { id: string; name?: string }[] = []
+    try { providers = llm.listProviders() } catch (error) { failures.push(text(error)) }
+    for (const provider of providers.slice(0, MAX_PROVIDERS)) {
+      try {
+        const listed = await llm.listModels(provider.id)
+        for (const model of listed.slice(0, MAX_MODELS)) {
+          models.push({ key: wizardKey(provider.id, model.id), provider: provider.id, model: model.id,
+            label: provider.id + ' · ' + (model.name ?? model.id) })
+        }
+      } catch (error) { failures.push(provider.id + ': ' + text(error)) }
+    }
+    return { models, failures }
+  }
+  /**
    * List every route the host offers, plus this row's catalog path.
    * @returns the dropdown contents; an empty list carries the reason.
    */
@@ -134,19 +161,7 @@ export class WizardActions {
       return { status: 'unavailable', models: [], note: 'the host model service is unavailable',
         ...(target === undefined ? {} : { target }), ...(problem === undefined ? {} : { problem }) }
     }
-    const models: WizardModel[] = []
-    const failures: string[] = []
-    let providers: readonly { id: string; name?: string }[] = []
-    try { providers = llm.listProviders() } catch (error) { failures.push(text(error)) }
-    for (const provider of providers.slice(0, MAX_PROVIDERS)) {
-      try {
-        const listed = await llm.listModels(provider.id)
-        for (const model of listed.slice(0, MAX_MODELS)) {
-          models.push({ key: wizardKey(provider.id, model.id), provider: provider.id, model: model.id,
-            label: provider.id + ' · ' + (model.name ?? model.id) })
-        }
-      } catch (error) { failures.push(provider.id + ': ' + text(error)) }
-    }
+    const { models, failures } = await this.offered()
     const last = this.remembered()
     const note = models.length === 0
       ? (failures.length === 0 ? 'no configured provider offers a model' : failures.join('; '))
@@ -188,6 +203,12 @@ export class WizardActions {
     if ('reason' in resolved) return { status: 'failed', message: resolved.reason }
     const llm = this.llm()
     if (llm === undefined) return { status: 'unavailable', message: 'the host model service is unavailable' }
+    // The dropdown is a convenience, not the permission: check the route against the
+    // host's live list before spending anything on it.
+    const { models: offered } = await this.offered()
+    if (!offered.some(model => model.provider === choice.provider && model.model === choice.model)) {
+      return { status: 'failed', message: 'the host does not offer ' + choice.provider + ' · ' + choice.model + ' right now; reopen the list and pick again' }
+    }
     const registry = this.registry()
     if (registry === undefined) return { status: 'unavailable', message: 'the host tool registry is unavailable' }
     const tools = enumerableHostTools(registry.definitions())
@@ -208,8 +229,13 @@ export class WizardActions {
       const pump = (async (): Promise<string | undefined> => {
         for await (const chunk of chunks) {
           if (chunk.type === 'text-delta' && typeof chunk.text === 'string') answer += chunk.text
-          else if (chunk.type === 'finish' && chunk.reason?.kind !== undefined && chunk.reason.kind !== 'stop' && chunk.reason.kind !== 'length') {
-            return 'the model call ended as ' + chunk.reason.kind
+          else if (chunk.type === 'finish') {
+            // The host's own vocabulary: stop and max-tokens both leave usable text (a
+            // truncated answer is caught by the parser, which says so), while tool-calls
+            // means the model ignored the instruction and aborted/error carry a failure.
+            const kind = chunk.reason?.kind
+            if (kind === 'tool-calls') return 'the model asked for tools instead of writing catalog entries'
+            if (kind === 'aborted' || kind === 'error') return 'the model call ended as ' + kind
           }
         }
         return undefined
