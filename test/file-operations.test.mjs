@@ -198,7 +198,11 @@ await test('Windows protected DACLs survive successful overwrite/edit/replace/co
     try {
       await new Promise((resolve, reject) => { holder.stdout.once('data', resolve); holder.once('error', reject); holder.once('exit', code => reject(new Error(`holder exited ${code}`))) })
       const blocked = await call('write_file', { path: source, content: 'blocked', expectedRevision }, root)
-      failed(blocked, 'ACCESS_DENIED'); assert.equal(fs.readFileSync(source, 'utf8'), 'keep'); assert.equal(acl(source), before)
+      // #1130: a readable target held without FILE_SHARE_DELETE is a bounded transient
+      // publish lock, not a permission denial; the write still must not land.
+      failed(blocked, 'PUBLISH_LOCKED')
+      assert.equal(blocked.error.phase, 'publish'); assert.equal(blocked.error.retryable, true)
+      assert.equal(fs.readFileSync(source, 'utf8'), 'keep'); assert.equal(acl(source), before)
       const partial = await call('move', { path: source, to: dest, expectedRevision }, root)
       assert.equal(partial.error.code, 'RESULT_PARTIAL', JSON.stringify(partial)); assert.equal(partial.error.effectState, 'applied'); assert.equal(fs.existsSync(source), true); assert.equal(fs.existsSync(dest), true)
     } finally { holder.stdin.end('release' + String.fromCharCode(10)); await new Promise(resolve => holder.once('close', resolve)) }

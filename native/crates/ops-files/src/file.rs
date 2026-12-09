@@ -675,16 +675,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<Option<(Value, Vec<Stri
         publication::discard_sibling(parent, &temporary, file)?;
         return Err(failure);
     }
-    // Publication stays handle-relative and does not traverse links.
-    let publish = parent.rename(&temporary, parent, name);
-    if let Err(error) = publish {
-        publication::discard_sibling(parent, &temporary, file)?;
-        return Err(Failure::new(
-            "ACCESS_DENIED",
-            format!("Atomic replacement publish: {error}"),
-        ));
-    }
-    drop(file);
+    publish::publish_replacement(parent, &temporary, name, file)?;
     #[cfg(windows)]
     preserved.verify(parent, name)?;
     #[cfg(unix)]
@@ -710,6 +701,9 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<Option<(Value, Vec<Stri
 
 #[path = "file_publication.rs"]
 mod publication;
+
+#[path = "file_publish.rs"]
+mod publish;
 
 #[path = "file_update_lock.rs"]
 mod update_lock;
