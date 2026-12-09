@@ -37,10 +37,11 @@ interface ToolingPolicyOptions {
   levels?: { files?: boolean, bash?: boolean, pwsh?: boolean }
   shellComponent?: boolean
   extraGuidance?: string
+  heading?: string
 }
 
 /** A single compact table; absent tools never get advertised. */
-export function renderToolingPolicy({ published, mounted, levels, shellComponent = true, extraGuidance = '' }: ToolingPolicyOptions) {
+export function renderToolingPolicy({ published, mounted, levels, shellComponent = true, extraGuidance = '', heading: headingOverride }: ToolingPolicyOptions) {
   const names = new Set(published ?? (mounted || levels?.files
     ? [...NATIVE_FILE_TOOLS, ...(levels?.bash ? IN_PROCESS_TOOLS : [])].map(publicToolName) : []))
   if (levels?.pwsh) names.add('pwsh')
@@ -50,8 +51,10 @@ export function renderToolingPolicy({ published, mounted, levels, shellComponent
   const hasBash = names.has(BASH_TOOL)
   const hasPwsh = shellComponent && names.has('pwsh')
   if (!hasFiles && !hasBash && !hasPwsh && !hasDiscovery) return ''
-  const heading = hasBash ? `# Bash command execution: ${BASH_TOOL}`
-    : hasFiles || hasDiscovery ? '# Repository file tools' : '# Windows-native shell'
+  const heading = headingOverride?.trim() || (hasBash ? `# Bash command execution: ${BASH_TOOL}`
+    : hasFiles ? '# Repository file tools'
+    : hasDiscovery ? '# On-demand tools'
+    : '# Windows-native shell')
   const lines = [heading, '', '| Task | Tool |', '| --- | --- |']
   const row = (raw: string, task: string) => {
     if (names.has(publicToolName(raw))) lines.push(`| ${task} | ${publicToolName(raw)} |`)
