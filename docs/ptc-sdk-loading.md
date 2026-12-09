@@ -25,9 +25,9 @@ Read Outcome status before data. A partial result retains coverage and a continu
 
 `ops-ptc` exposes only the two directory APIs `ops_discover_tool` and `ops_tool_info` in the first `run_code` round. The old `ops-ptc` resident tools and `ops_load_sdk` are removed; ordinary `ptc` keeps the typed SDK unchanged. The plugin-level `ops_status` diagnosis is mounted for every built-in mode, is not a directory entry, and is never mounted by a selection.
 
-- `tools.ops_discover_tool({ query: "workspace search" })` searches the directory and returns each entry's ID, name, short description and Rust executor mount point.
-- Select one entry with `{ query: "my-search" }` or `{ query: "id:my-search" }`; the mapped native OPS tool mounts only after the step commits, on the next model step.
-- `tools.ops_tool_info({ id: "my-search" })` returns that tool's original description. It is read-only and never mounts or executes.
+- `tools.ops_discover_tool({ query: "workspace search" })` searches the directory and returns each entry's ID, name, short description and its mount point: the Rust executor for an executor entry, or the host's own tool name for a version 2 host entry.
+- Select one entry with `{ query: "my-search" }` or `{ query: "id:my-search" }`; the mapped native OPS tool, or the named host tool, appears only after the step commits, on the next model step.
+- `tools.ops_tool_info({ id: "my-search" })` returns the description the scope actually publishes: the live registered one for an executor entry and for a host tool the scope still exposes, the catalog line for an entry whose tool is not registered. It is read-only and never mounts or executes.
 
 The bundled catalog is `catalogs/ops-tools.json`, shipped at package root and directly reviewable and editable. A user may create another JSON file under DSH home and set `toolIndexFile: catalogs/tools.json` on the `ops-ptc` row. User entries append and cannot shadow bundled IDs. Format:
 

@@ -25,9 +25,9 @@ PTC 行配置由统一配置入口验证：
 
 `ops-ptc` 首轮只向 `run_code` 暴露 `ops_discover_tool` 与 `ops_tool_info` 这两个目录 API。旧 `ops-ptc` 的常驻工具和 `ops_load_sdk` 已移除；普通 `ptc` 保持类型化 SDK 不变。插件级 `ops_status` 诊断与其他内置模式一致照常挂载；它不属于目录条目，选中任何条目也不会挂载它。
 
-- `tools.ops_discover_tool({ query: "workspace search" })` 搜索目录，返回条目 ID、名称、极短说明和 Rust 执行器挂载点。
-- 用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择；step 提交后，下一模型步骤才挂载原生 OPS 工具。
-- `tools.ops_tool_info({ id: "my-search" })` 返回该工具原本的完整说明，只读，不挂载、不执行。
+- `tools.ops_discover_tool({ query: "workspace search" })` 搜索目录，返回条目 ID、名称、极短说明及其挂载点：executor 条目是 Rust 执行器，v2 host 条目是宿主自己的工具名。
+- 用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择；step 提交后，下一模型步骤才出现映射的原生 OPS 工具，或点名的宿主工具。
+- `tools.ops_tool_info({ id: "my-search" })` 返回该作用域实际发布的描述：executor 条目与仍然暴露的宿主工具取活注册表，工具当前未注册时回退到目录行。只读，不挂载、不执行。
 
 内置目录在包根 `catalogs/ops-tools.json`，随包发布、可直接评审和修改。用户可在 DSH home 下另建 JSON，并在 `ops-ptc` 分区配置 `toolIndexFile: catalogs/tools.json`。用户条目只追加，不能覆盖内置 ID。格式：
 
