@@ -7,7 +7,7 @@
  *
  * @module dsh-ops/client/wizard
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RuntimeRemote } from '../settings/runtime-contract.js'
 import type { WizardCatalog, WizardResult } from '../settings/wizard-contract.js'
 import type { Translator } from './locales.js'
@@ -22,6 +22,10 @@ function resultText(value: WizardResult, t: Translator): string {
 
 /** The card itself: list routes, run one, report. */
 export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
+  // A run outlives the card whenever the page is left mid-call; a state write after the
+  // unmount is at best wasted and at worst a React warning, so every write checks first.
+  const mounted = useRef(true)
+  useEffect(() => () => { mounted.current = false }, [])
   const [catalog, setCatalog] = useState<WizardCatalog>()
   const [choice, setChoice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,6 +55,7 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
     setBusy(true); setNote(undefined)
     try {
       const answer = await api.wizardRun({ provider: model.provider, model: model.model })
+      if (!mounted.current) return
       if (!answer.ok) { setNote({ ok: false, text: answer.error.message }); return }
       const value = answer.value
       // One sentence, one verdict. A failure that also refused some entries must stay a
@@ -60,9 +65,12 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
         ok: value.status === 'written' || value.status === 'unchanged',
         text: resultText(value, t) + (refused === 0 ? '' : ' · ' + t('wizardDiscarded', { count: String(refused) })),
       })
-      void load(() => true)
-    } catch (error) { setNote({ ok: false, text: error instanceof Error ? error.message : String(error) }) }
-    finally { setBusy(false) }
+      void load(() => mounted.current)
+    } catch (error) {
+      if (mounted.current) setNote({ ok: false, text: error instanceof Error ? error.message : String(error) })
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
   }
   const models = catalog?.models ?? []
   return <section className="ops-detail" aria-label={t('wizardTitle')}>

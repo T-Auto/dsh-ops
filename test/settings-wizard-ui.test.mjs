@@ -132,6 +132,10 @@ await test('a failed run that also refused entries stays a failure, and a finish
   assert.match(status.textContent, /still reads the bundled catalog/u)
   assert.match(status.textContent, new RegExp(t('wizardDiscarded').replace('{count}', '1'), 'u'), 'the refusal count rides the same sentence')
   assert.equal(status.className, 'ops-field-error', 'a failure keeps the failure styling')
+  // The host may have written the document and then failed to make the row read it, so
+  // the card must not wrap that in a claim that nothing was written.
+  assert.ok(status.textContent.startsWith(t('wizardFailed')), status.textContent)
+  assert.equal(/nothing was written/iu.test(status.textContent), false, status.textContent)
   assert.equal(seen.length, 2, 'the card re-read the host after the run')
   assert.equal(card.container.textContent.includes(t('wizardTargetUnset')), false, 'the row now names a catalog')
   await card.close()
