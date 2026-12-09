@@ -510,6 +510,7 @@ where
                 if error.effect_state.as_ref() != "unknown" {
                     error.effect_state = "applied".into();
                 }
+                error.retryable = false;
                 error.next_action = "Earlier files were already replaced. Inspect every retained receipt and postcondition; do not repeat the batch blindly.".into();
             }
             return Ok(
@@ -728,6 +729,47 @@ mod tests {
         assert_eq!(error.code, "IO_ERROR");
         assert!(error.message.contains("os error 32"));
         assert_eq!(fs::read(&target).unwrap(), b"old");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_later_publish_lock_after_a_publish_never_asks_for_a_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let fixture = Fixture::new("replace-later-lock");
+        let first = fixture.root.join("a-first.txt");
+        let later = fixture.root.join("b-later.txt");
+        fs::write(&first, "old").unwrap();
+        fs::write(&later, "old").unwrap();
+        let request = serde_json::from_value(
+            json!({"root":fixture.root,"scope":"replace-test","tool":"replace",
+                "args":{"path":fixture.root,"pattern":"old","replacement":"new","glob":["*"]}}),
+        )
+        .unwrap();
+        // A readable holder that withholds FILE_SHARE_DELETE turns the second
+        // publication into a bounded transient lock; the first file is published by then.
+        let holder = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1 | 2)
+            .open(&later)
+            .unwrap();
+        let output = replace_with(
+            &request,
+            |file, dry_run| {
+                assert!(!dry_run);
+                lock_for_update(file).map(Some)
+            },
+            read_bytes,
+        );
+        drop(holder);
+        let output = output.unwrap();
+        assert_eq!(output["status"], "error", "{output}");
+        assert_eq!(output["changed"], 1, "{output}");
+        assert_eq!(output["error"]["code"], "PUBLISH_LOCKED", "{output}");
+        assert_eq!(output["error"]["effectState"], "applied", "{output}");
+        // a-first.txt is already replaced: a transient retry would replay it.
+        assert_eq!(output["error"]["retryable"], false, "{output}");
+        assert_eq!(fs::read(&first).unwrap(), b"new");
+        assert_eq!(fs::read(&later).unwrap(), b"old");
     }
 
     #[test]

@@ -296,6 +296,68 @@ fn create_private_object(
     Ok(file)
 }
 
+/// Asks the volume whether this process could delete an existing sibling, without
+/// unlinking anything: the returned handle is opened for `DELETE` and closed at once.
+///
+/// This is what separates a genuine ACL denial from transient contention. NT
+/// evaluates `SeAccessCheck` before `IoCheckShareAccess`, so a target whose DACL
+/// refuses `DELETE` answers `ERROR_ACCESS_DENIED` (5), while a target that is merely
+/// open elsewhere without `FILE_SHARE_DELETE` answers `ERROR_SHARING_VIOLATION` (32).
+pub fn probe_delete_access(parent: &File, name: &str) -> io::Result<()> {
+    if name.is_empty() || name.contains(['/', '\\', ':', '\0']) || name == "." || name == ".." {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected a single sibling name",
+        ));
+    }
+    let mut wide: Vec<u16> = name.encode_utf16().collect();
+    let length = u16::try_from(wide.len() * 2)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Sibling name too long"))?;
+    let mut unicode = UNICODE_STRING {
+        Length: length,
+        MaximumLength: length,
+        Buffer: wide.as_mut_ptr(),
+    };
+    let attributes = OBJECT_ATTRIBUTES {
+        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: parent.as_raw_handle(),
+        ObjectName: &mut unicode,
+        Attributes: 0x40, // OBJ_CASE_INSENSITIVE
+        SecurityDescriptor: null_mut(),
+        SecurityQualityOfService: null_mut(),
+    };
+    let mut handle = null_mut();
+    let mut status = IoStatus {
+        status: 0,
+        information: 0,
+    };
+    // SAFETY: parent is borrowed for the syscall; unicode storage outlives the call.
+    // FILE_OPEN never creates, truncates or writes; NON_DIRECTORY|OPEN_REPARSE_POINT
+    // forbids traversing the leaf. The returned handle is adopted exactly once below.
+    let result = unsafe {
+        NtCreateFile(
+            &mut handle,
+            0x0001_0000, // DELETE
+            &attributes,
+            &mut status,
+            std::ptr::null(),
+            0,                    // file attributes are ignored by FILE_OPEN
+            7,                    // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+            1,                    // FILE_OPEN (never create or overwrite)
+            0x0020_0000 | 0x0040, // no-follow, object kind
+            std::ptr::null(),
+            0,
+        )
+    };
+    if result < 0 {
+        return Err(nt_error(result));
+    }
+    // SAFETY: successful NtCreateFile transferred one live owned handle and closed it is
+    // the only obligation left; the access was acquired for a probe, not to remove the link.
+    drop(unsafe { File::from_raw_handle(handle) });
+    Ok(())
+}
+
 /// Cache objects are private to the current user plus exactly the trusted temp capability.
 pub fn verify_cache(file: &File, write_sid: Option<&str>) -> io::Result<()> {
     let private = private_descriptor(write_sid)?;
@@ -642,6 +704,44 @@ mod tests {
         drop(parent);
         assert!(!root.join("private").exists());
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn probe_delete_access_reports_sharing_violation_while_held_without_delete_share() {
+        let root = std::env::temp_dir().join(format!(
+            "dsh-metadata-probe-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("target"), b"held").unwrap();
+        let parent = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0x02000000)
+            .open(&root)
+            .unwrap();
+        assert_eq!(
+            probe_delete_access(&parent, "../escape")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        // Read/write sharing only: the held handle withholds FILE_SHARE_DELETE, so the
+        // DELETE probe can only fail its share check (32), never the ACL check (5).
+        let holder = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1 | 2)
+            .open(root.join("target"))
+            .unwrap();
+        let held = probe_delete_access(&parent, "target").unwrap_err();
+        assert_eq!(held.raw_os_error(), Some(32), "{held}");
+        drop(holder);
+        probe_delete_access(&parent, "target").unwrap();
+        drop(parent);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     // Test-local fixture FFI: it only creates the EA set; the capture and

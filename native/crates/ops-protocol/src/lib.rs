@@ -85,6 +85,7 @@ impl Failure {
                 "REVISION_CONFLICT" => "Inspect the current revision before preparing a new request; do not blindly retry.",
                 "CREDENTIAL_DENIED" => "Choose a non-credential path; do not bypass the credential fence or change the permission selector to remove it.",
                 "PATH_RESTRICTED" => "Inspect the real path and linked/special components; do not bypass no-follow protection.",
+                "PUBLISH_LOCKED" => "The target file is transiently held by another process; nothing was changed. Retry after a short pause or close the holding application.",
                 _ => "Correct the request or inspect the manifest.",
             }.into(),
             message: message.to_string(),
