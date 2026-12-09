@@ -25,6 +25,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 为 `run_code` 内的 `ops_result` put/page 增加 PTC 绑定回归覆盖，并精确断言 `ops_tool_info` 的描述。真实运行时夹具只把 put/page 窗口收窄到 `workspace-write`，因为无 cache-only 准备能力的宿主会拒绝 full-access 的结果缓存，而该拒绝此前只表现为误导性的 lossless-JSON 绑定错误。
 - Teach the directory step to a loader-less scope that publishes `ops_discover_tool`: the batch-call guidance now renders `## Step 3 - choose a tool` for the `ops-ptc` preset, so the model is told to search the index or select an exact entry instead of being taught a loader this scope does not publish.
 - 为发布 `ops_discover_tool` 的无 loader 作用域补上选择工具这一步：批量调用指导在 `ops-ptc` 预设下渲染 `## Step 3 - choose a tool`，提示模型搜索索引或精确选择条目，不再教一个该作用域根本不发布的 loader。
+- Classify atomic publication instead of reporting every refusal as `ACCESS_DENIED`: a target that is readable but held without `FILE_SHARE_DELETE` waits 25/50/100/200/400/800 ms across seven attempts and then fails as `PUBLISH_LOCKED` (`phase: publish`, `retryable: true`, `effectState: none`), a DACL that truly denies DELETE stays `ACCESS_DENIED`, and a failed rename is checked against the staged inode so a committed publish is reported as applied and an unprovable one as `RESULT_UNKNOWN` rather than discarded or retried (#1130).
+- 原子发布不再把每次重命名失败都报成 `ACCESS_DENIED`：可读但未共享 `FILE_SHARE_DELETE` 的目标先按 25/50/100/200/400/800 ms 有界重试七次，仍失败则返回 `PUBLISH_LOCKED`（`phase: publish`、`retryable: true`、`effectState: none`）；真正拒绝 DELETE 的 DACL 仍是 `ACCESS_DENIED`；失败后的重命名按 staging inode 身份校验，已发布则如实返回成功，无法确认则返回 `RESULT_UNKNOWN` 而不是删除 staging 或盲目重试（#1130）。
 
 ## [0.5.7] — 2026-11-27 — Patch release
 

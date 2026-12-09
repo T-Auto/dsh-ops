@@ -1,6 +1,8 @@
 /** PR128 increments only: Windows replace refusals and deterministic sidecar contention.
  * Exact DACL/owner/timestamp preservation is covered by file-metadata/file-operations.
- * No racing writers, settling sleeps, swallowed child failures or operation retries.
+ * No racing writers, no settling sleeps, no swallowed child failures and no test-level
+ * operation retries: the only retries here are the worker's own bounded publish retries,
+ * which are the behaviour under test.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -21,6 +23,7 @@ const sddlOf = target => powershell(`(Get-Acl -LiteralPath '${quote(target)}').S
 const attributesOf = target => powershell(`(Get-Item -LiteralPath '${quote(target)}').Attributes.ToString()`)
 const call = async (tool, args, root) => envelopeOf(await callTool(tool, args, { root }), assert)
 const replace = (target, root) => call('replace', { path: target, pattern: 'TOKEN', replacement: 'DONE' }, root)
+const revisionOf = target => createHash('sha256').update(fs.readFileSync(target)).digest('hex')
 const refused = (body, code) => {
   assert.equal(body.status, 'error', JSON.stringify(body))
   assert.equal(body.error.code, code, JSON.stringify(body))
@@ -28,6 +31,16 @@ const refused = (body, code) => {
   assert.ok(['preflight', 'execute'].includes(body.error.phase), JSON.stringify(body))
   assert.equal(body.error.retryable, false)
   assert.ok(body.error.nextAction.length > 0)
+}
+/** The publication stage reports the target as transiently held by another process. */
+const publishLocked = body => {
+  assert.equal(body.status, 'error', JSON.stringify(body))
+  assert.equal(body.error.code, 'PUBLISH_LOCKED', JSON.stringify(body))
+  assert.equal(body.error.phase, 'publish', JSON.stringify(body))
+  assert.equal(body.error.effectState, 'none', JSON.stringify(body))
+  assert.equal(body.error.retryable, true, JSON.stringify(body))
+  assert.match(body.error.message, /Atomic replacement publish/u)
+  assert.ok(body.error.nextAction.length > 0, JSON.stringify(body))
 }
 const clean = (root, expected) => assert.deepEqual(fs.readdirSync(root).sort(), [...expected].sort(), 'no staging or sidecar debris')
 
@@ -59,6 +72,43 @@ async function withHolder(script, body) {
     const code = await closed
     clearTimeout(deadline)
     assert.equal(code, 0, 'holder must release normally: ' + stderr)
+    assert.equal(stderr, '')
+  }
+}
+
+/** A real child that holds the target without DELETE sharing for `milliseconds` and
+ * then disposes the handle itself. READY is emitted only after acquisition, so the
+ * caller acts inside the holder's window; the exit is awaited either way.
+ */
+async function withTransientHolder(target, milliseconds, body) {
+  // A .NET sleep keeps the script cmdlet-free: auto-loading a module emits a
+  // progress record, which a redirected non-interactive host serializes to stderr.
+  const script = "$h=[IO.File]::Open('" + quote(target) + "',[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::ReadWrite)"
+    + "; [Console]::Out.WriteLine('READY'); [Console]::Out.Flush()"
+    + `; try { [Threading.Thread]::Sleep(${milliseconds}) } finally { $h.Dispose() }`
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(
+    "$ErrorActionPreference='Stop';" + script, 'utf16le').toString('base64')],
+  { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PSModulePath: '' } })
+  let stdout = '', stderr = ''
+  child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
+  child.stdout.on('data', data => { stdout += data }); child.stderr.on('data', data => { stderr += data })
+  const closed = new Promise(resolve => child.once('close', resolve))
+  let timer
+  try {
+    await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('transient holder acquisition deadline: ' + stderr)), 10000)
+      child.once('error', reject)
+      child.once('close', code => reject(new Error('transient holder exited before READY: ' + code + ' ' + stderr)))
+      child.stdout.on('data', () => { if (stdout.includes('READY\r\n') || stdout.includes('READY\n')) resolve() })
+    })
+    clearTimeout(timer)
+    await body()
+  } finally {
+    clearTimeout(timer)
+    const deadline = setTimeout(() => child.kill(), 10000)
+    const code = await closed
+    clearTimeout(deadline)
+    assert.equal(code, 0, 'transient holder must release normally: ' + stderr)
     assert.equal(stderr, '')
   }
 }
@@ -97,13 +147,14 @@ await test('W1e: readable target without delete sharing refuses at publication a
   await withTempDir('w1e-publish', async root => {
     const target = path.join(root, 'target.txt'); fs.writeFileSync(target, 'TOKEN\n')
     const before = sddlOf(target)
+    const revision = revisionOf(target)
     await withHolder(
       "$h=[IO.File]::Open('" + quote(target) + "',[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)",
       async () => {
         assert.equal(fs.readFileSync(target, 'utf8'), 'TOKEN\n')
-        const blocked = await replace(target, root)
-        refused(blocked, 'ACCESS_DENIED')
-        assert.match(blocked.error.message, /Atomic replacement publish/u)
+        publishLocked(await replace(target, root))
+        publishLocked(await call('edit_file', { path: target, expectedRevision: revision, edits: [{ oldText: 'TOKEN', newText: 'DONE' }] }, root))
+        publishLocked(await call('write_file', { path: target, expectedRevision: revision, content: 'FINAL\n' }, root))
         assert.equal(fs.readFileSync(target, 'utf8'), 'TOKEN\n')
         assert.equal(sddlOf(target), before)
         clean(root, ['target.txt'])
@@ -111,6 +162,32 @@ await test('W1e: readable target without delete sharing refuses at publication a
     assert.equal(fs.readFileSync(target, 'utf8'), 'TOKEN\n')
     assert.equal(sddlOf(target), before)
     clean(root, ['target.txt'])
+  })
+})
+
+await test('W1e: edit_file and write_file succeed when a transient no-delete-share holder releases within the retry window', async () => {
+  await withTempDir('w1e-transient', async root => {
+    const target = path.join(root, 'target.txt'); fs.writeFileSync(target, 'TOKEN\n')
+    const before = sddlOf(target)
+    await withTransientHolder(target, 350, async () => {
+      const edited = await call('edit_file', {
+        path: target, expectedRevision: revisionOf(target), edits: [{ oldText: 'TOKEN', newText: 'DONE' }],
+      }, root)
+      assert.equal(edited.status, 'completed', JSON.stringify(edited))
+      assert.equal(edited.changed, 1, JSON.stringify(edited))
+      assert.equal(fs.readFileSync(target, 'utf8'), 'DONE\n')
+      assert.equal(sddlOf(target), before)
+      clean(root, ['target.txt'])
+    })
+    await withTransientHolder(target, 350, async () => {
+      const written = await call('write_file', { path: target, expectedRevision: revisionOf(target), content: 'FINAL\n' }, root)
+      assert.equal(written.status, 'completed', JSON.stringify(written))
+      assert.equal(fs.readFileSync(target, 'utf8'), 'FINAL\n')
+      assert.equal(sddlOf(target), before)
+      clean(root, ['target.txt'])
+    })
+    assert.equal(fs.readFileSync(target, 'utf8'), 'FINAL\n')
+    assert.equal(sddlOf(target), before)
   })
 })
 
