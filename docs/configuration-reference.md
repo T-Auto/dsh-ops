@@ -59,10 +59,12 @@ a preview and explicit execution; configuration saves do not deploy binaries or 
 host PTC presentation only `run_code` is visible, and the first round exposes exactly two directory APIs as
 program bindings, `ops_discover_tool` and `ops_tool_info`; selecting an entry mounts that OPS executor on the
 next model step. The read-only `ops_status` diagnosis is mounted for every built-in mode and is not a
-directory entry. Registration keeps only `persona`, `agent-instructions`, `time-context` and
-`tool-executor-ptc`, so the upstream `compaction` group (including `compaction-basic`) is dropped and
-`dsh-compress-codex` is not introduced. It accepts the PTC policy keys, with `toolIndexFile` applying to this
-row only; the settings page exposes `dynamicTools` alone, and `batchingGuidance` defaults to true here
+directory entry. Registration keeps only five entries (`persona`, `agent-instructions`, `time-context`,
+`delegation`, and `tool-executor-ptc`). It keeps `delegation` because the `run_code` JSON directory has no
+equivalent for subagent delegation (#1139). The upstream `delegation` group's workflow plugins are disabled,
+while registration drops the entire upstream `compaction` group (including `compaction-basic`) and does not
+introduce `dsh-compress-codex`. It accepts the PTC policy keys, with `toolIndexFile` applying to this row only;
+the settings page exposes `dynamicTools` alone, and `batchingGuidance` defaults to true here
 (unlike `ptc`). The plugin registers this preset at apply
 time through the host `agentPresets.register`, using the shipped `presets/ops-ptc.patch.yml` fragment parsed by
 the host's `loadOverlayPatches`; there is no matching preset row in the plugin manager, and disabling the

@@ -15,8 +15,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 为 DSH alpha.2 补齐已验证的 GitHub Release 归档安装入口，区分 npm 0.5.5 兼容性与 GitHub 发布，并明确 Desktop/Web/TUI 安装及安全升级步骤（#1071）。
 - Mount the read-only `ops_status` diagnosis on `ops-ptc` sessions like every other built-in mode; the directory preset previously answered no scope diagnosis while the mount comment claimed all built-in modes did.
 - 与其他内置模式一致，为 `ops-ptc` 会话挂载只读诊断 `ops_status`；此前目录预设不回答任何作用域诊断，而挂载处注释却声称所有内置模式都回答。
-- Correct the `ops-ptc` compaction claim in both presets documents: registration keeps only `persona`, `agent-instructions`, `time-context` and `tool-executor-ptc`, so the upstream `compaction` group (including `compaction-basic`) is dropped and the comparison table no longer says it stays official.
-- 修正两份预设文档中 `ops-ptc` 的压缩说明：注册时只保留 `persona`、`agent-instructions`、`time-context` 与 `tool-executor-ptc`，上游 `compaction` 组（含 `compaction-basic`）整组被丢弃，对比表不再声称沿用官方实现。
+- Correct both preset documents to reflect that `ops-ptc` registration drops the upstream `compaction` group, including `compaction-basic`.
+- 修正两份预设文档中 `ops-ptc` 的压缩说明，明确注册时整组丢弃上游 `compaction`（含 `compaction-basic`）。
 - Rewrite the `ops-ptc` section of the configuration reference, which still described the removed typed-SDK surface: state the JSON directory, the two first-round directory APIs, the dropped compaction group, and that `toolIndexFile` is this row's own key while the settings page exposes only `dynamicTools`.
 - 重写配置参考里的 `ops-ptc` 一节：原先仍在描述已移除的类型化 SDK 面。改为写明 JSON 目录、首轮两个目录 API、被丢弃的压缩组，以及 `toolIndexFile` 为本行专有键、设置页只暴露 `dynamicTools`。
 - Keep user JSON catalog entries out of the system prompt: bundled entries now carry an explicit `ops` trust tag on every branch, so the directory filter cannot empty the default install while user entries stay discoverable and selectable by exact id. Reject Unicode separators, zero-width and bidi characters in catalog names and descriptions, ignore an unreadable user catalog with a logged reason instead of silently dropping the whole `ops-ptc` row, filter the prompt directory by the current sandbox authority, and drop the unreachable `not_found`/`available` fields from `ops_tool_info`.
@@ -25,6 +25,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 为 `run_code` 内的 `ops_result` put/page 增加 PTC 绑定回归覆盖，并精确断言 `ops_tool_info` 的描述。真实运行时夹具只把 put/page 窗口收窄到 `workspace-write`，因为无 cache-only 准备能力的宿主会拒绝 full-access 的结果缓存，而该拒绝此前只表现为误导性的 lossless-JSON 绑定错误。
 - Teach the directory step to a loader-less scope that publishes `ops_discover_tool`: the batch-call guidance now renders `## Step 3 - choose a tool` for the `ops-ptc` preset, so the model is told to search the index or select an exact entry instead of being taught a loader this scope does not publish.
 - 为发布 `ops_discover_tool` 的无 loader 作用域补上选择工具这一步：批量调用指导在 `ops-ptc` 预设下渲染 `## Step 3 - choose a tool`，提示模型搜索索引或精确选择条目，不再教一个该作用域根本不发布的 loader。
+- Keep the upstream `delegation` group when registering `ops-ptc` so the compact directory preset can delegate through `subagent`, `subagent_fork`, and `subagent-control`. Registration previously dropped the group, leaving the model unable to spawn a subagent (#1139). The shipped preset fragment was regenerated from the installed host preset.
+- 注册 `ops-ptc` 时保留上游 `delegation` 组，使紧凑目录预设仍可通过 `subagent`、`subagent_fork` 与 `subagent-control` 委派。此前注册时会整组丢弃，导致模型无法启动子代理（#1139）。随包预设片段已依据本机安装的宿主预设重新生成。
 
 ## [0.5.7] — 2026-11-27 — Patch release
 
