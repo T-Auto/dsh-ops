@@ -684,9 +684,9 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // announces every registry change; re-deriving the deny list here keeps the
     // directory the only surface, including for a plugin or MCP server that connects
     // while the session is idle.
-    ctx.effect(() => ctx.on('tools/change' as never, (() => {
+    ctx.effect(() => ctx.on('tools/change', () => {
       for (const [, entry] of entries) entry.surface?.refresh()
-    }) as never), 'dsh-ops: surface lock registry watch')
+    }), 'dsh-ops: surface lock registry watch')
     const renderGuidance = (agent: Agent, toolSet?: import('../adapter/dsh/types.js').ResolvedToolSet): string => {
       const entry = entries.get(agent)
       if (gate.guidance === false || !entry || !owns(agent)) return ''
