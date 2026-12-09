@@ -1,0 +1,106 @@
+import { bootHost } from './lib/host.mjs'
+import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
+import { assert, test, report } from './lib/harness.mjs'
+import { mountSurfaceLock, LOCK_ALWAYS_VISIBLE, LOCK_OFFICIAL_TOOLS } from '../lib/ptc/surface-lock.js'
+
+/** One inert definition: the surface lock filters names, never behaviour. */
+const tool = name => ({ name, description: name, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
+
+/** A real tool registry plus one agent scope, mirroring how the host mints an agent. */
+async function scopeFixture(profileTools) {
+  const { ctx, tools } = await bootHost({})
+  for (const name of profileTools) tools.register(tool(name))
+  const base = createScope(ctx, { preset: 'fixture' }).ctx
+  const agent = { id: 'lock-1', session: { id: 'lock-1', mode: 'danger-full-access', header: { cwd: process.cwd(), agentPreset: 'fixture' } } }
+  await base.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent, { parent: scopeOf(base) }).ctx } })
+  return { ctx, agent, names: () => tools.definitions(agent).map(definition => definition.name).sort() }
+}
+
+await test('the lock hides every profile tool the keep list does not name', async () => {
+  const { ctx, agent, names } = await scopeFixture(['webctl_tools', 'codeidx_tools'])
+  assert.deepEqual(await names(), ['codeidx_tools', 'webctl_tools'])
+  const warnings = []
+  const hidden = []
+  // The compact preset's contract: a third-party plugin has no surface at all until a
+  // catalog entry describes its tool. An undescribed name is hidden too, which is the
+  // deliberate consequence the docs state rather than an oversight.
+  const lock = mountSurfaceLock(agent, () => [], message => warnings.push(message), names => hidden.push([...names]))
+  assert.deepEqual(await names(), [], 'a bare keep list hides every profile tool')
+  assert.deepEqual(hidden, [['codeidx_tools', 'webctl_tools']], 'the report is the truth about what was hidden')
+  assert.deepEqual(warnings, [], 'a successful lock is silent')
+  lock.dispose()
+  assert.deepEqual(await names(), ['codeidx_tools', 'webctl_tools'], 'disposing restores the profile surface')
+  await ctx.fiber.dispose()
+})
+
+await test('the official host tools and every ops_ name survive the lockdown', async () => {
+  const { ctx, agent, names } = await scopeFixture([...LOCK_OFFICIAL_TOOLS, 'webctl_tools', 'ops_status', 'ops_bash'])
+  const lock = mountSurfaceLock(agent, () => [], () => {})
+  // Replacing the host's file tools is a separate row's decision; the lock only hides
+  // other plugins, so a compact session keeps touching files while every plugin's
+  // schema stays out of the SDK.
+  assert.deepEqual(await names(), [...LOCK_OFFICIAL_TOOLS, 'ops_bash', 'ops_status'].sort())
+  lock.dispose()
+  await ctx.fiber.dispose()
+})
+
+await test('refresh reveals a mounted selection and hides it again when withdrawn', async () => {
+  const { ctx, agent, names } = await scopeFixture(['webctl_tools', 'codeidx_tools'])
+  const kept = new Set()
+  const lock = mountSurfaceLock(agent, () => [...kept], () => {})
+  assert.deepEqual(await names(), [])
+  // Selecting one directory entry lifts the lock for that name only: this is the
+  // mount semantics of a host catalog entry.
+  kept.add('webctl_tools')
+  lock.refresh()
+  assert.deepEqual(await names(), ['webctl_tools'])
+  kept.add('codeidx_tools')
+  lock.refresh()
+  assert.deepEqual(await names(), ['codeidx_tools', 'webctl_tools'])
+  kept.delete('webctl_tools')
+  lock.refresh()
+  assert.deepEqual(await names(), ['codeidx_tools'], 'withdrawing a selection hides the tool again')
+  lock.dispose()
+  await ctx.fiber.dispose()
+})
+
+await test('the delegation tools stay visible without being named by the keep list', async () => {
+  const { ctx, agent, names } = await scopeFixture([...LOCK_ALWAYS_VISIBLE, 'webctl_tools'])
+  const lock = mountSurfaceLock(agent, () => [], () => {})
+  // #1139's contract: the compact preset keeps delegation, so a lockdown that only
+  // targets plugins must not quietly take it away again.
+  assert.deepEqual(await names(), [...LOCK_ALWAYS_VISIBLE].sort())
+  lock.dispose()
+  await ctx.fiber.dispose()
+})
+
+await test('a restriction that announces itself synchronously cannot recurse', async () => {
+  // The host emits `tools/change` from inside restrict() and from the disposer, before
+  // the caller has stored anything. A refresh wired to that event re-enters the lock;
+  // the guard has to swallow the change our own install caused.
+  const installs = []
+  const lifts = []
+  const kept = new Set()
+  let lock
+  const fake = {
+    view: () => ({ restrictableNames: new Set(['webctl_tools', 'codeidx_tools']) }),
+    restrict({ deny }) {
+      installs.push([...deny])
+      // Exactly what dsh-tools does: announce synchronously, then return the disposer.
+      lock?.refresh()
+      return () => { lifts.push([...deny]); lock?.refresh() }
+    },
+  }
+  const agent = { id: 'lock-reentrant', ctx: { get: name => name === 'tools' ? fake : undefined } }
+  lock = mountSurfaceLock(agent, () => [...kept], () => {})
+  assert.deepEqual(installs, [['codeidx_tools', 'webctl_tools']], 'the first install denies both names')
+  assert.deepEqual(lifts, [], 'nothing was lifted during the install')
+  // Keeping one name changes the deny list: the old filter is lifted, the new one
+  // installed, and each of those announces a change the guard must swallow.
+  kept.add('codeidx_tools')
+  lock.refresh()
+  assert.deepEqual(lifts, [['codeidx_tools', 'webctl_tools']], JSON.stringify(lifts))
+  assert.deepEqual(installs, [['codeidx_tools', 'webctl_tools'], ['webctl_tools']], JSON.stringify(installs))
+  lock.dispose()
+})
+report('ptc-surface-lock')

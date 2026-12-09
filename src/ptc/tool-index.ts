@@ -18,21 +18,50 @@ export interface ToolIndexConfig { userFile?: string
  * Which trust domain a catalog entry came from.
  *
  * 'ops' means the entry ships with this package (catalogs/ops-tools.json);
- * 'user' means it was read from a file under the DSH home. The distinction is
- * load-bearing: src/publication/ptc.ts renders the system-prompt directory from
- * 'ops' entries only, because a user file holds data that anything able to write
- * the DSH home can influence, and it must never reach a system prompt. Making the
- * field required — instead of optional — means a future construction site cannot
- * silently drop the tag and re-open that injection channel.
+ * 'user' means it was read from a file under the DSH home. The distinction stays
+ * load-bearing even though the prompt directory no longer filters on it: a user
+ * file holds data that anything able to write the DSH home can influence, so user
+ * entries reach the directory only as one line of validated single-line printable
+ * text whose name and description are still the parsed, bounded values — never as
+ * raw file bytes and never as structure. Origin is what lets a later gate say
+ * which trust domain a line came from without re-guessing which file it was read
+ * from; making the field required means a new construction site cannot silently
+ * drop the tag and erase that distinction.
  */
 export type IndexedToolSource = 'ops' | 'user'
 export interface IndexedTool { id: string; name: string; description: string; executor: string
-  /** Where the entry came from; only 'ops' entries may enter the system prompt. */
+  /**
+   * Which mount point the entry names.
+   *
+   * 'executor' points at one of this package's own executors and is mounted by OPS.
+   * 'host' names a tool another plugin registered with the host: selecting it lifts
+   * the PTC surface lock for that name on the next model step, so the host's own
+   * schema becomes visible instead of staying hidden behind the directory.
+   */
+  kind: 'executor' | 'host'
+  /** Where the entry came from; the renderer validates user entries before it prints them. */
   source: IndexedToolSource }
 export interface ToolIndex { entries: readonly IndexedTool[]; sourceCount: number }
 const MAX_FILE_BYTES = 256 * 1024
 const MAX_ENTRIES = 256
 const EXECUTORS = new Set<string>([...FILE_TOOLS, ...PTC_TOOLS])
+
+/** Every executor a catalog entry may name, in the order the registry declares them. */
+export const CATALOG_EXECUTORS: readonly string[] = Object.freeze([...EXECUTORS])
+
+/**
+ * Whether one value is a valid catalog name or description.
+ *
+ * Exported for the catalog wizard, which validates a model's proposal with the same
+ * grammar the reader will apply to the written file; a second copy of these limits
+ * would let the wizard accept a line the row then refuses as a whole document.
+ * @param value - the proposed value.
+ * @param max - that field's character limit.
+ * @returns true when the value may enter a catalog.
+ */
+export function isCatalogText(value: unknown, max: number): value is string {
+  return printable(value, max)
+}
 
 /**
  * The one id grammar for a catalog entry.
@@ -46,6 +75,20 @@ export const INDEXED_TOOL_ID = /^[a-z][a-z0-9._-]{0,63}$/u
 /** Narrow an unknown value to an id this catalog and its lookups both accept. */
 export function isIndexedToolId(value: unknown): value is string {
   return typeof value === 'string' && INDEXED_TOOL_ID.test(value)
+}
+
+/**
+ * The grammar a host entry's target must satisfy.
+ *
+ * A host entry names a tool some other plugin registered, so it has to accept the
+ * host's own spelling (letters, digits, `_`, `-`, `.`). Two names are refused
+ * regardless: `run_code` is the PTC presentation transport and `ops_` names belong
+ * to this package — a catalog must never be able to address either.
+ */
+export const HOST_TOOL_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/u
+/** Narrow an unknown value to a host tool name this catalog accepts. */
+export function isHostToolName(value: unknown): value is string {
+  return typeof value === 'string' && HOST_TOOL_NAME.test(value) && value !== 'run_code' && !value.startsWith('ops_')
 }
 
 /**
@@ -84,21 +127,29 @@ function printable(value: unknown, max: number): value is string {
 export function parseToolIndex(value: unknown, label: string, origin: IndexedToolSource = 'ops'): IndexedTool[] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(label + ' must contain a JSON object')
   const raw = value as Record<string, unknown>
-  if (raw.version !== 1 || !Array.isArray(raw.tools)) throw new Error(label + ' must use version 1 and a tools array')
+  if ((raw.version !== 1 && raw.version !== 2) || !Array.isArray(raw.tools)) throw new Error(label + ' must use version 1 or 2 and a tools array')
   if (raw.tools.length > MAX_ENTRIES) throw new Error(label + ' exceeds the 256-entry limit')
   const ids = new Set<string>()
   return raw.tools.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(label + ' tools[' + index + '] must be an object')
     const entry = item as Record<string, unknown>
-    const { id, name, description, executor } = entry
-    if (Object.keys(entry).some(key => !['id', 'name', 'description', 'executor'].includes(key))) throw new Error(label + ' tools[' + index + '] has unknown fields')
+    const { id, name, description, executor, kind = 'executor', target } = entry
+    if (Object.keys(entry).some(key => !['id', 'name', 'description', 'executor', 'kind', 'target'].includes(key))) throw new Error(label + ' tools[' + index + '] has unknown fields')
     if (!isIndexedToolId(id)) throw new Error(label + ' tools[' + index + '].id is invalid')
     if (ids.has(id)) throw new Error(label + ' contains duplicate id ' + id)
     if (!printable(name, 80)) throw new Error(label + ' tools[' + index + '].name must be one line of printable text')
     if (!printable(description, 96)) throw new Error(label + ' tools[' + index + '].description must be one line of printable text')
+    if (kind !== 'executor' && kind !== 'host') throw new Error(label + ' tools[' + index + '].kind must be "executor" or "host"')
+    if (kind === 'host') {
+      if (executor !== undefined) throw new Error(label + ' tools[' + index + '] must use target, not executor, for a host entry')
+      if (!isHostToolName(target)) throw new Error(label + ' tools[' + index + '].target is not a host tool name')
+      ids.add(id)
+      return { id, name, description, kind, executor: target, source: origin }
+    }
+    if (target !== undefined) throw new Error(label + ' tools[' + index + '] must use executor, not target, for an executor entry')
     if (typeof executor !== 'string' || !EXECUTORS.has(executor) || !capability(executor)) throw new Error(label + ' tools[' + index + '].executor is not a built-in OPS executor')
     ids.add(id)
-    return { id, name, description, executor, source: origin }
+    return { id, name, description, kind: 'executor', executor, source: origin }
   })
 }
 
@@ -131,12 +182,12 @@ function readIndex(file: string, label: string, origin: IndexedToolSource, root?
  * Load the bundled catalog, optionally followed by a user catalog.
  *
  * The bundled file is tagged source:'ops' on every branch, including the
- * no-user-file branch that used to return untagged entries. That asymmetry is
- * exactly why filtering the prompt by source was unsafe before: filtering an
- * untagged default branch would have emptied the default directory instead of
- * closing the injection. Both branches now carry the tag, so the renderer may
- * filter unconditionally, and a user catalog still appends entries that remain
- * searchable and selectable by exact id.
+ * no-user-file branch that used to return untagged entries. Both branches carry
+ * the tag, so a consumer can always tell the two trust domains apart; the prompt
+ * directory renders both, and it is the parser (one printable line per entry,
+ * bounded name and description) rather than a source filter that keeps a user
+ * entry from forging directory structure or speaking as an instruction. A user
+ * catalog still appends entries that stay searchable and selectable by exact id.
  */
 export function loadToolIndex(config: ToolIndexConfig = {}): ToolIndex {
   const bundledPath = path.join(PACKAGE_ROOT, 'catalogs', 'ops-tools.json')
