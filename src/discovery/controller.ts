@@ -295,7 +295,7 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       const published = [...entry.registrations.keys(), ...[...entry.files.keys()].map(publicToolName)].filter(name => callable.has(name))
       if (!published.length) return ''
       const directory = callable.has(DISCOVER) ? renderNativeDirectory(nativeCatalog(config.allowedTools.filter(api => selectable(agent, api)), externalDiscoverable(agent), callable)) : ''
-      const policy = renderToolingPolicy({ published, shellComponent: false, extraGuidance: gate.extraGuidanceOwner?.(agent) ? '' : gate.extraGuidance })
+      const policy = renderToolingPolicy({ published, shellComponent: false, heading: '# On-demand tools', extraGuidance: gate.extraGuidanceOwner?.(agent) ? '' : gate.extraGuidance })
       return [policy, directory].filter(Boolean).join('\n\n')
     } }), 'dsh-ops: discovered capability guidance')
     ctx.effect(() => async () => { stopped = true; await Promise.allSettled([...entries.keys()].map(detach)); ownership?.dispose() }, 'dsh-ops: discovery lifecycle')

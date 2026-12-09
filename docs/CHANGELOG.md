@@ -25,6 +25,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 为 `run_code` 内的 `ops_result` put/page 增加 PTC 绑定回归覆盖，并精确断言 `ops_tool_info` 的描述。真实运行时夹具只把 put/page 窗口收窄到 `workspace-write`，因为无 cache-only 准备能力的宿主会拒绝 full-access 的结果缓存，而该拒绝此前只表现为误导性的 lossless-JSON 绑定错误。
 - Teach the directory step to a loader-less scope that publishes `ops_discover_tool`: the batch-call guidance now renders `## Step 3 - choose a tool` for the `ops-ptc` preset, so the model is told to search the index or select an exact entry instead of being taught a loader this scope does not publish.
 - 为发布 `ops_discover_tool` 的无 loader 作用域补上选择工具这一步：批量调用指导在 `ops-ptc` 预设下渲染 `## Step 3 - choose a tool`，提示模型搜索索引或精确选择条目，不再教一个该作用域根本不发布的 loader。
+- Name the discovery prompt section `# On-demand tools` instead of repeating `# Repository file tools`, so the file-tool heading appears once even after an on-demand file tool joins the resident tools (#1133).
+- discovery 提示分区改名为 `# On-demand tools`，不再重复 `# Repository file tools`；即使按需激活的文件工具与常驻工具并存，文件工具标题也只出现一次（#1133）。
 
 ## [0.5.7] — 2026-11-27 — Patch release
 

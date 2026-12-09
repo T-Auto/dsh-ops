@@ -93,6 +93,9 @@ await test('actual assembly advertises eligible unloaded tools and real dispatch
     ctx.get('systemPrompt').section({ name: 'acme:own-guidance', order: 3300, interpolate: false, text: 'Provider-owned usage {{literal}}' })
     const first = await assemble(owner)
     assert.match(first.text, /ops_discover_tools/, first.text)
+    // #1133: the discovery section names itself instead of reusing the file-table heading.
+    assert.match(first.text, /^# On-demand tools\n/, first.text)
+    assert.equal(first.text.includes('# Repository file tools'), false, first.text)
     assert.match(tools.get(DISCOVER, owner).description, /next model step.*no tool action/)
     assert.doesNotMatch(first.text, /acme_lookup|inventory/)
     assert.ok(!tools.executable('acme_lookup', owner, owner.prepared.toolSet))
@@ -189,6 +192,22 @@ await test('builtin directory filters resident and read-only mutations without a
     assert.deepEqual((await call(ctx, owner, DISCOVER, { query: 'select:ops_write_file' })).value.activated, [])
     assert.deepEqual((await call(ctx, other, DISCOVER, { query: 'select:ops_write_file' })).value.activated, ['ops_write_file'])
     for (let i = 0; i < 5; ++i) await step(ctx, owner)
+  } finally { await shutdown(ctx) }
+}))
+
+// #1133: a selected built-in file tool joins the discovery pool, and the section it lands in
+// must keep naming itself instead of adopting the resident file-table heading.
+await test('a built-in file tool activated on demand keeps the discovery heading (#1133)', () => withTempDir('catalog-file-heading', async dir => {
+  const { ctx, mint, assemble } = await setup(dir, { builtins: ['stat', 'grep'], resident: ['ops_grep'] })
+  try {
+    const owner = await mint()
+    assert.match((await assemble(owner)).text, /^# On-demand tools\n/)
+    assert.deepEqual((await call(ctx, owner, DISCOVER, { query: 'select:ops_stat' })).value.activated, ['ops_stat'])
+    await step(ctx, owner)
+    const text = (await assemble(owner)).text
+    assert.match(text, /ops_stat/, text)
+    assert.match(text, /^# On-demand tools\n/, text)
+    assert.equal(text.includes('# Repository file tools'), false, text)
   } finally { await shutdown(ctx) }
 }))
 

@@ -116,6 +116,15 @@ for (const preset of ['standard', 'cordis']) {
       const fileText = assembly.sections.find(section => section.name === modeSectionName('mode-' + preset))?.text ?? ''
       assert.match(fileText, /^# Repository file tools/m)
       assert.doesNotMatch(fileText, /ops_bash|Bash command execution|host PowerShell|Windows-native shell/)
+      // #1133: the resident file table and the discovery section share one renderer, so only the
+      // file table may claim the file-tool heading. Several rows mount a discovery section under
+      // an ordinal suffix; exactly one of them owns this assembly and carries the text.
+      const discoveryText = assembly.sections
+        .filter(section => section.name.startsWith('dsh-ops:discovery-tools') && section.text.trim()).map(section => section.text)
+      assert.equal(discoveryText.length, 1, 'exactly one discovery row owns the assembly')
+      assert.match(discoveryText[0], /^# On-demand tools$/m)
+      assert.equal(discoveryText[0].includes('# Repository file tools'), false, 'discovery never repeats the file-tool heading')
+      assert.equal((textOf(assembly).match(/^# Repository file tools$/gm) ?? []).length, 1, 'one file-tool heading owns the assembly')
       assert.doesNotMatch(textOf(assembly), /# Repository tooling|# Repository tool routing/)
       assert.equal(count(assembly, guidance), 1, 'extraGuidance has exactly one owner')
       assert.equal(assembly.tools.filter(tool => tool.name === BASH_TOOL).length, process.platform === 'win32' ? 1 : 0)
