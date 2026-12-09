@@ -104,6 +104,9 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     applying = true
     try {
       do { again = false; derive() } while (again && !disposed)
+      // A listener may dispose the lock from inside `restrict()`. The filter installed
+      // by that very call would otherwise outlive the lock and stay on the surface.
+      if (disposed && lift !== undefined) { lift(); lift = undefined; installed = undefined }
     } finally { applying = false }
   }
   const derive = (): void => {
