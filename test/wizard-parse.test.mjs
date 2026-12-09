@@ -74,4 +74,18 @@ await test('extra fields never reach the written entry', () => {
   assert.deepEqual(Object.keys(parsed.tools[0]).sort(), ['description', 'id', 'kind', 'name', 'target'])
 })
 
+await test('entries beyond the catalog cap are reported instead of dropped', () => {
+  // 256 is the reader's hard limit. A silent break would make an answer with 300
+  // proposals look like 256 clean writes, so each surplus entry keeps its own line.
+  const tools = Array.from({ length: 260 }, (_, index) => ({
+    id: 'tool-' + index, name: 'Tool ' + index, description: 'Does thing ' + index,
+    kind: 'host', target: 'webctl_tools',
+  }))
+  const parsed = parseWizardAnswer(JSON.stringify({ tools }), ['glob'])
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.tools.length, 256)
+  assert.equal(parsed.discarded.length, 4, JSON.stringify(parsed.discarded))
+  assert.match(parsed.discarded[0].reason, /at most 256 entries/u)
+  assert.equal(parsed.discarded[0].id, 'tool-256', 'the surplus keeps the id the model used')
+})
 report('wizard-parse')

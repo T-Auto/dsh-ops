@@ -90,9 +90,15 @@ export function parseWizardAnswer(text: string, executors: readonly string[]): W
   const ids = new Set<string>()
   const known = new Set(executors)
   for (const raw of list) {
-    if (accepted.length >= MAX_ENTRIES) break
     const entry = raw as Record<string, unknown> | null
     const id = reason(entry?.id)
+    // The catalog is capped, but the ledger still has to explain every proposal that
+    // does not become an entry: a silent break would leave the operator believing a
+    // refusal-free answer was fully written.
+    if (accepted.length >= MAX_ENTRIES) {
+      discarded.push({ id, reason: 'the catalog holds at most ' + MAX_ENTRIES + ' entries; this one was not added' })
+      continue
+    }
     const refuse = (why: string): void => { discarded.push({ id, reason: why }) }
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) { refuse('the entry is not an object'); continue }
     if (!isIndexedToolId(entry.id)) { refuse('the id must match ^[a-z][a-z0-9._-]{0,63}$'); continue }
