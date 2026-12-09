@@ -141,6 +141,11 @@ export function parseToolIndex(value: unknown, label: string, origin: IndexedToo
     if (!printable(description, 96)) throw new Error(label + ' tools[' + index + '].description must be one line of printable text')
     if (kind !== 'executor' && kind !== 'host') throw new Error(label + ' tools[' + index + '].kind must be "executor" or "host"')
     if (kind === 'host') {
+      // Version 2 is the version that introduced host entries. Accepting one in a
+      // version 1 document would make the format number meaningless and contradict the
+      // documented grammar, so the reader refuses rather than guessing the author's
+      // intent.
+      if (raw.version !== 2) throw new Error(label + ' tools[' + index + '] is a host entry, which needs version 2')
       if (executor !== undefined) throw new Error(label + ' tools[' + index + '] must use target, not executor, for a host entry')
       if (!isHostToolName(target)) throw new Error(label + ' tools[' + index + '].target is not a host tool name')
       ids.add(id)

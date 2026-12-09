@@ -43,6 +43,14 @@ await test('a version 2 catalog may name a host tool, but never a reserved or OP
   rejects({ kind: 'executor', target: 'webctl_tools', executor: 'grep' }, /must use executor, not target/u)
   rejects({ kind: 'sideways', target: 'webctl_tools' }, /kind must be "executor" or "host"/u)
   rejects({ kind: 'host', target: 'bad name' }, /target is not a host tool name/u)
+  // Host entries arrived with version 2. Accepting one in a version 1 document would make
+  // the format number meaningless and contradict the published grammar.
+  assert.throws(() => parseToolIndex({ version: 1, tools: [
+    { id: 'webctl', name: 'Web', description: 'x', kind: 'host', target: 'webctl_tools' },
+  ] }, 'fixture'), /host entry, which needs version 2/u)
+  assert.equal(parseToolIndex({ version: 2, tools: [
+    { id: 'webctl', name: 'Web', description: 'x', kind: 'host', target: 'webctl_tools' },
+  ] }, 'fixture')[0].kind, 'host')
 })
 
 await test('user catalog stays separate, cannot shadow OPS ids, and is loaded from DSH home', async () => {
