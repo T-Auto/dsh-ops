@@ -11,7 +11,11 @@ import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.m
 requireWorker('batching-examples')
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
 const source = loadBatchingGuidance()
-const surface = { loader: true, resident: [], loadable: [] }
+const surface = {
+  loader: true,
+  resident: ['ops_inspect_local_file'],
+  loadable: ['ops_glob', 'ops_grep', 'ops_read_files', 'ops_stat', 'ops_edit_file'],
+}
 const blocks = mode => [...renderBatchingGuidance(source, { ...surface, outputMode: mode })
   .matchAll(/```ts\r?\n([\s\S]*?)```/gu)].map(match => match[1])
   .filter(block => block.startsWith('// plan: ') && !block.startsWith('// plan: <operation>'))
