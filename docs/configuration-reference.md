@@ -107,10 +107,10 @@ external English Markdown file:
 
 - **Opening lesson (not repeated on reattachment if still visible in session history)**: one user-role message rides the first accepted pre-step batch (source kind `dsh-ops:batching-guidance`, no plugin envelope)
   and enters logged history, so the model sees the whole procedure on the first request: the first-line `// plan:` comment, the dependency split, the
-  load-before-call step (only while dynamic loading publishes the loader) and four copyable trajectories.
+  load-before-call step (only while dynamic loading publishes the loader) and the copyable trajectories supported by the current tool surface.
   The first-round text teaches each rule once (revision 8): the anti-pattern rewrite and the prose that
   repeated the dependency split are gone, the core rules state load-only-missing and recheck-after-a-mode-change
-  explicitly, and the four trajectories ship byte-identical.
+  explicitly.
 - **On a thin program**: when a **root** `run_code` program breaks one of three latched categories, a short
   notice (source kind `dsh-ops:batching-notice`) is queued by that call and appended to the next pre-step as a user-role message. The tool result keeps
   its value, its content and its existing contexts; the program is never blocked or rewritten.
@@ -127,8 +127,7 @@ external English Markdown file:
 - Everything rides the pre-step user batch and the tool schema is untouched, so the system prompt and its
   cache survive. The lesson is spent only once the host commits the delivered message; a batch that is rejected
   or cancelled commits nothing, so the next accepted batch still teaches it.
-- The text follows the published surface. While dynamic loading publishes `ops_load_sdk`, the lesson ships
-  byte for byte, load step included. With `dynamicTools: false` the scope publishes no loader, so that step and
+- The text follows the published surface. While dynamic loading publishes `ops_load_sdk`, the load step is included. With `dynamicTools: false` the scope publishes no loader, so that step and
   its table row are replaced by a direct-call section that lists the APIs this scope actually publishes; a
   scope that publishes nothing says so and points at the official tools. When the only file API a loader-less
   scope publishes is `ops_inspect_local_file`, that section states its contract too: one file by exact path,
@@ -136,11 +135,10 @@ external English Markdown file:
   file work needs concrete paths. The program-shape notices carry the same surface, so `bypass` names neither a
   loader nor an API the scope cannot reach: its file-work line lists only the file APIs that are loadable (or
   resident) here, and a shell tool that bypassed them is never offered as the replacement; the narrow-pool load
-  line keeps the lesson's order and loads the published names `for the next program`. Two limits are deliberate:
-  the shipped lesson itself is substituted only when the loader is absent (neither a narrow pool nor a read-only
-  policy rewrites the shipped trajectories; both narrow only the lists a scope composes), and the lists follow
-  the configured pool and the read-only policy, while the loadable list also passes the loader's own gate
-  (per-agent ownership and runtime availability), so it is only ever narrower, never wider.
+  line keeps the lesson's order and loads the published names `for the next program`. A trajectory is included
+  only when all its tools are resident or can be loaded with the published loader. The configured pool and
+  read-only policy constrain those lists, and loadable tools also pass the loader's per-agent ownership
+  and runtime-availability checks.
 
 `batchingTelemetry` (same row, YAML-only, default `false`) emits one structured log line per delivered
 notice, for example `dsh-ops batching: turn=3 category=plan plan=1 bypass=0 shape=2 total=3`. It is
