@@ -52,7 +52,12 @@ await test('one run writes a validated catalog, reports its refusals and remembe
   const text = fs.readFileSync(path.join(home, 'ops-tools.user.json'), 'utf8')
   assert.deepEqual(parseToolIndex(JSON.parse(text), 'written', 'user').map(entry => entry.id), ['web', 'office'])
   assert.equal(JSON.parse(text).version, 2)
-  assert.equal(fs.statSync(path.join(home, 'ops-tools.user.json')).mode & 0o777, 0o600)
+  // Windows has no POSIX mode bits: an ordinary file always reports its owner read/write
+  // mask (0666), so only the owner's access intent is observable there. The private mode
+  // itself is asserted where the host can express it.
+  const catalogMode = fs.statSync(path.join(home, 'ops-tools.user.json')).mode & 0o777
+  if (process.platform === 'win32') assert.equal(catalogMode & 0o600, 0o600, 'the owner can read and write the catalog')
+  else assert.equal(catalogMode, 0o600, 'the catalog is private: no group or other access')
   // The model saw the two enumerable tools and the rules, and the route it was told.
   assert.equal(llm.calls.length, 1)
   assert.equal(llm.calls[0].provider, 'prov')
