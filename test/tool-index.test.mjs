@@ -7,13 +7,13 @@ await test('OPS index rejects unknown executors, duplicate ids and oversized met
   const entry = { id: 'alpha', name: 'Alpha', description: 'Find files', executor: 'glob' }
   // parseToolIndex stamps the trust domain onto every entry, so the prompt renderer
   // can filter without re-guessing which document an entry came from.
-  assert.deepEqual(parseToolIndex({ version: 1, tools: [entry] }, 'fixture'), [{ ...entry, source: 'ops' }])
+  assert.deepEqual(parseToolIndex({ version: 1, tools: [entry] }, 'fixture'), [{ ...entry, kind: 'executor', source: 'ops' }])
   assert.equal(parseToolIndex({ version: 1, tools: [entry] }, 'fixture', 'user')[0].source, 'user')
   assert.throws(() => parseToolIndex({ version: 1, tools: [{ ...entry, executor: 'bash' }] }, 'fixture'), /built-in OPS executor/u)
   assert.throws(() => parseToolIndex({ version: 1, tools: [entry, entry] }, 'fixture'), /duplicate id/u)
   assert.throws(() => parseToolIndex({ version: 1, tools: [{ ...entry, description: 'two\nlines' }] }, 'fixture'), /one line/u)
   assert.throws(() => parseToolIndex({ version: 1, tools: [{ ...entry, name: 'two\nlines' }] }, 'fixture'), /one line/u)
-  assert.throws(() => parseToolIndex({ version: 2, tools: [] }, 'fixture'), /version 1/u)
+  assert.throws(() => parseToolIndex({ version: 3, tools: [] }, 'fixture'), /version 1 or 2/u)
 })
 
 await test('OPS index search ranks matching entries and bounds result count', () => {
@@ -25,6 +25,32 @@ await test('OPS index search ranks matching entries and bounds result count', ()
   const result = searchToolIndex({ entries, sourceCount: 1 }, 'workspace files', 2)
   assert.deepEqual(result.map(item => item.id), ['read', 'search'])
   assert.deepEqual(searchToolIndex({ entries, sourceCount: 1 }, 'no-match'), [])
+})
+
+await test('a version 2 catalog may name a host tool, but never a reserved or OPS name', () => {
+  // A host entry is how a profile's own plugin tools reach the directory: the
+  // target is the name the host registered, and selecting it lifts the surface
+  // lock for that name on the next model step.
+  assert.deepEqual(parseToolIndex({ version: 2, tools: [{ id: 'webctl', name: 'webctl_tools', description: 'Fetch and search web pages', kind: 'host', target: 'webctl_tools' }] }, 'fixture'),
+    [{ id: 'webctl', name: 'webctl_tools', description: 'Fetch and search web pages', kind: 'host', executor: 'webctl_tools', source: 'ops' }])
+  // Version 1 catalogues keep parsing unchanged, so an operator file does not break.
+  assert.equal(parseToolIndex({ version: 1, tools: [{ id: 'g', name: 'G', description: 'g', executor: 'glob' }] }, 'fixture')[0].kind, 'executor')
+  const rejects = (entry, pattern) => assert.throws(() => parseToolIndex({ version: 2, tools: [{ id: 'x', name: 'X', description: 'x', ...entry }] }, 'fixture'), pattern)
+  rejects({ kind: 'host' }, /target is not a host tool name/u)
+  rejects({ kind: 'host', target: 'ops_grep' }, /target is not a host tool name/u)
+  rejects({ kind: 'host', target: 'run_code' }, /target is not a host tool name/u)
+  rejects({ kind: 'host', target: 'webctl_tools', executor: 'grep' }, /must use target, not executor/u)
+  rejects({ kind: 'executor', target: 'webctl_tools', executor: 'grep' }, /must use executor, not target/u)
+  rejects({ kind: 'sideways', target: 'webctl_tools' }, /kind must be "executor" or "host"/u)
+  rejects({ kind: 'host', target: 'bad name' }, /target is not a host tool name/u)
+  // Host entries arrived with version 2. Accepting one in a version 1 document would make
+  // the format number meaningless and contradict the published grammar.
+  assert.throws(() => parseToolIndex({ version: 1, tools: [
+    { id: 'webctl', name: 'Web', description: 'x', kind: 'host', target: 'webctl_tools' },
+  ] }, 'fixture'), /host entry, which needs version 2/u)
+  assert.equal(parseToolIndex({ version: 2, tools: [
+    { id: 'webctl', name: 'Web', description: 'x', kind: 'host', target: 'webctl_tools' },
+  ] }, 'fixture')[0].kind, 'host')
 })
 
 await test('user catalog stays separate, cannot shadow OPS ids, and is loaded from DSH home', async () => {

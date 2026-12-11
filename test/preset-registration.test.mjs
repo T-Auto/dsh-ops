@@ -15,6 +15,7 @@ import { assert, PACKAGE_ROOT, report, test, waitFor, withTempDir } from './lib/
 import { componentProfile } from './lib/component-profile.mjs'
 import { shutdown } from './lib/host.mjs'
 import {
+  COMPACT_PLUGIN_KEEP,
   FRAGMENT_FILE,
   PRESET_ID,
   PRESET_PLUGIN,
@@ -168,10 +169,29 @@ await test('a root registers the compact ops-ptc definition through the host pre
   assert.equal(definition.id, 'ops-ptc')
   assert.equal(definition.order, 6)
   assert.equal(definition.name, 'OPS (PTC)')
-  assert.deepEqual(definition.plugins.map(plugin => plugin.id).sort(), ['agent-instructions', 'persona', 'time-context', 'tool-executor-ptc'].sort())
+  const fragment = await readOpsPtcDefinition({}, root)
+  assert.ok(fragment, 'the shipped fragment contains the ops-ptc definition')
+  const fragmentIds = new Set(fragment.plugins.map(plugin => plugin.id))
+  for (const id of COMPACT_PLUGIN_KEEP) {
+    assert.ok(fragmentIds.has(id), `compact plugin ${id} is missing from the upstream preset fragment`)
+  }
+
+  const delegation = definition.plugins.find(plugin => plugin.id === 'delegation')
+  assert.ok(delegation, 'the compact preset keeps the delegation group')
+  assert.equal(delegation.group, true, 'the loader mounts delegation as a group')
+  assert.ok(Array.isArray(delegation.config), 'delegation contains a nested plugin list')
+  const delegationIds = new Set(delegation.config.map(plugin => plugin.id))
+  for (const id of ['tool-subagent', 'tool-subagent-fork', 'tool-subagent-control']) {
+    assert.ok(delegationIds.has(id), `the delegation group contains ${id}`)
+  }
+
+  const ids = definition.plugins.map(plugin => plugin.id).sort()
+  for (const id of ['tool-bash', 'tool-fs', 'planning', 'compaction', 'tool-web']) {
+    assert.ok(!ids.includes(id), `the JSON directory replaces ${id}`)
+  }
+  assert.deepEqual(ids, ['agent-instructions', 'delegation', 'persona', 'time-context', 'tool-executor-ptc'])
   const names = definition.plugins.map(plugin => plugin.name)
   assert.ok(names.includes('@deepseek-ai/dsh-tool-executor-ptc'), 'the PTC executor row is present')
-  assert.equal(definition.plugins.some(plugin => plugin.id === 'tool-bash'), false, 'shell plugins are not part of the compact preset')
 })
 
 await test('the preset fragment is parsed by the host loader, not by this plugin', async () => {
