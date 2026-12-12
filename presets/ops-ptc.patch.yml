@@ -3,7 +3,7 @@
 #   node scripts/sync-preset-ops-ptc.mjs
 #
 # Source: @deepseek-ai/dsh-web-app/presets/ptc.patch.yml
-# Source sha256: 17e4755203aff21decbf410197e826eda8cecdb04f1e9a3ab68d77fd03adb817
+# Source sha256: 79beac32279a727eb87dff00d0711b0ab993bd2ce079a93c503144692b28f92a
 #
 # The patch below is the upstream preset byte for byte, except that the row
 # id, preset id, name, description and order are the ops-ptc identity.
@@ -139,8 +139,6 @@
             name: '@deepseek-ai/dsh-tool-present'
           - id: tool-document
             name: '@deepseek-ai/dsh-tool-document'
-          - id: tool-office
-            name: '@deepseek-ai/dsh-tool-office'
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: !!js "!ctx.get('profileContext')"

@@ -46,7 +46,7 @@ await test('the fragment declares the ops-ptc identity and records its upstream 
   const { pluginCount } = inspectFragment(text)
   assert.equal(PRESET_ID, 'ops-ptc')
   assert.equal(ROW_ID, 'preset-ops-ptc')
-  assert.ok(PRESET_ORDER > 2, 'the preset sorts after the official ptc row (order 2)')
+  assert.ok(PRESET_ORDER > 3, 'the preset sorts after both upstream PTC orders')
   assert.ok(pluginCount >= 20, 'the fragment carries the upstream plugin list, not a stub')
 })
 
@@ -61,6 +61,13 @@ await test('the selector shows a Chinese description under the unchanged preset 
   const config = document[0].insert[0].config
   assert.equal(config.name, 'OPS (PTC)')
   assert.equal(config.description, expectedDescription, 'the shipped fragment carries the Chinese selector text')
+})
+
+await test('the registry preset has one document row and no retired office row', () => {
+  const { plugins } = parsePreset(text).row.config
+  const docs = plugins.filter(row => /tool-(office|document)$/.test(row.id) || /tool-(office|document)$/.test(row.name))
+  assert.deepEqual(docs, [{ id: 'tool-document', name: '@deepseek-ai/dsh-tool-document' }])
+  assert.ok(plugins.some(row => row.id === 'tool-registry-ptc' && row.name === '@deepseek-ai/dsh-tool-registry-ptc'))
 })
 
 await test('the fragment is exactly what the installed host preset generates', () => {
