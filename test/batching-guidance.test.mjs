@@ -29,7 +29,7 @@ await test('the shipped guidance is English Markdown with its host-source identi
   assert.equal(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-notice')
   assert.notEqual(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-guidance')
   // A wording or format change is a product change and must bump the revision.
-  assert.equal(BATCHING_GUIDANCE_REVISION, '9')
+  assert.equal(BATCHING_GUIDANCE_REVISION, '10')
 })
 
 await test('the guidance loader returns exactly the shipped Markdown file', () => {
@@ -136,10 +136,63 @@ await test('the trimmed lesson keeps the four trajectories and restores the two 
   assert.ok(text.includes('**Recheck the SDK after a mode change**'), 'the post-mode-change recheck is a core rule')
 })
 
+await test('the completion examples expose only JSON-safe values', () => {
+  // The host rejects the whole completion when any own property holds undefined.
+  const text = loadBatchingGuidance()
+  const codeBlocks = [...text.matchAll(/```ts\r?\n([\s\S]*?)```/gu)].map(match => match[1])
+  assert.ok(codeBlocks.length >= 5, 'the shipped TypeScript examples are present')
+  for (const block of codeBlocks) {
+    assert.doesNotMatch(block, /\bundefined\b/, 'no completion example mentions undefined')
+  }
+})
+
+await test('the completion examples omit absent errors and normalize nullable summaries', () => {
+  const text = loadBatchingGuidance()
+  for (const spread of [
+    '...("error" in read ? { error: read.error } : {})',
+    '...("error" in hits ? { error: hits.error } : {})',
+    '...("error" in stat ? { error: stat.error } : {})',
+    '...("error" in edit ? { error: edit.error } : {})',
+  ]) assert.ok(text.includes(spread), 'absent error is omitted: ' + spread)
+  for (const field of [
+    'loaded: load.data?.tools ?? null',
+    'headLines: head.data?.items?.length ?? null',
+    'manifestLines: manifest.data?.items?.[0]?.lineCount ?? null',
+    'lines: read.data?.items?.[0]?.lineCount ?? null',
+    'complete: hits.data?.complete ?? null',
+    'scanComplete: hits.data?.scanComplete ?? null',
+    'pageComplete: hits.data?.pageComplete ?? null',
+    'matchedObserved: hits.data?.matchedObserved ?? null',
+    'matchedTotal: hits.data?.matchedTotal ?? null',
+    'nextOffset: hits.data?.nextOffset ?? null',
+    'continuation: hits.status === "partial" ? hits.continuation : (hits.data?.continuation ?? null)',
+    'context: context.data?.items?.length ?? null',
+    'changed: edit.data?.changed ?? null',
+  ]) assert.ok(text.includes(field), 'nullable summary uses null: ' + field)
+})
+
+await test('the paging example starts with a JSON-safe error value', () => {
+  const text = loadBatchingGuidance()
+  assert.match(text, /\blet error = null\b/)
+  assert.ok(text.includes('nextOffset: complete ? null : offset'))
+  assert.equal(text.includes('nextOffset: complete ? undefined : offset'), false)
+})
+
+await test('the core rules require JSON-safe completions', () => {
+  const text = loadBatchingGuidance()
+  const start = text.indexOf('## Core rules')
+  const end = text.indexOf('## Sandbox permissions')
+  assert.ok(start !== -1 && end > start, 'the core rules are present')
+  const rules = text.slice(start, end)
+  assert.ok(rules.includes('Return JSON-safe summaries'))
+  assert.ok(rules.includes('lossless JSON'))
+  assert.ok(rules.includes('`key: undefined`'))
+})
+
 await test('the shipped lesson measures its declared trimmed size', () => {
   // The trim record in the PR declares this size; a wording edit must bump the
   // revision and this number together. The 84 B delivery prefix is counted separately.
-  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8464)
+  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8930)
 })
 
 await test('a loader scope adapts output markers to its declared host contract', () => {
@@ -275,6 +328,23 @@ await test('a loader-less scope is never taught to load', () => {
   for (const kept of ['# Batch tool calls', '## Step 1 - split by dependency', '## Step 2 - reconcile', '## Common mistakes', '// plan:']) {
     assert.ok(rendered.includes(kept), kept)
   }
+})
+
+await test('a narrow or read-only surface narrows the lists, never the shipped trajectories', () => {
+  // #1062: the renderer substitutes the sandbox tier and, without a loader, the load
+  // step. Everything else ships verbatim, so a read-only scope whose pool omits a
+  // write API still reads the shipped `ops_edit_file` trajectory: the surface narrows
+  // the lists the scope composes, it does not rewrite the examples. Pinned because the
+  // documented limit is deliberate, not an oversight.
+  const text = loadBatchingGuidance()
+  const narrow = renderBatchingGuidance(text, { loader: false, resident: ['ops_read_files'], loadable: [], sandbox: 'read-only', outputMode: 'neutral' })
+  const step = narrow.slice(narrow.indexOf('## Step 3 - call what is published'))
+  const list = step.slice(0, step.indexOf('\n## '))
+  assert.ok(list.includes('ops_read_files'), 'the list names what this scope publishes')
+  assert.equal(list.includes('ops_edit_file'), false, 'the composed list omits an unreachable write API')
+  const trajectory = text.slice(text.indexOf('## Trajectory 3'), text.indexOf('## Trajectory 4'))
+  assert.ok(trajectory.includes('tools.ops_edit_file({'), 'the shipped trajectory is a write example')
+  assert.ok(narrow.includes(trajectory), 'the shipped trajectory arrives verbatim')
 })
 
 await test('a scope that publishes nothing says so', () => {

@@ -3,6 +3,7 @@
 pub mod candidates;
 mod definitions;
 mod exclusions;
+mod glob;
 pub mod index_source;
 mod paging;
 mod patterns;
@@ -275,7 +276,7 @@ fn unc_display(display: &Path) -> bool {
     )
 }
 
-fn files_for(path: &str, patterns: &[String], request: &Request) -> Result<WalkResult> {
+fn files_for(path: &str, patterns: &patterns::Patterns, request: &Request) -> Result<WalkResult> {
     let root = target(path, false)?;
     reject_internal_root(&root)?;
     request.authorize_path(&root)?;
@@ -287,7 +288,6 @@ fn files_for(path: &str, patterns: &[String], request: &Request) -> Result<WalkR
         });
     }
     let walked = walk(&root, request)?;
-    let patterns = patterns::Patterns::new(patterns);
     Ok(WalkResult {
         files: walked
             .files
@@ -297,40 +297,6 @@ fn files_for(path: &str, patterns: &[String], request: &Request) -> Result<WalkR
         skipped: walked.skipped,
         truncated: walked.truncated,
     })
-}
-fn glob_segments(p: &[&str], v: &[&str]) -> bool {
-    if p.is_empty() {
-        return v.is_empty();
-    }
-    if p[0] == "**" {
-        return glob_segments(&p[1..], v) || (!v.is_empty() && glob_segments(p, &v[1..]));
-    }
-    !v.is_empty() && segment_match(p[0], v[0]) && glob_segments(&p[1..], &v[1..])
-}
-fn segment_match(pattern: &str, value: &str) -> bool {
-    let (mut pi, mut vi, mut star, mut mark) = (0usize, 0usize, None, 0usize);
-    let p = pattern.as_bytes();
-    let v = value.as_bytes();
-    while vi < v.len() {
-        if pi < p.len() && (p[pi] == b'?' || p[pi].eq_ignore_ascii_case(&v[vi])) {
-            pi += 1;
-            vi += 1;
-        } else if pi < p.len() && p[pi] == b'*' {
-            star = Some(pi);
-            pi += 1;
-            mark = vi;
-        } else if let Some(s) = star {
-            pi = s + 1;
-            mark += 1;
-            vi = mark;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == b'*' {
-        pi += 1;
-    }
-    pi == p.len()
 }
 /// Check the UTF-8 byte expansion before allocating replacement text or publishing any file.
 fn replacement_size(
@@ -386,11 +352,14 @@ where
             "pattern and maxReplacements are required",
         ));
     }
+    // Compiled before the walk opens anything, so a malformed entry never
+    // reaches the filesystem as a pattern that matches nothing.
+    let patterns = patterns::Patterns::compile("glob", &args.glob)?;
     let WalkResult {
         files,
         mut skipped,
         mut truncated,
-    } = files_for(&args.path, &args.glob, request)?;
+    } = files_for(&args.path, &patterns, request)?;
     let mut plans = Vec::new();
     let mut total = 0usize;
     // A directory that holds one binary file (an icon, an archive) is a normal repository, not a
@@ -917,6 +886,81 @@ mod tests {
         assert!(
             !sidecar.exists(),
             "a later write cleans up the leftover it reused"
+        );
+    }
+
+    /// #1113: a match cut out of the budget must still be reachable. The item keeps
+    /// the file byte offset of the match, which is the only way to aim a hex window
+    /// at it — the shown prefix is the line's beginning and may not contain the hit
+    /// at all. A line that fits already shows its match, so it carries no such field.
+    #[test]
+    fn a_cut_match_reports_the_byte_offset_a_hex_window_starts_from() {
+        let fixture = Fixture::new("grep-match-byte");
+        let prefix = "x".repeat(2_100);
+        let body = format!("lead\n{prefix}needle{}\n", "y".repeat(200_000));
+        let file = fixture.file("saved-page.html", body.as_bytes(), 1_000);
+        let request = serde_json::from_value(
+            json!({"root":fixture.root,"scope":"match-byte","tool":"grep",
+            "args":{"path":file,"pattern":"needle"}}),
+        )
+        .unwrap();
+        let value = dispatch(&request).unwrap();
+        let item = &value["items"][0];
+        assert_eq!(item["line"], json!(2), "{value}");
+        assert_eq!(item["truncatedInLine"], json!(true), "{value}");
+        // The first line is five bytes, so the hit sits at 5 + 2100.
+        assert_eq!(item["matchByte"], json!(2_105), "{value}");
+        assert_eq!(
+            item["bytesTotal"],
+            json!(2_100 + 6 + 200_000),
+            "the line's whole length, not the shown prefix"
+        );
+        assert!(item["bytesOmitted"].as_u64().unwrap() > 0);
+        assert!(
+            value["nextAction"]
+                .as_str()
+                .unwrap()
+                .contains("matchByte / 16 + 1"),
+            "the recovery advice names the formula the item now makes computable: {value}"
+        );
+
+        let small = fixture.file("small.txt", b"needle\n", 1_000);
+        let request = serde_json::from_value(
+            json!({"root":fixture.root,"scope":"match-byte","tool":"grep",
+            "args":{"path":small,"pattern":"needle"}}),
+        )
+        .unwrap();
+        let value = dispatch(&request).unwrap();
+        assert_eq!(value["items"][0]["line"], json!(1));
+        assert!(
+            value["items"][0].get("matchByte").is_none(),
+            "a complete line pays no bytes for a position its reader can already see: {value}"
+        );
+    }
+
+    /// #1113: a multiline match is found while scanning the whole file, so its
+    /// `matchByte` must be a file byte offset too. The prefix below is two bytes per
+    /// character, so a character index would report 1_105 while the byte offset a hex
+    /// row needs is 2_205 — the two must not be confused.
+    #[test]
+    fn a_multiline_cut_match_reports_a_file_byte_offset() {
+        let fixture = Fixture::new("grep-multiline-match-byte");
+        let prefix = "é".repeat(1_100);
+        let body = format!("lead\n{prefix}needle{}\n", "y".repeat(200_000));
+        let file = fixture.file("page.html", body.as_bytes(), 1_000);
+        let request = serde_json::from_value(
+            json!({"root":fixture.root,"scope":"multiline-match-byte","tool":"grep",
+            "args":{"path":file,"pattern":"needle","multiline":true}}),
+        )
+        .unwrap();
+        let value = dispatch(&request).unwrap();
+        let item = &value["items"][0];
+        assert_eq!(item["truncatedInLine"], json!(true), "{value}");
+        // `lead\n` is five bytes and the prefix is 2_200, so the hit starts at 2_205.
+        assert_eq!(
+            item["matchByte"],
+            json!(5 + 2_200),
+            "a multiline match reports the file byte offset, not a character index: {value}"
         );
     }
 }

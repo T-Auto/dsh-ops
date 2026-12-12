@@ -21,17 +21,21 @@ const patch = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'),
 await test(`explicit host compatibility is consistent and bounded (${boot.getDshRuntimeVersion()})`, () => {
   assert.equal(typeof pkg.engines.dsh, 'string')
   assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh'])
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2')
   const cordisRange = pkg.peerDependencies['@deepseek-ai/cordis']
   assert.ok(semver.satisfies('4.1.0', cordisRange))
   assert.ok(semver.satisfies('4.1.9', cordisRange))
   assert.ok(semver.satisfies('4.2.0-alpha.1', cordisRange))
-  for (const version of ['4.2.0-alpha.2', '4.2.0-beta.1', '4.2.0-rc.1', '4.2.0', '4.2.1'])
+  assert.ok(semver.satisfies('4.2.0-alpha.2', cordisRange))
+  for (const version of ['4.2.0-alpha.3', '4.2.0-beta.1', '4.2.0-rc.1', '4.2.0', '4.2.1'])
     assert.equal(semver.satisfies(version, cordisRange), false, `must not claim untested Cordis ${version}`)
   // Exercise each declared range through the actual host evaluator. Older hosts
   // read peers, newer hosts prefer engines, so test both independently.
   for (const range of [pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh']]) {
     const candidate = { name: pkg.name, version: pkg.version, engines: { dsh: range }, peerDependencies: { '@deepseek-ai/dsh': range } }
+    // The declared range stops at alpha.2 on purpose: this build carries the alpha.3
+    // registry bridge, but widening the declaration is #1123's slice, so alpha.3 is
+    // still refused by the declaration the host evaluates.
     for (const version of ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.2']) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
     for (const version of ['0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0', '0.2.3-0', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.3.0']) assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
   }
