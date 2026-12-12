@@ -32,6 +32,21 @@ export const PRESET_PLUGIN = '@deepseek-ai/dsh-agent-preset'
 /** The preset id the host preset registry publishes under. */
 export const PRESET_ID = 'ops-ptc'
 
+/**
+ * Keep the host capabilities the JSON directory cannot replace: agent identity,
+ * instructions, time context, the PTC executor, and the delegation group.
+ * That host group provides subagent, subagent_fork, and subagent-control.
+ * Its workflow plugins are already disabled upstream.
+ *
+ * Continue dropping the rows the JSON directory replaces: tool-bash, tool-fs,
+ * tool-fs-search, tool-jobs, tool-schedule, skill-filesystem, tool-skill,
+ * command-goal, tool-goal, planning, compaction, tool-ask-user, tool-todo,
+ * tool-web, present, tool-office, tool-plugin-manager, and tool-plugin-market.
+ * Review this allowlist when the host adds or renames a tool group, since the
+ * filter silently drops unlisted groups (#1139).
+ */
+export const COMPACT_PLUGIN_KEEP: readonly string[] = ['persona', 'agent-instructions', 'time-context', 'delegation', 'tool-executor-ptc']
+
 /** The profile entry whose volatile `selectedDefault` names the default preset. */
 export const REGISTRY_NAMESPACE = 'agent-preset-registry'
 
@@ -514,9 +529,7 @@ export function registerOpsPtcPreset(root: Context, options: RegistrationOptions
 async function activate(ctx: Context, registry: PresetRegistry, slot: Slot, options: RegistrationOptions, live: LiveRegistration, served: LiveRegistration): Promise<void> {
   const definition = await readOpsPtcDefinition(options, ctx)
   if (definition === undefined || slot.disposed) return
-  // The compact OPS PTC preset keeps only agent identity, instructions, time
-  // context and the PTC executor; the JSON directory is the whole tool surface.
-  const keep = new Set(['persona', 'agent-instructions', 'time-context', 'tool-executor-ptc'])
+  const keep = new Set(COMPACT_PLUGIN_KEEP)
   const plugins = definition.plugins.filter(plugin => keep.has(plugin.id ?? ''))
   if (!plugins.some(plugin => plugin.id === 'tool-executor-ptc')) throw new Error('PTC executor is missing')
   // A failed registration leaves the default preset exactly as it was: this row
