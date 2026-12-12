@@ -585,12 +585,12 @@ check(
   typeof pkg.engines?.dsh === 'string' && pkg.engines.dsh === pkg.peerDependencies?.['@deepseek-ai/dsh'],
   'engines.dsh and the legacy DSH peer declare the same compatibility range',
 )
-// The declared range stops at alpha.2 in this slice: the alpha.3 registry bridge ships here,
-// but widening the declaration is #1123.
-for (const version of ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.2']) {
+// The legacy 0.2 line stops at alpha.2; the 0.3 line opens at alpha.1 and stops below 0.4.0-0
+// because the tool-registry bridge this package needs shipped there (#1123, #1146).
+for (const version of ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.2', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0']) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
 }
-for (const version of ['0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0', '0.2.3-0', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.3.0']) {
+for (const version of ['0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0', '0.2.3-0', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.3.0-alpha.0', '0.3.0-0', '0.4.0-0', '0.4.0-alpha.1']) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }
 for (const component of [...COMPONENTS, 'background']) {
