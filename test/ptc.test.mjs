@@ -1,4 +1,5 @@
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
+import { nativeTools as NativeTools } from './lib/executor-packages.mjs'
 /** Three end-to-end scenarios: real Rust worker + real Cordis/tools/prompt;
  * simulated workspace and confinement provider, no business code in tests.
  */
@@ -224,7 +225,7 @@ try {
       async register() { return { stateOf: () => ({ sections: [], complete: false, needsRebuild: false }), dispose() {} } },
     })
     await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(await import('@deepseek-ai/dsh-tool-executor-native'), {})
+    await ctx.plugin(NativeTools, {})
     let sandboxAvailable = true
     await ctx.plugin(inner => {
       inner.provide('ptcRuntime', { language: 'typescript' })
@@ -441,7 +442,7 @@ try {
       async register() { return { stateOf: () => ({ sections: [], complete: false, needsRebuild: false }), dispose() {} } },
     })
     await real.plugin(SystemPrompt, {}); await real.plugin(ToolRuntime, {})
-    await real.plugin(await import('@deepseek-ai/dsh-tool-executor-native'), {})
+    await real.plugin(NativeTools, {})
     await real.plugin(Subprocess)
     await real.plugin(Sandbox, {})
     await real.plugin(FileSystem, {})
