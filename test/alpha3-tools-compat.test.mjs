@@ -230,18 +230,38 @@ await test('surface, providers, diagnostics, result-admission, and job-wait work
   // result-admission checks matching toolStep + PtcToolRegistry probe
   const admission = acquireResultAdmission(ctx)
   const step = buildToolStepSnapshot(ptcTools, agent)
-  const token = Symbol('run_code')
-  const resultName = publicToolName('result')
-  const parentExec = { name: 'run_code', agent, toolStep: step, token, rootCallId: 'rc-1', signal: new AbortController().signal }
-  let seenAuth
-  await ctx.waterfall('tools/execute', parentExec, async () => {
-    seenAuth = await admission.authorize({ name: resultName, parent: token, agent, toolStep: step, rootCallId: 'rc-1', signal: new AbortController().signal })
-    return { isError: false, value: {} }
-  })
-  assert.equal(typeof seenAuth, 'function')
-  assert.equal(seenAuth(), false, 'authorization ends once run_code completes')
-  const authFn = await admission.authorize({ name: resultName, parent: Symbol('other'), agent, toolStep: step, rootCallId: 'rc-1', signal: new AbortController().signal })
-  assert.equal(authFn, undefined)
+  for (const legacy of [true, false]) {
+    const identity = token => legacy ? token : { token, host: undefined }
+    const token = Symbol('run_code')
+    const shared = { agent, rootCallId: 'rc-1', [legacy ? 'toolSet' : 'toolStep']: step }
+    const outer = new AbortController()
+    const parentExec = { ...shared, name: 'run_code', token, signal: outer.signal }
+    const child = { ...shared, name: publicToolName('result'), parent: identity(token), signal: new AbortController().signal }
+    let grant
+    await ctx.waterfall('tools/execute', parentExec, async () => {
+      grant = await admission.authorize(child)
+      assert.equal(grant(), true)
+      for (const mismatch of [
+        { parent: undefined }, { parent: { host: undefined } }, { parent: identity(Symbol('run_code')) },
+        { agent: {} }, { [legacy ? 'toolSet' : 'toolStep']: {} }, { rootCallId: 'other' },
+        { signal: AbortSignal.abort() },
+      ]) assert.equal(await admission.authorize({ ...child, ...mismatch }), undefined)
+      return { isError: false, value: {} }
+    })
+    assert.equal(grant(), false, 'authorization ends once run_code completes')
+    assert.equal(await admission.authorize(child), undefined)
+
+    const nextToken = Symbol('run_code')
+    await ctx.waterfall('tools/execute', { ...parentExec, token: nextToken }, async () => {
+      const nested = { ...child, parent: identity(nextToken) }
+      const current = await admission.authorize(nested)
+      assert.equal(current(), true)
+      outer.abort()
+      assert.equal(current(), false)
+      assert.equal(await admission.authorize(nested), undefined)
+      return { isError: false, value: {} }
+    })
+  }
   admission.dispose()
 
   // diagnostics works without tools.resolve() or tools.definitions(), single-line RUNTIME_UNAVAILABLE
