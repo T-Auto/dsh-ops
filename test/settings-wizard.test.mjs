@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { RUNTIME_DESCRIPTORS } from '../lib/settings/runtime-contract.js'
 import { WizardActions } from '../lib/settings/wizard-actions.js'
 import { parseToolIndex } from '../lib/ptc/tool-index.js'
 
@@ -26,6 +27,25 @@ const host = (home, overrides = {}) => new WizardActions({
   ...overrides,
 })
 
+await test('wizard RPCs accept zero, one and one argument without a caller signal', () => {
+  for (const [name, wires] of Object.entries({ wizardModels: [], wizardRun: ['choice'], wizardRemember: ['choice'] })) {
+    const descriptor = RUNTIME_DESCRIPTORS.find(row => row.method === name)
+    assert.deepEqual(descriptor.parameters.map(parameter => parameter.wire), wires)
+    assert.equal(descriptor.cancellation, undefined)
+  }
+})
+
+await test('registry failures stop the wizard before a model call', () => withTempDir('wizard-registry', async root => {
+  const llm = model([])
+  for (const [registry, status] of [[{}, 'unavailable'], [{ getAll() { throw new Error('offline') } }, 'failed']]) {
+    const wizard = host(root, { llm: () => llm, tools: () => registry })
+    const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+    assert.equal(result.status, status)
+    assert.match(result.message, /registry/)
+  }
+  assert.equal(llm.calls.length, 0)
+}))
+
 await test('the dropdown lists every route the host offers and the row catalog path', () => withTempDir('wizard-routes', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
@@ -37,12 +57,18 @@ await test('the dropdown lists every route the host offers and the row catalog p
   assert.equal(listed.selected, undefined, 'nothing is remembered before the first run')
 }))
 
-await test('one run writes a validated catalog, reports its refusals and remembers the route', () => withTempDir('wizard-run', async root => {
+for (const version of ['legacy', 'alpha3', 'v030']) await test(`${version} enumerates the profile and writes a validated catalog`, () => withTempDir('wizard-run', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
   const llm = model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }])
   const store = settings()
-  const wizard = host(home, { llm: () => llm, tools: () => tools('webctl_tools', 'office_tools'), settings: () => store })
+  const { definitions } = tools('webctl_tools', 'office_tools')
+  const registry = {
+    legacy: { definitions },
+    alpha3: { registered() {}, registrations: { getAll: definitions }, getAll: () => [] },
+    v030: { setHosts() {}, registered() {}, getAll: definitions, get registrations() { throw new Error('private') } },
+  }[version]
+  const wizard = host(home, { llm: () => llm, tools: () => registry, settings: () => store })
   const result = await wizard.run({ provider: 'prov', model: 'model-a' })
   assert.equal(result.status, 'written', JSON.stringify(result))
   assert.equal(result.file, 'ops-tools.user.json')
