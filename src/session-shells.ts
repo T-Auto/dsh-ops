@@ -197,6 +197,13 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
       entry.pending = false
     }
   }
+  const register = (entry: Entry, owner: Context, definition: HostShellDefinition) =>
+    publicationRegistration(owner, () => withToolChange([entry.agent], () => {
+      if (stopped || entries.get(entry.agent) !== entry || entry.ctx !== owner) throw new Error('Bash owner retired')
+      const tools = getTools(owner)
+      if (typeof tools?.register !== 'function') throw new Error('Scoped tools.register unavailable')
+      return tools.register(definition)
+    }))
   /** Whether the host refused this very tool name in this very registry layer. */
   const nameConflict = (error: unknown): boolean => /is already registered/i.test(errorMessage(error))
 
@@ -218,7 +225,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     if (previous && previous.entry !== entry) previous.clear()
     let dispose: () => void
     try {
-      dispose = publicationRegistration(entry.ctx, () => withToolChange([entry.agent], () => getTools(entry.ctx!)!.register(definition)))
+      dispose = register(entry, entry.ctx, definition)
     } catch (error) {
       reportRejected(entry, attemptGeneration, definition, error)
       return
@@ -276,7 +283,8 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     if (entry.definition === undefined || entry.definition === attempted || nameConflict(error)) return
     let restore: () => void
     try {
-      restore = publicationRegistration(entry.ctx!, () => withToolChange([entry.agent], () => getTools(entry.ctx!)!.register(entry.definition!)))
+      if (!entry.ctx) return
+      restore = register(entry, entry.ctx, entry.definition)
     } catch (restoreError) {
       ctx.logger?.warn?.(`dsh-ops: bash restoration failed: ${errorMessage(restoreError)}`)
       return
@@ -293,7 +301,10 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     for (const [agent, entry] of entries) {
       if (!entry.ctx) continue
       const publishable = permitted.get(agent) === true
-      if (!publishable) entry.failed = undefined
+      if (!publishable) {
+        entry.failed = undefined
+        if (entry.dispose && !entry.pending && publicationLeaseState(entry.dispose) === 'pending') continue
+      }
       // The refusal queue owns a pending attempt, and a failure this generation
       // already reported itself; only a real change retries (#579).
       if (publishable && (entry.pending || entry.failed === generation)) continue
@@ -319,7 +330,23 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
       // Bash a host does expose in `restrictable` / `restrictableNames` keeps the mask below.
       if (!toolRestrictableNames(tools, agent)?.has?.(BASH_TOOL)) continue
       if (toolLookup(tools, BASH_TOOL, agent)) {
-        try { entry.dispose = publicationRegistration(entry.ctx, () => withToolChange([agent], () => getTools(entry.ctx!)!.restrict!({ deny: [BASH_TOOL] }))); entry.published = false }
+        const owner = entry.ctx
+        try {
+          const dispose = publicationRegistration(owner, () => withToolChange([agent], () => {
+            if (stopped || entries.get(agent) !== entry || entry.ctx !== owner) throw new Error('Bash owner retired')
+            const scoped = getTools(owner)
+            if (typeof scoped?.restrict !== 'function') throw new Error('Scoped tools.restrict unavailable')
+            return scoped.restrict({ deny: [BASH_TOOL] })
+          }))
+          entry.dispose = dispose
+          void publicationReady(dispose).then(() => {
+            if (entry.dispose === dispose) entry.published = false
+          }, error => {
+            if (entry.dispose !== dispose) return
+            clear(entry)
+            ctx.logger?.warn?.(`dsh-ops: inherited bash restriction failed: ${errorMessage(error)}`)
+          })
+        }
         catch (error) { ctx.logger?.warn?.(`dsh-ops: inherited bash restriction failed: ${errorMessage(error)}`) }
       }
     }
@@ -349,6 +376,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
       child.inject(['tools'], toolsCtx => {
         // Cordis withdraws the previous injection's layer even when the preset and policy stay the same.
         if (entry.ctx) clear(entry)
+        entry.failed = undefined
         entry.ctx = toolsCtx
         scheduleReconcile()
       })
