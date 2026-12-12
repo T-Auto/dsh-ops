@@ -16,8 +16,32 @@ export type { AssembleContext, PromptAssembly, PromptPresentation, SystemPrompt 
 export type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 export type { SubprocessHandle, SubprocessOutputRead, SubprocessOutputReader, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 export type { InvocationDescriptor, RemoteResult, TypertCodec, TypertGatewayBinding } from '@deepseek-ai/dsh-typert-protocol'
-export type { JsonSchemaNode, JsonSchemaType, ObjectJsonSchema, ToolActivationContext, ToolDefinition, ToolExecution,
-  ToolExecutionResult, ToolExecutionToken, ToolGuard, ToolRunContext, ResolvedToolSet } from '@deepseek-ai/dsh-tools'
+import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+export type { JsonSchemaNode, JsonSchemaType, ObjectJsonSchema, ToolDefinition, ToolExecution,
+  ToolExecutionResult, ToolExecutionToken, ToolGuard, ToolRunContext } from '@deepseek-ai/dsh-tools'
+
+/** Legacy registration conditions and presentation probes share this step input. */
+export interface ToolActivationContext {
+  readonly agent: Agent
+  readonly modelSelection: Readonly<ModelSelection>
+  readonly signal: AbortSignal
+}
+
+/** Preserve the host's full legacy set when available. On toolStep hosts only
+ * the disposal contract of the legacy resolve path is needed by the adapter. */
+export type ResolvedToolSet = ToolRunContext extends { readonly toolSet?: infer SetType }
+  ? NonNullable<SetType>
+  : { dispose(): void }
+
+// Check the legacy resolve signature when present, and the shared lifecycle on both hosts.
+type Assert<T extends true> = T
+type LegacyResolveMatches<T> = T extends { resolve(context: infer Input): Promise<infer Output> }
+  ? [Input, Output] extends [ToolActivationContext, ResolvedToolSet] ? true : false
+  : true
+type CheckLegacyResolve = Assert<LegacyResolveMatches<import('@deepseek-ai/dsh-tools').default>>
+type CheckSetLifecycle = Assert<ResolvedToolSet extends { dispose(): void } ? true : false>
+
 export type { default as ToolRuntime } from '@deepseek-ai/dsh-tools'
 export type { ConfinedArgv, RunnerFailureRule, SandboxExecutionPolicy, SandboxMode, SandboxProvider } from '@deepseek-ai/dsh-sandbox'
 // Compile-time types come from the pinned devDependency; the running Host stopped
