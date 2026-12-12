@@ -9,6 +9,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
 - 在 Windows 上保留本次写入的 `LastWriteTime`：原子替换不再回填编辑前的时间戳，等长编辑也会推进 mtime，Git 与 Python 不再复用旧字节（#1070、#1072）。
+- Refresh the ops-ptc preset from DSH 0.3.0-alpha.1 to drop the retired office row (#1149).
+- 从 DSH 0.3.0-alpha.1 重新生成 ops-ptc 预设，移除已停用的 office 行（#1149）。
 - Accept the restorable Windows `PINNED` and `UNPINNED` attributes in the metadata whitelist, so pinned files can be replaced atomically (#1096).
 - 在元数据白名单中放行可恢复的 Windows `PINNED` 与 `UNPINNED` 属性，被固定的文件也能原子替换（#1096）。
 - Share one `definitions` view per scope across publications and invalidate it at `internal/dispatch`, so one `tools/change` costs one scan per scope instead of one per publication (#1104, #1050).

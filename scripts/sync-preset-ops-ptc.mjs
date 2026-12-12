@@ -493,7 +493,8 @@ export function generateFragment(sourceText) {
   )
   body = replaceExactly(
     body,
-    /^([ \t]*)order: 2$/m,
+    // The upstream PTC preset moved from order 2 to 3 in DSH 0.3.
+    /^([ \t]*)order: [23]$/m,
     (indent) => indent + 'order: ' + PRESET_ORDER,
     'preset order',
   )
