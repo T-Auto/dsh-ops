@@ -38,6 +38,19 @@ function sdk(root) {
 }
 const OUTPUT_MODES = ['inspect', 'return', 'console']
 const OUTPUT_MARKERS = { inspect: 'inspect(', return: 'return (', console: 'console.log(' }
+/** The host rejects an own property whose value is not lossless JSON. */
+function assertJsonSafe(value, path = 'completion') {
+  assert.notEqual(value, undefined, `${path} is undefined`)
+  if (typeof value === 'number') {
+    assert.ok(Number.isFinite(value), `${path} is not finite`)
+    assert.equal(Object.is(value, -0), false, `${path} is negative zero`)
+  } else if (Array.isArray(value)) {
+    value.forEach((item, index) => assertJsonSafe(item, `${path}[${index}]`))
+  } else if (value !== null && typeof value === 'object') {
+    assert.equal(Object.getPrototypeOf(value), Object.prototype, `${path} is not a plain object`)
+    for (const [key, item] of Object.entries(value)) assertJsonSafe(item, `${path}.${key}`)
+  }
+}
 async function execute(mode, heading, tools) {
   const code = blockFor(mode, heading)
   assert.ok(code, `missing rendered block for ${mode}: ${heading}`)
@@ -55,7 +68,9 @@ async function execute(mode, heading, tools) {
   }
   if (mode === 'return') assert.notEqual(returned, undefined, `return mode produced no value for ${heading}`)
   else assert.equal(outputs.length, 1, `${mode} mode output count for ${heading}`)
-  return { value: mode === 'return' ? returned : outputs[0], code }
+  const value = mode === 'return' ? returned : outputs[0]
+  assertJsonSafe(value, `${mode}:${heading}`)
+  return { value, code }
 }
 
 await test('every shipped program typechecks against the generated discriminated SDK', async () => {
@@ -87,12 +102,22 @@ await test('all five shipped plan blocks execute in every output mode', async ()
 
       const loaded = await execute(mode, 'load glob/read_files/stat', tools)
       assert.deepEqual(loaded.value, { loaded: ['glob', 'read_files', 'stat'], headLines: 1 })
+      const failedLoad = await execute(mode, 'load glob/read_files/stat', {
+        ...tools, ops_load_sdk: async () => ({ status: 'error', error: { code: 'LOAD_FAILED' } }),
+      })
+      assert.equal(failedLoad.value.loaded, null)
+      assert.equal(failedLoad.value.headLines, 1)
 
       const listing = await execute(mode, 'top-level directory list', tools)
       assert.deepEqual(listing.value.status, ['completed', 'completed', 'completed'])
       assert.deepEqual(listing.value.dirs.map(item => path.basename(item)).sort(), ['empty', 'src'])
       assert.deepEqual(listing.value.src.map(item => path.basename(item)), ['policy.ts'])
       assert.equal(listing.value.manifestLines, 1)
+      const failedListing = await execute(mode, 'top-level directory list', {
+        ...tools,
+        ops_read_files: async () => ({ status: 'error', error: { code: 'READ_FAILED' } }),
+      })
+      assert.equal(failedListing.value.manifestLines, null)
 
       const search = await execute(mode, 'find the batching sites', tools)
       assert.equal(search.value.search.status, 'completed')
@@ -120,11 +145,13 @@ await test('all five shipped plan blocks execute in every output mode', async ()
       const read = await execute(mode, 'read every page of the event log', tools)
       assert.equal(read.value.lines, 401)
       assert.equal(read.value.complete, true)
-      assert.equal(read.value.error, undefined)
+      assert.equal(read.value.error, null)
+      assert.equal(read.value.nextOffset, null)
       fs.unlinkSync(path.join(root, 'events.jsonl'))
       const failedRead = await execute(mode, 'read every page of the event log', tools)
       assert.equal(failedRead.value.complete, false)
       assert.equal(typeof failedRead.value.error.code, 'string')
+      assert.equal(failedRead.value.nextOffset, 1)
     })
   }
 })

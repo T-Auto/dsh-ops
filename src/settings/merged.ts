@@ -265,6 +265,10 @@ function modeSection(mode: ModeKey): Field {
   if (mode === 'ops-ptc') return { type: 'object', dict: {
     enabled: boolean('Apply this mode to its sessions.'),
     dynamicTools: boolean('Publish the JSON tool directory to this mode (bundle switch must be on).'),
+    // The wizard's write target. Editable here because the catalog wizard supplies the
+    // shape a hand-written document has to match, and a path only a YAML edit can set
+    // would leave the wizard writing a file the row never reads.
+    toolIndexFile: editable('string', 'User catalog document, relative to the DSH home, appended to the bundled catalog.'),
   } }
   return { type: 'object', dict: { enabled: boolean('Apply this mode to its sessions.'),
     ...(mode === 'minimal' ? {} : { residentTools: boolean('Publish baseline file tools independently of dynamic loading.') }),

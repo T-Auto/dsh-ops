@@ -7,8 +7,32 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
+- 在 Windows 上保留本次写入的 `LastWriteTime`：原子替换不再回填编辑前的时间戳，等长编辑也会推进 mtime，Git 与 Python 不再复用旧字节（#1070、#1072）。
+- Accept the restorable Windows `PINNED` and `UNPINNED` attributes in the metadata whitelist, so pinned files can be replaced atomically (#1096).
+- 在元数据白名单中放行可恢复的 Windows `PINNED` 与 `UNPINNED` 属性，被固定的文件也能原子替换（#1096）。
+- Share one `definitions` view per scope across publications and invalidate it at `internal/dispatch`, so one `tools/change` costs one scan per scope instead of one per publication (#1104, #1050).
+- 同一作用域内共享一份 `definitions` 视图，并在 `internal/dispatch` 阶段失效；一次 `tools/change` 从“每发布项各扫一次”降为“每作用域扫一次”（#1104、#1050）。
+- Retire the dead official `tool:read` section in native assemblies by judging each assembly's own admission set, and route the mounted image reader with a disambiguation line (#1085, #1101).
+- 按每次装配自身的准入集合退役 native 下失效的官方 `tool:read` 段，并为已挂载的图片读取器补上归属消歧句（#1085、#1101）。
+- Bridge both host tool dialects: adapt the DSH 0.2.3-alpha.3 tool registry and Cordis 4.2 contexts through one compatibility layer, and name an unrecognizable tools surface instead of throwing `AggregateError` (#1084).
+- 兼容宿主的两种工具方言：通过一层兼容层适配 DSH 0.2.3-alpha.3 的工具注册表与 Cordis 4.2 上下文；工具面无法识别时给出具名错误，而不是 `AggregateError`（#1084）。
+- Publish `ops_status` through the shared publication lease so a preset handoff reuses one registration instead of re-registering into a live scope (#1098).
+- `ops_status` 改走共享发布租约，预设交接时复用同一注册，不再向活动作用域重复注册（#1098）。
+- Support brace alternation, character classes and escaping in glob patterns, and reject malformed patterns with `INVALID_ARGUMENT` before traversal instead of answering zero matches with `scanComplete: true` (#1110).
+- glob 模式支持花括号选择、字符类与转义；畸形模式在遍历前以 `INVALID_ARGUMENT` 拒绝，不再返回 0 条却报 `scanComplete: true`（#1110）。
+- Make a truncated line reachable through its byte offset: the native hint prints the hex row arithmetic instead of pointing at a non-existent “smaller or binary range” (#1113).
+- 截断行可通过字节偏移到达：native 提示改为给出 hex 行偏移算式，不再指向不存在的 “smaller or binary range”（#1113）。
+- Keep the batching-guidance completions JSON-safe with `?? null` and conditional spreads, state the lossless-JSON rule, and correct the read-only trajectory comment that contradicted the shipped lesson (#1060, #1062).
+- 批量调用教学的完成值改为 JSON 安全（`?? null` 与条件展开），写明 lossless JSON 规则，并修正与随包教案矛盾的只读轨迹注释（#1060、#1062）。
+- Materialize the 26 winuxcmd applets the frozen Niubash payload implements and pin the face list to the applet inventory and to real command probes (#973).
+- 补齐冻结 Niubash 载荷实际实现的 26 个 winuxcmd applet，并把 face 清单钉到 applet 账目与真实命令探测上（#973）。
+- Name the re-grant path when a selected capability has no grant, distinguishing “never selected” from “grant withdrawn” (#784).
+- 当已选能力缺少授权时给出恢复路径，区分“从未选中”与“授权被收回”（#784）。
+
 - A publication refused for a missing or conflicting grant now reports `retry: after-state-change` with a `nextAction` naming the refused tool and how to make it callable, instead of `retry: never` with no pointer; the native and PTC renderers take the same classification from `ERROR_POLICIES`. A revoked grant keeps the honest `never` refusal and offers no action (#1066).
 - 因缺少授权或授权分派冲突而被拒的发布调用，现在返回 `retry: after-state-change`，并在 `nextAction` 中点名被拒工具及如何让它变为可调用，不再是无处可去的 `retry: never`；native 与 PTC 渲染器从 `ERROR_POLICIES` 取到同一分类。已撤销的授权保持诚实的 `never` 拒绝且不提供 nextAction（#1066）。
+
 - Give one-time batching lessons and corrective notices distinct message sources, so the full `dsh-ops:batching-guidance` lesson is not mislabeled as a second injection when a later shape notice is delivered.
 - 批量调用的一次性教学与后续纠偏使用不同消息来源，避免后续提醒也显示成第二条 `dsh-ops:batching-guidance` 教学注入。重新挂载时，若教学仍在模型可见历史中，则不再投递。
 - Replace the typed-SDK `ops-ptc` mode with the compact JSON-directory preset from PR #1080. Its first round exposes exactly two directory APIs as `run_code` program bindings: `ops_discover_tool` and `ops_tool_info`. The catalog is the bundled `catalogs/ops-tools.json` plus any user file appended under DSH home; entries carry a short description and an OPS executor mount point. The plugin-level `ops_status` diagnosis is mounted for `ops-ptc` exactly as for every other built-in mode: it is not a catalog entry, and no selection mounts it. The old `ops_load_sdk` and resident surface are removed from `ops-ptc`; batching guidance remains external. Ordinary `ptc` keeps the typed SDK (#1093).
@@ -17,8 +41,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 为 DSH alpha.2 补齐已验证的 GitHub Release 归档安装入口，区分 npm 0.5.5 兼容性与 GitHub 发布，并明确 Desktop/Web/TUI 安装及安全升级步骤（#1071）。
 - Mount the read-only `ops_status` diagnosis on `ops-ptc` sessions like every other built-in mode; the directory preset previously answered no scope diagnosis while the mount comment claimed all built-in modes did.
 - 与其他内置模式一致，为 `ops-ptc` 会话挂载只读诊断 `ops_status`；此前目录预设不回答任何作用域诊断，而挂载处注释却声称所有内置模式都回答。
-- Correct the `ops-ptc` compaction claim in both presets documents: registration keeps only `persona`, `agent-instructions`, `time-context` and `tool-executor-ptc`, so the upstream `compaction` group (including `compaction-basic`) is dropped and the comparison table no longer says it stays official.
-- 修正两份预设文档中 `ops-ptc` 的压缩说明：注册时只保留 `persona`、`agent-instructions`、`time-context` 与 `tool-executor-ptc`，上游 `compaction` 组（含 `compaction-basic`）整组被丢弃，对比表不再声称沿用官方实现。
+- Correct both preset documents to reflect that `ops-ptc` registration drops the upstream `compaction` group, including `compaction-basic`.
+- 修正两份预设文档中 `ops-ptc` 的压缩说明，明确注册时整组丢弃上游 `compaction`（含 `compaction-basic`）。
 - Rewrite the `ops-ptc` section of the configuration reference, which still described the removed typed-SDK surface: state the JSON directory, the two first-round directory APIs, the dropped compaction group, and that `toolIndexFile` is this row's own key while the settings page exposes only `dynamicTools`.
 - 重写配置参考里的 `ops-ptc` 一节：原先仍在描述已移除的类型化 SDK 面。改为写明 JSON 目录、首轮两个目录 API、被丢弃的压缩组，以及 `toolIndexFile` 为本行专有键、设置页只暴露 `dynamicTools`。
 - Keep user JSON catalog entries out of the system prompt: bundled entries now carry an explicit `ops` trust tag on every branch, so the directory filter cannot empty the default install while user entries stay discoverable and selectable by exact id. Reject Unicode separators, zero-width and bidi characters in catalog names and descriptions, ignore an unreadable user catalog with a logged reason instead of silently dropping the whole `ops-ptc` row, filter the prompt directory by the current sandbox authority, and drop the unreachable `not_found`/`available` fields from `ops_tool_info`.
@@ -27,6 +51,14 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 为 `run_code` 内的 `ops_result` put/page 增加 PTC 绑定回归覆盖，并精确断言 `ops_tool_info` 的描述。真实运行时夹具只把 put/page 窗口收窄到 `workspace-write`，因为无 cache-only 准备能力的宿主会拒绝 full-access 的结果缓存，而该拒绝此前只表现为误导性的 lossless-JSON 绑定错误。
 - Teach the directory step to a loader-less scope that publishes `ops_discover_tool`: the batch-call guidance now renders `## Step 3 - choose a tool` for the `ops-ptc` preset, so the model is told to search the index or select an exact entry instead of being taught a loader this scope does not publish.
 - 为发布 `ops_discover_tool` 的无 loader 作用域补上选择工具这一步：批量调用指导在 `ops-ptc` 预设下渲染 `## Step 3 - choose a tool`，提示模型搜索索引或精确选择条目，不再教一个该作用域根本不发布的 loader。
+- Keep the upstream `delegation` group when registering `ops-ptc` so the compact directory preset can delegate through `subagent`, `subagent_fork`, and `subagent-control`. Registration previously dropped the group, leaving the model unable to spawn a subagent (#1139). The shipped preset fragment was regenerated from the installed host preset.
+- 注册 `ops-ptc` 时保留上游 `delegation` 组，使紧凑目录预设仍可通过 `subagent`、`subagent_fork` 与 `subagent-control` 委派。此前注册时会整组丢弃，导致模型无法启动子代理（#1139）。随包预设片段已依据本机安装的宿主预设重新生成。
+
+- Make the JSON directory the only surface of an `ops-ptc` scope: a new agent-scope lock (`src/ptc/surface-lock.ts`) hides every inherited tool the row may not show, so a profile with web, search or office plugins no longer ships those schemas on every step. Only `ops_` names, the delegation trio (`LOCK_ALWAYS_VISIBLE`, #1139), the host's own file tools (`LOCK_OFFICIAL_TOOLS`) and mounted catalog selections survive; a third-party plugin therefore needs a catalog entry before the model can reach it, and each install logs the hidden names once so a vanished tool is diagnosable. The lock re-derives on every registry change, so a plugin or MCP server that connects mid-session cannot slip into the next step, and a catalog entry whose tool unregistered stops being listed and stops being selectable. Typed discovery stays off whenever the row withholds progressive loading, so the lock cannot outlive the directory that justifies it, and a host without a usable restriction degrades to no lock with one warning. Version 2 catalogs may add `kind: "host"` entries whose `target` names another plugin's tool; selecting one lifts the lock for that name and `ops_tool_info` answers the live registered description. A validated user catalog entry is now listed in the prompt directory as one fixed line, replacing the earlier `source` filter: the single-line printable parser is the trust gate, and `ops_`-prefixed or `run_code` host targets are refused.
+- 让 JSON 目录成为 `ops-ptc` 作用域唯一的发布面：新增 `src/ptc/surface-lock.ts`，把该行不该显示的所有继承工具全部藏起来，挂了 web、search 或 office 插件的 profile 不再每步下发那些 schema。只有 `ops_` 名字、委派三件套（`LOCK_ALWAYS_VISIBLE`，#1139）、宿主自带的文件工具（`LOCK_OFFICIAL_TOOLS`）与已挂载的目录选择存活；第三方插件因此必须先有条目描述才能被模型触达，每次安装把被藏的名字记一条日志，「工具凭空消失」才有迹可查。锁在每次宿主注册表变化时重算，会话中途连上的插件或 MCP 服务无法渗进下一步；工具已卸载的目录条目不再列出、也不再可选中。行不授予渐进加载时目录层直接关闭，锁不会比支撑它的目录活得更久；宿主无法施加限制时降级为无锁并打一条 warning。v2 目录可新增 `kind: "host"` 条目，用 `target` 指向其它插件注册的工具；选中即放开该名字的锁，`ops_tool_info` 返回活注册表里的描述。通过校验的用户目录条目现在以固定单行进入提示词目录，取代此前按 `source` 过滤的行为：解析期单行可打印校验是信任闸门，`ops_` 前缀与 `run_code` 的 host 目标一律拒绝。
+
+- Add a catalog wizard to the plugin detail page: one dropdown of the routes the host offers, one button that asks the chosen model for version 2 catalog entries and writes the accepted ones to the row's `toolIndexFile`. The call spends the operator's own provider credentials and quota and only runs on an explicit click. Entries are rebuilt field by field and validated with the reader's own grammar (`isIndexedToolId`, `isCatalogText`, `isHostToolName`); every refusal is reported with its reason; an unusable answer writes nothing; the document is written atomically under the DSH home and read back through `parseToolIndex`; a row with no `toolIndexFile` gets `ops-tools.user.json` plus the setting that reads it; and a row whose configuration cannot be parsed refuses before any model call. The last route is remembered in `$DSH_HOME/dsh-ops/wizard.json`. This is the package's first model call, and the graphical way to express what a hand-written version 2 catalog says anyway: an entry describing a third-party plugin's tool, so it can re-enter a locked `ops-ptc` surface.
+- 插件详情页新增目录向导：一个下拉框列出宿主提供的路由，一个按钮让选中的模型给出 v2 目录条目，并把通过校验的条目写进本行的 `toolIndexFile`。调用使用操作者自己的 provider 凭据与额度，且只在显式点击时发生。条目逐字段重建，用读取端同一套语法校验（`isIndexedToolId`、`isCatalogText`、`isHostToolName`）；每次拒绝都带理由上报；一条都用不了的回答什么都不写；文档原子写入 DSH home 并用 `parseToolIndex` 读回校验；未配置 `toolIndexFile` 的行会写入 `ops-tools.user.json` 并配上读取它的设置；配置本身无法解析的行会在任何模型调用之前拒绝。上次使用的路由记在 `$DSH_HOME/dsh-ops/wizard.json`。这是本包第一次调用模型，也是把手写 v2 目录本来就能表达的条目图形化：让描述第三方插件工具的条目重新进入被锁的 `ops-ptc` 发布面。
 
 ## [0.5.7] — 2026-11-27 — Patch release
 

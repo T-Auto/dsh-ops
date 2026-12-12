@@ -51,7 +51,9 @@ result with `pending: 0` can still require per-file recovery. Check both levels.
 The worker bounds the complete escaped response to 96 KiB, including paths and metadata. Native
 content blocks have an additional 64 KiB escaped display cap. A huge line may return a prefix
 with `truncatedInLine`, `bytesTotal` and `bytesOmitted`; its offset stays on that incomplete line.
-Use hex inspection's 16-byte rows to recover the suffix. A display-cap notice requires repeating
+Recover the suffix from hex inspection's 16-byte rows, starting at the row the notice prints:
+`offset = (bytesTotal - bytesOmitted) / 16 + 1`. That row begins at or before the suffix, so the
+suffix is not 16-byte aligned and the page opens a few bytes early, never late. A display-cap notice requires repeating
 a smaller original range, never advancing past unseen content. Native renders file headings,
 physical line numbers, per-file errors and continuation notices; the programmatic value stays
 structured.

@@ -2,6 +2,7 @@
 import type { Context, ToolRunContext, ToolExecution } from '../adapter/dsh/types.js'
 import { inspectPresentation } from './presentation.js'
 import { rootOf } from '../adapter/dsh/root.js'
+import { executionToolStep } from '../adapter/dsh/tools-compat.js'
 interface AdmissionOwner { refs: number; active: Map<symbol, ToolExecution>; revision(): number; bump(): void }
 const owners = new WeakMap<object, AdmissionOwner>()
 export function acquireResultAdmission(ctx: Context): { authorize(exec: ToolRunContext): Promise<(() => boolean) | undefined>; dispose(): void } {
@@ -20,7 +21,7 @@ export function acquireResultAdmission(ctx: Context): { authorize(exec: ToolRunC
   // written against.
   const unwatchPrompt = ctx.on('system-prompt/change', () => { owned.bump() }, { global: true })
   const unwatch = ctx.on('tools/execute', async (exec, next) => {
-    if (exec.name !== 'run_code' || exec.parent || !exec.agent || !exec.toolSet) return next()
+    if (exec.name !== 'run_code' || exec.parent || !exec.agent || !executionToolStep(exec)) return next()
     owned.active.set(exec.token, exec)
     try { return await next() } finally { owned.active.delete(exec.token) }
   }, { global: true })
@@ -29,7 +30,9 @@ export function acquireResultAdmission(ctx: Context): { authorize(exec: ToolRunC
   return {
     async authorize(exec) {
       const parent = exec.parent && owned.active.get(exec.parent)
-      if (disposed || !parent || parent.agent !== exec.agent || parent.toolSet !== exec.toolSet
+      const execStep = executionToolStep(exec)
+      const parentStep = parent ? executionToolStep(parent) : undefined
+      if (disposed || !parent || parent.agent !== exec.agent || parentStep !== execStep
         || parent.rootCallId !== exec.rootCallId || parent.signal.aborted || exec.signal.aborted) return undefined
       const prompt = ctx.get('systemPrompt')
       if (!prompt || !exec.agent) return undefined
@@ -37,10 +40,10 @@ export function acquireResultAdmission(ctx: Context): { authorize(exec: ToolRunC
       // Carry the same grant through later asynchronous preflight. A successful
       // probe is not a permanent authorization to touch result storage.
       const current = () => !disposed && revision === owned.revision() && owned.active.get(parent.token) === parent
-        && parent.token === exec.parent && parent.agent === exec.agent && parent.toolSet === exec.toolSet
+        && parent.token === exec.parent && parent.agent === exec.agent && parentStep === execStep
         && parent.rootCallId === exec.rootCallId && !parent.signal.aborted && !exec.signal.aborted
       let assembly: Awaited<ReturnType<typeof inspectPresentation>>
-      try { assembly = await inspectPresentation(prompt, exec.agent, exec.signal) }
+      try { assembly = await inspectPresentation(prompt, exec.agent, exec.signal, undefined, ctx.get('tools')) }
       catch { return undefined }
       return current()
         && assembly.tools.length === 1 && assembly.tools[0]?.name === 'run_code'

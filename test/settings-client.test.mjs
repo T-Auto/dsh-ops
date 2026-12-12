@@ -104,8 +104,11 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
     assert.equal(dictionaries.namespace, 'dshOps')
     assert.deepEqual(Object.keys(dictionaries.values.en).sort(), Object.keys(dictionaries.values.zh).sort())
     assert.deepEqual(ctx.get('slots').entries('plugins.row.config').map(value => value.options.key), ['dsh-ops#dsh-ops'])
-    assert.deepEqual(ctx.get('slots').entries('plugins.detail.section').map(value => value.options.id), ['dsh-ops.diagnostics'])
-    assert.equal(ctx.get('slots').entries('plugins.detail.section')[0].options.order, 50)
+    // Two cards: the status/diagnostics card, and the catalog wizard, which costs the
+    // operator model quota and therefore may not ride a card that renders everywhere.
+    assert.deepEqual(ctx.get('slots').entries('plugins.detail.section').map(value => value.options.id),
+      ['dsh-ops.diagnostics', 'dsh-ops.wizard'])
+    assert.deepEqual(ctx.get('slots').entries('plugins.detail.section').map(value => value.options.order), [50, 60])
     assert.equal(document.querySelectorAll('style[data-dsh-ops-settings]').length, 1)
     await fiber.dispose()
     assert.equal(ctx.get('slots').entries('plugins.row.config').length, 0)
