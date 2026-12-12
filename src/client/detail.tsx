@@ -26,7 +26,7 @@ export interface PluginInstaller {
   /** The host requires the options object as a second argument, even when empty. */
   installBundle(spec: string, options?: Record<string, unknown>): Promise<unknown>
   /** Optional: resolve the spec first, so the preview can name the version. */
-  inspect?(spec: string): Promise<unknown>
+  inspect?(spec: string, options: { registry?: string }, signal: AbortSignal): Promise<unknown>
 }
 
 type CompanionStatus = { state: 'unknown' | 'absent' } | { state: 'present'; version?: string }
@@ -220,15 +220,23 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
     const timer = setInterval(() => setWorkElapsed(seconds => seconds + 1), 1000)
     return () => clearInterval(timer)
   }, [runtime.busy])
-  const openPwshPlan = async (): Promise<void> => {
-    setInstall('planned'); setPwshPlan({})
+  useEffect(() => {
+    if (install !== 'planned') return
+    setPwshPlan({})
     if (plugins?.inspect === undefined) return
-    try {
-      const answer = await plugins.inspect(PWSH7) as { status?: string; version?: string; reason?: string }
-      setPwshPlan({ ...(typeof answer?.version === 'string' ? { version: answer.version } : {}),
-        ...(answer?.status === 'accepted' || answer?.status === undefined ? {} : { reason: answer.reason ?? answer.status }) })
-    } catch { setPwshPlan({ reason: t('pwsh7PlanUnknown') }) }
-  }
+    const controller = new AbortController()
+    const { signal } = controller
+    const inspect = async (): Promise<void> => {
+      try {
+        const answer = await plugins.inspect!(PWSH7, {}, signal) as { status?: string; version?: string; reason?: string }
+        if (signal.aborted) return
+        setPwshPlan({ ...(typeof answer?.version === 'string' ? { version: answer.version } : {}),
+          ...(answer?.status === 'accepted' || answer?.status === undefined ? {} : { reason: answer.reason ?? answer.status }) })
+      } catch { if (!signal.aborted) setPwshPlan({ reason: t('pwsh7PlanUnknown') }) }
+    }
+    void inspect()
+    return () => controller.abort()
+  }, [install, plugins, t])
   // The companion plugin's own state: the host's plugin list is the only source.
   const [companion, setCompanion] = useState<CompanionStatus>({ state: 'unknown' })
   useEffect(() => {
@@ -244,10 +252,15 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
     if (plugins === undefined) return
     setInstall('running')
     try {
-      const result = await plugins.installBundle(PWSH7, {}) as { application?: string; reason?: string; message?: string; error?: { message?: string } } | undefined
+      const result = await plugins.installBundle(PWSH7, {}) as {
+        application?: string; reason?: unknown; message?: unknown
+        error?: { diagnostic?: unknown; code?: unknown; message?: unknown }
+      } | undefined
       if (result?.application === 'failed' || result?.application === 'cancelled') {
-        // Keep the host's own words: a generic refusal hides the only actionable detail.
-        setInstallError(result.reason ?? result.error?.message ?? result.message ?? '')
+        const { error } = result
+        const detail = [error?.diagnostic, error?.code, result.reason, error?.message, result.message]
+          .find((value): value is string => typeof value === 'string' && value.trim() !== '')
+        setInstallError(detail ?? '')
         setInstall('failed'); return
       }
       setCompanion({ state: 'present' }); setInstall('done')
@@ -286,10 +299,10 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
                   className="ops-link ops-row-action" disabled={runtime.busy}
                   onClick={() => void runtime.preview('remove-bash')}>{t('removeAction')}</button>}</>}</dd></div>}
               <div><dt>{t('pwsh7Plugin')}</dt><dd>{companion.state === 'present'
-                ? `${t('pwsh7Present')}${(companion.version ?? runtime.snapshot?.companion) === undefined ? '' : `（${companion.version ?? runtime.snapshot?.companion}）`}`
+                ? `${t('pwsh7Present')}（${companion.version?.trim() || runtime.snapshot.companion?.trim() || t('pwsh7VersionUnavailable')}）`
                 : companion.state === 'unknown' ? t('pwsh7Unknown')
                 : <>{t('pwsh7Absent')}{plugins !== undefined && <button type="button" className="ops-link ops-row-action"
-                  aria-label={t('installPwsh7')} onClick={() => void openPwshPlan()}>{t('installAction')}</button>}</>}</dd></div></dl>
+                  aria-label={t('installPwsh7')} onClick={() => setInstall('planned')}>{t('installAction')}</button>}</>}</dd></div></dl>
             <p className="ops-status-note">{view.note}</p>
           </div>
         </>}

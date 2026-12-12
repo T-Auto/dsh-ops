@@ -162,8 +162,52 @@ await test('installer detection follows the module package, including its export
   assert.equal(fixture.installButton(), null)
   await removeInvalid()
   await fixture.mountManager([{ moduleName: 'dsh-win-pwsh7/client' }])
-  assert.equal(fixture.companion().textContent, en.pwsh7Present)
+  assert.equal(fixture.companion().textContent, 'Available（Version unavailable）')
 }))
+
+await test('inspection uses the host argument order and cancelled previews cannot overwrite later ones', async () => {
+  const calls = []
+  await withSettings(async ({ container, installButton }) => {
+    await act(async () => installButton().click())
+    assert.equal(calls.length, 1)
+    const { args, resolve } = calls[0]
+    assert.equal(args.length, 3)
+    assert.deepEqual(args.slice(0, 2), ['dsh-win-pwsh7', {}])
+    assert.ok(args[2] instanceof AbortSignal)
+    assert.equal(args[2].aborted, false)
+    await act(async () => container.querySelector('.ops-preview .ops-text-button').click())
+    assert.equal(args[2].aborted, true)
+    await act(async () => installButton().click())
+    await act(async () => calls[1].resolve({ status: 'refused', reason: 'current refusal' }))
+    await act(async () => resolve({ status: 'refused', reason: 'stale refusal' }))
+    assert.equal(container.querySelector('.ops-preview [role=status]').textContent, 'current refusal')
+  }, {
+    async listPlugins() { return [] },
+    inspect(...args) { return new Promise(resolve => calls.push({ args, resolve })) },
+  })
+  assert.equal(calls[1].args[2].aborted, true)
+})
+
+for (const [application, error, expected] of [
+  ['failed', { diagnostic: 'registry unavailable', code: 'operation-error' }, 'registry unavailable'],
+  ['failed', { diagnostic: '  ', code: 'invalid-spec' }, 'invalid-spec'],
+  ['cancelled', { diagnostic: {}, code: 'operation-error' }, 'operation-error'],
+  ['applied', undefined, undefined],
+]) {
+  await test(`companion installation displays ${expected ?? 'success'}`, async () => {
+    let installArgs
+    await withSettings(async ({ container, installButton }) => {
+      await act(async () => installButton().click())
+      await act(async () => container.querySelector('.ops-preview .ops-primary').click())
+      assert.deepEqual(installArgs, ['dsh-win-pwsh7', {}])
+      const text = expected === undefined ? en.pwsh7Installed : `${en.pwsh7Failed} ${expected}`
+      assert.ok([...container.querySelectorAll('[role=status]')].some(node => node.textContent === text), text)
+    }, {
+      async listPlugins() { return [] },
+      async installBundle(...args) { installArgs = args; return { application, error } },
+    })
+  })
+}
 
 dom.window.close()
 report('client-settings-plugin-manager')
