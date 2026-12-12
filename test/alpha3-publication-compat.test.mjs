@@ -442,4 +442,69 @@ await test('publication on an unrecognizable tools service rejects with one name
   } finally { await ctx.fiber.dispose() }
 })
 
+await test('Native replacement assembly rejects alpha.3 steps from another agent or scope', async () => {
+  const ctx = new Context(); ctx.logger.level = 0
+  const host = createAlpha3Host(ctx, { ptc: false })
+  ctx.provide('tools', host.tools)
+  const originalNames = ['before', 'tool:read', 'middle']
+  const presentation = () => ({ tools: [], sections: sections(...originalNames) })
+  ctx.provide('systemPrompt', { async assemble() { return presentation() } })
+  const { agent, dispose } = attachAgent(ctx, host, 'replacement-step-agent', 'standard')
+  const foreign = attachAgent(ctx, host, 'replacement-foreign-agent', 'standard')
+  const foreignAgent = foreign.agent
+  ctx.provide('agents', { list: () => [agent, foreignAgent] })
+  const counterpart = publicToolName('inspect_local_file')
+  const removeRead = host.tools.register(makeTool('read'))
+  const removeCounterpart = host.tools.register(makeTool(counterpart))
+  let replacementsFiber
+  const assemble = context => ctx.waterfall(assembleEvent, presentation(), context, async () => presentation())
+  try {
+    replacementsFiber = await ctx.plugin(inner => mountReplacements(inner, {
+      id: 'fixture', targets: new Map([['read', counterpart]]), gate: { allows: () => true }, keepOfficial: () => false,
+    }))
+    await new Promise(resolve => setImmediate(resolve))
+    await ctx.serial('agent/created', { agent })
+    await ctx.serial('agent/created', { agent: foreignAgent })
+    await waitFor(() => host.tools.registered('read', agent) === undefined,
+      { timeoutMs: 3000, what: 'alpha.3 Native replacement hides read in the target agent' })
+    await waitFor(() => host.tools.registered('read', foreignAgent) === undefined,
+      { timeoutMs: 3000, what: 'alpha.3 Native replacement hides read in the second agent' })
+
+    const step = buildToolStepSnapshot(host.tools, agent)
+    const foreignStep = buildToolStepSnapshot(host.tools, foreignAgent)
+    assert.ok(step && foreignStep)
+    assert.equal(step.agent, agent)
+    assert.equal(foreignStep.agent, foreignAgent)
+    for (const snapshot of [step, foreignStep]) {
+      assert.equal(snapshot.declarations.some(def => def.name === 'read'), false, 'the snapshot is a replacement step')
+      assert.equal(snapshot.declarations.some(def => def.name === counterpart), true, 'the snapshot admits the replacement')
+    }
+
+    const inspection = await assemble({ scope: agent })
+    assert.deepEqual(inspection.sections.map(section => section.name), originalNames,
+      'a registry inspection without a step keeps every host section')
+
+    const foreignOwner = await assemble({ scope: agent, toolStep: foreignStep })
+    assert.deepEqual(foreignOwner.sections.map(section => section.name), originalNames,
+      'a step owned by another agent cannot retire this scope\'s guidance')
+    assert.equal(foreignOwner.sections.find(section => section.name === 'tool:read').text, 'tool:read',
+      'the official sentence stays intact instead of falling back to the global registry')
+
+    const foreignScope = await assemble({ scope: foreignAgent, toolStep: step })
+    assert.deepEqual(foreignScope.sections.map(section => section.name), originalNames,
+      'a step resolved for another scope cannot retire this scope\'s guidance')
+
+    const matching = await assemble({ scope: agent, toolStep: step })
+    assert.deepEqual(matching.sections.map(section => section.name), [
+      'before', 'dsh-ops:replaced-official:fixture', 'middle',
+    ], 'the matching Native step retires its admitted replacement section in place')
+    assert.match(matching.sections[1].text, new RegExp(`^Official read is hidden in this scope; call ${counterpart} instead`),
+      'the note names the admitted counterpart, not a registry fallback')
+  } finally {
+    await replacementsFiber?.dispose()
+    removeCounterpart(); removeRead(); await dispose(); await foreign.dispose()
+    await ctx.fiber.dispose()
+  }
+})
+
 report('alpha3-publication-compat')
