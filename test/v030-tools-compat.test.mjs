@@ -11,6 +11,11 @@ await test('0.3 Native follows scoped visibility and rejects stale step identiti
   }
   assert.equal(toolDialect(tools), 'v030')
   assert.equal(toolDialect({ ...tools, registered() {} }), 'alpha3')
+  const runtime = { ...tools, setHosts() {}, registered() { assert.fail('private registered') },
+    get registrations() { assert.fail('private registrations') } }
+  assert.equal(toolDialect(runtime), 'v030')
+  assert.equal(toolLookup(runtime, 'sample', agent), current)
+  assert.deepEqual(toolDefinitions(runtime, agent), [current])
   assert.equal(toolDialect({ ...tools, definitions() {} }), 'legacy')
   assert.equal(toolDialect({}), 'unknown')
   assert.deepEqual(toolDefinitions(tools, other), [])

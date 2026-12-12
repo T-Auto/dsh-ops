@@ -49,6 +49,7 @@ export interface ToolsServiceCompat {
   executable?(name: string, scope?: object, toolSet?: ResolvedToolSet): ToolDefinition | undefined
   get?(name: string, scope?: object): ToolDefinition | undefined
   getAll?(scope?: object): readonly ToolDefinition[]
+  readonly setHosts?: unknown
   registered?(name: string, scope?: object): ToolDefinition | undefined
   readonly registrations?: { getAll?(scope?: object): readonly ToolDefinition[] }
   selectRoot?(scope?: object): SelectedToolRootLike | undefined
@@ -95,6 +96,10 @@ export function executionToolStep(carrier?: ToolStepCarrier | null): ToolStepOrS
 export function toolDialect(tools: unknown): 'legacy' | 'alpha3' | 'v030' | 'unknown' {
   const candidate = asCompat(tools)
   if (typeof candidate?.definitions === 'function') return 'legacy'
+  // Both runtimes expose the TypeScript-private registered() method in JS.
+  // setHosts is public starting with 0.3.0-alpha.1.
+  if (typeof candidate?.setHosts === 'function' && typeof candidate.getAll === 'function'
+    && typeof candidate.include === 'function') return 'v030'
   if (typeof candidate?.registered === 'function') return 'alpha3'
   if (typeof candidate?.include === 'function' && typeof candidate.getAll === 'function') return 'v030'
   return typeof candidate?.get === 'function' ? 'legacy' : 'unknown'
