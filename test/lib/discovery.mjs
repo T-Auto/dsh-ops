@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
-import Sessions from '@deepseek-ai/dsh-session'
+import { sessionPlugins, createSession } from './sessions.mjs'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import * as discovery from '../../lib/components/discovery/index.js'
 import { definition } from '../../lib/file/contract.js'
@@ -18,7 +18,7 @@ import { legacyComponent } from './legacy-component.mjs'
 const DISCOVER = publicToolName(DISCOVERY_TOOL_NAME)
 async function boot(config = {}) {
   const { ctx } = await bootHost()
-  await ctx.plugin(Sessions)
+  for (const plugin of sessionPlugins) await ctx.plugin(plugin)
   await ctx.plugin(Subprocess)
   await ctx.plugin(Sandbox, {})
   await ctx.plugin(inner => inner.provide('sandboxPolicy', {
@@ -29,7 +29,7 @@ async function boot(config = {}) {
   return { ctx, fiber }
 }
 async function mint(ctx, id, cwd, parent, mode = 'danger-full-access') {
-  const session = ctx.get('sessions').create(id, { meta: { cwd } })
+  const session = createSession(ctx, id, { meta: { cwd } })
   session.mode = mode
   const agent = { id, session }
   await (parent?.ctx ?? ctx).plugin({ inject: ['tools', 'systemPrompt'], apply(inner) {

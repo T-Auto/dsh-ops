@@ -2,7 +2,7 @@ import { selectExecutor, executeCall } from './lib/executor.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import Sessions from '@deepseek-ai/dsh-session'
+import { sessionPlugins, createSession } from './lib/sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Policy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
@@ -38,9 +38,9 @@ const preparedFile = path.join(niubashPreparedRoot(), 'niu.exe')
 const ctx = new Context()
 ctx.logger.level = 0
 ctx.provide('workingDirectory', workingDirectoryOver(root))
-for (const plugin of [Sessions, Projections, Prompt, Tools, NativeExecutor]) await ctx.plugin(plugin, {})
+for (const plugin of [...sessionPlugins, Projections, Prompt, Tools, NativeExecutor]) await ctx.plugin(plugin, {})
 await ctx.plugin(Policy, { mode: 'workspace-write', workspaceRoot: root })
-const agent = { id: 'niu-security', session: ctx.sessions.create('niu-security', { meta: { cwd: root } }) }
+const agent = { id: 'niu-security', session: createSession(ctx, 'niu-security', { meta: { cwd: root } }) }
 const setMode = mode => setSandboxMode(agent.session, mode)
 agent.ctx = createScope(ctx, agent).ctx
 await ctx.plugin(Subprocess)
@@ -151,7 +151,7 @@ try {
       const parallel = await Promise.all([call('printf parallel-one'), call('printf parallel-two')])
       assert.deepEqual(parallel.map(value => ok(value).stdout.text), ['parallel-one', 'parallel-two'])
       // Session identity must not create an implicit recovery boundary.
-      const siblingSession = ctx.sessions.create(undefined, { meta: { cwd: root } })
+      const siblingSession = createSession(ctx, undefined, { meta: { cwd: root } })
       setSandboxMode(siblingSession, mode)
       const siblingAgent = { ...agent, session: siblingSession }
       siblingAgent.ctx = createScope(ctx, siblingAgent).ctx
