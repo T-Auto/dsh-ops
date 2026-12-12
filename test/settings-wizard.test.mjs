@@ -66,7 +66,7 @@ for (const version of ['legacy', 'alpha3', 'v030']) await test(`${version} enume
   const registry = {
     legacy: { definitions },
     alpha3: { registered() {}, registrations: { getAll: definitions }, getAll: () => [] },
-    v030: { getAll: definitions, get registrations() { throw new Error('private') } },
+    v030: { setHosts() {}, registered() {}, getAll: definitions, get registrations() { throw new Error('private') } },
   }[version]
   const wizard = host(home, { llm: () => llm, tools: () => registry, settings: () => store })
   const result = await wizard.run({ provider: 'prov', model: 'model-a' })

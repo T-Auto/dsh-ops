@@ -36,14 +36,17 @@ type WizardDefinitions = readonly { name: string; description?: string }[]
 export interface WizardToolRegistry {
   definitions?(): WizardDefinitions
   getAll?(): WizardDefinitions
+  setHosts?: unknown
   registered?: unknown
   registrations?: { getAll?(): WizardDefinitions }
 }
 
 function wizardDefinitions(registry: WizardToolRegistry): WizardDefinitions | undefined {
   if (typeof registry.definitions === 'function') return registry.definitions()
-  // Only alpha.3 exposes registrations publicly. 0.3 has a private field of the same name.
-  if (typeof registry.registered === 'function' && typeof registry.registrations?.getAll === 'function') {
+  // Both releases expose private registrations at runtime. On 0.3 prefer the
+  // public root view, distinguished by its new setHosts method.
+  if (typeof registry.setHosts !== 'function' && typeof registry.registered === 'function'
+    && typeof registry.registrations?.getAll === 'function') {
     return registry.registrations.getAll()
   }
   return registry.getAll?.()
