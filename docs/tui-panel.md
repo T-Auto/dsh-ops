@@ -4,19 +4,21 @@
 
 ## Enable
 
-In the dsh-TUI profile, enable the existing `dsh-ops/tui` bundle row and restart dsh-TUI. It is disabled by default. This uses experimental `tuiPanels` API v1 and needs a TUI build that admits exported subcomponents using their own nearest package manifest. Older builds that inspect only the outer manifest cannot provide reliable component identity.
-
-Edit the existing row rather than adding a duplicate:
+Set `tui.enabled: true` in the existing `dsh-ops` row and restart dsh-TUI. The sidebar defaults to off and stays silent. Remove any retired `dsh-ops/tui` profile entry.
 
 ```yaml
-id: dsh-ops-tui
-name: dsh-ops/tui
-disabled: false
+id: dsh-ops
+name: dsh-ops
 config:
-  maxSessions: 32
-  maxActive: 128
-  recentLimit: 8
+  tui:
+    enabled: true
 ```
+
+Check the host log for `tuiPanels API v1` when the sidebar is enabled.
+
+- **Waiting** means the service is missing or was withdrawn. Enable a compatible dsh-TUI build or turn off `tui.enabled`. The sidebar registers automatically when the service appears.
+- **Registration declined** or **failed** means the service is present. Check its API version and panel admission policy. Use a build that checks the nearest package manifest for exported subcomponents, then restart.
+- **Registered** confirms success. Each change is logged once. Withdrawal removes the observer and releases the panel.
 
 The OPS tab does not open itself or change focus. No TUI/React runtime dependency is added: the host provides React and UI primitives. Without `tuiPanels`, only this optional row remains pending. Declined API-v1 registration starts no observer. OPS operation permissions are unchanged; the UI subcomponent has its own manifest without tool requirements, grants, commands or decision subscriptions.
 

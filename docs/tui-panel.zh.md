@@ -4,19 +4,21 @@
 
 ## 启用
 
-在 dsh-TUI profile 中启用已有的 `dsh-ops/tui` bundle 行并重启；默认关闭。使用实验性 `tuiPanels` API v1，需要包含「按导出子组件入口最近的包清单准入」修复的 TUI 构建。只识别外层包清单的旧构建不能保证正确的组件身份。
-
-修改已有行，不要添加重复行：
+在已有 `dsh-ops` 行中设置 `tui.enabled: true` 并重启 dsh-TUI。侧栏默认关闭且静默。若配置中还保留已停用的 `dsh-ops/tui` 独立行，请移除该行。
 
 ```yaml
-id: dsh-ops-tui
-name: dsh-ops/tui
-disabled: false
+id: dsh-ops
+name: dsh-ops
 config:
-  maxSessions: 32
-  maxActive: 128
-  recentLimit: 8
+  tui:
+    enabled: true
 ```
+
+开启后可在宿主日志中搜索 `tuiPanels API v1`。
+
+- **Waiting** 表示服务缺失或已撤回。请启用兼容的 dsh-TUI 版本，或关闭 `tui.enabled`。服务到达后侧栏会自动注册。
+- **Registration declined** 表示服务拒绝注册，**failed** 表示注册出错。请检查服务版本和面板准入策略，使用按导出子组件最近包清单准入的版本并重启。
+- **Registered** 表示注册成功。每次状态变化只提示一次。服务撤回时会停止观测并释放面板。
 
 添加 OPS 标签，不强制打开或抢焦点。不新增 TUI/React 运行时依赖，使用宿主提供的 React 与 UI 原语。没有 `tuiPanels` 时只有该可选行等待；API v1 注册被拒绝时不启动观测。原 OPS 操作权限不变；UI 子组件拥有独立清单，不要求工具契约、不申请权限、不注册命令，也不拦截决策事件。
 
