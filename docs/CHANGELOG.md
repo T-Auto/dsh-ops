@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Respect scoped tool visibility and conditional registration on the DSH 0.3 registry (#1147).
+- 在 DSH 0.3 工具注册表上按作用域查询工具，并保留条件注册限制（#1147）。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
 - 在 Windows 上保留本次写入的 `LastWriteTime`：原子替换不再回填编辑前的时间戳，等长编辑也会推进 mtime，Git 与 Python 不再复用旧字节（#1070、#1072）。
 - Accept the restorable Windows `PINNED` and `UNPINNED` attributes in the metadata whitelist, so pinned files can be replaced atomically (#1096).

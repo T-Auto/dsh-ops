@@ -14,7 +14,7 @@ import { safeDispose } from './teardown.js'
 import { retired as retiredLegacyRow } from './settings/legacy.js'
 import { publicationLeaseError, publicationLeaseState, publicationRegistration } from './publication/reentry.js'
 import { ownsPublication } from './publication/registrar.js'
-import { executionToolStep, getTools, isAlpha3Tools, toolDefinitions, toolExecutable, toolLookup, type ToolStepOrSet } from './adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, toolDialect, toolDefinitions, toolExecutable, toolLookup, type ToolStepOrSet } from './adapter/dsh/tools-compat.js'
 
 interface Entry { context: Context; lifts: (() => void)[]; cleanupError?: string; error?: string; reported?: string
   /** Set only when this scope's restrictions were registered and verified this pass. */
@@ -43,9 +43,13 @@ export function apply(root: Context, raw?: unknown): void {
     const entries = new Map<object, Entry>()
     let stopped = false, mutating = false
     let lastSurface: string | undefined
-    const tools = ctx.get('tools')!
-    const alpha3 = isAlpha3Tools(tools)
-    const requiredApis = alpha3 ? ['registered', 'restrict', 'guard'] as const : ['schemas', 'get', 'restrict', 'guard', 'executable'] as const
+    // Read the service through the adapter's dual-version surface: the concrete
+    // 0.3 host type no longer declares `executable`, so probing it on the raw
+    // host object is a compile error on the newer pinned types.
+    const tools = getTools(ctx)!
+    const dialect = toolDialect(tools)
+    const requiredApis = dialect === 'v030' ? ['get', 'getAll', 'restrict', 'guard']
+      : dialect === 'alpha3' ? ['registered', 'restrict', 'guard'] : ['schemas', 'get', 'restrict', 'guard', 'executable']
     const apiError = requiredApis.filter(api => typeof (tools as unknown as Record<string, unknown>)[api] !== 'function')
     const fail = (message: string): void => ctx.logger?.error?.(message)
     const clear = (entry: Entry): boolean => {
@@ -70,7 +74,7 @@ export function apply(root: Context, raw?: unknown): void {
       })
     }
     const maskable = (agent: object): Set<string> => {
-      if (!alpha3 && typeof tools.executable !== 'function') return new Set()
+      if (dialect === 'legacy' && typeof tools.executable !== 'function') return new Set()
       const owned = new Set(nativeProviders(ctx, agent).map(provider => provider.definition))
       return new Set(replaceTools.filter(tool => {
         const counterpart = toolExecutable(tools, OFFICIAL_REPLACEMENTS[tool], agent)
