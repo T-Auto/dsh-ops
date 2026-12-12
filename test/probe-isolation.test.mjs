@@ -1,185 +1,119 @@
-/** Conditional admission is read-only and independent across concurrent host resolves. */
-import { createScope, scopeChainOf } from '@deepseek-ai/dsh-scope'
-import * as ptcModule from '../lib/ptc/index.js'
-import * as discoveryModule from '../lib/discovery/index.js'
-import { isPresentationProbe } from '../lib/presentation.js'
+/**
+ * Probe-isolation suite entry.
+ *
+ * The legacy suite is preserved byte-for-byte as probe-isolation.legacy.mjs;
+ * its SHA-256 is measured here at run time and recorded in the task report as
+ * migration evidence. It is not asserted or pinned by this entry.
+ * DSH 0.3.0-alpha.1 replaced the legacy asynchronous `tools.resolve()` admission
+ * with a synchronous `ToolStep.capture()`, so the legacy text and the 0.3 step
+ * checks cannot answer for the same host contract.
+ *
+ * This entry boots one minimal real host, reads the live tools contract, then
+ * runs the implementation(s): a single contract is loaded in-process through
+ * this original suite path, while a hybrid host runs both implementations in
+ * separate child processes so each keeps a clean harness tally:
+ * - legacy: the 12 original checks when resolve/schemas/get/executable exist;
+ * - v030: the step-based checks when setHosts/setRoot/include/getAll/get exist;
+ * - hybrid: both, explicitly recorded; one same-named method is not enough to
+ *   choose a branch.
+ * An unknown or incomplete contract is a named failure, never a skip. The
+ * historical legacy failure on DSH 0.3.0-alpha.1 is cited from the original
+ * 20e8f926 log (review55-38976/20e8f926.log L2641-L2732: 12/12 failed; first
+ * error TypeError: ctx.tools.resolve is not a function at legacy line 34/50);
+ * this entry does not reproduce that run.
+ */
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { bootHost, shutdown } from './lib/host.mjs'
-import { selectExecutor, prepareStep } from './lib/executor.mjs'
-import { assert, test, report, TEST_HOME, waitFor } from './lib/harness.mjs'
-import { legacyComponent } from './lib/legacy-component.mjs'
-const ptc = legacyComponent(ptcModule), discovery = legacyComponent(discoveryModule)
-const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)) }
-const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
-async function bounded(promise, label) {
-  let timer
-  try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 2000) })]) }
-  finally { clearTimeout(timer) }
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const legacyModule = path.join(here, 'probe-isolation.legacy.mjs')
+const v030Module = path.join(here, 'probe-isolation.v030.mjs')
+const legacySha256 = createHash('sha256').update(readFileSync(legacyModule)).digest('hex')
+
+const require = createRequire(import.meta.url)
+let hostVersion
+try {
+  hostVersion = require('@deepseek-ai/dsh-tools/package.json').version
+} catch (error) {
+  throw new Error(`probe-isolation: cannot read the @deepseek-ai/dsh-tools version: ${error?.message ?? error}`)
 }
-function mint(ctx, id, parent) {
-  const agent = { id, session: { id, mode: 'danger-full-access', header: { cwd: TEST_HOME } } }
-  agent.ctx = createScope(parent?.ctx ?? ctx, agent, parent ? { parent } : undefined).ctx
-  return agent
+
+const LEGACY_APIS = ['resolve', 'schemas', 'get', 'executable']
+const V030_APIS = ['setHosts', 'setRoot', 'include', 'getAll', 'get']
+
+/** Read the two complete public contracts without guessing from a single method. */
+function contractOf(tools) {
+  const has = name => typeof tools?.[name] === 'function'
+  return {
+    legacy: LEGACY_APIS.every(has),
+    v030: V030_APIS.every(has),
+    present: [...new Set([...LEGACY_APIS, ...V030_APIS])].filter(has),
+  }
 }
-async function services(ctx) {
-  await ctx.plugin(inner => {
-    inner.provide('subprocess', { spawn() { throw new Error('admission test must not execute a worker') } })
-    inner.provide('sandboxPolicy', { resolve: ({ session }) => ({ mode: session.mode, workspaceRoot: TEST_HOME, sessionId: session.id }) })
-    inner.provide('ptcRuntime', { language: 'typescript' })
+
+let ctx
+let contracts
+try {
+  const booted = await bootHost({})
+  ctx = booted.ctx
+  const tools = ctx.get('tools')
+  if (!tools || typeof tools !== 'object') throw new Error('the tools service is unavailable')
+  contracts = contractOf(tools)
+  if (!contracts.legacy && !contracts.v030) {
+    const missing = [...LEGACY_APIS, ...V030_APIS].filter(name => typeof tools[name] !== 'function')
+    throw new Error(`unknown or incomplete host tools contract; present [${contracts.present.join(', ')}], missing [${missing.join(', ')}]. Refusing to guess a suite.`)
+  }
+} catch (error) {
+  throw new Error(`probe-isolation: cannot determine the live host tools contract: ${error?.message ?? error}`)
+} finally {
+  if (ctx) await shutdown(ctx)
+}
+
+const contract = contracts.legacy && contracts.v030 ? 'hybrid' : contracts.legacy ? 'legacy' : 'v030'
+console.log(`dsh-ops probe-isolation: contract=${contract}, @deepseek-ai/dsh-tools=${hostVersion}, legacy sha256=${legacySha256}, legacy=${contracts.legacy ? 'complete' : 'incomplete'}, v030=${contracts.v030 ? 'complete' : 'incomplete'}`)
+
+/** A child gets its own sub-home under the runner's throwaway DSH_HOME. */
+function childHome(name) {
+  const home = path.join(process.env.DSH_HOME, `probe-isolation-${name}`)
+  mkdirSync(home, { recursive: true })
+  return home
+}
+
+/** Run one implementation module as a native child of this suite entry. */
+function runModule(module, label) {
+  const result = spawnSync(process.execPath, [module], {
+    cwd: process.cwd(),
+    env: { ...process.env, DSH_HOME: childHome(label) },
+    stdio: 'inherit',
+    timeout: 100_000,
   })
+  if (result.error) throw new Error(`cannot run the ${label} module: ${result.error.message}`)
+  if (result.signal) throw new Error(`the ${label} module was terminated by ${result.signal}`)
+  if (result.status === 77) throw new Error(`the ${label} module skipped itself (exit 77); a skip is not a pass`)
+  return result.status ?? 1
 }
-async function names(ctx, agent) {
-  const captured = await prepareStep(ctx, agent)
-  try { return ctx.tools.schemas(agent, captured.toolSet).map(tool => tool.name) } finally { captured.dispose() }
+
+const results = []
+if (contract === 'hybrid') {
+  try {
+    results.push(['legacy', runModule(legacyModule, 'legacy')])
+    results.push(['v030', runModule(v030Module, 'v030')])
+  } catch (error) {
+    console.error(`\ndsh-ops probe-isolation: ${error?.message ?? error}`)
+    process.exit(1)
+  }
+  console.log(`\ndsh-ops probe-isolation: ${results.map(([label, status]) => `${label}=${status}`).join(', ')}`)
+  process.exitCode = results.every(([, status]) => status === 0) ? 0 : 1
+} else {
+  try {
+    await import(pathToFileURL(contract === 'legacy' ? legacyModule : v030Module).href)
+  } catch (error) {
+    console.error(`\ndsh-ops probe-isolation: the ${contract} module failed: ${error?.message ?? error}`)
+    process.exit(1)
+  }
 }
-const resolve = (ctx, agent, signal = new AbortController().signal) => ctx.tools.resolve({ agent, signal, modelSelection: { provider: 'fixture', model: 'scripted' } })
-for (const [mode, plugins] of [['native', [discovery]], ['ptc', [ptc]], ['native', [discovery, ptc]], ['ptc', [discovery, ptc]]]) await test(`unanswered ${mode} resolve with ${plugins.length} component(s) leaves unrelated roots and teardown independent`, async () => {
-  const { ctx } = await bootHost({ toolsMode: mode })
-  const held = deferred(), entered = deferred(), controller = new AbortController()
-  let blocker, resolving, blocked = true
-  try {
-    await services(ctx)
-    const components = []
-    for (const plugin of plugins) components.push(await ctx.plugin(plugin, { binaryPath: process.execPath, required: true }))
-    await flush()
-    blocker = mint(ctx, 'unanswered')
-    await bounded(ctx.serial('agent/created', { agent: blocker }), 'creation must not probe presentation')
-    ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
-      if (blocked && context.scope === blocker && isPresentationProbe(context)) { entered.resolve(); await held.promise }
-      return next()
-    })
-    resolving = resolve(ctx, blocker, controller.signal)
-    const rejected = assert.rejects(resolving, /cancelled|abort/i)
-    await bounded(entered.promise, 'the controlled admission probe was not reached')
-    const healthy = mint(ctx, 'healthy')
-    await bounded(ctx.serial('agent/created', { agent: healthy }), 'one unanswered resolve blocked independent creation')
-    const ownName = mode === 'ptc' ? 'ops_load_sdk' : 'ops_discover_tools'
-    assert.ok((await bounded(names(ctx, healthy), 'independent resolve blocked')).includes(ownName))
-    const retained = ctx.tools.get(ownName, healthy)
-    healthy.session.mode = 'unsupported'
-    await ctx.serial('session/event', healthy.session, { type: 'sandbox/mode' })
-    assert.equal((await bounded(names(ctx, healthy), 'authority reconciliation blocked')).includes(ownName), false)
-    await bounded(ctx.serial('agent/disposed', { agent: healthy }), 'independent disposal blocked')
-    assert.equal((await retained.execute({}, { agent: healthy, signal: new AbortController().signal })).status, 'rejected')
-    await bounded(ctx.serial('agent/disposed', { agent: blocker }), 'disposal waited for a foreign prompt handler')
-    await bounded(Promise.all(components.map(component => component.dispose())), 'unload waited for a foreign prompt handler')
-    controller.abort(new Error('cancelled resolve')); blocked = false; held.resolve()
-    await rejected; await flush()
-    assert.equal(ctx.tools.get(ownName, blocker), undefined, 'late admission cannot resurrect an unloaded registration')
-  } finally { controller.abort(); blocked = false; held.resolve(); await resolving?.catch(() => {}); await shutdown(ctx) }
-})
-for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools'], ['ptc', ptc, 'ops_load_sdk']]) await test(`late ${mode} admission cannot overwrite a fresh executor selection`, async () => {
-  const { ctx } = await bootHost({ toolsMode: mode })
-  const held = deferred(), entered = deferred()
-  let agent, first = true, old
-  try {
-    await services(ctx); await ctx.plugin(plugin, { binaryPath: process.execPath, required: true })
-    await flush()
-    agent = mint(ctx, 'changed-during-resolve'); await ctx.serial('agent/created', { agent })
-    const definition = ctx.tools.get(ownName, agent)
-    ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
-      const result = await next()
-      if (first && context.scope === agent && isPresentationProbe(context)) { first = false; entered.resolve(); await held.promise }
-      return result
-    })
-    old = resolve(ctx, agent)
-    await bounded(entered.promise, 'the old admission did not enter')
-    let lift
-    await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { lift = selectExecutor(inner, mode === 'ptc' ? 'native' : 'ptc') } })
-    assert.equal((await bounded(names(ctx, agent), 'fresh admission waited on an obsolete response')).includes(ownName), false)
-    held.resolve(); (await old).dispose(); await flush()
-    assert.equal((await names(ctx, agent)).includes(ownName), false)
-    assert.equal(ctx.tools.get(ownName, agent), definition, 'read-only admission never republishes stable definitions')
-    lift()
-    await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, mode) } })
-    assert.ok((await names(ctx, agent)).includes(ownName))
-  } finally { held.resolve(); (await old)?.dispose(); await shutdown(ctx) }
-})
-for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools'], ['ptc', ptc, 'ops_load_sdk']]) await test(`cancelled ${mode} admission cannot withdraw newer authorization`, async () => {
-  const { ctx } = await bootHost({ toolsMode: mode })
-  const held = deferred(), entered = deferred(), controller = new AbortController()
-  let first = true, pending
-  try {
-    await services(ctx); await ctx.plugin(plugin, { binaryPath: process.execPath, required: true })
-    await flush()
-    const agent = mint(ctx, 'late-withdrawal'); await ctx.serial('agent/created', { agent })
-    assert.ok((await names(ctx, agent)).includes(ownName))
-    const original = ctx.tools.get(ownName, agent)
-    ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
-      const result = await next()
-      if (first && context.scope === agent && isPresentationProbe(context)) { first = false; entered.resolve(); await held.promise }
-      return result
-    })
-    pending = resolve(ctx, agent, controller.signal)
-    const rejected = assert.rejects(pending, /cancelled/)
-    await bounded(entered.promise, 'the cancelled admission was not reached')
-    controller.abort(new Error('cancelled admission'))
-    assert.ok((await bounded(names(ctx, agent), 'fresh authorization waited on cancelled admission')).includes(ownName))
-    held.resolve(); await rejected
-    assert.equal(ctx.tools.get(ownName, agent), original)
-    assert.ok((await names(ctx, agent)).includes(ownName))
-  } finally { held.resolve(); await pending?.catch(() => {}); await shutdown(ctx) }
-})
-for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools'], ['ptc', ptc, 'ops_load_sdk']]) await test(`${mode} parent and child resolve independently and late child admission cannot restore disposed grants`, async () => {
-  const { ctx } = await bootHost({ toolsMode: mode })
-  const held = deferred(), entered = deferred()
-  let child, pending, blocked = true
-  try {
-    await services(ctx); await ctx.plugin(plugin, { binaryPath: process.execPath, required: true })
-    await flush()
-    const parent = mint(ctx, 'parent'); await ctx.serial('agent/created', { agent: parent })
-    child = mint(ctx, 'child', parent); await ctx.serial('agent/created', { agent: child })
-    assert.deepEqual(scopeChainOf(child), [child, parent])
-    const retained = ctx.tools.get(ownName, child)
-    ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
-      if (blocked && context.scope === child && isPresentationProbe(context)) { entered.resolve(); await held.promise }
-      return next()
-    })
-    pending = resolve(ctx, child)
-    await bounded(entered.promise, 'child admission did not enter')
-    assert.ok((await bounded(names(ctx, parent), 'a blocked child serialized parent admission')).includes(ownName))
-    const other = mint(ctx, 'independent'); await ctx.serial('agent/created', { agent: other })
-    assert.ok((await bounded(names(ctx, other), 'a blocked child serialized independent admission')).includes(ownName))
-    await bounded(ctx.serial('agent/disposed', { agent: child }), 'child disposal waited for its prompt response')
-    blocked = false; held.resolve(); const obsolete = await pending
-    assert.equal(ctx.tools.executable(ownName, child, obsolete), undefined); obsolete.dispose()
-    assert.equal((await retained.execute({}, { agent: child, signal: new AbortController().signal })).error.code, 'POLICY_DENIED')
-    assert.ok((await names(ctx, parent)).includes(ownName)); assert.ok((await names(ctx, other)).includes(ownName))
-  } finally { blocked = false; held.resolve(); (await pending)?.dispose(); await shutdown(ctx) }
-})
-for (const [mode, plugin, ownName] of [['native', discovery, 'ops_discover_tools'], ['ptc', ptc, 'ops_load_sdk']]) await test(`${mode} aborted admission preserves pending selection and aborted calls never queue new selection`, async () => {
-  const { ctx } = await bootHost({ toolsMode: mode })
-  let gate, pending
-  const releases = []
-  try {
-    await services(ctx); await ctx.plugin(plugin, { binaryPath: process.execPath, required: true })
-    await flush()
-    const agent = mint(ctx, 'abort-fresh'); await ctx.serial('agent/created', { agent })
-    const request = name => mode === 'ptc' ? { tools: [name] } : { query: 'select:ops_' + name }
-    const initial = await prepareStep(ctx, agent)
-    const entry = ctx.tools.executable(ownName, agent, initial.toolSet)
-    assert.equal((await entry.execute(request('stat'), { agent, toolSet: initial.toolSet, signal: new AbortController().signal })).status, 'completed')
-    initial.dispose()
-    ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
-      if (gate && context.scope === agent && isPresentationProbe(context)) {
-        const current = gate
-        assert.equal(context.signal, current.controller.signal)
-        current.entered.resolve(); await current.held.promise
-      }
-      return next()
-    })
-    gate = { held: deferred(), entered: deferred(), controller: new AbortController() }; releases.push(gate.held.resolve)
-    pending = resolve(ctx, agent, gate.controller.signal)
-    const rejected = assert.rejects(pending, /cancelled/)
-    await bounded(gate.entered.promise, 'fresh admission did not enter')
-    gate.controller.abort(new Error('cancelled admission')); gate.held.resolve(); gate = undefined; await rejected
-    assert.equal((await names(ctx, agent)).includes('ops_stat'), false, 'aborted resolve and later diagnostics cannot commit selection')
-    await ctx.serial('session/event', agent.session, { type: 'step/end' })
-    assert.ok((await names(ctx, agent)).includes('ops_stat'), 'committed step consumes the preserved selection')
-    const captured = await prepareStep(ctx, agent), cancelled = new AbortController(); cancelled.abort()
-    const outcome = await ctx.tools.executable(ownName, agent, captured.toolSet).execute(request('grep'), { agent, toolSet: captured.toolSet, signal: cancelled.signal })
-    assert.equal(outcome.status, 'rejected'); captured.dispose()
-    await ctx.serial('session/event', agent.session, { type: 'step/end' })
-    assert.equal((await names(ctx, agent)).includes('ops_grep'), false, 'aborted call never queues a new selection')
-  } finally { gate = undefined; for (const release of releases) release(); await pending?.catch(() => {}); await shutdown(ctx) }
-})
-report('probe-isolation')
