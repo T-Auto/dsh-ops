@@ -23,6 +23,7 @@ import { observeSelection } from './observations.js'
 import { acquireSharedFile, isSharedFileApi } from '../publication/scope-owner.js'
 import type { PublicationLease } from '../publication/registrar.js'
 import { publicationReady, publicationRegistration } from '../publication/reentry.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
 
 export interface DiscoveryGate {
   allows(agent: Agent): boolean
@@ -49,6 +50,29 @@ interface Entry {
   releaseObservation?: () => void
 }
 const DISCOVER = publicToolName(DISCOVERY_TOOL_NAME)
+/** A discoverable-but-unselected capability points its caller at the selector (#764). */
+const selectPath = (name: string): Outcome<never> => ({ status: 'error', error: {
+  code: 'CAPABILITY_NOT_SELECTED', effectState: 'none', retry: 'never',
+  message: `Capability '${name}' is discoverable for this scope but is not selected yet; no action was executed.`,
+  nextAction: `Call ${DISCOVER} with a select: query naming it (for example query: "select:${name}"); the tool becomes available on the next model step.`,
+} })
+/**
+ * A capability that is already selected (or config-loaded) but owns no entitled
+ * publication grant is a different verdict from "never selected": publication
+ * grants are applied at the step boundary, and a narrowed sandbox policy withdraws
+ * them. Both recover, so a bare, undifferentiated grant denial sends the caller
+ * into a retry loop it cannot win — worse, the registrar's retired verdict says the
+ * grant "cannot be reinstated" when a sandbox mode change reinstates it (#784).
+ */
+const regrantPath = (name: string, permitted: boolean): Outcome<never> => ({ status: 'error', error: {
+  code: 'CAPABILITY_NOT_ENTITLED', effectState: 'none', retry: 'never',
+  message: permitted
+    ? `Capability '${name}' is selected for this scope but its publication grant is not applied yet; no action was executed.`
+    : `Capability '${name}' is selected for this scope but the scope no longer permits it, so its publication grant was withdrawn; no action was executed.`,
+  nextAction: permitted
+    ? `Wait for the next model step: publication grants are applied at its boundary, so the call is admitted then. Do not replay it now, and a select: query for '${name}' is already satisfied.`
+    : `Restore permission for this scope — a mutating capability needs workspace-write or danger-full-access — and the selection is re-granted at the next step boundary. Replaying the call under the current mode fails the same way.`,
+} })
 
 /** Mount the selected consumer's complete pool once; selection never changes registration identity. */
 export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate): void {
@@ -94,22 +118,22 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       const api = apiByName.get(name)
       return api !== undefined && selectable(agent, api) && (config.alwaysLoaded.includes(api) || entry.selected.has(api))
     }
-    /** Point a declared-but-unselected capability at the selector; undefined when discovery cannot select it (#764). */
+    /** Point a caller whose capability has no entitled grant at its exact recovery; undefined when nothing can help (#764, #784). */
     const deferredRejection = (agent: Agent, entry: Entry, name: string, provider?: Provider): Outcome<never> | undefined => {
       if (!selected(agent, entry, DISCOVER)) return undefined
       if (provider !== undefined) {
         if (!externalPool(agent).includes(provider) || !externalAvailable(provider, agent)
           || gate.external?.alwaysLoaded.includes(name) || provider.capability.disclosure === 'resident'
           || entry.externalSelected.has(provider.token)) return undefined
-      } else {
-        const api = apiByName.get(name)
-        if (api === undefined || !selectable(agent, api) || config.alwaysLoaded.includes(api) || entry.selected.has(api)) return undefined
+        return selectPath(name)
       }
-      return { status: 'error', error: {
-        code: 'CAPABILITY_NOT_SELECTED', effectState: 'none', retry: 'never',
-        message: `Capability '${name}' is discoverable for this scope but is not selected yet; no action was executed.`,
-        nextAction: `Call ${DISCOVER} with a select: query naming it (for example query: "select:${name}"); the tool becomes available on the next model step.`,
-      } }
+      const api = apiByName.get(name)
+      if (api === undefined) return undefined
+      // Already chosen: no select: query can grant it, so the selector pointer would be dishonest.
+      if (config.alwaysLoaded.includes(api) || entry.selected.has(api)) return regrantPath(name, selectable(agent, api))
+      // Never chosen and not choosable: no loader step can make this call legal, so keep the generic refusal.
+      if (!selectable(agent, api)) return undefined
+      return selectPath(name)
     }
     const rotateFiles = (agent: Agent, entry: Entry): void => {
       for (const [api, file] of entry.files) {
@@ -120,7 +144,9 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         file.revoke = file.lease.grant({ consumer: entry, agent, token: {}, entitled,
           dispatch: async () => undefined,
           present: async activation => activation.agent === agent && entries.get(agent) === entry
-            && permitted(agent, api) && !await activationIsPtc(prompt, activation),
+            && permitted(agent, api) && !await activationIsPtc(prompt, activation, tools),
+          presentSync: activationScope => activationScope === agent && entries.get(agent) === entry
+            && permitted(agent, api) && isPtcScopeSync(tools, activationScope) === false,
           deferred: () => deferredRejection(agent, entry, publicToolName(api)),
         })
         file.entitled = entitled
@@ -130,8 +156,8 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       if (!entry.ctx || entry.registrations.has(source.name)) return
       const definition: ToolDefinition = { ...source, execute: async (args, exec) => {
         const current = () => !exec.signal.aborted && entries.get(agent) === entry && exec.agent === agent
-          && selected(agent, entry, source.name, provider) && tools.executable(source.name, agent, exec.toolSet) === definition
-        if (!current() || !await isNativePresentation(prompt, agent, exec.signal).catch(() => false) || !current()) {
+          && selected(agent, entry, source.name, provider) && toolExecutable(tools, source.name, agent, executionToolStep(exec)) === definition
+        if (!current() || !await isNativePresentation(prompt, agent, exec.signal, tools).catch(() => false) || !current()) {
           // A registered-but-unselected capability points at the selector; every other admission failure keeps the generic refusal.
           const deferred = deferredRejection(agent, entry, source.name, provider)
           if (deferred !== undefined) return deferred
@@ -148,8 +174,12 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
           return failure('RESULT_UNKNOWN', 'External invocation did not settle; effects may be unknown.', 'execute', 'unknown')
         }
       } }
-      const dispose = publicationRegistration(entry.ctx, () => entry.ctx!.tools.register(definition, { when: async activation => activation.agent === agent
-        && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && !await activationIsPtc(prompt, activation) }))
+      const dispose = publicationRegistration(entry.ctx, () => registerConditional(getTools(entry.ctx) ?? tools, definition, {
+        when: async activation => activation.agent === agent
+          && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && !await activationIsPtc(prompt, activation, tools),
+        whenSync: activationScope => activationScope === agent
+          && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && isPtcScopeSync(tools, activationScope) === false,
+      }))
       entry.registrations.set(source.name, { definition, dispose, provider })
     }
     const syncExternal = (agent: Agent, entry: Entry): void => {
@@ -161,7 +191,7 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       for (const provider of pool) {
         const name = provider.capability.definition.name
         // Provider opt-in cannot shadow an independently registered host capability.
-        const visible = tools.get(name, agent)
+        const visible = toolLookup(tools, name, agent)
         const ownedAncestor = nativeProviders(ctx, agent).some(source => source.definition === visible)
         if (!entry.registrations.has(name) && visible !== undefined && !ownedAncestor
           && !providers(ctx, agent).some(source => source.capability.definition.output === visible.output)) continue
@@ -291,11 +321,14 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
     ctx.effect(() => prompt.section({ name: ownership!.sectionName('dsh-ops:discovery-tools'), order: 3253, interpolate: false, text: context => {
       const agent = context.scope as Agent, entry = entries.get(agent)
       if (gate.guidance === false || !entry || !owns(agent)) return ''
-      const callable = new Set(visibleNames(tools, agent, context.toolSet))
+      const callable = new Set(visibleNames(tools, agent, executionToolStep(context)))
       const published = [...entry.registrations.keys(), ...[...entry.files.keys()].map(publicToolName)].filter(name => callable.has(name))
       if (!published.length) return ''
       const directory = callable.has(DISCOVER) ? renderNativeDirectory(nativeCatalog(config.allowedTools.filter(api => selectable(agent, api)), externalDiscoverable(agent), callable)) : ''
-      const policy = renderToolingPolicy({ published, shellComponent: false, extraGuidance: gate.extraGuidanceOwner?.(agent) ? '' : gate.extraGuidance })
+      // The admitted set, not the published one, carries the host image reader: the
+      // `Images` row and its one-line disambiguation are the only routing a hidden `read`
+      // leaves behind, so this presentation feeds them too (#1085).
+      const policy = renderToolingPolicy({ published, hosted: callable, shellComponent: false, extraGuidance: gate.extraGuidanceOwner?.(agent) ? '' : gate.extraGuidance })
       return [policy, directory].filter(Boolean).join('\n\n')
     } }), 'dsh-ops: discovered capability guidance')
     ctx.effect(() => async () => { stopped = true; await Promise.allSettled([...entries.keys()].map(detach)); ownership?.dispose() }, 'dsh-ops: discovery lifecycle')

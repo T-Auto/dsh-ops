@@ -7,6 +7,7 @@ import { dshHome, PACKAGE_ROOT } from '../paths.js'
 import { RuntimeActions } from './runtime-actions.js'
 import type { RuntimeProcessRunner } from './runtime-actions.js'
 import { RUNTIME_DESCRIPTORS } from './runtime-contract.js'
+import { WizardActions } from './wizard-actions.js'
 import type { DefaultPresetResult } from './runtime-contract.js'
 
 declare module '@deepseek-ai/cordis' { interface Context { opsSettings: RuntimeActions } }
@@ -28,7 +29,10 @@ export function runtimeProcessRunner(subprocess: Pick<SubprocessRuntime, 'spawn'
 export function mountRuntimeSettings(root: Context, options: { config?: () => unknown;
   applyDefaultPreset?: () => Promise<DefaultPresetResult> } = {}): void {
   root.inject(['typert', 'subprocess'], ctx => {
-    const service = new RuntimeActions({ run: runtimeProcessRunner(ctx.subprocess), ...options })
+    // The wizard needs the live context (model, tool and settings services) plus the
+    // composed row config, so it is built here rather than inside the shell actions.
+    const wizard = new WizardActions({ context: ctx, ...(options.config === undefined ? {} : { config: options.config }) })
+    const service = new RuntimeActions({ run: runtimeProcessRunner(ctx.subprocess), ...options, wizard })
     ctx.provide('opsSettings', service)
     ctx.typert.register({ package: 'dsh-ops', face: 'host', schemas: [], model: { services: [], events: [], objects: [] }, invocations: RUNTIME_DESCRIPTORS })
     ctx.effect(() => () => service.dispose(), 'dsh-ops: runtime settings actions')
