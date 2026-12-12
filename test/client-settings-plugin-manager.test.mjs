@@ -5,7 +5,7 @@ import vm from 'node:vm'
 import { createRequire } from 'node:module'
 import { JSDOM } from 'jsdom'
 import * as Cordis from '@deepseek-ai/cordis'
-import * as slots from '@deepseek-ai/dsh-client-ui-slots'
+import { loadRenderer } from './lib/client-renderer.mjs'
 import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
 import { shutdown } from './lib/host.mjs'
 import { en } from '../lib/client/locales.js'
@@ -36,9 +36,8 @@ const clientEntry = name => {
 
 const primitives = { Switch: () => null }
 const external = name => name === '@deepseek-ai/cordis' ? Cordis
-  : name === '@deepseek-ai/dsh-client-ui-slots' ? slots
-    : name === '@deepseek-ai/dsh-client-ui-primitives' ? primitives
-      : require(name)
+  : name === '@deepseek-ai/dsh-client-ui-primitives' ? primitives
+    : require(name)
 
 const ok = value => ({ ok: true, value })
 const installed = { entryId: 'include:win-pwsh7', moduleName: 'dsh-win-pwsh7', version: '0.2.10' }
@@ -48,7 +47,7 @@ const t = key => String(en[key] ?? key)
 
 async function withSettings(body, initialInstaller) {
   const plugin = capture(path.join(PACKAGE_ROOT, 'lib/client.js')).factory(external)
-  const renderer = capture(clientEntry('@deepseek-ai/dsh-client-ui-renderer')).factory(external)
+  const renderer = loadRenderer(capture, clientEntry, external)
   const ctx = new Cordis.Context()
   ctx.logger.level = 0
   const container = document.createElement('div')
