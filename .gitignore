@@ -44,3 +44,16 @@ bench/runs/
 bench/llm.patch.yml
 # Update-lock sidecars the CLI leaves next to whatever it rewrites (also seen under test/).
 *.dsh-ops-update-*.lock
+
+# 内部调研与适配文档，不随仓库发布
+/调查报告-适配准备.md
+/修复PR1140-报告.md
+/CI结果与合并-报告.md
+/重跑CI与合并-报告.md
+/依赖面地图.md
+/包级对照表.md
+/宿主API对照表.md
+/升级迁移清单.md
+/客户端UI面对照表.md
+/插件契约对照表.md
+/适配方案-DSH-v0.3.0.md
