@@ -5,7 +5,7 @@ import vm from 'node:vm'
 import { createRequire } from 'node:module'
 import { JSDOM } from 'jsdom'
 import * as Cordis from '@deepseek-ai/cordis'
-import * as slots from '@deepseek-ai/dsh-client-ui-slots'
+import { loadRenderer } from './lib/client-renderer.mjs'
 import Registry from '@deepseek-ai/dsh-typert-registry'
 import Gateway from '@deepseek-ai/dsh-api-gateway'
 import { RuntimeActions } from '../lib/settings/runtime-actions.js'
@@ -40,9 +40,8 @@ const clientEntry = (name, variant) => {
 // only has to exist so the shipped bundle resolves, because this suite never renders.
 const primitives = { Switch: () => null }
 const external = name => name === '@deepseek-ai/cordis' ? Cordis
-  : name === '@deepseek-ai/dsh-client-ui-slots' ? slots
-    : name === '@deepseek-ai/dsh-client-ui-primitives' ? primitives
-      : require(name)
+  : name === '@deepseek-ai/dsh-client-ui-primitives' ? primitives
+    : require(name)
 
 await test('shipped browser entry stays lazy and binds the one row page plus one detail section to the real host registry', async () => {
   const definition = capture(path.join(PACKAGE_ROOT, 'lib/client.js')), imports = []
@@ -50,7 +49,7 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
   assert.deepEqual(imports, [])
   const plugin = definition.factory(name => { imports.push(name); return external(name) })
   assert.deepEqual([...new Set(imports)].sort(), ['@deepseek-ai/dsh-client-ui-primitives', 'react', 'react/jsx-runtime'])
-  const Renderer = capture(clientEntry('@deepseek-ai/dsh-client-ui-renderer')).factory(external)
+  const Renderer = loadRenderer(capture, clientEntry, external)
   const ctx = new Cordis.Context(); ctx.logger.level = 0
   let dictionaries, disposed = false, calls = 0, markStarted
   const started = new Promise(resolve => { markStarted = resolve })
