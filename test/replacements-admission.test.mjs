@@ -4,7 +4,7 @@ import { mountReplacements } from '../lib/publication/replacements.js'
 import { acquire } from '../lib/publication/registrar.js'
 import { OFFICIAL_REPLACEMENTS } from '../lib/official-tool-catalog.js'
 import { bootHost, shutdown } from './lib/host.mjs'
-import { assert, test, report, wait } from './lib/harness.mjs'
+import { assert, test, report, wait, waitFor } from './lib/harness.mjs'
 import { prepareStep, executeCall } from './lib/executor.mjs'
 const targets = new Map(Object.entries(OFFICIAL_REPLACEMENTS))
 const tool = name => ({ name, description: `fixture ${name}`, parameters: { type: 'object', properties: {} },
@@ -217,5 +217,44 @@ for (const change of ['revokeAuthority', 'keepOfficial']) await test(`${change} 
       assert.equal((await dispatch(f.ctx, f.agent, step, name)).value.ran, name)
     }
   } finally { step.dispose() }
+}))
+
+await test('replacement assembly uses only the legacy toolSet for its exact scope', () => fixture(async ({ ctx, tools, agent, officials }) => {
+  const counterpart = targets.get('read')
+  const officialRead = officials.get('read')
+  const removeCounterpart = tools.register(tool(counterpart))
+  const other = { id: 'replacement-foreign-step', session: { id: 'replacement-foreign-step' } }
+  const otherScope = createScope(ctx, other)
+  other.ctx = otherScope.ctx
+  let ownSet, otherSet
+  const sectionNames = ['before', 'tool:read', 'middle']
+  const present = () => ({ tools: [], sections: sectionNames.map(name => ({ name, text: name })) })
+  const assemble = (context) => ctx.waterfall('system-prompt/assemble', present(), context, async () => present())
+  try {
+    // The shadow is visible before its `when` settles; the matching step needs it live.
+    await waitFor(() => tools.get('read', agent) !== undefined && tools.get('read', agent) !== officialRead,
+      { what: 'the replacement shadow of read' })
+    const modelSelection = { provider: 'fixture', model: 'scripted' }
+    const signal = new AbortController().signal
+    ownSet = await tools.resolve({ agent, modelSelection, signal })
+    otherSet = await tools.resolve({ agent: other, modelSelection, signal })
+    assert.ok(otherSet.view(other).has(counterpart), 'the foreign step really admitted the global counterpart')
+    assert.equal(otherSet.view(agent).has(counterpart), false, 'a legacy step never admits definitions in another exact scope')
+
+    const inspection = await assemble({ scope: agent })
+    assert.deepEqual(inspection.sections.map(section => section.name), sectionNames,
+      'an assembly without a step keeps every host section')
+
+    const foreign = await assemble({ scope: agent, toolSet: otherSet })
+    assert.deepEqual(foreign.sections.map(section => section.name), sectionNames,
+      'a foreign legacy toolSet cannot retire this agent\'s guidance')
+
+    const matching = await assemble({ scope: agent, toolSet: ownSet })
+    assert.deepEqual(matching.sections.map(section => section.name), [
+      'before', 'dsh-ops:replaced-official:fixture', 'middle',
+    ], 'a matching legacy toolSet retires only its admitted replacement section in place')
+  } finally {
+    ownSet?.dispose(); otherSet?.dispose(); await otherScope.dispose(); removeCounterpart()
+  }
 }))
 report('replacements-admission')
