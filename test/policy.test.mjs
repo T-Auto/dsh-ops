@@ -117,6 +117,23 @@ await test('deployment guidance is appended and transport vocabulary stays hidde
   assert.equal(TOOL_PREFIX, 'ops_')
   assert.equal(BASH_TOOL, publicToolName('bash'))
 })
+// #1085: the image reader stays host-owned (#728, #960), so `published` can never carry
+// it. It is routed from the assembly's admission list instead, and disambiguated only
+// where a text reader exists to confuse it with.
+await test('the host image reader is advertised only while the step admits it (#1085)', () => {
+  const text = renderToolingPolicy({ published: files, hosted: ['read_image'], shellComponent: false })
+  assert.match(text, /^\| Images \| read_image \(host\) \|$/m)
+  assert.match(text, /^- `read_image` reads images only\.$/m)
+  const disambiguation = text.split('\n').find(line => line.includes('`read_image`'))
+  assert.doesNotMatch(disambiguation, /ops_inspect_local_file/, 'the replacement note owns the text-reader reminder')
+  // Registered but unadmitted is the state that produced #1085: never advertise it.
+  assert.equal(renderToolingPolicy({ published: files, shellComponent: false }).includes('read_image'), false)
+  // Without a text reader there is nothing to disambiguate, but the row still routes it.
+  const alone = renderToolingPolicy({ published: [publicToolName('glob')], hosted: ['read_image'], shellComponent: false })
+  assert.match(alone, /^\| Images \| read_image \(host\) \|$/m)
+  assert.equal(alone.includes('reads images only'), false)
+  assert.match(renderToolingPolicy({ published: [], hosted: ['read_image'], shellComponent: false }), /^# Repository file tools/)
+})
 await test('explicit deny refuses only configured names even without ops commands', () => {
   const denied = new Set(['pwsh', 'bash'])
   for (const toolName of denied) {

@@ -25,9 +25,9 @@ PTC 行配置由统一配置入口验证：
 
 `ops-ptc` 首轮只向 `run_code` 暴露 `ops_discover_tool` 与 `ops_tool_info` 这两个目录 API。旧 `ops-ptc` 的常驻工具和 `ops_load_sdk` 已移除；普通 `ptc` 保持类型化 SDK 不变。插件级 `ops_status` 诊断与其他内置模式一致照常挂载；它不属于目录条目，选中任何条目也不会挂载它。
 
-- `tools.ops_discover_tool({ query: "workspace search" })` 搜索目录，返回条目 ID、名称、极短说明和 Rust 执行器挂载点。
-- 用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择；step 提交后，下一模型步骤才挂载原生 OPS 工具。
-- `tools.ops_tool_info({ id: "my-search" })` 返回该工具原本的完整说明，只读，不挂载、不执行。
+- `tools.ops_discover_tool({ query: "workspace search" })` 搜索目录，返回条目 ID、名称、极短说明及其挂载点：executor 条目是 Rust 执行器，v2 host 条目是宿主自己的工具名。
+- 用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择；step 提交后，下一模型步骤才出现映射的原生 OPS 工具，或点名的宿主工具。
+- `tools.ops_tool_info({ id: "my-search" })` 返回该作用域实际发布的描述：executor 条目与仍然暴露的宿主工具取活注册表，工具当前未注册时回退到目录行。只读，不挂载、不执行。
 
 内置目录在包根 `catalogs/ops-tools.json`，随包发布、可直接评审和修改。用户可在 DSH home 下另建 JSON，并在 `ops-ptc` 分区配置 `toolIndexFile: catalogs/tools.json`。用户条目只追加，不能覆盖内置 ID。格式：
 
@@ -40,9 +40,9 @@ PTC 行配置由统一配置入口验证：
 }
 ```
 
-JSON 只能引用已实现、配置允许且 sandbox 授权的 OPS executor；不能增加参数、修改 schema、提供 shell 命令或执行代码。挂载使用原工具名、schema、权限和 runtime。文件最大 256 KiB、最多 256 条；`name` 限 80 字符，`description` 限 96 字符。用户目录无法读取、解析或校验失败时会在日志中点名并被忽略，`ops-ptc` 继续使用内置目录而不是整体消失；内置目录损坏则仍然初始化失败。路径不能逃逸 DSH home。
+JSON 条目要么是 executor 条目——引用已实现、配置允许且 sandbox 授权的 OPS executor——要么是 version 2 目录里的 host 条目（`kind: "host"` 加 `target`）：后者指向作用域里已经发布的工具，选中它只是放开作用域锁，让该工具按宿主自己的定义原样出现。version 1 目录只承载 executor 条目。两种形式都不能增加参数、修改 schema、提供 shell 命令或执行代码；host 条目沿用原工具名、schema、权限和 runtime。文件最大 256 KiB、最多 256 条；`name` 限 80 字符，`description` 限 96 字符。用户目录无法读取、解析或校验失败时会在日志中点名并被忽略，`ops-ptc` 继续使用内置目录而不是整体消失；内置目录损坏则仍然初始化失败。路径不能逃逸 DSH home。
 
-内置（OPS 作者编写）条目会进入系统提示，且只在当前 sandbox 授权允许该作用域执行时出现；用户 JSON 条目只通过 `ops_discover_tool` 的搜索结果返回、可按精确 id 选中，不直接注入系统提示。名称和描述必须单行、无控制字符——控制字符、格式字符（零宽与 bidi）、行分隔符与段分隔符一律拒绝——并按不可信数据处理。`ops_tool_info` 只对当前 pool 与权限允许的条目返回该作用域实际发布的描述。
+目录条目——内置与用户文件条目一视同仁——只要 admission 允许当前作用域触达，就会进入系统提示词目录；此前按 `source` 过滤用户条目的规则已取消。用户条目经过三道闸才能进入：解析器只接受单行可打印的 `name` 与 `description`，控制字符、格式字符（零宽与 bidi）以及行/段分隔符一律拒绝；权威描述来自活定义，`ops_tool_info` 返回的是实际定义而不是文件里的原文；每条获准条目渲染成固定的一行 `- id: name — description`，所以这段文本始终是数据，不会变成结构或指令。条目从目录里消失只有一个原因：admission 拒绝了它——当前 sandbox 权限或作用域的 pool——而不是因为它来自用户文件。
 
 English: [Progressive PTC SDK loading](./ptc-sdk-loading.md).
 
