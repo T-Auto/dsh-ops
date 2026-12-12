@@ -10,7 +10,7 @@ import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import type { ApiName } from '../ptc/config.js'
 import type { PtcServability } from './ptc.js'
 import type { PublicationGate } from './types.js'
-import { getTools, isAlpha3Tools, isPtcScopeSync, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
+import { getTools, usesToolSteps, isPtcScopeSync, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
 
 /** Bash preparation stages that no retry of the same call can repair; each lifts the official fallback (#962). */
 const UNRECOVERABLE_BASH_STAGES = new Set(['bash-runtime-missing', 'bash-ipc-mismatch', 'bash-lifecycle-lock-busy', 'bash-cache-unusable'])
@@ -56,7 +56,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
   root.inject(['tools'], async ctx => {
     const tools = ctx.get('tools')
     if (!tools) return
-    const alpha3 = isAlpha3Tools(tools)
+    const stepBased = usesToolSteps(tools)
     const { scopeChainOf, bindScopeParent } = await loadScopes()
     const sources = new WeakSet<ToolDefinition>()
     const entries = new Map<Agent, Entry>()
@@ -153,7 +153,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       return undefined
     }
     const apply = (agent: Agent, entry: Entry): void => {
-      if (alpha3) {
+      if (stepBased) {
         withToolChange([agent], () => {
           const hiddenNames: string[] = []
           for (const [official, counterpart] of targets) {
@@ -273,7 +273,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         if (!gate.allows(agent)) return
         let entry = entries.get(agent)
         if (!entry) {
-          const probe = alpha3 ? undefined : {}
+          const probe = stepBased ? undefined : {}
           if (probe) bindScopeParent(probe, agent)
           entry = { shadows: new Map(), probe, restrictDispose: undefined, denyKey: '' }
           entries.set(agent, entry)
@@ -305,7 +305,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       if (!unrecoverableCounterpartRuntime(value) || broken.has(exec.agent)) return decision
       broken.add(exec.agent)
       ctx.logger.warn(`dsh-ops: ${mode} replacement counterpart ${exec.name} reported an unrecoverable runtime failure; the official tools stay available for this agent`)
-      if (alpha3) reconcile([exec.agent])
+      if (stepBased) reconcile([exec.agent])
       return decision
     })
     /**
@@ -399,7 +399,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     onToolChange(ctx, scopes => {
       if (stopped) return
       if (mutating) { defer(); return }
-      if (alpha3) { reconcile(scopes); return }
+      if (stepBased) { reconcile(scopes); return }
       mutating = true
       try {
         for (const [agent, entry] of entries) refresh(agent, () => {

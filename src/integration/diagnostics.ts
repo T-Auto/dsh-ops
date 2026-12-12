@@ -18,7 +18,7 @@ import { publicationError } from '../publication/reentry.js'
 import { acquire } from '../publication/registrar.js'
 import type { PublicationLease } from '../publication/registrar.js'
 import { runtimeVersion, type RuntimeVersion } from '../adapter/dsh/runtime-version.js'
-import { getTools, isAlpha3Tools, toolDefinitions } from '../adapter/dsh/tools-compat.js'
+import { getTools, usesToolSteps, toolDefinitions } from '../adapter/dsh/tools-compat.js'
 import { loadScopes } from '../adapter/dsh/host.js'
 export interface Diagnostic extends RuntimeVersion {
   preset?: string
@@ -37,7 +37,7 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
   const issue = (code: string, message: string) => { if (!issues.some(row => row.code === code)) issues.push({ code, message }) }
   try {
     const tools = ctx.get('tools')!
-    if (isAlpha3Tools(tools)) {
+    if (usesToolSteps(tools)) {
       admitted = new Map(toolDefinitions(tools, agent).map(definition => [definition.name, definition]))
       names = [...admitted.keys()]
     } else {

@@ -1,5 +1,5 @@
 /**
- * Dual-version adapter for the DSH `tools` service across 0.2.2 / 0.2.3-alpha.2
+ * Compatibility adapter for the DSH `tools` service across 0.2.2 / 0.2.3-alpha.2
  * (`definitions` / `executable` / `resolve` / `schemas` / `view` / `{ when }` /
  * `toolSet`) and 0.2.3-alpha.3 (`registered` / `registrations` / `include` /
  * `selectRoot` / `names` / `toolStep`).
@@ -7,7 +7,8 @@
  * On 0.2.3-alpha.3, `tools.get()` and `tools.getAll()` read only the selected
  * root registry (so under `PtcToolRegistry`, only `run_code` appears there),
  * whereas `tools.registered()` and `tools.registrations.getAll()` resolve
- * visible tool registrations across both Native and PTC scopes.
+ * visible tool registrations across both Native and PTC scopes. In 0.3.0
+ * only the filtered root view is public.
  */
 import type { ResolvedToolSet, ToolActivationContext, ToolDefinition } from './types.js'
 
@@ -28,7 +29,7 @@ export interface ToolStepCarrier {
 
 export interface SelectedToolRootLike {
   readonly renderSdk?: unknown
-  bindings?(scope: unknown, step: ToolStepOrSet): readonly ToolDefinition[]
+  bindings?(scope: unknown, step?: ToolStepOrSet): readonly ToolDefinition[]
   binding?(name: string, scope: unknown, step: ToolStepOrSet): ToolDefinition | undefined
   declaredBy?(step: ToolStepOrSet): boolean
 }
@@ -60,21 +61,20 @@ export interface ToolsServiceCompat {
 }
 
 /**
- * Assert the host tools service speaks one of the two supported dialects, and
+ * Assert the host tools service speaks a supported dialect, and
  * return it typed. A service the adapter cannot recognize has no publishable
- * surface at all: failing here names the two dialects the build bridges, where
+ * surface at all: failing here names the dialects the build bridges, where
  * the old code reached `tools.definitions()` on an alpha.3 host, threw a
  * TypeError from `sourceExists`, and resurfaced from `finish()` as
  * `AggregateError('Publication lifecycle cleanup failed')` (#1084).
  * @param tools - the value `ctx.get('tools')` returned.
  * @returns the same service, narrowed to {@link ToolsServiceCompat}.
- * @throws {Error} names both registry surfaces when neither is present.
+ * @throws {Error} names the supported surfaces when none is present.
  */
 export function assertToolDialect(tools: unknown): ToolsServiceCompat {
   const candidate = asCompat(tools)
-  if (candidate && (typeof candidate.registered === 'function' || typeof candidate.definitions === 'function'
-    || typeof candidate.include === 'function' || typeof candidate.get === 'function')) return candidate
-  throw new Error('The host tools service exposes neither the alpha.3 registry (registered/registrations/include) nor the '
+  if (candidate && toolDialect(candidate) !== 'unknown') return candidate
+  throw new Error('The host tools service exposes neither the alpha.3 registry (registered/registrations/include), the 0.3 registry (include/getAll), nor the '
     + 'legacy definition API (definitions/executable/get); dsh-ops cannot publish tools on this host')
 }
 
@@ -91,10 +91,22 @@ export function executionToolStep(carrier?: ToolStepCarrier | null): ToolStepOrS
   return carrier?.toolStep ?? carrier?.toolSet
 }
 
-/** Detect the 0.2.3-alpha.3 `ToolsService` surface. */
-export function isAlpha3Tools(tools: unknown): boolean {
+/** Prefer explicit version markers over methods shared by multiple registries. */
+export function toolDialect(tools: unknown): 'legacy' | 'alpha3' | 'v030' | 'unknown' {
   const candidate = asCompat(tools)
-  return typeof candidate?.definitions !== 'function' && typeof candidate?.registered === 'function'
+  if (typeof candidate?.definitions === 'function') return 'legacy'
+  if (typeof candidate?.registered === 'function') return 'alpha3'
+  if (typeof candidate?.include === 'function' && typeof candidate.getAll === 'function') return 'v030'
+  return typeof candidate?.get === 'function' ? 'legacy' : 'unknown'
+}
+
+export function isAlpha3Tools(tools: unknown): boolean {
+  return toolDialect(tools) === 'alpha3'
+}
+
+export function usesToolSteps(tools: unknown): boolean {
+  const dialect = toolDialect(tools)
+  return dialect === 'alpha3' || dialect === 'v030'
 }
 
 /**
@@ -132,10 +144,24 @@ export function isPtcScopeSync(tools: unknown, scope?: object): boolean | undefi
   return typeof root.renderSdk === 'function' || typeof root.bindings === 'function'
 }
 
+/** The 0.3 PTC root exposes only run_code via getAll. If the existing optional
+ * root probe succeeds, use its public bindings, pinned to the declaring step. */
+function programBindings(tools: ToolsServiceCompat, scope?: object, step?: ToolStepOrSet) {
+  const root = safeSelectRoot(tools, scope)
+  if (typeof root?.bindings !== 'function') return undefined
+  if (step && !root.declaredBy?.(step)) return []
+  return root.bindings(scope, step)
+}
+
 /** List tool definitions visible to `scope` (optionally pinned by `stepOrSet`). */
 export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: ToolStepOrSet): readonly ToolDefinition[] {
   const candidate = asCompat(tools)
   if (!candidate) return []
+  if (toolDialect(candidate) === 'v030') {
+    const step = stepOrSet as ToolStepLike | undefined
+    if (step?.agent && scope && step.agent !== scope) return []
+    return programBindings(candidate, scope, step) ?? step?.declarations ?? candidate.getAll!(scope)
+  }
   if (!isAlpha3Tools(candidate)) {
     return typeof candidate.definitions === 'function' ? candidate.definitions(scope, stepOrSet as ResolvedToolSet) : []
   }
@@ -156,6 +182,10 @@ export function toolLookup(tools: unknown, name: string, scope?: object): ToolDe
   const candidate = asCompat(tools)
   if (!candidate) return undefined
   if (isAlpha3Tools(candidate)) return candidate.registered!(name, scope)
+  if (toolDialect(candidate) === 'v030') {
+    const bindings = programBindings(candidate, scope)
+    if (bindings) return bindings.find(def => def.name === name)
+  }
   return typeof candidate.get === 'function' ? candidate.get(name, scope) : undefined
 }
 
@@ -163,6 +193,18 @@ export function toolLookup(tools: unknown, name: string, scope?: object): ToolDe
 export function toolExecutable(tools: unknown, name: string, scope?: object, stepOrSet?: ToolStepOrSet): ToolDefinition | undefined {
   const candidate = asCompat(tools)
   if (!candidate) return undefined
+  if (toolDialect(candidate) === 'v030') {
+    const step = stepOrSet as ToolStepLike | undefined
+    if (step?.agent && scope && step.agent !== scope) return undefined
+    const bindings = programBindings(candidate, scope, step)
+    if (bindings) {
+      const pinned = bindings.find(def => def.name === name)
+      return !step || pinned === toolLookup(candidate, name, scope) ? pinned : undefined
+    }
+    const def = candidate.get?.(name, scope)
+    if (!step || !def) return def
+    return (step.declares?.(def) ?? step.declarations?.includes(def)) ? def : undefined
+  }
   if (!isAlpha3Tools(candidate)) {
     return typeof candidate.executable === 'function' ? candidate.executable(name, scope, stepOrSet as ResolvedToolSet) : undefined
   }
@@ -181,13 +223,16 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
 
 /**
  * Register a conditionally visible tool across legacy (`register(def, { when })`)
- * and 0.2.3-alpha.3 (`include({ get, getAll })` driven by `whenSync`).
+ * and step-based hosts (`include({ get, getAll })` driven by `whenSync`).
  * `whenSync` must read only in-memory state and `isPtcScopeSync` — never
  * `tools.registered`, `tools.visible`, or `tools.getAll` — to avoid inclusion cycles.
  */
 export function registerConditional(tools: unknown, def: ToolDefinition, options?: ToolConditionalOptions): () => void {
   const candidate = asCompat(tools)!
-  if (isAlpha3Tools(candidate)) {
+  if (usesToolSteps(candidate)) {
+    if (toolDialect(candidate) === 'v030' && options?.when && !options.whenSync) {
+      throw new Error('DSH 0.3 conditional registration requires whenSync')
+    }
     if (typeof options?.whenSync === 'function' && typeof candidate.include === 'function') {
       const whenSync = options.whenSync
       return candidate.include({
@@ -206,7 +251,7 @@ export function registerConditional(tools: unknown, def: ToolDefinition, options
  */
 export function buildToolStepSnapshot(tools: unknown, scope?: object): ToolStepLike | undefined {
   const candidate = asCompat(tools)
-  if (!candidate || !isAlpha3Tools(candidate) || typeof candidate.getAll !== 'function') return undefined
+  if (!candidate || !usesToolSteps(candidate) || typeof candidate.getAll !== 'function') return undefined
   try {
     const declarations = candidate.getAll(scope)
     if (!Array.isArray(declarations)) return undefined
