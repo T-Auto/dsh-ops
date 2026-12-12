@@ -17,6 +17,7 @@ import type { NextStepSurface } from '../ptc/next-step.js'
 import { visibleNames } from '../../publication/surface.js'
 import { acquireResultAdmission } from '../../publication/result-admission.js'
 import { createNativeReadDedup } from './read-dedup.js'
+import { executionToolStep, getTools } from '../../adapter/dsh/tools-compat.js'
 
 type Execution = Parameters<ToolDefinition['execute']>[1]
 type NativeToolName = FileToolName | 'result'
@@ -37,8 +38,9 @@ export class NativeFileTools {
   private readonly surfaceOf = (exec: Execution): NextStepSurface => {
     const tools = this.ctx.get('tools')
     const policy = this.ctx.get('sandboxPolicy')?.resolve({ session: exec.agent?.session })
-    return { callable: new Set(tools !== undefined && exec.agent !== undefined && exec.toolSet !== undefined
-      ? visibleNames(tools, exec.agent, exec.toolSet) : []), readOnly: policy?.mode === 'read-only' }
+    const stepOrSet = executionToolStep(exec)
+    return { callable: new Set(tools !== undefined && exec.agent !== undefined && stepOrSet !== undefined
+      ? visibleNames(tools, exec.agent, stepOrSet) : []), readOnly: policy?.mode === 'read-only' }
   }
   private unregisterProvider: (() => void) | undefined
   constructor({ ctx, config, report }: { ctx: Context; config: NativeRuntimeConfig; report?: Reporter }) {
@@ -66,7 +68,7 @@ export class NativeFileTools {
     const definitions = names.map(rawName => this.definition(rawName))
     // Discovery starts a worker without a resident surface. Do not emit a
     // registry change for an empty provider on every newly attached agent.
-    if (definitions.length) this.unregisterProvider = await registerNativeProvider(this.ctx, definitions, tool => publicationRegistration(this.ctx, () => this.ctx.tools.register(tool)))
+    if (definitions.length) this.unregisterProvider = await registerNativeProvider(this.ctx, definitions, tool => publicationRegistration(this.ctx, () => getTools(this.ctx)!.register(tool)))
     return names.map(publicToolName)
   }
 

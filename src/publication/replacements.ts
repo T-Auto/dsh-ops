@@ -1,14 +1,16 @@
 /** Scoped replacement controller. Missing counterparts always leave official tools available. */
-import type { Agent, Context, ToolActivationContext, ToolDefinition } from '../adapter/dsh/types.js'
+import type { Agent, AssembleContext, Context, PromptPresentation, ToolActivationContext, ToolDefinition } from '../adapter/dsh/types.js'
 import type {} from '../adapter/dsh/types.js'
 import { onToolChange, withToolChange } from './changes.js'
 import { publicationError, publicationLeaseState, publicationOwnerLive, publicationRegistration } from './reentry.js'
-import { publicationAdmission } from './registrar.js'
+import { publicationAdmission, publishedDefinition } from './registrar.js'
+import { visibleNames } from './surface.js'
 import { loadScopes } from '../adapter/dsh/host.js'
 import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import type { ApiName } from '../ptc/config.js'
 import type { PtcServability } from './ptc.js'
 import type { PublicationGate } from './types.js'
+import { getTools, isAlpha3Tools, isPtcScopeSync, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
 
 /** Bash preparation stages that no retry of the same call can repair; each lifts the official fallback (#962). */
 const UNRECOVERABLE_BASH_STAGES = new Set(['bash-runtime-missing', 'bash-ipc-mismatch', 'bash-lifecycle-lock-busy', 'bash-cache-unusable'])
@@ -35,7 +37,7 @@ export function unrecoverableCounterpartRuntime(value: unknown): boolean {
 }
 
 interface Shadow { source: ToolDefinition; definition: ToolDefinition; dispose(): void }
-interface Entry { shadows: Map<string, Shadow>; probe: object }
+interface Entry { shadows: Map<string, Shadow>; probe?: object; restrictDispose?: () => void; denyKey: string }
 
 /** Product-independent mapping; publication and replacement remain separate choices. */
 export interface ReplacementPublication {
@@ -54,6 +56,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
   root.inject(['tools'], async ctx => {
     const tools = ctx.get('tools')
     if (!tools) return
+    const alpha3 = isAlpha3Tools(tools)
     const { scopeChainOf, bindScopeParent } = await loadScopes()
     const sources = new WeakSet<ToolDefinition>()
     const entries = new Map<Agent, Entry>()
@@ -85,7 +88,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       // proves a replacement exists; the value of its admission is not consulted,
       // so loading the SDK cannot change this decision.
       const served = ptc!.servable(agent)
-      const published = tools.get(counterpart, agent)
+      const published = toolLookup(tools, counterpart, agent) ?? publishedDefinition(ctx, agent, counterpart)
       const candidate = served !== undefined && served.has(raw)
       const hidden = candidate && published !== undefined && publicationAdmission(published) !== undefined
       const state = served === undefined ? 'unattached'
@@ -110,6 +113,12 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       withToolChange([agent], () => {
         for (const shadow of entry.shadows.values()) shadow.dispose()
         entry.shadows.clear()
+        if (entry.restrictDispose) {
+          const dispose = entry.restrictDispose
+          entry.restrictDispose = undefined
+          entry.denyKey = ''
+          dispose()
+        }
       })
     }
     const warn = (agent: Agent, error: unknown): void => {
@@ -135,15 +144,60 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     /** Skip this controller's ancestor shadows and inspect the actual inherited official source. */
     const sourceFor = (agent: Agent, name: string): ToolDefinition | undefined => {
       for (const scope of [...scopeChainOf(agent).slice(1), undefined]) {
-        const source = tools.get(name, scope)
+        const source = toolLookup(tools, name, scope)
         if (!source || sources.has(source)) continue
         // The host has no public predicate reader for foreign conditional tools.
         // Leave an official tool with its own unknown condition untouched.
-        return tools.executable(name, scope) === source ? source : undefined
+        return toolExecutable(tools, name, scope) === source ? source : undefined
       }
       return undefined
     }
     const apply = (agent: Agent, entry: Entry): void => {
+      if (alpha3) {
+        withToolChange([agent], () => {
+          const hiddenNames: string[] = []
+          for (const [official, counterpart] of targets) {
+            if (!isCurrent(agent, entry)) return
+            if (keepOfficial() || broken.has(agent) || !gate.allows(agent)) continue
+            const source = sourceFor(agent, official)
+            if (!source) continue
+            const current = toolLookup(tools, official, agent)
+            // Do not shadow or mask a foreign registration in the agent's own scope.
+            if (current !== undefined && current !== source) continue
+            if (ptc && Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official) && isPtcScopeSync(tools, agent) === true) {
+              const { hidden, state } = hiddenByPtc(agent, official, counterpart)
+              notePtc(agent, official, state)
+              if (hidden) hiddenNames.push(official)
+              continue
+            }
+            if (toolExecutable(tools, counterpart, agent) !== undefined) hiddenNames.push(official)
+          }
+          if (!isCurrent(agent, entry)) return
+          hiddenNames.sort()
+          const nextKey = hiddenNames.join('\0')
+          const lease = entry.restrictDispose ? publicationLeaseState(entry.restrictDispose) : undefined
+          if (nextKey === entry.denyKey && (nextKey === '' || lease === 'settled' || lease === 'pending')) return
+          if (entry.restrictDispose) {
+            const oldDispose = entry.restrictDispose
+            entry.restrictDispose = undefined
+            entry.denyKey = ''
+            oldDispose()
+          }
+          if (hiddenNames.length === 0 || !isCurrent(agent, entry)) return
+          const dispose = publicationRegistration(agent.ctx, () => {
+            if (!isCurrent(agent, entry)) return () => {}
+            return getTools(agent.ctx)!.restrict!({ deny: hiddenNames })
+          })
+          const newLease = publicationLeaseState(dispose)
+          if (!isCurrent(agent, entry) || newLease === 'cancelled' || newLease === 'failed') {
+            dispose()
+            return
+          }
+          entry.restrictDispose = dispose
+          entry.denyKey = nextKey
+        })
+        return
+      }
       withToolChange([agent], () => {
         for (const [official, counterpart] of targets) {
           if (!isCurrent(agent, entry)) return
@@ -151,7 +205,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           const old = entry.shadows.get(official)
           const current = tools.get(official, agent)
           // A same-scope foreign registration cannot be shadowed; never replace its policy.
-          const canShadow = current !== undefined && tools.get(official, entry.probe) !== undefined
+          const canShadow = current !== undefined && entry.probe !== undefined && tools.get(official, entry.probe) !== undefined
             && (sources.has(current) || current === source)
           if (old && old.source === source && canShadow
             && (current === old.definition || publicationLeaseState(old.dispose) === 'pending')) continue
@@ -161,10 +215,10 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           sources.add(definition)
           const dispose = publicationRegistration(agent.ctx, () => {
             if (!isCurrent(agent, entry)) return () => {}
-            const unregister = agent.ctx.get('tools')!.register(definition, { when: async activation => {
+            const unregister = getTools(agent.ctx)!.register(definition, { when: async activation => {
               // Own registrations bypass restrictions in the host view. The empty descendant
               // probe makes our shadow inherited, so even agent-local restrictions still apply.
-              if (tools.get(official, entry.probe) !== definition || sourceFor(activation.agent, official) !== source) return false
+              if (entry.probe === undefined || tools.get(official, entry.probe) !== definition || sourceFor(activation.agent, official) !== source) return false
               if (keepOfficial() || broken.has(activation.agent) || !gate.allows(activation.agent)) return true
               if (ptc && Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official)) {
                 let ptcNowValue: boolean
@@ -192,7 +246,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
               const admission = publicationAdmission(replacement)
               return admission ? !await admission(activation) : tools.executable(counterpart, activation.agent) === undefined
             } })
-            const probe = tools.get(official, entry.probe)
+            const probe = entry.probe === undefined ? undefined : tools.get(official, entry.probe)
             if (probe !== undefined && probe !== definition) {
               inactive.add(agent)
               unregister()
@@ -219,9 +273,9 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         if (!gate.allows(agent)) return
         let entry = entries.get(agent)
         if (!entry) {
-          const probe = {}
-          bindScopeParent(probe, agent)
-          entry = { shadows: new Map(), probe }
+          const probe = alpha3 ? undefined : {}
+          if (probe) bindScopeParent(probe, agent)
+          entry = { shadows: new Map(), probe, restrictDispose: undefined, denyKey: '' }
           entries.set(agent, entry)
         }
         apply(agent, entry)
@@ -251,29 +305,69 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       if (!unrecoverableCounterpartRuntime(value) || broken.has(exec.agent)) return decision
       broken.add(exec.agent)
       ctx.logger.warn(`dsh-ops: ${mode} replacement counterpart ${exec.name} reported an unrecoverable runtime failure; the official tools stay available for this agent`)
+      if (alpha3) reconcile([exec.agent])
       return decision
     })
+    /**
+     * The official names this assembly replaced with an executable OPS counterpart.
+     * PTC keeps its #983 verdict: the projection decides, not this step's admission.
+     * Native has no projection to ask, and the host's `view()` returns an agent-scope
+     * shadow even for a step that never admits it, so the step's own admitted set is
+     * the only honest evidence that a replacement won (#1085). An assembly without
+     * that set is a registry inspection rather than a model step: it retires nothing.
+     */
+    const replacedInAssembly = (result: PromptPresentation, context: AssembleContext): string[] | undefined => {
+      const agent = context.scope as Agent | undefined
+      if (!agent || keepOfficial() || !gate.allows(agent)) return undefined
+      const hidden: string[] = []
+      if (ptc) {
+        // The publisher's own assembly handler uses the same presentation predicate;
+        // sections are evaluated before this waterfall, so this cannot recurse.
+        if (!result.sections.some(section => section.name === 'tools:ptc-only' && Boolean(section.text.trim()))) return undefined
+        for (const [official, counterpart] of targets) {
+          if (!Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official)) continue
+          if (hiddenByPtc(agent, official, counterpart).hidden) hidden.push(official)
+        }
+        return hidden
+      }
+      // Fail open: a lifted shadow (runtime failure) or a retired entry leaves the
+      // official tool admitted, which is what the conditions below read.
+      if (broken.has(agent) || inactive.has(agent) || context.toolSet === undefined) return undefined
+      const admitted = new Set(visibleNames(tools, agent, context.toolSet))
+      // Only guidance that actually rendered can be a dead pointer.
+      const rendered = (name: string): boolean => Boolean(result.sections.find(section => section.name === 'tool:' + name)?.text.trim())
+      for (const [official, counterpart] of targets) {
+        if (!Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official)) continue
+        if (!admitted.has(official) && admitted.has(counterpart) && rendered(official)) hidden.push(official)
+      }
+      return hidden
+    }
+    /** One note for the retired sections: which OPS tool to call, and how to page it. */
+    const guidanceNote = (hidden: readonly string[], crossReferences: readonly string[]): string => {
+      const head = `Official ${hidden.join(', ')} ${hidden.length === 1 ? 'is' : 'are'} hidden in this scope; call ${hidden.map(name => targets.get(name)!).join(', ')} instead.`
+      if (ptc) {
+        return `${head} ${crossReferences.join(', ')} ${crossReferences.length === 1 ? 'stays' : 'stay'} callable through the tools:sdk declaration.`
+      }
+      const parts = [head]
+      // The retired host sentence carried the only paging hint; keep that information
+      // with the tool that now owns the read.
+      const reader = targets.get('read')
+      if (reader !== undefined && hidden.includes('read')) parts.push(`${reader} takes offset and limit to read a line range or continue a large file.`)
+      if (crossReferences.length) parts.push(`${crossReferences.join(', ')} ${crossReferences.length === 1 ? 'stays' : 'stay'} callable in the tool list.`)
+      return parts.join(' ')
+    }
     // Guidance written for a hidden name is a dead pointer: the host renders its
     // `tool:<name>` sections from registry visibility, and the shadow keeps the name
     // resolvable, so the text survives hiding. The presentation waterfall is the
     // supported scope extension point: it retires such sections for the assembly at
     // hand, and one note names the executable counterpart for a kept official whose
     // section pointed at a hidden name. Restoring the official entry (row disposed,
-    // switch off, probe failure, unattached projection) restores the text untouched.
+    // switch off, probe failure, unreachable projection) restores the text untouched.
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       const result = await next()
-      if (stopped || !ptc) return result
-      // The publisher's own assembly handler uses the same presentation predicate;
-      // sections are evaluated before this waterfall, so this cannot recurse.
-      if (!result.sections.some(section => section.name === 'tools:ptc-only' && Boolean(section.text.trim()))) return result
-      const agent = context.scope as Agent | undefined
-      if (!agent || keepOfficial() || !gate.allows(agent)) return result
-      const hidden: string[] = []
-      for (const [official, counterpart] of targets) {
-        if (!Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official)) continue
-        if (hiddenByPtc(agent, official, counterpart).hidden) hidden.push(official)
-      }
-      if (hidden.length === 0) return result
+      if (stopped) return result
+      const hidden = replacedInAssembly(result, context)
+      if (hidden === undefined || hidden.length === 0) return result
       const drop = new Set(hidden.map(name => 'tool:' + name))
       // A kept official's own section may still teach a hidden name (the pinned host
       // grep text cross-references read). The text belongs to its provider and is not
@@ -285,8 +379,10 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         const section = result.sections.find(candidate => candidate.name === 'tool:' + official)
         if (section && section.text && pointer.test(section.text)) { drop.add('tool:' + official); crossReferences.push(official) }
       }
-      const note = crossReferences.length === 0 ? undefined
-        : `Official ${hidden.join(', ')} ${hidden.length === 1 ? 'is' : 'are'} hidden in this scope; call ${hidden.map(name => targets.get(name)!).join(', ')} instead. ${crossReferences.join(', ')} ${crossReferences.length === 1 ? 'stays' : 'stay'} callable through the tools:sdk declaration.`
+      // PTC writes the note only for a cross-reference it had to retire; a native
+      // retirement always owes one, because the host sentence was the only text
+      // naming the file reader that survived hiding (#1085).
+      const note = crossReferences.length === 0 && ptc !== undefined ? undefined : guidanceNote(hidden, crossReferences)
       let noted = false
       const sections = result.sections.flatMap(section => {
         if (!drop.has(section.name)) return [section]
@@ -303,6 +399,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     onToolChange(ctx, scopes => {
       if (stopped) return
       if (mutating) { defer(); return }
+      if (alpha3) { reconcile(scopes); return }
       mutating = true
       try {
         for (const [agent, entry] of entries) refresh(agent, () => {
@@ -324,7 +421,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
               }
               const source = sourceFor(agent, name)
               if (!shadow) { if (source && tools.get(name, agent) === source) changed = true; continue }
-              if (tools.get(name, entry.probe) !== shadow.definition || source !== shadow.source) {
+              if (entry.probe === undefined || tools.get(name, entry.probe) !== shadow.definition || source !== shadow.source) {
                 shadow.dispose()
                 entry.shadows.delete(name)
                 changed = true

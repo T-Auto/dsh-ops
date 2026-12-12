@@ -14,6 +14,8 @@ import { resultSessionNonce, registerResultCleanup } from './result-lifecycle.js
 import type { ResultSession } from './result-lifecycle.js'
 import { markCleanupRootLive, registerCleanupRoot, releaseCleanupRootLive } from './result-cleanup-registry.js'
 import { rootOf } from '../adapter/dsh/root.js'
+import { visibleNames } from '../publication/surface.js'
+import { toolLookup } from '../adapter/dsh/tools-compat.js'
 
 interface Subprocess {
   spawn(spec: { argv: string[]; cwd: string; stdio: { stdin: { data: string }; stdout: { maxBytes: number }; stderr: { maxBytes: number } }; graceMs: number; signal: AbortSignal }): {
@@ -25,7 +27,7 @@ export interface StorageHost {
   root?: object
   get(name: 'sandbox'): { confine(argv: string[], policy: SandboxExecutionPolicy & { mode: 'read-only' | 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv>; prepareResultStorage?(argv: string[], policy: SandboxExecutionPolicy & { mode: 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv> } | undefined
   get(name: 'sandboxPolicy'): { resolve(input: { session: ResultSession }): SandboxExecutionPolicy } | undefined
-  get(name: 'tools'): { schemas(scope: unknown): { name: string }[]; get(name: string, scope: unknown): unknown } | undefined
+  get(name: 'tools'): unknown
   get(name: 'subprocess'): Subprocess | undefined
 }
 type Location = { root: string; windowsWriteSid?: string }
@@ -73,9 +75,10 @@ function posixCacheLocation(key: string, create: boolean): Location | undefined 
   return { root }
 }
 function currentTools(ctx: StorageHost, scope: unknown, tool: string): string[] {
-  const tools = ctx.get('tools'), visible = new Set(tools?.schemas(scope).map(item => item.name) ?? [])
+  const scopeObj = scope && typeof scope === 'object' ? scope : undefined
+  const tools = ctx.get('tools'), visible = new Set(visibleNames(tools, scopeObj))
   return CAPABILITIES.filter(item => item.rawName === tool
-    || (visible.has(publicToolName(item.rawName)) && tools?.get(publicToolName(item.rawName), scope)))
+    || (visible.has(publicToolName(item.rawName)) && toolLookup(tools, publicToolName(item.rawName), scopeObj)))
     .map(item => item.rawName)
 }
 async function purge(ctx: StorageHost, session: ResultSession, file: string, storage: WorkerStorage,
