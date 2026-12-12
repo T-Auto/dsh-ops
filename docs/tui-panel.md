@@ -78,6 +78,16 @@ DSH_OPS_TUI_ROOT=/path/to/dsh-TUI DSH_OPS_REQUIRE_TUI=1 node test/run.mjs tui-ho
 
 The optional host suite resolves React/Cordis/rendering dependencies from the same TUI checkout or built package and isolates HOME/USERPROFILE/DSH_HOME before importing it. It tests real Loader admission, the exported OPS subpath, inline/fullscreen rendering at panel widths 28/38, session switching, focused navigation/acknowledgement, local repagination on resize/live settlement and unload. Tool events are synthetic: this is not native Windows, OS sandbox or manual PTY acceptance. Without the root variable the suite is counted as skipped, never passed; `DSH_OPS_REQUIRE_TUI=1` makes a missing root fail. Add `DSH_OPS_TUI_BUILT=1` to use `lib/types` in a compiled checkout. The target must resolve its test/peer dependencies; a production profile whose peers are supplied by the DSH launcher is not a standalone test root. Do not install test dependencies into a live profile to satisfy this suite.
 
+### External dsh-TUI manual acceptance — pending
+
+No real dsh-TUI profile or interactive host result has been verified for this change. Unit tests use synthetic service and session events; the optional `tui-host` suite was skipped unless run with `DSH_OPS_TUI_ROOT` and is not a substitute for this checklist. On a real host, record the dsh-TUI build/revision, profile and test date, then verify and capture the result for each item:
+
+- Use the actual target dsh-TUI build and profile, with the existing `dsh-ops` row and `tui.enabled: true`; confirm the supported `tuiPanels` API-v1 service and exported-subcomponent admission behavior.
+- Start OPS before the host service is available: observe one waiting diagnostic. Bring the service up: confirm the OPS tab registers exactly once, the waiting state is replaced by registered status, and repeated service notifications do not duplicate the panel or log.
+- Withdraw the service and restore it: confirm the panel and observer are released while absent and exactly one panel is registered after recovery. Unload/reload the OPS row and confirm no stale panel, badge, event observer or duplicate registration remains.
+- In the real focused panel, verify `f`, `n`/PageDown, `p`/PageUp and `a`; confirm Esc, left/right host navigation, chat typing and modified shortcuts remain host behavior. Exercise an alert and acknowledge it; check the badge/count is right and the panel never steals focus or opens itself.
+- Verify the existing OPS tools still appear and work independently of sidebar waiting, rejection, withdrawal and unload; confirm the sidebar adds no tool call or permission change.
+
 ### Real source-worker integration
 
 Build the independent worker explicitly (Rust 1.97.1), then opt into the separate suite:
