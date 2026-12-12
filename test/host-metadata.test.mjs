@@ -18,6 +18,8 @@ const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 
 const components = [...COMPONENTS]
 const patch = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8'))
 
+const { versionOutsideRange } = await import('../lib/adapter/dsh/host-floor.js')
+
 await test(`explicit host compatibility is consistent and bounded (${boot.getDshRuntimeVersion()})`, () => {
   assert.equal(typeof pkg.engines.dsh, 'string')
   assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh'])
@@ -33,11 +35,16 @@ await test(`explicit host compatibility is consistent and bounded (${boot.getDsh
   // read peers, newer hosts prefer engines, so test both independently.
   for (const range of [pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh']]) {
     const candidate = { name: pkg.name, version: pkg.version, engines: { dsh: range }, peerDependencies: { '@deepseek-ai/dsh': range } }
-    // The declared range stops at alpha.2 on purpose: this build carries the alpha.3
-    // registry bridge, but widening the declaration is #1123's slice, so alpha.3 is
-    // still refused by the declaration the host evaluates.
-    for (const version of ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.2']) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
-    for (const version of ['0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0', '0.2.3-0', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.3.0']) assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
+    // The legacy 0.2 line stops at alpha.2 and the 0.3 line opens at alpha.1: the
+    // registry bridge this build relies on ships there, and 0.4.0-* is untested (#1123, #1146).
+    const accepted = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.2', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0']
+    const rejected = ['0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0', '0.2.3-0', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.3.0-alpha.0', '0.3.0-0', '0.4.0-0', '0.4.0-alpha.1']
+    for (const version of accepted) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
+    for (const version of rejected) assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
+    // The activation-time self-check must reach the same verdict as the host's own
+    // engines.dsh evaluator for every version in the matrix (#1146).
+    for (const version of accepted) assert.equal(versionOutsideRange(version, range), false, `self-check accepts ${version}`)
+    for (const version of rejected) assert.equal(versionOutsideRange(version, range), true, `self-check rejects ${version}`)
   }
 })
 

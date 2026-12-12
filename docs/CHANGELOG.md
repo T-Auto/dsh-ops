@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Declare the DSH 0.3 line in `engines.dsh` and the DSH peer range, judge that whole range at activation instead of its first lower bound, and pin both the declaration matrix and the activation verdict against the host's own evaluator (#1146).
+- 在 `engines.dsh` 与 DSH peer 范围中声明 0.3 线，激活阶段改为按整段声明的范围判定（不再只看第一个下界），并把声明矩阵与激活判定同时钉到宿主自身的评估器上（#1146）。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
 - 在 Windows 上保留本次写入的 `LastWriteTime`：原子替换不再回填编辑前的时间戳，等长编辑也会推进 mtime，Git 与 Python 不再复用旧字节（#1070、#1072）。
 - Accept the restorable Windows `PINNED` and `UNPINNED` attributes in the metadata whitelist, so pinned files can be replaced atomically (#1096).
