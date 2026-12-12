@@ -27,13 +27,19 @@ export interface PublicationLease {
   ready(): Promise<void>
   dispose(): void
 }
-const denied = (code: 'PUBLICATION_IDENTITY_MISMATCH' | 'PUBLICATION_GRANT_UNAVAILABLE' | 'PUBLICATION_GRANT_REVOKED'): Outcome<never> => ({
-  status: 'rejected', error: { code, effectState: 'none', retry: 'never',
+const denied = (code: 'PUBLICATION_IDENTITY_MISMATCH' | 'PUBLICATION_GRANT_UNAVAILABLE' | 'PUBLICATION_GRANT_REVOKED', nextAction?: string): Outcome<never> => ({
+  status: 'rejected', error: { code, effectState: 'none',
+    // Only a missing or conflicting grant can be repaired in a later model step; a stale
+    // definition and a revoked grant cannot (#1066).
+    retry: code === 'PUBLICATION_GRANT_UNAVAILABLE' ? 'after-state-change' : 'never',
     message: code === 'PUBLICATION_IDENTITY_MISMATCH'
       ? 'Publication definition is stale or is not admitted for this agent and tool set.'
       : code === 'PUBLICATION_GRANT_REVOKED'
         ? 'Publication grants for this agent have been revoked and cannot serve this call; reassembly cannot reinstate them.'
-        : 'Publication has no eligible grant or has conflicting dispatch grants for this agent.' },
+        : 'Publication has no eligible grant or has conflicting dispatch grants for this agent.',
+    // The message stays byte-identical for both unavailable cases; the pointer names the tool
+    // that was refused and how to make it callable, so a model does not retry inside one step.
+    ...(nextAction === undefined ? {} : { nextAction }) },
 })
 const cancelled = (started: boolean): Outcome<never> => ({ status: started ? 'unknown' : 'rejected', error: {
   code: started ? 'RESULT_UNKNOWN' : 'ABORTED', effectState: started ? 'unknown' : 'none', retry: 'never',
@@ -231,9 +237,12 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
               if (outcome !== undefined && 'error' in outcome) return outcome
             } catch { /* an unavailable advisor falls through to the next one */ }
           }
-          return denied(everEntitled.has(exec.agent) ? 'PUBLICATION_GRANT_REVOKED' : 'PUBLICATION_GRANT_UNAVAILABLE')
+          if (everEntitled.has(exec.agent)) return denied('PUBLICATION_GRANT_REVOKED')
+          return denied('PUBLICATION_GRANT_UNAVAILABLE', `'${name}' is published but no grant for this agent is entitled to serve it. Establish one in a later model step: select it through capability discovery, switch to the mode or profile that publishes it, or have the host re-grant it. Then call it again; repeating the call in this step fails the same way.`)
         }
-        if (matching.some(grant => grant.dispatch !== matching[0].dispatch)) return denied('PUBLICATION_GRANT_UNAVAILABLE')
+        if (matching.some(grant => grant.dispatch !== matching[0].dispatch)) {
+          return denied('PUBLICATION_GRANT_UNAVAILABLE', `'${name}' has conflicting dispatch grants for this agent, so no single publisher can serve it. Let the session settle one publisher first (release the stale registration, or unload the component that registered it), then call it again; retrying in this step fails the same way.`)
+        }
         const controller = new AbortController()
         const caller = exec.signal
         const abort = () => controller.abort(caller?.reason)

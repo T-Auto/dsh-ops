@@ -125,7 +125,7 @@ await test('grant diagnostics distinguish missing or conflicting dispatch from i
     const lease = await acquire(ctx, undefined, name, canonical)
     let calls = 0
     lease.grant(grant(a, 'a', { dispatch: async () => { ++calls; return {} } }))
-    const check = async agent => {
+    const check = async (agent, guidance) => {
       const definition = tools.get(name)
       // Isolate the grant boundary: real step resolution excludes these agents.
       const toolSet = { view: () => new Map([[name, definition]]) }
@@ -134,14 +134,38 @@ await test('grant diagnostics distinguish missing or conflicting dispatch from i
       assert.equal(result.error.code, 'PUBLICATION_GRANT_UNAVAILABLE')
       assert.equal(result.error.message, 'Publication has no eligible grant or has conflicting dispatch grants for this agent.')
       assert.equal(result.error.effectState, 'none')
-      assert.equal(result.error.retry, 'never')
+      assert.equal(result.error.retry, 'after-state-change')
+      // #1066: the refusal must name the tool it refused and how to make it callable, so the
+      // model stops retrying inside a step that cannot succeed.
+      assert.equal(typeof result.error.nextAction, 'string')
+      assert.ok(result.error.nextAction.includes(`'${name}'`), 'the pointer names the refused tool')
+      assert.match(result.error.nextAction, guidance)
     }
-    await check(b)
+    await check(b, /no grant for this agent is entitled/)
     lease.grant(grant(b, 'not-entitled', { entitled: false }))
-    await check(b)
+    await check(b, /no grant for this agent is entitled/)
     lease.grant(grant(a, 'conflict', { dispatch: async () => { ++calls; return {} } }))
-    await check(a)
+    await check(a, /conflicting dispatch grants/)
     assert.equal(calls, 0)
+    lease.dispose()
+  } finally { await shutdown(ctx) }
+})
+
+await test('a revoked grant keeps the honest never refusal and offers no pointer', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const a = agentScope(ctx, 'revoked')
+    const lease = await acquire(ctx, undefined, name, canonical)
+    // An entitled grant that is pulled leaves the agent known as previously entitled; that is
+    // what separates a revocation from a tool the caller never held (#1066).
+    lease.grant(grant(a, 'was-entitled'))()
+    lease.grant(grant(a, 'keeps-registration', { entitled: false }))
+    const definition = tools.get(name)
+    const result = await definition.execute({}, { agent: a, toolSet: { view: () => new Map([[name, definition]]) } })
+    assert.equal(result.status, 'rejected')
+    assert.equal(result.error.code, 'PUBLICATION_GRANT_REVOKED')
+    assert.equal(result.error.retry, 'never', 'reassembly cannot reinstate a revoked grant')
+    assert.equal(result.error.nextAction, undefined, 'no pointer: no action would establish the grant again')
     lease.dispose()
   } finally { await shutdown(ctx) }
 })

@@ -369,6 +369,12 @@ release never creates them.
 
 The `dsh-ops/background` component and its FastCtx-backed tools (`ops_run`, `ops_run_background`, `ops_job_output`, `ops_job_list`, `ops_job_kill`) were removed. A profile row that still names `dsh-ops/background` loads as a no-op and logs `the dsh-ops/background component (FastCtx background jobs) was removed in this version; it publishes no tools`; delete the row to silence it. For a long-running process, use `ops_bash` with `run_in_background` when host jobs are available, then collect it with the host `job_output` tool.
 
+### A tool call is refused with `PUBLICATION_GRANT_UNAVAILABLE`
+
+The tool is published, but this agent holds no entitled grant for it — or two grants disagree on which publisher serves the name. The refusal carries `effectState: none` and `retry: after-state-change`: the call changed nothing, the rest of this model step will refuse it the same way, and a later step can make it callable. The `nextAction` names the refused tool and the ways to establish its grant: select it through capability discovery, switch to the mode or profile that publishes it, or let the host re-grant it. When two publications disagree, settle one publisher first (release the stale registration, or unload the component that registered it) instead of calling again in the same step.
+
+`PUBLICATION_GRANT_REVOKED` is the deliberate exception: a revoked grant cannot be reinstated by reassembly, so it keeps `retry: never` and offers no `nextAction`.
+
 ### `DSH workspace preparation failed`
 
 Before the first restricted `run_code` / `pwsh` / `bash` / `ops_bash` call in a workspace-write session, dsh-ops accepts an existing effective `WRITE_OWNER` grant as-is, whatever the root's owner, or gives the workspace root a directory-only `WRITE_OWNER` ACE; either way the host sandbox gets the grant it needs. When an ACE is added, the original DACL is backed up to `<DSH_HOME>/dsh-ops/acl-backups/` first. Later calls take a fast `ready` path.
