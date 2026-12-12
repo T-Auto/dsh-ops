@@ -36,11 +36,12 @@ const clientEntry = (name, variant) => {
   const file = typeof exported === 'string' ? exported : (variant && exported[variant]) || exported.default
   return path.join(PACKAGE_ROOT, 'node_modules', name, file)
 }
-// The Host answers this module name itself (it is not a package on disk); the stub
-// only has to exist so the shipped bundle resolves, because this suite never renders.
+// The Host supplies this Client entry at runtime; the stub only has to exist so the
+// shipped bundle resolves, because this suite never renders. The bundle requests the
+// package's `./client` subpath while `dsh.client.inject` keeps the bare package name.
 const primitives = { Switch: () => null }
 const external = name => name === '@deepseek-ai/cordis' ? Cordis
-  : name === '@deepseek-ai/dsh-client-ui-primitives' ? primitives
+  : name === '@deepseek-ai/dsh-client-ui-primitives/client' ? primitives
     : require(name)
 
 await test('shipped browser entry stays lazy and binds the one row page plus one detail section to the real host registry', async () => {
@@ -48,7 +49,7 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
   assert.equal(definition.id, 'dsh-ops'); assert.equal(typeof definition.factory, 'function')
   assert.deepEqual(imports, [])
   const plugin = definition.factory(name => { imports.push(name); return external(name) })
-  assert.deepEqual([...new Set(imports)].sort(), ['@deepseek-ai/dsh-client-ui-primitives', 'react', 'react/jsx-runtime'])
+  assert.deepEqual([...new Set(imports)].sort(), ['@deepseek-ai/dsh-client-ui-primitives/client', 'react', 'react/jsx-runtime'])
   const Renderer = loadRenderer(capture, clientEntry, external)
   const ctx = new Cordis.Context(); ctx.logger.level = 0
   let dictionaries, disposed = false, calls = 0, markStarted
@@ -141,6 +142,8 @@ await test('browser package declares its client facet and the bundle keeps the s
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'))
   // The row pages bind the host's native Switch, so the module must be declared.
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives'))
+  // The declaration names the bare package; only the bundle's runtime request uses ./client.
+  assert.ok(!pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives/client'))
   // The bundle inserts one row named like the package, so the browser half mounts
   // there and no carrier bundle is needed.
   assert.match(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8'), /- id: dsh-ops\s+name: dsh-ops\s/)
