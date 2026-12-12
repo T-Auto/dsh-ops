@@ -293,9 +293,22 @@ await test('real background and promoted jobs expose their description in the ho
           assert.equal(job.label, description)
           const tool = ctx.get('tools').get('ops_bash', agent)
           assert.ok(tool.output.render({}, result.value)[0].text.includes(JSON.stringify(description)))
+          const live = await jobs.wait(job.id, 1, agent.id)
+          assert.equal(live.status, 'running')
+          assert.equal(live.finishedAt, undefined)
           jobs.kill(job.id, agent.id, 'label test completed')
           const settled = await jobs.wait(job.id, 10000, agent.id)
           assert.ok(['completed', 'failed', 'killed'].includes(settled.status))
+          for (const view of [live, settled]) {
+            assert.equal(view.id, job.id)
+            assert.equal(view.kind, 'bash')
+            assert.equal(view.label, description)
+            assert.equal(view.owner, agent.id)
+            assert.equal(view.startedAt, job.startedAt)
+            assert.ok(Number.isFinite(view.output.total) && Number.isFinite(view.output.earliest))
+          }
+          assert.ok(settled.finishedAt >= live.startedAt)
+          assert.equal(live.status, 'running')
           jobs.remove(job.id, agent.id)
         }
       } finally { await scope.dispose() }
