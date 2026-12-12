@@ -191,11 +191,9 @@ await test('a root registers the compact ops-ptc definition through the host pre
   for (const id of ['tool-bash', 'tool-fs', 'planning', 'compaction', 'tool-web']) {
     assert.ok(!ids.includes(id), `the JSON directory replaces ${id}`)
   }
-  assert.deepEqual(ids, ['agent-instructions', 'delegation', 'persona', 'time-context', 'tool-executor-ptc'])
+  assert.deepEqual(ids, ['agent-instructions', 'delegation', 'persona', 'time-context', 'tool-registry-ptc'])
   const names = definition.plugins.map(plugin => plugin.name)
-  assert.ok(names.includes('@deepseek-ai/dsh-tool-executor-ptc'), 'the PTC executor row is present')
-  // The locked devDependencies graph matches DSH 0.2.3-alpha.2 (executor-ptc, no registry-ptc/document),
-  // so host adaptation swaps tool-registry-ptc -> tool-executor-ptc before the compact projection runs.
+  assert.ok(names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'the PTC registry row is present')
   assert.equal(names.includes('@deepseek-ai/dsh-tool-document'), false, 'the alpha.3 document row is not part of the compact preset')
   assert.equal(definition.plugins.some(plugin => plugin.id === 'tool-bash'), false, 'shell plugins are not part of the compact preset')
 })

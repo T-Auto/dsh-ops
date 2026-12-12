@@ -224,7 +224,7 @@ try {
       async register() { return { stateOf: () => ({ sections: [], complete: false, needsRebuild: false }), dispose() {} } },
     })
     await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(await import('@deepseek-ai/dsh-tool-executor-native'), {})
+  await ctx.plugin(await import('@deepseek-ai/dsh-tool-registry-native'), {})
     let sandboxAvailable = true
     await ctx.plugin(inner => {
       inner.provide('ptcRuntime', { language: 'typescript' })
@@ -441,7 +441,7 @@ try {
       async register() { return { stateOf: () => ({ sections: [], complete: false, needsRebuild: false }), dispose() {} } },
     })
     await real.plugin(SystemPrompt, {}); await real.plugin(ToolRuntime, {})
-    await real.plugin(await import('@deepseek-ai/dsh-tool-executor-native'), {})
+    await real.plugin(await import('@deepseek-ai/dsh-tool-registry-native'), {})
     await real.plugin(Subprocess)
     await real.plugin(Sandbox, {})
     await real.plugin(FileSystem, {})
