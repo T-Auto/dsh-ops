@@ -213,6 +213,9 @@
     "bench:tools": "node -e \"const fs=require('node:fs');if(!fs.existsSync('bench/cli.mjs')){console.error('bench/ is repository-only and never shipped in the npm package (bench 只存在于仓库,不随包发布); run npm run bench:* from a dsh-ops checkout');process.exit(2)};process.exit(require('node:child_process').spawnSync(process.execPath,['bench/cli.mjs','tools',...process.argv.slice(1)],{stdio:'inherit'}).status??1)\" --",
     "stage:niubash": "node scripts/lib/build/niubash.mjs"
   },
+  "dependencies": {
+    "semver": "7.8.6"
+  },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2",
     "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.3.0-0 || 0.3.0-alpha.1"
@@ -267,6 +270,7 @@
     "@types/node": "22.20.5",
     "@types/react": "18.3.1",
     "@types/react-dom": "18.3.0",
+    "@types/semver": "7.7.1",
     "js-tiktoken": "1.0.21",
     "jsdom": "26.1.0",
     "react": "18.3.1",
