@@ -7,7 +7,7 @@ import { sessionPlugins } from '../../test/lib/sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { nativeTools as NativeTools } from '../../test/lib/executor-packages.mjs'
 import Loop from '@deepseek-ai/dsh-agent-loop'
 import Jobs from '@deepseek-ai/dsh-jobs-local'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -58,7 +58,7 @@ export async function boot({ root, worker, baselineSource, projection = 'candida
   const queues = new Map(), requests = [], results = [], events = [], errors = []
   for (const plugin of [Agents, ...sessionPlugins, Projections, Prompt]) await ctx.plugin(plugin, {})
   await ctx.plugin(Tools, {})
-  await ctx.plugin(NativeExecutor, {})
+  await ctx.plugin(NativeTools, {})
   await ctx.plugin(Policy, { mode: 'workspace-write', workspaceRoot: root })
   ctx.provide('workingDirectory', { get: session => session.header.cwd ?? root, ensure: async agent => agent.session.header.cwd ?? root })
   if (withShell) await ctx.plugin(Jobs, {})

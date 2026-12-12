@@ -45,7 +45,7 @@ import { sessionPlugins } from '../test/lib/sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as PtcExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
+import { ptcTools as PtcTools } from '../test/lib/executor-packages.mjs'
 import Llm from '@deepseek-ai/dsh-llm'
 import * as LlmPiAiModule from '@deepseek-ai/dsh-llm-pi-ai'
 import Loop from '@deepseek-ai/dsh-agent-loop'
@@ -230,7 +230,7 @@ async function bootGroup(root, arm) {
   await ctx.plugin(Sandbox)
   await ctx.plugin(FileSystem, { cwd: root })
   await ctx.plugin(NodePtc, {})
-  await ctx.plugin(PtcExecutor, {})
+  await ctx.plugin(PtcTools, {})
   ctx.on('session/event', (session, event) => events.push(event))
   await ctx.plugin(Llm, {})
   await ctx.plugin(LlmPiAi, { providers: { [CONDITION.provider]: {
