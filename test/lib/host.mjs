@@ -57,7 +57,7 @@ export async function bootHost({ withTools = true, withSystemPrompt = true, keep
     const ToolRuntime = (await import('@deepseek-ai/dsh-tools')).default
     await ctx.plugin(ToolRuntime, {})
     const executor = await import(toolsMode === 'ptc'
-      ? '@deepseek-ai/dsh-tool-executor-ptc' : '@deepseek-ai/dsh-tool-executor-native')
+      ? '@deepseek-ai/dsh-tool-registry-ptc' : '@deepseek-ai/dsh-tool-registry-native')
     await ctx.plugin(executor, {})
   }
   // Each fixture supplies an explicit live-directory provider; missing-service tests opt out.

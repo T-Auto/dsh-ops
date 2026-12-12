@@ -1,6 +1,6 @@
 /** Real DSH 0.2.2 executor and model-step preparation helpers. */
-import * as native from '@deepseek-ai/dsh-tool-executor-native'
-import * as ptc from '@deepseek-ai/dsh-tool-executor-ptc'
+import * as native from '@deepseek-ai/dsh-tool-registry-native'
+import * as ptc from '@deepseek-ai/dsh-tool-registry-ptc'
 import { adaptPtcCode, capturePtcReturn } from './ptc-compat.mjs'
 
 /** Register a host executor in the caller's scope; its returned effect is disposable. */

@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
-import { jsonSchemaToTs } from '@deepseek-ai/dsh-tool-executor-ptc'
+import { jsonSchemaToTs } from '@deepseek-ai/dsh-tool-registry-ptc'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { shutdown } from './lib/host.mjs'
 import { requireWorker } from './lib/boundary.mjs'
