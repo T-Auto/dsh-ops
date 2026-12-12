@@ -22,6 +22,25 @@ import { buildToolStepSnapshot } from '../lib/adapter/dsh/tools-compat.js'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 
+const assembleEvent = 'system-prompt/assemble'
+const sections = (...names) => names.map(name => ({ name, text: name }))
+
+// The fixture's systemPrompt returns canned data. Exercise the registered listeners
+// with a distinct downstream result so returning the initial assembly cannot pass.
+async function checkAssembly(ctx, host, agent, names, expected = names) {
+  let scopeRead = false
+  const context = { get scope() { scopeRead = true; return agent }, agent, toolStep: buildToolStepSnapshot(host.tools, agent) }
+  let calls = 0
+  const result = await ctx.waterfall(assembleEvent, { sections: [] }, context, async () => {
+    ++calls
+    return { sections: sections(...names), tools: host.tools.registrations.getAll(agent) }
+  })
+  assert.equal(calls, 1)
+  assert.ok(scopeRead, 'the listener reads scope from the second argument')
+  assert.deepEqual(result.sections, sections(...expected))
+  return result
+}
+
 const makeTool = (name, value = { official: name }) => ({
   name,
   description: `fixture ${name}`,
@@ -282,6 +301,10 @@ await test('replacements hides glob/grep in alpha.3 on-demand PTC before ops_loa
     assert.equal(host.tools.registered(publicToolName('glob'), agent), undefined)
     assert.equal(host.tools.registered(publicToolName('inspect_local_file'), agent)?.name, publicToolName('inspect_local_file'))
 
+    await checkAssembly(ctx, host, agent,
+      ['before', 'tool:read', 'tools:ptc-only', 'tool:glob', 'middle', 'tool:grep', 'after'],
+      ['before', 'tools:ptc-only', 'middle', 'after'])
+
     // Keep official tools -> restriction lifts cleanly.
     keep = true
     ctx.emit('tools/change', { scope: agent })
@@ -312,7 +335,7 @@ await test('official-tool-hiding works on alpha.3 without tools.schemas() or too
     await ctx.plugin(legacyComponent({ apply: applyHideOfficial }), { replaceTools: ['read'] })
     await ctx.serial('agent/created', { agent })
     await waitFor(() => host.tools.registered('read', agent) === undefined, { timeoutMs: 3000, what: 'hide-official restricts read on alpha.3' })
-    const assembled = await ctx.waterfall('system-prompt/assemble', { tools: host.tools.registrations.getAll(agent), sections: [] }, { scope: agent, agent, toolStep: buildToolStepSnapshot(host.tools, agent) }, async () => ({ tools: host.tools.registrations.getAll(agent), sections: [] }))
+    const assembled = await checkAssembly(ctx, host, agent, ['before', 'provider', 'after'])
     assert.equal(assembled.tools.some(t => t.name === 'read'), false, 'assembled step omits hidden read')
     const denied = await ctx.serial('tools/pre-execute', { name: 'read', agent, toolStep: buildToolStepSnapshot(host.tools, agent) })
     assert.equal(denied.kind, 'deny')
@@ -359,6 +382,28 @@ await test('ptc, native, and discovery controllers publish via include() + whenS
 
     await ctx.serial('agent/created', { agent: ptcEntry.agent })
     await waitFor(() => Boolean(host.tools.registered(publicToolName('load_sdk'), ptcEntry.agent)), { timeoutMs: 4000, what: 'alpha.3 ptc load_sdk registration' })
+    // Check each callback independently: a pass-through from a sibling must not
+    // hide a missing listener or one that ignores the assembly context.
+    const listeners = ctx.events.dispatch('waterfall', [assembleEvent])
+    assert.equal(listeners.length, 3, 'PTC, native and discovery each register one listener')
+    const agent = nativeEntry.agent
+    const step = buildToolStepSnapshot(host.tools, agent)
+    const names = ['before', 'tools:ptc-only', 'after']
+    for (const listener of listeners) {
+      let read = false, calls = 0
+      const context = {
+        agent,
+        get scope() { read = true; return agent },
+        get toolStep() { read = true; return step },
+      }
+      const result = await listener({ sections: [] }, context, async () => {
+        ++calls
+        return { sections: sections(...names) }
+      })
+      assert.ok(read, 'listener consumes the second argument')
+      assert.equal(calls, 1)
+      assert.deepEqual(result.sections, sections(...names))
+    }
     const loaderDef = host.tools.registered(publicToolName('load_sdk'), ptcEntry.agent)
     const loadResult = await loaderDef.execute({ tools: ['grep'] }, { agent: ptcEntry.agent, toolStep: buildToolStepSnapshot(host.tools, ptcEntry.agent), signal: new AbortController().signal })
     assert.equal(loadResult.status, 'completed')
