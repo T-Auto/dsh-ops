@@ -1,4 +1,7 @@
 import { assertSupportedJsonSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
+import LocalJobs from '@deepseek-ai/dsh-jobs-local'
+import { createScope } from '@deepseek-ai/dsh-scope'
+import { bootHost, shutdown } from './lib/host.mjs'
 import { monitoredInvoke } from '../lib/execution/monitored.js'
 import { bashToolDefinition } from '../lib/shells.js'
 import { hostBashDefinition } from '../lib/shells/host-tool.js'
@@ -139,6 +142,49 @@ await test('escalation argument failures precede approval and execution', async 
     assert.equal(value.failure.effectState, 'none')
   }
   assert.equal(asks, 0); assert.equal(f.calls.length, 0)
+})
+
+await test('real LocalJobs returns stable live and settled JobView snapshots without Bash', async () => {
+  const { ctx } = await bootHost()
+  const agent = { id: 'shell-host', session: { id: 'shell-host', append() {} } }
+  const scope = createScope(ctx, agent)
+  agent.ctx = scope.ctx
+  const done = Promise.withResolvers()
+  let cancelled = false
+  try {
+    await ctx.plugin(inner => inner.provide('agents', { get: id => id === agent.id ? agent : undefined }))
+    await ctx.plugin(LocalJobs, {})
+    let jobs
+    await ctx.plugin(inner => { jobs = inner.get('jobs'); jobs.attachController('shell-host') })
+    const label = 'Wait for controlled completion'
+    const id = jobs.start({ kind: 'bash', label, owner: agent.id,
+      run: () => ({ done: done.promise, cancel() { cancelled = true; done.resolve({ status: 'killed' }) } }),
+    })
+    const live = await jobs.wait(id, 1, agent.id)
+    assert.equal(live.status, 'running')
+    assert.equal(live.finishedAt, undefined)
+    assert.equal(cancelled, false)
+    assert.equal(jobs.list(agent.id).find(job => job.id === id)?.status, 'running')
+    done.resolve({ status: 'completed' })
+    const settled = await jobs.wait(id, 1000, agent.id)
+    assert.equal(settled.status, 'completed')
+    for (const view of [live, settled]) {
+      assert.equal(view.id, id)
+      assert.equal(view.kind, 'bash')
+      assert.equal(view.label, label)
+      assert.equal(view.owner, agent.id)
+      assert.ok(Number.isFinite(view.startedAt))
+      assert.ok(Number.isFinite(view.output.total) && Number.isFinite(view.output.earliest))
+    }
+    assert.equal(settled.startedAt, live.startedAt)
+    assert.ok(settled.finishedAt >= live.startedAt)
+    assert.equal(live.status, 'running')
+    jobs.remove(id, agent.id)
+    assert.equal(jobs.list(agent.id).some(job => job.id === id), false)
+  } finally {
+    done.resolve({ status: 'completed' })
+    try { await scope.dispose() } finally { await shutdown(ctx) }
+  }
 })
 
 await test('batch cleanup waits as the session and only removes settled views', async () => {
