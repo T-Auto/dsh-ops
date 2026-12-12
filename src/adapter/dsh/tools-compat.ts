@@ -56,7 +56,8 @@ export interface ToolsServiceCompat {
   include?(registry: ToolInclusionRegistry): () => void
   names?(scope?: object): { readonly restrictable?: Set<string>; readonly known?: Set<string> } | undefined
   register(definition: ToolDefinition, options?: ToolConditionalOptions): () => void
-  resolve?(request: unknown): Promise<{ dispose(): void }>
+  /** Legacy 0.2 step admission; absent on the 0.3 registry, which exposes scoped get/getAll only. */
+  resolve?(request: ToolActivationContext): Promise<ResolvedToolSet>
   restrict?(restriction: { readonly deny?: readonly string[]; readonly allow?: readonly string[] }): () => void
   guard?(fn: unknown): () => void
 }
