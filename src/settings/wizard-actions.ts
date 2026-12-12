@@ -32,7 +32,22 @@ export interface WizardLlm {
 }
 
 /** The tool registry slice the enumeration needs. */
-export interface WizardToolRegistry { definitions(): readonly { name: string; description?: string }[] }
+type WizardDefinitions = readonly { name: string; description?: string }[]
+export interface WizardToolRegistry {
+  definitions?(): WizardDefinitions
+  getAll?(): WizardDefinitions
+  registered?: unknown
+  registrations?: { getAll?(): WizardDefinitions }
+}
+
+function wizardDefinitions(registry: WizardToolRegistry): WizardDefinitions | undefined {
+  if (typeof registry.definitions === 'function') return registry.definitions()
+  // Only alpha.3 exposes registrations publicly. 0.3 has a private field of the same name.
+  if (typeof registry.registered === 'function' && typeof registry.registrations?.getAll === 'function') {
+    return registry.registrations.getAll()
+  }
+  return registry.getAll?.()
+}
 
 /** The settings service, narrowed to the one write the wizard performs. */
 export interface WizardSettings { update(namespace: string, value: unknown): Promise<unknown> }
@@ -211,7 +226,11 @@ export class WizardActions {
     }
     const registry = this.registry()
     if (registry === undefined) return { status: 'unavailable', message: 'the host tool registry is unavailable' }
-    const tools = enumerableHostTools(registry.definitions())
+    let definitions: WizardDefinitions | undefined
+    try { definitions = wizardDefinitions(registry) }
+    catch { return { status: 'failed', message: 'the host tool registry could not list its tools' } }
+    if (!definitions) return { status: 'unavailable', message: 'the host tool registry cannot list tools' }
+    const tools = enumerableHostTools(definitions)
     if (tools.length === 0) return { status: 'failed', message: 'this profile publishes no tool a catalog could describe' }
     let answer = ''
     try {

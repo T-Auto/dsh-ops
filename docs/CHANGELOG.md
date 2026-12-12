@@ -15,6 +15,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 同一作用域内共享一份 `definitions` 视图，并在 `internal/dispatch` 阶段失效；一次 `tools/change` 从“每发布项各扫一次”降为“每作用域扫一次”（#1104、#1050）。
 - Retire the dead official `tool:read` section in native assemblies by judging each assembly's own admission set, and route the mounted image reader with a disambiguation line (#1085, #1101).
 - 按每次装配自身的准入集合退役 native 下失效的官方 `tool:read` 段，并为已挂载的图片读取器补上归属消歧句（#1085、#1101）。
+- Let the catalog wizard enumerate registry-based hosts and report lookup failures before calling a model (#1151).
+- 目录向导支持新版工具注册表，读取失败时会在调用模型前给出提示（#1151）。
 - Bridge both host tool dialects: adapt the DSH 0.2.3-alpha.3 tool registry and Cordis 4.2 contexts through one compatibility layer, and name an unrecognizable tools surface instead of throwing `AggregateError` (#1084).
 - 兼容宿主的两种工具方言：通过一层兼容层适配 DSH 0.2.3-alpha.3 的工具注册表与 Cordis 4.2 上下文；工具面无法识别时给出具名错误，而不是 `AggregateError`（#1084）。
 - Publish `ops_status` through the shared publication lease so a preset handoff reuses one registration instead of re-registering into a live scope (#1098).
