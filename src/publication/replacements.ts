@@ -244,7 +244,10 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
               const replacement = tools.get(counterpart, activation.agent)
               if (!replacement) return true
               const admission = publicationAdmission(replacement)
-              return admission ? !await admission(activation) : tools.executable(counterpart, activation.agent) === undefined
+              // The legacy branch: callability still comes from the host's executable
+              // reader, but only through the adapter, which returns undefined on hosts
+              // whose registry has no such reader instead of touching a missing member.
+              return admission ? !await admission(activation) : toolExecutable(tools, counterpart, activation.agent) === undefined
             } })
             const probe = entry.probe === undefined ? undefined : tools.get(official, entry.probe)
             if (probe !== undefined && probe !== definition) {

@@ -43,7 +43,10 @@ export function apply(root: Context, raw?: unknown): void {
     const entries = new Map<object, Entry>()
     let stopped = false, mutating = false
     let lastSurface: string | undefined
-    const tools = ctx.get('tools')!
+    // Read the service through the adapter's dual-version surface: the concrete
+    // 0.3 host type no longer declares `executable`, so probing it on the raw
+    // host object is a compile error on the newer pinned types.
+    const tools = getTools(ctx)!
     const alpha3 = isAlpha3Tools(tools)
     const requiredApis = alpha3 ? ['registered', 'restrict', 'guard'] as const : ['schemas', 'get', 'restrict', 'guard', 'executable'] as const
     const apiError = requiredApis.filter(api => typeof (tools as unknown as Record<string, unknown>)[api] !== 'function')
