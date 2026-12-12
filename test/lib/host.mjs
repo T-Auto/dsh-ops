@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url'
 import { TOOL_PREFIX } from '../../lib/policy.js'
 import { PACKAGE_ROOT } from './harness.mjs'
 import { legacyComponent } from './legacy-component.mjs'
+import { nativeTools as NativeTools, ptcTools as PtcTools } from './executor-packages.mjs'
 
 /**
  * The directory service rc.5's `run_code` asks for, over a session's committed cwd.
@@ -56,8 +57,7 @@ export async function bootHost({ withTools = true, withSystemPrompt = true, keep
   if (withTools) {
     const ToolRuntime = (await import('@deepseek-ai/dsh-tools')).default
     await ctx.plugin(ToolRuntime, {})
-    const executor = await import(toolsMode === 'ptc'
-      ? '@deepseek-ai/dsh-tool-executor-ptc' : '@deepseek-ai/dsh-tool-executor-native')
+    const executor = toolsMode === 'ptc' ? PtcTools : NativeTools
     await ctx.plugin(executor, {})
   }
   // Each fixture supplies an explicit live-directory provider; missing-service tests opt out.
