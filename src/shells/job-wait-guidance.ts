@@ -3,6 +3,7 @@ import type { Agent, Context } from '../adapter/dsh/types.js'
 import type { ConsumerGate } from '../consumer/types.js'
 import { BASH_TOOL } from '../policy.js'
 import { registerSystemSection } from '../prompt-injection/index.js'
+import { toolLookup } from '../adapter/dsh/tools-compat.js'
 
 const SHELLS = new Set([BASH_TOOL, 'bash', 'pwsh', 'pwsh_persistent', 'shell'])
 export const JOB_WAIT_GUIDANCE = 'If you are waiting for an existing host job, use job_output({ wait: true }) with its jobId instead of a separate sleep and later poll. A delay for an external service can still be appropriate when there is no host job to wait for. This hint does not mean a job is running.'
@@ -27,7 +28,7 @@ export function mountJobWaitGuidance(ctx: Context, id: string, gate: ConsumerGat
   const seen = new WeakSet<Agent>()
   let active = true
   ctx.effect(() => () => { active = false })
-  const eligible = (agent: Agent): boolean => active && gate.allows(agent) && Boolean(ctx.get('tools')?.get('job_output', agent))
+  const eligible = (agent: Agent): boolean => active && gate.allows(agent) && Boolean(toolLookup(ctx.get('tools'), 'job_output', agent))
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next()
     const agent = exec.agent

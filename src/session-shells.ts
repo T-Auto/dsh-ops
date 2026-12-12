@@ -15,6 +15,7 @@ import { withToolChange } from './publication/changes.js'
 import { publicationLeaseError, publicationLeaseState, publicationReady, publicationRegistration } from './publication/reentry.js'
 import { startSessionBash } from './shells/session-execution.js'
 import { resolveSessionDirectory } from './adapter/dsh/working-directory.js'
+import { getTools, toolLookup, toolRestrictableNames } from './adapter/dsh/tools-compat.js'
 
 /**
  * Whether a session workspace is written in a Windows form.
@@ -145,19 +146,6 @@ interface Entry {
 // Track only this module's exact registrations, never foreign Bash providers.
 const bashOwners = new WeakMap<Agent, { entry: Entry; allowed(): boolean; clear(): void }>()
 
-/**
- * The tool-registry surface a restriction decision reads.
- *
- * `restrict()` masks inherited global names only, and `restrictableNames` is the exact
- * set of names it accepts for a scope: a name registered in the scope's own layer is
- * absent from it and can never be masked. Reading the view keeps that permanent
- * boundary from being attempted, and then reported, on every pass (#652).
- */
-type RestrictableTools = {
-  view?(scope?: object): { restrictableNames?: Set<string> } | undefined
-  get?(name: string, scope?: object): unknown
-}
-
 /** A row's per-Agent permission to publish its bash layer. */
 export interface BashGate {
   /** Whether the row owns this Agent's mode. */
@@ -230,7 +218,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     if (previous && previous.entry !== entry) previous.clear()
     let dispose: () => void
     try {
-      dispose = publicationRegistration(entry.ctx, () => withToolChange([entry.agent], () => entry.ctx!.tools.register(definition)))
+      dispose = publicationRegistration(entry.ctx, () => withToolChange([entry.agent], () => getTools(entry.ctx!)!.register(definition)))
     } catch (error) {
       reportRejected(entry, attemptGeneration, definition, error)
       return
@@ -288,7 +276,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     if (entry.definition === undefined || entry.definition === attempted || nameConflict(error)) return
     let restore: () => void
     try {
-      restore = publicationRegistration(entry.ctx!, () => withToolChange([entry.agent], () => entry.ctx!.tools.register(entry.definition!)))
+      restore = publicationRegistration(entry.ctx!, () => withToolChange([entry.agent], () => getTools(entry.ctx!)!.register(entry.definition!)))
     } catch (restoreError) {
       ctx.logger?.warn?.(`dsh-ops: bash restoration failed: ${errorMessage(restoreError)}`)
       return
@@ -324,14 +312,14 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     }
     for (const [agent, entry] of entries) {
       if (!entry.ctx || permitted.get(agent) || stopped || entry.dispose) continue
-      const tools = ctx.get('tools') as RestrictableTools | undefined
+      const tools = ctx.get('tools')
       // `ops_bash` lands in the Agent's own layer, and `restrict()` masks inherited global
       // names only, so masking it can never succeed: the attempt was retried and reported
       // on every pass instead of being left as the boundary it is (#652). An inherited
-      // Bash a host does expose in `restrictableNames` keeps the mask below.
-      if (!tools?.view?.(agent)?.restrictableNames?.has?.(BASH_TOOL)) continue
-      if (tools.get?.(BASH_TOOL, agent)) {
-        try { entry.dispose = publicationRegistration(entry.ctx, () => withToolChange([agent], () => entry.ctx!.tools.restrict({ deny: [BASH_TOOL] }))); entry.published = false }
+      // Bash a host does expose in `restrictable` / `restrictableNames` keeps the mask below.
+      if (!toolRestrictableNames(tools, agent)?.has?.(BASH_TOOL)) continue
+      if (toolLookup(tools, BASH_TOOL, agent)) {
+        try { entry.dispose = publicationRegistration(entry.ctx, () => withToolChange([agent], () => getTools(entry.ctx!)!.restrict!({ deny: [BASH_TOOL] }))); entry.published = false }
         catch (error) { ctx.logger?.warn?.(`dsh-ops: inherited bash restriction failed: ${errorMessage(error)}`) }
       }
     }

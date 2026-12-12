@@ -295,7 +295,12 @@ function assertLadder(report_) {
     ...(levels.bash ? ['ops_bash'] : []),
     ...(levels.pwsh ? ['pwsh'] : []),
   ]
-  assert.equal(report_.policy, renderToolingPolicy({ published, extraGuidance: '' }))
+  // #1085: the ladder prints the policy the prompt renders, so it routes the host image
+  // reader from the admitted names; dropping that input from `src/cli/report.ts` is what
+  // left the `Images` row and its disambiguation out of this report.
+  assert.equal(report_.policy, renderToolingPolicy({ published, hosted: levels.files ? ['read_image'] : [], extraGuidance: '' }))
+  assert.equal(report_.policy.includes('| Images | read_image (host) |'), levels.files, 'the ladder routes the host image reader with the file rung')
+  assert.equal(report_.policy.includes('`read_image` reads images only.'), levels.files)
   assert.equal(report_.policy.split('\n').includes('| General Bash commands / builds / git / pipelines / scripts | ops_bash |'), levels.bash)
   assert.equal(report_.policy.includes('bundled PowerShell 7'), false, 'resolution-only CLI must not claim a mounted pwsh overlay')
 }
