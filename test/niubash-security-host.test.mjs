@@ -7,7 +7,7 @@ import Projections from '@deepseek-ai/dsh-session-projection'
 import Policy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { nativeTools as NativeTools } from './lib/executor-packages.mjs'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
@@ -38,7 +38,7 @@ const preparedFile = path.join(niubashPreparedRoot(), 'niu.exe')
 const ctx = new Context()
 ctx.logger.level = 0
 ctx.provide('workingDirectory', workingDirectoryOver(root))
-for (const plugin of [...sessionPlugins, Projections, Prompt, Tools, NativeExecutor]) await ctx.plugin(plugin, {})
+for (const plugin of [...sessionPlugins, Projections, Prompt, Tools, NativeTools]) await ctx.plugin(plugin, {})
 await ctx.plugin(Policy, { mode: 'workspace-write', workspaceRoot: root })
 const agent = { id: 'niu-security', session: createSession(ctx, 'niu-security', { meta: { cwd: root } }) }
 const setMode = mode => setSandboxMode(agent.session, mode)

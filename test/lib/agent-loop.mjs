@@ -5,8 +5,7 @@ import { sessionPlugins } from './sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import * as PtcExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
+import { nativeTools as NativeTools, ptcTools as PtcTools } from './executor-packages.mjs'
 import Loop from '@deepseek-ai/dsh-agent-loop'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import Policy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
@@ -39,7 +38,7 @@ export async function bootLoop(root, { ptcMode = false, discoveryConfig = {}, pr
     await ctx.plugin(plugin, config)
   }
   if (ptcMode) await ctx.plugin(NodePtc, {})
-  await ctx.plugin(ptcMode ? PtcExecutor : NativeExecutor, {})
+  await ctx.plugin(ptcMode ? PtcTools : NativeTools, {})
   await ctx.plugin(inner => {
     inner.provide('llm', { async prepareCall(config) { return { config, adapterDefaults: {}, stream: async function* (request) {
       assert.equal(request.purpose, undefined)
