@@ -19,6 +19,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 兼容宿主的两种工具方言：通过一层兼容层适配 DSH 0.2.3-alpha.3 的工具注册表与 Cordis 4.2 上下文；工具面无法识别时给出具名错误，而不是 `AggregateError`（#1084）。
 - Publish `ops_status` through the shared publication lease so a preset handoff reuses one registration instead of re-registering into a live scope (#1098).
 - `ops_status` 改走共享发布租约，预设交接时复用同一注册，不再向活动作用域重复注册（#1098）。
+- Refresh the ops-ptc scope lock and host catalog from registry names and diagnose missing host support (#1153).
+- ops-ptc 使用注册表名称集合刷新作用域锁与宿主目录，缺少所需接口时给出提示（#1153）。
 - Support brace alternation, character classes and escaping in glob patterns, and reject malformed patterns with `INVALID_ARGUMENT` before traversal instead of answering zero matches with `scanComplete: true` (#1110).
 - glob 模式支持花括号选择、字符类与转义；畸形模式在遍历前以 `INVALID_ARGUMENT` 拒绝，不再返回 0 条却报 `scanComplete: true`（#1110）。
 - Make a truncated line reachable through its byte offset: the native hint prints the hex row arithmetic instead of pointing at a non-existent “smaller or binary range” (#1113).
