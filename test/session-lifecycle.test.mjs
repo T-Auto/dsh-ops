@@ -1,6 +1,6 @@
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { SessionStore } from '@deepseek-ai/dsh-session'
+import { sessionPlugins, createSession } from './lib/sessions.mjs'
 import { mountSessionBash } from '../lib/session-shells.js'
 import * as ptcModule from '../lib/ptc/index.js'
 import * as discoveryModule from '../lib/discovery/index.js'
@@ -35,14 +35,14 @@ function mint(ctx, id, mode = 'danger-full-access') {
 
 await test('Bash publication and disposal leave the real SessionStore append boundary (#386)', async () => {
   const { ctx, tools, prompt } = await setup()
-  await ctx.plugin(SessionStore)
+  for (const plugin of sessionPlugins) await ctx.plugin(plugin)
   const warnings = []
   ctx.logger.warn = message => { warnings.push(String(message)) }
   try {
     const component = await ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) {
       mountSessionBash(inner, { publishBashTool: true }, { bash: { available: true, file: process.execPath, source: 'explicit' } })
     } })
-    const session = ctx.get('sessions').create('append-window', { meta: { cwd: TEST_HOME } })
+    const session = createSession(ctx, 'append-window', { meta: { cwd: TEST_HOME } })
     session.mode = 'danger-full-access'
     const agent = { id: session.id, session }
     agent.ctx = createScope(ctx, agent).ctx

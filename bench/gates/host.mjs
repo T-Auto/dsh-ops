@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { basename, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import Sessions from '@deepseek-ai/dsh-session'
+import { sessionPlugins } from '../../test/lib/sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
@@ -56,7 +56,7 @@ export async function boot({ root, worker, baselineSource, projection = 'candida
     : undefined
   const ctx = new Context(); ctx.logger.level = 0
   const queues = new Map(), requests = [], results = [], events = [], errors = []
-  for (const plugin of [Agents, Sessions, Projections, Prompt]) await ctx.plugin(plugin, {})
+  for (const plugin of [Agents, ...sessionPlugins, Projections, Prompt]) await ctx.plugin(plugin, {})
   await ctx.plugin(Tools, {})
   await ctx.plugin(NativeExecutor, {})
   await ctx.plugin(Policy, { mode: 'workspace-write', workspaceRoot: root })

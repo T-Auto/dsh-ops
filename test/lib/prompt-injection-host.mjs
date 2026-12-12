@@ -1,7 +1,7 @@
 /** Real host loop without worker or network: every model request is captured. */
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import Sessions from '@deepseek-ai/dsh-session'
+import { sessionPlugins } from './sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
@@ -12,7 +12,7 @@ import { assert } from './harness.mjs'
 let serial = 0
 export async function promptHost() {
   const ctx = new Context(); ctx.logger.level = 0
-  for (const plugin of [Agents, Sessions, Projections, Prompt, Tools]) await ctx.plugin(plugin, {})
+  for (const plugin of [Agents, ...sessionPlugins, Projections, Prompt, Tools]) await ctx.plugin(plugin, {})
   await ctx.plugin(NativeExecutor)
   const requests = [], errors = [], events = [], scripts = new Map()
   await ctx.plugin(inner => {

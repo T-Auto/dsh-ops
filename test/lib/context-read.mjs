@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import LlmRuntime, { LlmAdapter, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore from '@deepseek-ai/dsh-session'
+import { sessionPlugins, createSession } from './sessions.mjs'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import { createScope } from '@deepseek-ai/dsh-scope'
@@ -40,7 +40,7 @@ export async function fixture(run) {
     fs.writeFileSync(file, Array.from({ length: 30 }, (_, i) => `payload line ${i + 1}: ${'content '.repeat(10)}`).join('\n'))
     const { ctx } = await bootHost()
     try {
-      await ctx.plugin(SessionStore)
+      for (const plugin of sessionPlugins) await ctx.plugin(plugin)
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(Subprocess)
       await ctx.plugin(Sandbox, {})
@@ -60,7 +60,7 @@ export async function fixture(run) {
       ctx.get('llm').registerAdapter(['fixture'], adapter)
       let sequence = 0
       const mint = id => {
-        const agent = { id, session: ctx.get('sessions').create(id, { meta: { cwd: dir } }) }
+        const agent = { id, session: createSession(ctx, id, { meta: { cwd: dir } }) }
         return agent
       }
       const agent = mint('read-session')
