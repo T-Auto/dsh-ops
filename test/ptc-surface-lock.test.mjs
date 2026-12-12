@@ -1,7 +1,7 @@
 import { bootHost } from './lib/host.mjs'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { assert, test, report } from './lib/harness.mjs'
-import { mountSurfaceLock, LOCK_ALWAYS_VISIBLE, LOCK_OFFICIAL_TOOLS } from '../lib/ptc/surface-lock.js'
+import { hostToolKnown, mountSurfaceLock, LOCK_ALWAYS_VISIBLE, LOCK_OFFICIAL_TOOLS } from '../lib/ptc/surface-lock.js'
 
 /** One inert definition: the surface lock filters names, never behaviour. */
 const tool = name => ({ name, description: name, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
@@ -120,5 +120,43 @@ await test('a refused restriction degrades to no lock and says so once', async (
   lock.refresh()
   assert.equal(warnings.length, 2, 'each attempt reports its own refusal')
   lock.dispose()
+})
+await test('registry names survive masking and track late registration and removal', () => {
+  const names = new Set(['read', 'run_code', 'extra'])
+  let hidden = []
+  const tools = {
+    names(scope) { assert.equal(scope, agent); return { known: names, restrictable: names } },
+    getAll: () => [{ name: 'run_code' }],
+    restrict({ deny }) { hidden = deny; return () => { hidden = [] } },
+  }
+  const agent = { ctx: { get: () => tools } }
+  const lock = mountSurfaceLock(agent, () => [], assert.fail)
+  assert.deepEqual(hidden, ['extra'])
+  assert.equal(hostToolKnown(tools, agent, 'extra'), true)
+  names.add('late')
+  lock.refresh()
+  assert.deepEqual(hidden, ['extra', 'late'])
+  names.delete('extra')
+  lock.refresh()
+  assert.deepEqual(hidden, ['late'])
+  assert.equal(hostToolKnown(tools, agent, 'extra'), false)
+  lock.dispose()
+  assert.deepEqual(hidden, [])
+})
+
+await test('missing name views, empty filters and failed cleanup are diagnosed', () => {
+  const warnings = []
+  const tools = { restrict: () => () => { throw new Error('cleanup') } }
+  const lock = mountSurfaceLock({ ctx: { get: () => tools } }, () => [], message => warnings.push(message))
+  lock.refresh()
+  tools.names = () => ({ restrictable: new Set() })
+  lock.refresh()
+  tools.names = () => ({ restrictable: new Set(['hidden']) })
+  lock.refresh()
+  lock.dispose()
+  assert.equal(warnings.length, 3)
+  assert.match(warnings[0], /missing tools.view and tools.names/)
+  assert.match(warnings[1], /no inherited tools/)
+  assert.match(warnings[2], /cleanup failed/)
 })
 report('ptc-surface-lock')
