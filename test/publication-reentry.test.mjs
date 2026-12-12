@@ -1,5 +1,5 @@
 import { createScope } from '@deepseek-ai/dsh-scope'
-import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session'
+import { sessionPlugins, createSession, appendPluginRecord } from './lib/sessions.mjs'
 import { publicationRegistration, publicationReady, publicationPending, appendReentry } from '../lib/publication/reentry.js'
 import { acquire } from '../lib/publication/registrar.js'
 import { publicToolName } from '../lib/policy.js'
@@ -211,8 +211,8 @@ await test('real session append ordering rolls back refused registry effects and
   const { ctx, tools } = await bootHost()
   const steps = []
   try {
-    await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create('real-publication-reentry')
+    for (const plugin of sessionPlugins) await ctx.plugin(plugin)
+    const session = createSession(ctx, 'real-publication-reentry')
     const agent = { id: 'real-publication-reentry', session }
     agent.ctx = createScope(ctx, agent).ctx
     const { name, execute: _execute, ...canonical } = definition('grant-fixture')
