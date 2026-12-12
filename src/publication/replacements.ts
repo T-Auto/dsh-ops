@@ -1,6 +1,7 @@
 /** Scoped replacement controller. Missing counterparts always leave official tools available. */
 import type { Agent, AssembleContext, Context, PromptPresentation, ToolActivationContext, ToolDefinition } from '../adapter/dsh/types.js'
 import type {} from '../adapter/dsh/types.js'
+import { executionToolStep } from '../adapter/dsh/tools-compat.js'
 import { onToolChange, withToolChange } from './changes.js'
 import { publicationError, publicationLeaseState, publicationOwnerLive, publicationRegistration } from './reentry.js'
 import { publicationAdmission, publishedDefinition } from './registrar.js'
@@ -335,8 +336,19 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       }
       // Fail open: a lifted shadow (runtime failure) or a retired entry leaves the
       // official tool admitted, which is what the conditions below read.
-      if (broken.has(agent) || inactive.has(agent) || context.toolSet === undefined) return undefined
-      const admitted = new Set(visibleNames(tools, agent, context.toolSet))
+      const step = executionToolStep(context)
+      if (broken.has(agent) || inactive.has(agent) || step === undefined) return undefined
+      // A declarations carrier is a model step: it is resolved for exactly one
+      // agent and admits only that agent's call, so a step owned by another agent
+      // or scope must not retire this scope's guidance with tools it never
+      // admitted. A declarations carrier without an owner cannot prove identity,
+      // so it retires nothing. The legacy ResolvedToolSet carries no declarations
+      // and re-checks the requesting scope itself: `view()` answers for nothing else.
+      if ('declarations' in step) {
+        const owner = 'agent' in step ? step.agent : undefined
+        if (owner === undefined || owner !== agent || owner !== context.scope) return undefined
+      }
+      const admitted = new Set(visibleNames(tools, agent, step))
       // Only guidance that actually rendered can be a dead pointer.
       const rendered = (name: string): boolean => Boolean(result.sections.find(section => section.name === 'tool:' + name)?.text.trim())
       for (const [official, counterpart] of targets) {
