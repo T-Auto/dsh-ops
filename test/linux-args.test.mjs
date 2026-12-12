@@ -445,4 +445,34 @@ await test('an update lock leaves no sidecar behind, refused or published', asyn
   })
 })
 
+await test('malformed glob syntax is refused in preflight instead of matching nothing', async () => {
+  await withTempDir('linux-args-glob-syntax', async workspace => {
+    fs.writeFileSync(path.join(workspace, 'a.txt'), 'hit\n')
+    const advice = 'Escape a literal "{", "}", "[", "]", "," or "\\" with a backslash, or split the entry into separate array items.'
+    const cases = [
+      ['glob', { pattern: ['**/{a'] }, 'pattern[0] has an unclosed "{" (escape a literal "{" as "\\{")'],
+      ['glob', { pattern: ['ok*', '**/[a'] }, 'pattern[1] has an unclosed "["'],
+      ['glob', { pattern: ['[z-a]'] }, 'pattern[0] has an invalid character range "z-a"'],
+      ['grep', { pattern: 'hit', glob: ['**/a\\'] }, 'glob[0] ends with a dangling "\\"'],
+      ['replace', { pattern: 'hit', replacement: 'x', glob: ['{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}'] },
+        'glob[0] expands to more than 256 alternatives; split it into separate array items'],
+    ]
+    for (const [tool, args, message] of cases) {
+      const refused = envelopeOf(await callTool(tool, { path: workspace, ...args }, { root: workspace, writeRoots: [workspace] }), assert)
+      assert.equal(refused.status, 'error', `${tool} accepted ${JSON.stringify(args)}`)
+      assert.equal(refused.error.code, 'INVALID_ARGUMENT')
+      // dispatch() prefixes the tool name, so the message names both the entry and the field.
+      assert.equal(refused.error.message, `${tool}: ${message}`)
+      assert.equal(refused.error.phase, 'preflight', 'the pattern is refused before any traversal')
+      assert.equal(refused.error.effectState, 'none')
+      assert.equal(refused.error.nextAction, advice)
+    }
+    // The same shapes stay usable when they are well formed: the refusal is about
+    // syntax, not about the characters.
+    const accepted = envelopeOf(await callTool('glob', { path: workspace, pattern: ['{a.txt,b.txt}'] }, { root: workspace }), assert)
+    assert.equal(accepted.status, 'completed')
+    assert.deepEqual(accepted.items.map(item => path.basename(String(item))), ['a.txt'])
+  })
+})
+
 report('linux-args')

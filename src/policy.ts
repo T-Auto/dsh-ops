@@ -33,6 +33,11 @@ export function ladderLevels({ published, pwsh = false }: { published: Iterable<
 
 interface ToolingPolicyOptions {
   published?: Iterable<string>
+  /**
+   * Host tool names this assembly admits. They are never OPS-owned, so `published`
+   * cannot carry them, but the table still has to route them (#1085).
+   */
+  hosted?: Iterable<string>
   mounted?: boolean
   levels?: { files?: boolean, bash?: boolean, pwsh?: boolean }
   shellComponent?: boolean
@@ -40,7 +45,7 @@ interface ToolingPolicyOptions {
 }
 
 /** A single compact table; absent tools never get advertised. */
-export function renderToolingPolicy({ published, mounted, levels, shellComponent = true, extraGuidance = '' }: ToolingPolicyOptions) {
+export function renderToolingPolicy({ published, hosted, mounted, levels, shellComponent = true, extraGuidance = '' }: ToolingPolicyOptions) {
   const names = new Set(published ?? (mounted || levels?.files
     ? [...NATIVE_FILE_TOOLS, ...(levels?.bash ? IN_PROCESS_TOOLS : [])].map(publicToolName) : []))
   if (levels?.pwsh) names.add('pwsh')
@@ -49,9 +54,12 @@ export function renderToolingPolicy({ published, mounted, levels, shellComponent
   const hasFiles = NATIVE_FILE_TOOLS.some(name => names.has(publicToolName(name)))
   const hasBash = names.has(BASH_TOOL)
   const hasPwsh = shellComponent && names.has('pwsh')
-  if (!hasFiles && !hasBash && !hasPwsh && !hasDiscovery) return ''
+  // The image reader stays visible by design (#728, #960); advertising it is a
+  // different question from owning it, so it is read from the host's admission.
+  const hasImages = new Set(hosted ?? []).has('read_image')
+  if (!hasFiles && !hasBash && !hasPwsh && !hasDiscovery && !hasImages) return ''
   const heading = hasBash ? `# Bash command execution: ${BASH_TOOL}`
-    : hasFiles || hasDiscovery ? '# Repository file tools' : '# Windows-native shell'
+    : hasFiles || hasDiscovery || hasImages ? '# Repository file tools' : '# Windows-native shell'
   const lines = [heading, '', '| Task | Tool |', '| --- | --- |']
   const row = (raw: string, task: string) => {
     if (names.has(publicToolName(raw))) lines.push(`| ${task} | ${publicToolName(raw)} |`)
@@ -62,7 +70,7 @@ export function renderToolingPolicy({ published, mounted, levels, shellComponent
   row('read_docx', 'Read DOCX main-body paragraphs')
   row('read_pdf', 'Read supported PDF text-layer pages')
   row('inspect_local_file', 'Bounded UTF-8 lines / hex')
-  if (hasFiles && names.has('read_image')) lines.push('| Images | read_image (host) |')
+  if (hasImages) lines.push('| Images | read_image (host) |')
   row('grep', 'Search contents')
   row('glob', 'Find paths')
   row('replace', 'Batch literal replacement')
@@ -78,6 +86,9 @@ export function renderToolingPolicy({ published, mounted, levels, shellComponent
   if (names.has('pwsh')) lines.push(`| Windows-native cmdlets / registry / services only | pwsh (host PowerShell) |`)
   lines.push('')
   if (hasFiles) lines.push('- Use published file tools for file operations.')
+  // One owner per reminder: the replacement note already routes text reads, so this
+  // line only stops the image reader from standing in for a text reader (#1085).
+  if (hasImages && names.has(publicToolName('inspect_local_file'))) lines.push('- `read_image` reads images only.')
   if (hasDiscovery) lines.push(
     '- Discover a capability when a task needs a reader for a `.pdf`, `.docx`, `.csv` or `.tsv` file whose reader is absent from the tool table; selection makes it available on the next model step and performs no file action.',
     '- Creating, editing, rendering or exporting Office documents belongs to the host office skill, and a document read that fails falls back to it rather than retrying the reader.',

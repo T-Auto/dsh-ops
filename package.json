@@ -214,7 +214,7 @@
     "stage:niubash": "node scripts/lib/build/niubash.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0 || 4.2.0-alpha.1",
+    "@deepseek-ai/cordis": "~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2",
     "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.2.3-0 || 0.2.3-alpha.2"
   },
   "peerDependenciesMeta": {
