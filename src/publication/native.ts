@@ -16,6 +16,7 @@ import { acquireSharedFile, isSharedFileApi } from './scope-owner.js'
 import type { PublicationGate } from './types.js'
 import { publicationError, publicationReady, publicationRegistration } from './reentry.js'
 import type { PublicationLease } from './registrar.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
 
 type ResidentName = Parameters<NativeFileTools['definition']>[0]
 
@@ -73,7 +74,8 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
         entry.disposers.push(() => lease.dispose())
         lease.grant({ consumer: entry, agent, token: {}, entitled: true,
           dispatch: async () => undefined,
-          present: async activation => activation.agent === agent && cover(agent) && !await activationIsPtc(prompt, activation) })
+          present: async activation => activation.agent === agent && cover(agent) && !await activationIsPtc(prompt, activation, tools),
+          presentSync: activationScope => activationScope === agent && cover(agent) && isPtcScopeSync(tools, activationScope) === false })
         leases.push(lease)
         entry.owned.add(publicToolName(api))
       }
@@ -81,8 +83,8 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
         const definition = entry.runtime.definition(name)
         return { ...definition, execute: async (args: unknown, exec: Parameters<typeof definition.execute>[1]) => {
           if (stopped || entries.get(agent) !== entry || !cover(agent) || exec.agent !== agent
-            || !await isNativePresentation(prompt, agent, exec.signal).catch(() => false) || stopped || !cover(agent)
-            || tools.executable(definition.name, agent, exec.toolSet) !== registration(definition.name)) {
+            || !await isNativePresentation(prompt, agent, exec.signal, tools).catch(() => false) || stopped || !cover(agent)
+            || toolExecutable(tools, definition.name, agent, executionToolStep(exec)) !== registration(definition.name)) {
             return failure('POLICY_DENIED', 'Native capability belongs to a different or inactive scope.')
           }
           return definition.execute(args, exec)
@@ -91,8 +93,12 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
       const registration = (name: string) => definitions.find(definition => definition.name === name)
       if (definitions.length) {
         const dispose = registerNativeProviderAtScope(entry.ctx, scope, definitions, tool => {
-          const remove = publicationRegistration(entry.ctx!, () => entry.ctx!.tools.register(tool, { when: async activation => activation.agent === agent && cover(agent)
-            && !await activationIsPtc(prompt, activation) }))
+          const remove = publicationRegistration(entry.ctx!, () => registerConditional(getTools(entry.ctx!) ?? tools, tool, {
+            when: async activation => activation.agent === agent && cover(agent)
+              && !await activationIsPtc(prompt, activation, tools),
+            whenSync: activationScope => activationScope === agent && cover(agent)
+              && isPtcScopeSync(tools, activationScope) === false,
+          }))
           registrations.push(remove)
           return remove
         }, { inheritable: false, priority: 10 })
@@ -159,14 +165,14 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
     })
     if (gate.watch) ctx.effect(() => gate.watch!(reconcile), `dsh-ops: ${mode} publication observer`)
     for (const agent of ctx.get('agents')?.list?.() ?? []) if (cover(agent)) attach(agent)
-    const renderGuidance = (agent: Agent, toolSet?: import('../adapter/dsh/types.js').ResolvedToolSet): string => {
+    const renderGuidance = (agent: Agent, stepOrSet?: ToolStepOrSet): string => {
       if (!agent || stopped || section === null || !config.promptPolicy || !cover(agent)) return ''
       const entry = entries.get(agent)
       if (!entry || entry.owned.size === 0) return ''
-      const visible = new Set(visibleNames(tools, agent, toolSet))
+      const visible = new Set(visibleNames(tools, agent, stepOrSet))
       const published = [...entry.owned].filter(name => visible.has(name))
       // The same consumer's live Bash section owns deployment guidance first.
-      return renderToolingPolicy({ published, shellComponent: false,
+      return renderToolingPolicy({ published, hosted: visible, shellComponent: false,
         extraGuidance: publication.extraGuidanceOwner?.(agent) ? '' : config.extraGuidance })
     }
     ownsGuidance = agent => Boolean(config.extraGuidance.trim()) && !publication.extraGuidanceOwner?.(agent) && Boolean(renderGuidance(agent))
@@ -174,7 +180,7 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
       const suffix = section
       ctx.effect(() => prompt.section({
         name: modeSectionName(suffix), order: MODE_SECTION_ORDERS[suffix] ?? 3250, interpolate: false,
-        text: context => renderGuidance(context.agent ?? context.scope as Agent, context.toolSet),
+        text: context => renderGuidance(context.agent ?? context.scope as Agent, executionToolStep(context)),
       }), `dsh-ops: ${mode} tooling guidance`)
     }
     ctx.effect(() => () => {
