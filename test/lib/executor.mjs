@@ -52,7 +52,17 @@ export async function captureStep(ctx, agent, signal = new AbortController().sig
   const tools = ctx.get('tools')
   if (legacyAdmission(tools)) return tools.resolve({ agent, modelSelection, signal })
   const { ToolStep } = await import('@deepseek-ai/dsh-tools/pipeline')
-  return ToolStep.capture(tools, agent)
+  const captured = ToolStep.capture(tools, agent)
+  // The legacy resolved set answers `view(scope)` with the entries that scope
+  // admits, and a step only ever admits its own exact scope. A registry step is
+  // bound to one agent already, so the same projection is derived here: suites
+  // that assert exact-scope admission keep their wording on both dialects
+  // instead of branching on which field the host reads.
+  Object.defineProperty(captured, 'view', {
+    value: scope => new Map(scope === agent ? captured.declarations.map(definition => [definition.name, definition]) : []),
+    enumerable: false,
+  })
+  return captured
 }
 
 /**
