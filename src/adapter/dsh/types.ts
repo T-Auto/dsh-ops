@@ -50,7 +50,7 @@ export type { ConfinedArgv, RunnerFailureRule, SandboxExecutionPolicy, SandboxMo
 export type {
   ConfigPageForm, PluginConfigViewProps, PluginDetailProps, PluginPackageRef, PluginRowRef, PluginsSubject,
 } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-export type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+export type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 export type { ProfileContext } from '@deepseek-ai/dsh-app-boot'
 export type * as Atomic from '@deepseek-ai/dsh-atomic-write'
 export type * as Boot from '@deepseek-ai/dsh-app-boot'
