@@ -17,7 +17,18 @@ import type { Translator } from './locales.js'
 
 /** The subset of the native Switch this page binds. */
 export interface SwitchBinding {
-  (props: { checked: boolean; label: string; disabled?: boolean; onChange(checked: boolean): void }): ReactElement
+  (props: {
+    checked: boolean
+    label: string
+    disabled?: boolean
+    /**
+     * Localized hover text, typically why the toggle is locked. `| undefined` is
+     * deliberate: it matches the Host's own declaration so a render site can
+     * forward an absent title instead of inventing one (R-09).
+     */
+    title?: string | undefined
+    onChange(checked: boolean): void
+  }): ReactElement
 }
 
 /** What the executor card reads: the Host's own resolution and its one write-validation call. */

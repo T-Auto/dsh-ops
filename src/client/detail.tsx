@@ -20,7 +20,16 @@ const PACKAGE = 'dsh-ops'
 /** The companion plugin this page can install; the only spec it is allowed to pass. */
 const PWSH7 = 'dsh-win-pwsh7'
 
-/** The host installer surface this page uses (a subset of `pluginManager`). */
+/**
+ * The host installer surface this page uses (a subset of `pluginManager`).
+ *
+ * Upstream exports no type under this name: the Host's contract lives in the
+ * generated `@deepseek-ai/dsh-plugin-manager/remote` declarations and in the
+ * `PluginManager` implementation, and neither is a browser-safe value this
+ * bundle may import. The members below are the endpoints this page calls, in
+ * the Host's argument order, so a shape change fails here instead of at
+ * runtime. `inspect` is optional because only the version preview uses it.
+ */
 export interface PluginInstaller {
   listPlugins(): Promise<unknown>
   /** The host requires the options object as a second argument, even when empty. */
