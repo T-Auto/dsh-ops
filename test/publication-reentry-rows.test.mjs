@@ -10,7 +10,8 @@ import { NativeFileTools } from '../lib/projections/native/runtime.js'
 import { registerNativeProvider, claimPtcSurface } from '../lib/publication/providers.js'
 import { resolveConfig } from '../lib/config.js'
 import { BASH_TOOL, publicToolName } from '../lib/policy.js'
-import { bootHost, shutdown } from './lib/host.mjs'
+import { bootHost, registryDefinitions, shutdown } from './lib/host.mjs'
+import { toolLookup } from '../lib/adapter/dsh/tools-compat.js'
 import { prepareStep } from './lib/executor.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 
@@ -90,12 +91,12 @@ for (const [name, row] of Object.entries(rows)) await test(`${name} controller r
         assert.equal(step.assembly.tools.some(tool => tool.name === 'fixture-official'), false)
         assert.ok(step.assembly.tools.some(tool => tool.name === 'fixture-counterpart'))
       } finally { step.dispose() }
-    } else assert.ok(tools.get(row.name, agent), `${name} must recover its exact owed registration`)
+    } else assert.ok(toolLookup(tools, row.name, agent), `${name} must recover its exact owed registration`)
     assert.ok(messages.some(message => message.includes('registry publication recovered')))
     await fiber.dispose()
     await new Promise(resolve => setImmediate(resolve))
-    if (row.restricted) assert.ok(tools.get('fixture-official', agent))
-    else assert.equal(tools.get(row.name, agent), undefined, `${name} teardown must remove the recovered registration`)
+    if (row.restricted) assert.ok(toolLookup(tools, 'fixture-official', agent))
+    else assert.equal(toolLookup(tools, row.name, agent), undefined, `${name} teardown must remove the recovered registration`)
     unwatch()
   } finally { locked = false; await shutdown(ctx) }
 })
@@ -141,7 +142,7 @@ await test('legacy Native startup rejects an ordinary deferred registration fail
     await wait(160)
     locked = false
     await assert.rejects(bounded(starting), error => error === original)
-    assert.deepEqual(tools.definitions(agent), [], 'failed deferred registration must leave no Native definition in this scope')
+    assert.deepEqual(registryDefinitions(ctx, agent), [], 'failed deferred registration must leave no Native definition in this scope')
   } finally { locked = false; fail = false; await runtime?.stop(); await shutdown(ctx) }
 })
 

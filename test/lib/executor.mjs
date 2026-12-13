@@ -67,6 +67,58 @@ export function admissionCarrier(tools, captured) {
   return legacyAdmission(tools) ? { toolSet: captured } : { toolStep: captured }
 }
 
+/**
+ * Whether this host publishes an admission a fixture can capture at all.
+ *
+ * Both dialects publish one — `resolve()` before 0.3, the registry's `getAll()`
+ * after it. A drift fixture that provides an incomplete tools service publishes
+ * neither, and that absence must stay observable instead of turning into a
+ * `TypeError` from the capture itself.
+ * @param {object} tools - the host tools service.
+ * @returns {boolean} whether {@link captureToolSet} can capture here.
+ */
+export function hasAdmission(tools) {
+  return legacyAdmission(tools) || typeof tools?.getAll === 'function'
+}
+
+/**
+ * Capture one step's admission without assembling a prompt.
+ *
+ * This is the dispatch half of {@link prepareStep}: a scope blocked by its own
+ * readiness verdict refuses to assemble by design, so a fixture that must
+ * observe the dispatch guard needs the admission on its own. The result carries
+ * exactly one dialect carrier field plus a matching disposer, and is undefined —
+ * never an empty admission — when the host publishes no admission at all.
+ * @param {object} ctx - the host context.
+ * @param {object} agent - the agent whose model step is being prepared.
+ * @param {AbortSignal} [signal] - the caller's cancellation signal (legacy `resolve()` only).
+ * @returns {Promise<{toolSet?: object, toolStep?: object, dispose: () => void}|undefined>} the captured admission.
+ */
+export async function captureToolSet(ctx, agent, signal = new AbortController().signal) {
+  const tools = ctx.get('tools')
+  if (!hasAdmission(tools)) return undefined
+  const captured = await captureStep(ctx, agent, signal)
+  return { ...admissionCarrier(tools, captured), dispose: legacyAdmission(tools) ? () => captured.dispose() : () => {} }
+}
+
+/**
+ * Assemble one model step's prompt from a captured admission.
+ *
+ * The registry renders its PTC sections from the step a caller declared, so a
+ * fixture that wants the loop's exact presentation must pass the step it
+ * captured rather than let the assembly re-resolve one. Without an admission
+ * (a drift fixture) this assembles the scope's registrations, which is what those
+ * fixtures assert about.
+ * @param {object} ctx - the host context.
+ * @param {object} agent - the agent whose prompt is assembled.
+ * @param {{toolSet?: object, toolStep?: object}} [admission] - the value returned by {@link captureToolSet}.
+ * @returns {Promise<object>} the assembled prompt presentation.
+ */
+export async function assembleStep(ctx, agent, admission) {
+  const { dispose: _dispose, ...carrier } = admission ?? {}
+  return ctx.get('systemPrompt').assemble({ scope: agent, ...carrier })
+}
+
 /** Capture the same admission set used by the loop, without advancing a Session. */
 export async function prepareStep(ctx, agent, signal = new AbortController().signal) {
   const modelSelection = modelSelectionOf(agent)

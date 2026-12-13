@@ -36,7 +36,7 @@ import { activationIsPtc, inspectPresentation, isPresentationProbe } from './pre
 import { visibleNames } from './surface.js'
 import { publicationRegistration, publicationReady } from './reentry.js'
 import { retired as retiredLegacyRow } from '../settings/legacy.js'
-import { withToolChange } from './changes.js'
+import { emitToolChange, withToolChange } from './changes.js'
 import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
 export { resolvePtcConfig } from '../config.js'
 export const name = 'dsh-ops-ptc'
@@ -682,7 +682,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           entry.surface?.refresh()
           // The host surfaces also have to learn that the directory changed, or a
           // provider that cached the tool list keeps the pre-step surface.
-          if (added) withToolChange([agent], () => ctx.emit('tools/change'))
+          if (added) withToolChange([agent], () => emitToolChange(ctx))
         } else if (event.type === 'sandbox/mode') {
           entry.pending.clear(); entry.pendingIndex.clear(); entry.calls.cancel('Sandbox authority changed')
           for (const [id] of entry.indexDisposers) {
@@ -690,7 +690,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             if (!item || !permitted(agent, item.executor as ApiName)) { entry.indexDisposers.get(id)?.(); entry.indexDisposers.delete(id); entry.selectedIndex.delete(id) }
           }
           rotateFiles(entry)
-          withToolChange([agent], () => ctx.emit('tools/change'))
+          withToolChange([agent], () => emitToolChange(ctx))
         }
       }
     })
