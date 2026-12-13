@@ -30,6 +30,8 @@ const message = (error: unknown): string => error instanceof Error ? error.messa
 export const name = 'dsh-ops-hide-official'
 /** The host's reserved PTC transport: the only tool a collapsed scope may call. */
 const RUN_CODE = 'run_code'
+/** Cordis FiberState.ACTIVE: the fiber can register effects again after a restart. */
+const ACTIVE: Context['fiber']['state'] = 2
 const blocked = (detail: string): string => `READINESS_BLOCKED (EXECUTOR_UNAVAILABLE): dsh-ops hide-official cannot verify selected replacements: ${detail}. Restore the selected OPS tools, remove the selection from replaceTools, or disable the dsh-ops-hide-official row.`
 
 export function apply(root: Context, raw?: unknown): void {
@@ -242,8 +244,16 @@ export function apply(root: Context, raw?: unknown): void {
       // A fail-open entry has no registered mask, so its official tools are meant
       // to stay visible; the leak check applies only to a verified mask.
       const masks = maskable(context.scope)
+      // A 0.3 model step is a frozen snapshot: a restriction installed after the
+      // capture cannot change it, so a name that still appears there while the live
+      // registration view no longer offers it is a stale step, repaired by the next
+      // one — not a host restriction that failed. Requiring both views to carry the
+      // name keeps the check on what it exists to catch: a mask the host accepted
+      // but did not apply. The legacy toolSet re-reads its view live, so both views
+      // agree there and the verdict is unchanged.
+      const live = new Set(visibleNames(tools, context.scope))
       const leaked = collapsed || entry?.masked !== true ? []
-        : toolDefinitions(tools, context.scope, stepOrSet).map(tool => tool.name).filter(name => masks.has(name))
+        : toolDefinitions(tools, context.scope, stepOrSet).map(tool => tool.name).filter(name => masks.has(name) && live.has(name))
       if (leaked.length) throw block(context.scope, `assembled surface still contains hidden official tools: ${leaked.join(', ')}`)
       return result
     })
@@ -255,6 +265,17 @@ export function apply(root: Context, raw?: unknown): void {
       try { clear(entry); entries.delete(agent) } finally { mutating = false }
       reconcile()
     })
+    // A Cordis restart keeps the fiber identity but re-registers its effects only
+    // after it returns to ACTIVE. Nothing else announces that a scope became
+    // writable again: the restriction cancelled during UNLOADING stays owed, and
+    // the failed-open scope would keep its official tools visible for good. The
+    // host publishes every lifecycle transition on `internal/status`, so the
+    // recovery needs no unrelated registry event.
+    ctx.on('internal/status', (fiber, oldState) => {
+      if (oldState === ACTIVE || fiber.state !== ACTIVE) return
+      if (![...entries.values()].some(entry => entry.context.fiber === fiber)) return
+      reconcile()
+    }, { global: true })
     ctx.on('tools/change', reconcile)
     ctx.effect(() => () => {
       stopped = true; mutating = true

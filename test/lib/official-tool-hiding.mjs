@@ -1,4 +1,4 @@
-import { selectExecutor, executeCall, prepareStep } from './executor.mjs'
+import { selectExecutor, executeCall, prepareStep, captureToolSet, assembleStep } from './executor.mjs'
 /** Real host mount checks, also run before the legacy mount suite's runtime gate. */
 import { registerNativeProvider } from '../../lib/file/result-provider.js'
 import { createScope } from '@deepseek-ai/dsh-scope'
@@ -8,7 +8,7 @@ const { apply } = legacyComponent(hiding)
 import { platformSurface } from '../../lib/official-tool-catalog.js'
 import { FILE_TOOLS, publicToolName } from '../../lib/policy.js'
 import { assert, test, waitFor } from './harness.mjs'
-import { bootHost, registryHasOwnRegister, registryNames, scopedToolNames, shutdown } from './host.mjs'
+import { bootHost, registryDefinitions, registryHasOwnRegister, registryNames, scopedToolNames, shutdown } from './host.mjs'
 
 /**
  * The exact 48 tools a stock desktop session reported in #207 as "no registered
@@ -57,11 +57,42 @@ function warningsFrom(ctx) {
 }
 const replacement = (ctx, name) => registerNativeProvider(ctx, [tool(publicToolName(name))], definition => ctx.tools.register(definition))
 const replacements = ctx => Promise.all(FILE_TOOLS.map(name => replacement(ctx, name)))
-const assemble = (ctx, agent) => ctx.get('systemPrompt').assemble({ scope: agent })
+/**
+ * Assemble one model step's prompt.
+ *
+ * DSH 0.3 renders its PTC sections from the step a caller declared, so the
+ * assembly travels with the admission this fixture captured — the same carrier
+ * the loop threads. Without one (a drift fixture) the assembly reads the scope's
+ * registrations, which is what those fixtures assert about.
+ */
+const assemble = async (ctx, agent) => assembleStep(ctx, agent, await captureToolSet(ctx, agent))
 const execute = async (ctx, agent, name) => {
   const signal = new AbortController().signal
-  const toolSet = await ctx.get('tools').resolve({ agent, modelSelection: { provider: 'fixture', model: 'scripted' }, signal })
-  try { return await executeCall(ctx, { agent, name, arguments: {}, callId: 'hide-test', signal, toolSet }) } finally { toolSet.dispose() }
+  // Capture the admission without assembling: a blocked scope refuses to
+  // assemble by design, and the dispatch guard must stay observable on its own.
+  const admission = await captureToolSet(ctx, agent, signal)
+  const captured = admission === undefined ? undefined : admission.toolStep ?? admission.toolSet
+  try { return await executeCall(ctx, { agent, name, arguments: {}, callId: 'hide-test', signal, toolSet: captured }) } finally { admission?.dispose() }
+}
+
+/**
+ * Install a counting spy over the legacy schema projection, when the host still
+ * has one.
+ *
+ * The cost this guards — a deep copy of every definition before every dispatch —
+ * only exists on hosts that project schemas; DSH 0.3 removed `schemas()`, so no
+ * code path can project at all there and the counter stays at zero. The spy is
+ * skipped rather than installed over `undefined`, which would turn a legitimate
+ * read into a `TypeError` instead of a counted projection.
+ * @param tools - the host tools service.
+ * @returns {{ read: () => number, reset: () => void, restore: () => void }} the counter.
+ */
+function projectionSpy(tools) {
+  const original = tools.schemas
+  if (typeof original !== 'function') return { read: () => 0, reset: () => {}, restore: () => {} }
+  let projected = 0
+  tools.schemas = function (...args) { ++projected; return original.apply(this, args) }
+  return { read: () => projected, reset: () => { projected = 0 }, restore: () => { tools.schemas = original } }
 }
 
 export async function officialToolHidingMountChecks() {
@@ -75,14 +106,11 @@ export async function officialToolHidingMountChecks() {
       for (const name of ['read', 'glob', 'grep', 'foreign']) ctx.tools.register(tool(name))
       const agent = await mint(ctx, 'reconcile-cost-agent')
       await mount(ctx)
-      const tools = ctx.get('tools')
-      let projected = 0
-      const original = tools.schemas
-      tools.schemas = function (...args) { ++projected; return original.apply(this, args) }
+      const spy = projectionSpy(ctx.get('tools'))
       try {
         await execute(ctx, agent, 'foreign')
-        assert.equal(projected, 0, 'the guard must reconcile through view identities; a schemas() projection here is the copy the memo exists to skip')
-      } finally { tools.schemas = original }
+        assert.equal(spy.read(), 0, 'the guard must reconcile through view identities; a schemas() projection here is the copy the memo exists to skip')
+      } finally { spy.restore() }
     } finally { await shutdown(ctx) }
   })
   await test('a registration after the memo is warm still reconciles through the view', async () => {
@@ -99,20 +127,55 @@ export async function officialToolHidingMountChecks() {
       // Minted after the mount, so `agent/created` attaches the scope before any dispatch: the
       // memo is already warm by the time the registration below lands.
       const agent = await mint(ctx, 'warm-memo-agent')
-      const tools = ctx.get('tools')
-      let projected = 0
-      const original = tools.schemas
-      tools.schemas = function (...args) { ++projected; return original.apply(this, args) }
+      const spy = projectionSpy(ctx.get('tools'))
       try {
         await execute(ctx, agent, 'foreign')
         ctx.tools.register(tool('late-registered'))
         assert.ok(scopedToolNames(ctx, agent).includes('late-registered'), 'a late registration is visible in its scope')
         // Count only what the dispatch below asks for: other listeners of `tools/change` project
         // schemas for their own reasons, and this assertion is about our reconcile path.
-        projected = 0
+        spy.reset()
         await execute(ctx, agent, 'foreign')
-        assert.equal(projected, 0, 'a dispatch after a registration stays on the view path')
-      } finally { tools.schemas = original }
+        assert.equal(spy.read(), 0, 'a dispatch after a registration stays on the view path')
+      } finally { spy.restore() }
+    } finally { await shutdown(ctx) }
+  })
+
+  await test('a step captured before the mask landed is repaired, not reported as a host leak', async () => {
+    // DSH 0.3 freezes a model step's declarations at capture, while the assemble waterfall can
+    // still install the mask for the first time in that very assembly. Such a step is stale, not
+    // proof that the host failed to apply a restriction: the mask is live in the registry, the
+    // next step is clean, and the turn must not fail. A legacy host resolves a set whose view is
+    // re-read live, so it already answers the same way here.
+    const { ctx } = await bootHost()
+    try {
+      await replacement(ctx, 'inspect_local_file')
+      for (const name of ['read', 'foreign']) ctx.tools.register(tool(name))
+      const agent = await mint(ctx, 'stale-step-agent')
+      // Captured before the component mounts: no mask has been attempted for this step.
+      const stale = await captureToolSet(ctx, agent)
+      try {
+        assert.ok(stale !== undefined, 'the host publishes an admission to capture')
+        await mount(ctx, { replaceTools: ['read'] })
+        // A dispatch makes the component reconcile this scope; its mask then lands through
+        // the same deferred-registration path every other row uses, so wait for the settled
+        // verdict before judging the frozen view.
+        assert.equal((await execute(ctx, agent, 'foreign')).isError, false, 'unrelated tools stay callable')
+        await waitFor(() => !scopedToolNames(ctx, agent).includes('read'), { what: 'the settled hide-official mask' })
+        // The mask is live while this step still declares `read` — a stale snapshot, not proof
+        // that the host failed to apply a restriction. It is repaired by the next step, so this
+        // assembly must not fail the turn with READINESS_BLOCKED.
+        const settled = await assembleStep(ctx, agent, stale)
+        assert.equal(settled.tools.some(entry => entry.name === 'read'), stale.toolStep !== undefined,
+          'a registry step keeps the declaration it captured; a resolved set re-reads its masked view')
+        const fresh = await assemble(ctx, agent)
+        assert.equal(fresh.tools.some(entry => entry.name === 'read'), false, 'the next step is already masked')
+        // Reachability is never traded for that tolerance: the stale step still cannot run it.
+        const signal = new AbortController().signal
+        const denied = await executeCall(ctx, { agent, name: 'read', arguments: {}, callId: 'stale-read', signal,
+          toolSet: stale.toolStep ?? stale.toolSet })
+        assert.equal(denied.isError, true, 'a masked official tool never executes from a stale step')
+      } finally { stale?.dispose() }
     } finally { await shutdown(ctx) }
   })
 
@@ -397,9 +460,9 @@ export async function officialToolHidingMountChecks() {
       const child = await mint(ctx, 'identity-child', parent)
       const sibling = await mint(ctx, 'identity-sibling', parent)
       const original = ctx.get('tools').get(publicToolName('inspect_local_file'), child)
-      const before = JSON.stringify(ctx.get('tools').schemas(child))
+      const before = JSON.stringify(registryDefinitions(ctx, child))
       const removeShadow = child.ctx.tools.register({ ...original })
-      assert.equal(JSON.stringify(ctx.get('tools').schemas(child)), before, 'schema bytes stay identical despite foreign ownership')
+      assert.equal(JSON.stringify(registryDefinitions(ctx, child)), before, 'schema bytes stay identical despite foreign ownership')
       assert.notEqual(ctx.get('tools').get(original.name, child), original)
       await assert.rejects(() => assemble(ctx, child), /READINESS_BLOCKED.*ops_inspect_local_file/)
       assert.equal((await execute(ctx, child, 'foreign')).isError, true)
