@@ -63,9 +63,13 @@ export interface ToolsServiceCompat {
   guard?(fn: unknown): () => void
 }
 
-/** One scope's names: the restrictable inherited set and, when published, the broader known set. */
+/**
+ * One scope's name view. Both sets are optional because a host may publish a
+ * view that carries only one of them; a member the view does not publish stays
+ * absent instead of being fabricated as an empty set.
+ */
 export interface ToolNameView {
-  readonly restrictable: ReadonlySet<string>
+  readonly restrictable?: ReadonlySet<string>
   readonly known?: ReadonlySet<string>
 }
 
@@ -423,16 +427,22 @@ export function toolNameView(tools: unknown, scope?: object): ToolNameView | und
   if (!candidate) return undefined
   const view = candidate.view?.(scope)
   if (view !== undefined) {
+    const restrictable = view.restrictableNames
+    const known = view.knownNames
+    if (restrictable === undefined && known === undefined) return undefined
     return {
-      restrictable: view.restrictableNames ?? new Set<string>(),
-      ...view.knownNames === undefined ? {} : { known: view.knownNames },
+      ...restrictable === undefined ? {} : { restrictable },
+      ...known === undefined ? {} : { known },
     }
   }
   const names = candidate.names?.(scope)
   if (names === undefined) return undefined
+  const restrictable = names.restrictable
+  const known = names.known
+  if (restrictable === undefined && known === undefined) return undefined
   return {
-    restrictable: names.restrictable ?? new Set<string>(),
-    ...names.known === undefined ? {} : { known: names.known },
+    ...restrictable === undefined ? {} : { restrictable },
+    ...known === undefined ? {} : { known },
   }
 }
 

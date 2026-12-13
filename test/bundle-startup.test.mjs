@@ -124,17 +124,18 @@ for (const mode of ['read-only', 'workspace-write', 'danger-full-access']) {
         const ptc = await mintAgent(ctx, presets, { id: `${mode}-ptc`, mode, root, preset: 'ptc', presentation: 'ptc' })
         await waitFor(() => names(ptc).includes('ops_load_sdk'), { what: `${mode} PTC publication` })
         // The legacy PTC row leaves the official file tools registered (its step
-        // excludes them behind the program entry). The registry row expresses the
-        // same policy as a scope restriction, which also removes them from the
-        // registered view; "no native replacement is registered here" is that
-        // dialect's contract.
+        // excludes them behind the program entry). The registry's PTC root builds
+        // its SDK from every registration in the scope, so keeping the official
+        // names registered would also expose them as program bindings; the row
+        // keeps them out with a scope restriction instead. Both dialects state
+        // the same policy — the PTC row replaces no official file tool and
+        // publishes no native stand-in — through their own host contract.
         if (typeof ctx.get('tools').resolve === 'function') {
           assert.equal(names(ptc).includes('read'), true, 'the PTC row replaces no official file tool')
         } else {
-          // The registry row publishes its reader as a PTC program binding, not a
-          // native entry; the step below proves the official names are not declared.
-          assert.ok(names(ptc).includes('ops_inspect_local_file'), 'the PTC row publishes its reader as a program binding')
-          assert.equal((await admitted(ptc)).includes('ops_inspect_local_file'), false, 'a PTC binding is not a native entry')
+          assert.equal(names(ptc).includes('read'), false, 'official file tools stay out of the PTC program surface')
+          assert.equal(names(ptc).includes('ops_inspect_local_file'), true, 'the PTC row publishes its reader as a program binding')
+          assert.ok((await names(minimal)).includes('read'), 'the official tool stays registered for native rows')
         }
         const ptcPrompt = await assembled(ptc)
         assert.deepEqual(ptcPrompt.tools.map(tool => tool.name), ['run_code'])

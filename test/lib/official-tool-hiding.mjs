@@ -8,7 +8,7 @@ const { apply } = legacyComponent(hiding)
 import { platformSurface } from '../../lib/official-tool-catalog.js'
 import { FILE_TOOLS, publicToolName } from '../../lib/policy.js'
 import { assert, test, waitFor } from './harness.mjs'
-import { schemaSnapshotOf } from './tools-service.mjs'
+import { countSchemaReads, schemaSnapshotOf } from './tools-service.mjs'
 import { bootHost, registryDefinitions, registryHasOwnRegister, registryNames, scopedToolNames, shutdown } from './host.mjs'
 
 /**
@@ -86,14 +86,10 @@ const execute = async (ctx, agent, name) => {
  * instead of counting a method the host does not have (the schema-payload
  * equality assertion below still compares projected bytes on both dialects).
  * @param tools - the host tools service.
- * @returns {{ read: () => number, reset: () => void, restore: () => void }} the counter.
+ * @returns {{ calls: () => number, reset: () => void, restore: () => void }} the counter.
  */
 function projectionSpy(tools) {
-  const original = tools.schemas
-  if (typeof original !== 'function') return { read: () => 0, reset: () => {}, restore: () => {} }
-  let projected = 0
-  tools.schemas = function (...args) { ++projected; return original.apply(this, args) }
-  return { read: () => projected, reset: () => { projected = 0 }, restore: () => { tools.schemas = original } }
+  return countSchemaReads(tools)
 }
 
 export async function officialToolHidingMountChecks() {
@@ -110,7 +106,7 @@ export async function officialToolHidingMountChecks() {
       const spy = projectionSpy(ctx.get('tools'))
       try {
         await execute(ctx, agent, 'foreign')
-        assert.equal(spy.read(), 0, 'the guard must reconcile through view identities; a schema projection here is the copy the memo exists to skip')
+        assert.equal(spy.calls(), 0, 'the guard must reconcile through view identities; a schema projection here is the copy the memo exists to skip')
       } finally { spy.restore() }
     } finally { await shutdown(ctx) }
   })
@@ -137,7 +133,7 @@ export async function officialToolHidingMountChecks() {
         // schemas for their own reasons, and this assertion is about our reconcile path.
         spy.reset()
         await execute(ctx, agent, 'foreign')
-        assert.equal(spy.read(), 0, 'a dispatch after a registration stays on the view path')
+        assert.equal(spy.calls(), 0, 'a dispatch after a registration stays on the view path')
       } finally { spy.restore() }
     } finally { await shutdown(ctx) }
   })
@@ -424,7 +420,7 @@ export async function officialToolHidingMountChecks() {
       ctx.provide('tools', { definitions: () => FILE_TOOLS.map(n => ({ name: publicToolName(n) })), schemas: () => [], get() {} })
       await mount(ctx)
       const agent = await mint(ctx, 'missing-host-api')
-      await assert.rejects(() => assemble(ctx, agent), /missing host API: (restrict, guard|executable)/)
+      await assert.rejects(() => assemble(ctx, agent), /missing host API: restrict, guard/)
       const decision = await ctx.waterfall('tools/pre-execute', { agent, name: 'foreign' }, () => ({ kind: 'allow' }))
       assert.equal(decision.kind, 'deny')
       assert.equal(decision.info.code, 'READINESS_BLOCKED')
@@ -438,7 +434,7 @@ export async function officialToolHidingMountChecks() {
       for (const name of ['read', 'foreign']) ctx.tools.register(tool(name))
       await mount(ctx, { replaceTools: ['read'] })
       const agent = await mint(ctx, 'foreign-read-counterpart')
-      await assert.rejects(() => assemble(ctx, agent), /(missing OPS surface: read -> ops_inspect_local_file|missing host API: executable)/)
+      await assert.rejects(() => assemble(ctx, agent), /missing OPS surface: read -> ops_inspect_local_file/)
       assert.ok(scopedToolNames(ctx, agent).includes('read'))
       assert.equal((await execute(ctx, agent, 'foreign')).isError, true)
       removeForeign()
@@ -486,12 +482,15 @@ export async function officialToolHidingMountChecks() {
         definitions: () => [{ name: publicToolName('inspect_local_file') }],
         schemas: () => [{ name: publicToolName('inspect_local_file') }],
         get: () => undefined,
+        // A real 0.2 host publishes `executable`; the drift under test is the
+        // missing registration behind the schema, not a missing reader.
+        executable: () => undefined,
         restrict: () => () => {},
         guard: () => () => {},
       })
       await mount(ctx, { replaceTools: ['read'] })
       const agent = await mint(ctx, 'schema-without-registration')
-      await assert.rejects(() => assemble(ctx, agent), /(missing OPS surface: read -> ops_inspect_local_file|missing host API: executable)/)
+      await assert.rejects(() => assemble(ctx, agent), /missing OPS surface: read -> ops_inspect_local_file/)
     } finally { await shutdown(ctx) }
   })
   await test('waterfall tool arrays cannot override the host-owned admitted surface', async () => {

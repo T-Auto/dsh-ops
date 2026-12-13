@@ -11,7 +11,7 @@
  */
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { getTools, toolDefinitions, toolExecutable, toolLookup } from '../lib/adapter/dsh/tools-compat.js'
+import { getTools, toolDefinitions, toolExecutable, toolLookup, toolNameView } from '../lib/adapter/dsh/tools-compat.js'
 import { diagnose } from '../lib/integration/diagnostics.js'
 import { assert, test, report } from './lib/harness.mjs'
 
@@ -100,6 +100,19 @@ await test('a legacy host without executable names the missing reader instead of
   // as "this scope may not call anything" and hide a host contract gap.
   assert.throws(() => toolExecutable(host, 'read', {}, undefined), /does not expose executable\(\)/)
   assert.throws(() => toolExecutable(host, 'read', {}), /does not expose executable\(\)/)
+})
+
+await test('a published name view without restrictable names is missing, never an empty set', () => {
+  // `view()`/`names()` may exist while the member a caller needs does not. An
+  // empty set would read as "nothing is restrictable" and let a lock silently
+  // install an empty filter; the adapter must say the view is unavailable.
+  assert.equal(toolNameView({ view: () => ({}) }), undefined)
+  assert.equal(toolNameView({ names: () => ({}) }), undefined)
+  const known = new Set(['read'])
+  assert.deepEqual(toolNameView({ names: () => ({ known }) }), { known }, 'a known-only view stays readable')
+  assert.equal(toolNameView({ view: () => ({ known }) })?.restrictable, undefined,
+    'the unpublished restrictable set stays absent instead of becoming an empty set')
+  assert.deepEqual(toolNameView({ view: () => ({ restrictableNames: known }) }), { restrictable: known })
 })
 
 report('tools-contract-compat')

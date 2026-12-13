@@ -154,11 +154,24 @@ export function countDefinitionReads(tools) {
 export function countSchemaReads(tools) {
   const service = serviceOf(tools)
   if (typeof service?.schemas === 'function') return countReads(service, 'schemas')
-  // 0.3 has no schema projection. The per-definition lookup (`registered`) is
-  // the read a projection-shaped path would reach for while walking names; the
-  // cheap names-only enumeration stays `registrations.getAll`, exactly as the
-  // legacy check allowed `definitions()` while forbidding `schemas()`.
-  if (typeof service?.registered === 'function') return countReads(service, 'registered')
+  // 0.3 publishes no `schemas()`. A schema-shaped projection there has to walk
+  // the *unscoped* registration view to build the payload; a per-scope identity
+  // read (`registered(name, scope)`) is the cheap path the guard is expected to
+  // take. Counting only the unscoped read keeps the assertion about the
+  // projection instead of forbidding the identity lookups the guard needs.
+  const registered = service?.registered
+  if (typeof registered === 'function') {
+    let calls = 0
+    service.registered = function (name, scope, ...rest) {
+      if (scope === undefined) ++calls
+      return registered.call(this, name, scope, ...rest)
+    }
+    return {
+      calls: () => calls,
+      reset: () => { calls = 0 },
+      restore: () => { service.registered = registered },
+    }
+  }
   const registrations = service?.registrations
   if (typeof registrations?.getAll === 'function') return countReads(registrations, 'getAll')
   throw new Error('The host tools service exposes neither schemas() nor registered(); a fixture cannot count projections')
