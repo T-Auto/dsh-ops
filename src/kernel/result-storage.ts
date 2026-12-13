@@ -25,7 +25,11 @@ interface Subprocess {
 }
 export interface StorageHost {
   root?: object
-  get(name: 'sandbox'): { confine(argv: string[], policy: SandboxExecutionPolicy & { mode: 'read-only' | 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv>; prepareResultStorage?(argv: string[], policy: SandboxExecutionPolicy & { mode: 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv> } | undefined
+  get(name: 'sandbox'): {
+    confine(argv: readonly string[], policy: SandboxExecutionPolicy & { mode: 'read-only' | 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv>
+    /** Optional cache-only preparation offered by some providers; neither supported DSH host implements it. */
+    prepareResultStorage?(argv: string[], policy: SandboxExecutionPolicy & { mode: 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv>
+  } | undefined
   get(name: 'sandboxPolicy'): { resolve(input: { session: ResultSession }): SandboxExecutionPolicy } | undefined
   get(name: 'tools'): unknown
   get(name: 'subprocess'): Subprocess | undefined
@@ -81,8 +85,9 @@ function currentTools(ctx: StorageHost, scope: unknown, tool: string): string[] 
     || (visible.has(publicToolName(item.rawName)) && toolLookup(tools, publicToolName(item.rawName), scopeObj)))
     .map(item => item.rawName)
 }
-// Both host generations expose session temp grants through confine. SpillStore.saveText
-// returns an opaque locator and cannot authorize worker paging or purge.
+// Both supported host generations (0.2.3-alpha.2 and 0.3.0-alpha.1) expose session temp
+// grants through confine and implement no prepareResultStorage. spillStore.saveText returns
+// an opaque locator and cannot authorize worker paging or purge, so it is never a substitute.
 async function windowsGrant(ctx: StorageHost, file: string, policy: SandboxExecutionPolicy,
   signal?: AbortSignal, admission?: () => boolean): Promise<ConfinedArgv | undefined> {
   const sandbox = ctx.get('sandbox')
