@@ -5,6 +5,7 @@ import { acquire } from '../lib/publication/registrar.js'
 import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep } from './lib/executor.mjs'
+import { definitionsOf, executableOf } from './lib/tools-service.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 
 const refusal = () => new Error('session append cannot reenter while another append is being published')
@@ -123,7 +124,7 @@ await test('scope teardown cancels pending publication and automatic host effect
     locked = false
     await wait(100)
     assert.equal(attempts, 1)
-    assert.deepEqual(tools.definitions(agent), [])
+    assert.deepEqual(definitionsOf(tools, agent), [])
     const other = { id: 'automatic-cleanup' }, otherScope = createScope(ctx, other)
     publicationRegistration(otherScope.ctx, () => {
       const undo = otherScope.ctx.get('tools').register(definition('automatic-fixture'))
@@ -133,7 +134,7 @@ await test('scope teardown cancels pending publication and automatic host effect
     await otherScope.dispose()
     locked = false
     await wait(100)
-    assert.deepEqual(tools.definitions(other), [], 'the host-owned effect and queued wrapper must both settle')
+    assert.deepEqual(definitionsOf(tools, other), [], 'the host-owned effect and queued wrapper must both settle')
   } finally { await shutdown(ctx) }
 })
 
@@ -174,7 +175,7 @@ await test('shared lease readiness follows a queued grant generation replaced by
     await readiness
     await second.ready()
     assert.ok(tools.get(name, agent), 'both consumer leases await the current shared registration')
-    assert.equal(tools.definitions(agent).filter(tool => tool.name === name).length, 1)
+    assert.equal(definitionsOf(tools, agent).filter(tool => tool.name === name).length, 1)
   } finally { locked = false; first?.dispose(); second?.dispose(); await shutdown(ctx) }
 })
 
@@ -200,7 +201,7 @@ await test('synchronous cancellation during queued registration retains a refuse
     assert.ok(tools.get('in-flight-fixture', agent), 'refused synchronous cancellation still owes the exact undo')
     refuseUndo = false
     await ready(replacement)
-    assert.equal(tools.definitions(agent).filter(tool => tool.name === 'in-flight-fixture').length, 1)
+    assert.equal(definitionsOf(tools, agent).filter(tool => tool.name === 'in-flight-fixture').length, 1)
     replacement()
     assert.equal(tools.get('in-flight-fixture', agent), undefined)
     unwatch()
@@ -233,11 +234,11 @@ await test('real session append ordering rolls back refused registry effects and
     })
     appendPluginRecord(session, 'plugin:reentry/trigger', {})
     assert.ok(rejected > 0, 'the actual host append lock must reject the nested append')
-    assert.equal(tools.executable(name, agent, old.toolSet), undefined, 'old captured admission cannot gain the replacement grant')
+    assert.equal(executableOf(tools, name, agent, old.toolSet), undefined, 'old captured admission cannot gain the replacement grant')
     await wait(100)
     const fresh = await prepareStep(ctx, agent); steps.push(fresh)
-    assert.ok(tools.executable(name, agent, fresh.toolSet), 'a fresh step recovers without a further host event')
-    assert.equal(tools.definitions(agent).filter(tool => tool.name === name).length, 1)
+    assert.ok(executableOf(tools, name, agent, fresh.toolSet), 'a fresh step recovers without a further host event')
+    assert.equal(definitionsOf(tools, agent).filter(tool => tool.name === name).length, 1)
     revoke(); lease.dispose()
     assert.equal(tools.get(name, agent), undefined)
   } finally { steps.forEach(step => step.dispose()); await shutdown(ctx) }

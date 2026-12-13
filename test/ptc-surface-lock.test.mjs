@@ -1,8 +1,8 @@
 import { bootHost } from './lib/host.mjs'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { assert, test, report } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 import { hostToolKnown, mountSurfaceLock, LOCK_ALWAYS_VISIBLE, LOCK_OFFICIAL_TOOLS } from '../lib/ptc/surface-lock.js'
-import { toolDefinitions } from '../lib/adapter/dsh/tools-compat.js'
 
 /** One inert definition: the surface lock filters names, never behaviour. */
 const tool = name => ({ name, description: name, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
@@ -14,7 +14,7 @@ async function scopeFixture(profileTools) {
   const base = createScope(ctx, { preset: 'fixture' }).ctx
   const agent = { id: 'lock-1', session: { id: 'lock-1', mode: 'danger-full-access', header: { cwd: process.cwd(), agentPreset: 'fixture' } } }
   await base.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent, { parent: scopeOf(base) }).ctx } })
-  return { ctx, agent, names: () => toolDefinitions(tools, agent).map(definition => definition.name).sort() }
+  return { ctx, agent, names: () => definitionsOf(tools, agent).map(definition => definition.name).sort() }
 }
 
 await test('the lock hides every profile tool the keep list does not name', async () => {

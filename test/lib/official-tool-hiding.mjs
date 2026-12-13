@@ -8,6 +8,7 @@ const { apply } = legacyComponent(hiding)
 import { platformSurface } from '../../lib/official-tool-catalog.js'
 import { FILE_TOOLS, publicToolName } from '../../lib/policy.js'
 import { assert, test, waitFor } from './harness.mjs'
+import { countSchemaReads, schemaSnapshotOf } from './tools-service.mjs'
 import { bootHost, registryDefinitions, registryHasOwnRegister, registryNames, scopedToolNames, shutdown } from './host.mjs'
 
 /**
@@ -79,20 +80,16 @@ const execute = async (ctx, agent, name) => {
  * Install a counting spy over the legacy schema projection, when the host still
  * has one.
  *
- * The cost this guards — a deep copy of every definition before every dispatch —
- * only exists on hosts that project schemas; DSH 0.3 removed `schemas()`, so no
- * code path can project at all there and the counter stays at zero. The spy is
- * skipped rather than installed over `undefined`, which would turn a legitimate
- * read into a `TypeError` instead of a counted projection.
+ * The cost this guards - a deep copy of every definition before every dispatch -
+ * only exists on hosts that project schemas; DSH 0.3 removed schemas(), so no
+ * code path can project at all there. The fixture records that host contract
+ * instead of counting a method the host does not have (the schema-payload
+ * equality assertion below still compares projected bytes on both dialects).
  * @param tools - the host tools service.
- * @returns {{ read: () => number, reset: () => void, restore: () => void }} the counter.
+ * @returns {{ calls: () => number, reset: () => void, restore: () => void }} the counter.
  */
 function projectionSpy(tools) {
-  const original = tools.schemas
-  if (typeof original !== 'function') return { read: () => 0, reset: () => {}, restore: () => {} }
-  let projected = 0
-  tools.schemas = function (...args) { ++projected; return original.apply(this, args) }
-  return { read: () => projected, reset: () => { projected = 0 }, restore: () => { tools.schemas = original } }
+  return countSchemaReads(tools)
 }
 
 export async function officialToolHidingMountChecks() {
@@ -109,7 +106,7 @@ export async function officialToolHidingMountChecks() {
       const spy = projectionSpy(ctx.get('tools'))
       try {
         await execute(ctx, agent, 'foreign')
-        assert.equal(spy.read(), 0, 'the guard must reconcile through view identities; a schemas() projection here is the copy the memo exists to skip')
+        assert.equal(spy.calls(), 0, 'the guard must reconcile through view identities; a schema projection here is the copy the memo exists to skip')
       } finally { spy.restore() }
     } finally { await shutdown(ctx) }
   })
@@ -136,7 +133,7 @@ export async function officialToolHidingMountChecks() {
         // schemas for their own reasons, and this assertion is about our reconcile path.
         spy.reset()
         await execute(ctx, agent, 'foreign')
-        assert.equal(spy.read(), 0, 'a dispatch after a registration stays on the view path')
+        assert.equal(spy.calls(), 0, 'a dispatch after a registration stays on the view path')
       } finally { spy.restore() }
     } finally { await shutdown(ctx) }
   })
@@ -460,9 +457,9 @@ export async function officialToolHidingMountChecks() {
       const child = await mint(ctx, 'identity-child', parent)
       const sibling = await mint(ctx, 'identity-sibling', parent)
       const original = ctx.get('tools').get(publicToolName('inspect_local_file'), child)
-      const before = JSON.stringify(registryDefinitions(ctx, child))
+      const before = schemaSnapshotOf(ctx.get('tools'), child)
       const removeShadow = child.ctx.tools.register({ ...original })
-      assert.equal(JSON.stringify(registryDefinitions(ctx, child)), before, 'schema bytes stay identical despite foreign ownership')
+      assert.equal(schemaSnapshotOf(ctx.get('tools'), child), before, 'schema bytes stay identical despite foreign ownership')
       assert.notEqual(ctx.get('tools').get(original.name, child), original)
       await assert.rejects(() => assemble(ctx, child), /READINESS_BLOCKED.*ops_inspect_local_file/)
       assert.equal((await execute(ctx, child, 'foreign')).isError, true)
@@ -485,6 +482,9 @@ export async function officialToolHidingMountChecks() {
         definitions: () => [{ name: publicToolName('inspect_local_file') }],
         schemas: () => [{ name: publicToolName('inspect_local_file') }],
         get: () => undefined,
+        // A real 0.2 host publishes `executable`; the drift under test is the
+        // missing registration behind the schema, not a missing reader.
+        executable: () => undefined,
         restrict: () => () => {},
         guard: () => () => {},
       })

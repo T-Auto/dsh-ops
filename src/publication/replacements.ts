@@ -106,6 +106,22 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     const broken = new WeakSet<Agent>()
     const counterparts = new Set(targets.values())
     let stopped = false, mutating = false
+    let materializing = 0
+    /**
+     * Run one of this controller's own registry writes.
+     *
+     * A registry host materializes the replacement condition as a scope
+     * restriction, so every decision this controller makes emits the
+     * `tools/change` it listens to. Re-deriving from such a self-caused event
+     * would evaluate the counterpart admission again and never settle for a
+     * condition that alternates. The listener below skips exactly the emission
+     * this window covers; a local change from another row (a shell row
+     * withdrawing its tool) still re-derives.
+     */
+    const materialize = <T>(action: () => T): T => {
+      materializing += 1
+      try { return action() } finally { materializing -= 1 }
+    }
     let scheduled: ReturnType<typeof setImmediate> | undefined
     const defer = (): void => {
       if (stopped || scheduled !== undefined) return
@@ -113,7 +129,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       scheduled.unref?.()
     }
     const lift = (agent: Agent, entry: Entry): void => {
-      withToolChange([agent], () => {
+      materialize(() => withToolChange([agent], () => {
         for (const shadow of entry.shadows.values()) shadow.dispose()
         entry.shadows.clear()
         if (entry.restrictDispose) {
@@ -122,7 +138,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           entry.denyKey = ''
           dispose()
         }
-      })
+      }))
     }
     const warn = (agent: Agent, error: unknown): void => {
       ctx.logger.warn(`dsh-ops: ${mode} replacement publication failed for agent ${agent.id}: ${publicationError(error)}`)
@@ -169,9 +185,9 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             let probeLift: (() => void) | undefined
             let landed = false
             try {
-              probeLift = getTools(agent.ctx)!.restrict!({ deny: [probeName] })
+              probeLift = materialize(() => getTools(agent.ctx)!.restrict!({ deny: [probeName] }))
               landed = toolLookup(tools, probeName, agent) === undefined
-            } catch { landed = false } finally { try { probeLift?.() } catch { /* the probe is best-effort */ } }
+            } catch { landed = false } finally { try { materialize(() => probeLift?.()) } catch { /* the probe is best-effort */ } }
             if (!landed) {
               inactive.add(agent)
               entries.delete(agent)
@@ -182,7 +198,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           }
           linkChecked.add(agent)
         }
-        withToolChange([agent], () => {
+        materialize(() => withToolChange([agent], () => {
           const hiddenNames: string[] = []
           for (const [official, counterpart] of targets) {
             if (!isCurrent(agent, entry)) return
@@ -223,7 +239,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           }
           entry.restrictDispose = dispose
           entry.denyKey = nextKey
-        })
+        }))
         return
       }
       withToolChange([agent], () => {
@@ -317,10 +333,26 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       if (mutating) { defer(); return }
       for (const agent of ctx.get('agents')?.list?.() ?? []) reconcileAgent(agent, scopes)
       for (const [agent, entry] of entries) {
+        // A registry controller masks through a scope restriction that depends on
+        // the OPS counterpart being published; publication lands asynchronously
+        // after the attachment pass, so every registry change must re-derive the
+        // mask for attached agents. (The legacy shadow registration needs no
+        // second look: it is installed before the counterpart exists.) A scope the
+        // gate no longer allows takes the lift branch instead: `reconcileAgent`
+        // declines it, and keeping its restriction would leave the official tools
+        // hidden after the switch was withdrawn. A gate that fails stays
+        // un-decided, so the entry survives for the next refresh.
         mutating = true
-        try { refresh(agent, () => {
-          if (!gate.allows(agent)) { entries.delete(agent); lift(agent, entry) }
-        }) } finally { mutating = false }
+        let allowed: boolean | undefined
+        try {
+          refresh(agent, () => {
+            allowed = gate.allows(agent)
+            if (allowed) return
+            entries.delete(agent)
+            lift(agent, entry)
+          })
+        } finally { mutating = false }
+        if (allowed === true && alpha3) reconcileAgent(agent, scopes)
       }
     }
     ctx.on('agent/created', ({ agent }) => { inactive.delete(agent); reconcileAgent(agent) })
@@ -446,7 +478,14 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       // evaluate the counterpart admission again and (for a condition that alternates)
       // never settle. Only the host's own changes re-derive here; the row's switch
       // arrives through `gate.watch` and the publication through its registration.
-      if (alpha3 && origin === 'local') return
+      if (alpha3 && origin === 'local') {
+        // The `materialize()` window names the emissions this controller caused
+        // itself. Any other local change — a shell row withdrawing the counterpart
+        // it published, a row switch clearing a layer — is authority the mask
+        // depends on, so it re-derives like a host change does.
+        if (materializing === 0) reconcile(scopes)
+        return
+      }
       if (mutating) { defer(); return }
       if (alpha3) { reconcile(scopes); return }
       mutating = true
@@ -492,3 +531,5 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     reconcile()
   })
 }
+
+
