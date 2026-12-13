@@ -52,11 +52,12 @@ export async function apply(ctx: Context): Promise<void> {
   // Resolve the namespace once, here: `remote.opsSettings` is traced, so it may
   // only be read from this context. A render callback is not this context, and a
   // lazy read there is exactly what used to crash the status card.
-  // The client-side service key is `remote.<namespace>`; the namespace this
-  // bundle mounts is `opsSettings` (`RUNTIME_REMOTE.package`), so that key is the
-  // only one that can answer. The gateway names the service after the declared
-  // namespace, never after the package, so the former `remote.dsh-ops` lookup
-  // was dead code and is gone.
+  // The client-side service key is `remote.<namespace>`, and the namespace is
+  // the one the mounted descriptors declare (`RUNTIME_DESCRIPTORS` entries carry
+  // `namespace: 'opsSettings'`), not the package name: `RUNTIME_REMOTE.package`
+  // is `dsh-ops`, which names the Remote contribution, never a service key. So
+  // `remote.opsSettings` is the only key that can answer, the gateway never
+  // builds `remote.dsh-ops`, and the former fallback was dead code — removed.
   const lookup = (): RuntimeRemote | undefined => ctx.get('remote.opsSettings') as RuntimeRemote | undefined
   let mounted: RuntimeRemote | undefined
   try { mounted = lookup() } catch { mounted = undefined }
