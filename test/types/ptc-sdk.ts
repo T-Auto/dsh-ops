@@ -44,12 +44,13 @@ async function loader() {
   const selected = await tools.ops_load_sdk({ tools: ['read_files', 'grep'] })
   if (selected.status !== 'completed') return 'error' in selected ? selected.error.code : 'partial'
   const names: string[] = selected.data.tools
+  const bindings: string[] = selected.data.bindings
   const next: true = selected.data.nextTurn
   // @ts-expect-error The loader returns its selection receipt, not a file-operation body.
   void selected.data.items
   // @ts-expect-error The loader returns no storage reference.
   void selected.data.reference
-  return { names, next }
+  return { names, bindings, next }
 }
 void loader
 

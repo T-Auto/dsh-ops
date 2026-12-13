@@ -19,7 +19,10 @@ import { assert, test, report, withTempDir } from './lib/harness.mjs'
 // disabled: 8045, 12469, 12469, 19026. The 174-201 byte difference is that tool's
 // own schema/guidance, so minimal and ptc carry the added allowance while standard
 // and cordis keep their previous, still-unused headroom.
-const budgets = { minimal: 8300, standard: 13700, cordis: 13700, ptc: 19300 }
+// The `ptc` budget carries one deliberate increase: `ops_load_sdk` now states the
+// `ops_`-prefixed calling convention and returns `bindings` (#1122), which costs
+// resident bytes that `ptc.ts`'s directory pointer no longer repeats.
+const budgets = { minimal: 8300, standard: 13700, cordis: 13700, ptc: 19800 }
 await test('each default preset stays within its resident per-request byte budget', async () => {
   await withTempDir('prompt-budget', async root => {
     const { ctx } = await bootHost()

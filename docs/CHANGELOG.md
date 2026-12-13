@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Accept both raw (`grep`) and public-prefixed (`ops_grep`) names in `ops_load_sdk`, return `data.bindings` (`['ops_grep']`) alongside `data.tools`, and make the `tools.ops_<name>` calling convention and next-step visibility explicit in `ops_load_sdk`, `ops_discover_tool`, directory guidance, and `SDK_NOT_LOADED` errors (#1122).
+- `ops_load_sdk` 同时接受原始名（`grep`）与带公开前缀的绑定名（`ops_grep`），在回执中同步返回 `data.bindings`（`['ops_grep']`），并在 `ops_load_sdk`、`ops_discover_tool`、目录提示与 `SDK_NOT_LOADED` 错误中明确 `tools.ops_<name>` 调用约定及下一轮生效语义（#1122）。
+
 - Respect scoped tool visibility and conditional registration on the DSH 0.3 registry (#1147).
 - 在 DSH 0.3 工具注册表上按作用域查询工具，并保留条件注册限制（#1147）。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
