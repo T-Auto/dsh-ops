@@ -58,8 +58,16 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
     await ctx.plugin(Renderer.SlotRegistry)
     // rc.5 loads the gateway only once `remoteAccess` is present: the Host's own
     // policy hook is what admits or refuses every non-owner Remote call. This
-    // fixture drives owner-level calls, so the hook always allows.
-    ctx.provide('remoteAccess', { decide: () => ({ kind: 'allow' }) })
+    // fixture drives owner-level calls, so the hook always allows; `whenAccess`
+    // installs every gated effect immediately and yields its disposers.
+    ctx.provide('remoteAccess', {
+      decide: () => ({ kind: 'allow' }),
+      whenAccess(_action, callback) {
+        const result = callback()
+        const stops = typeof result === 'function' ? [result] : [...result]
+        return () => { for (const stop of stops.reverse()) stop() }
+      },
+    })
     await ctx.plugin(Registry); await ctx.plugin(Gateway, {})
     // rc.5 splits the gateway client into node and browser conditionals; the
     // browser build is the one a Client row loads, whichever file name carries it.
