@@ -52,6 +52,66 @@ consumers through one pipeline. Scoped publication lives in `src/publication/`, 
 PTC projections in `src/projections/`, and shared worker execution in `src/execution/`. These are
 internal paths, not public plugin-author imports. See [internal architecture](internal-architecture.md).
 
+## Plugin manifest boundary
+
+`dsh-plugin.json` describes the plugin to repository tooling and to a future manifest reader. The
+running DSH 0.3 host does not act on most of what this file says, so nothing in OPS may depend on
+it.
+
+**`contributes` keys stay extension-only.** Every entry under `contributes` begins with `x-`: the
+DSH 0.3 manifest reader registers only its own contribution kinds, and an `x-`-prefixed key is an
+author extension with no reader in the running host. No slot, prompt section, tool namespace or
+component row is created from `x-display`, `x-prompt-sections`, `x-tool-namespaces` or
+`x-components`. They remain because `scripts/validate-manifest.mjs` and this repository use them as
+the machine-checkable description of the plugin, and because a host release could claim one later.
+Do not add an unprefixed contribution key expecting the Host to read it: an unprefixed key claims a
+registered contract, and a manifest that claims one the Host ignores is wrong in a way nothing
+validates. What actually mounts is the bundle row in `cordis.patch.yml`, the host registration in
+`src/index.ts`, and the client's own slot registrations.
+
+**`dsh.bundle.platforms` is omitted on purpose.** The field, when present, must be a nonempty list
+of Node platform names (or `wsl`); the launcher validates it before reading the bundle patch, and an
+unsupported Host skips the entire layer, keeps the saved selection and reports the reason through
+`skippedBundles`. OPS supports exactly the three platforms its `package.json` `os` field already
+admits (`win32`, `linux`, `darwin`), so a declaration would list all of them and change nothing,
+while npm already refuses installation on any other platform. The field also cannot express
+architecture: `win32-arm64` and `linux-arm64` pass `os`/`cpu` but have no shipped worker, so the
+plugin loads and publishes no file tools. That gap needs a native payload, not a platform
+declaration. The field earns its place only if a platform is dropped later: then it converts an
+installed-but-inert plugin into an explicit `skippedBundles` reason instead of a silent empty tool
+list.
+
+## A temporary admission for an incompatible version
+
+Two mechanisms admit a plugin the Host would otherwise refuse, and both are exact-pair grants, not
+support statements. Use them only when a version mismatch is the single reason for the refusal.
+
+`compatibility.json` lives in the profile directory, beside `package.json`, `pnpm-lock.yaml` and
+`cordis.patch.yml`. It maps one exact `package@version` to a list of exact DSH runtime versions.
+Writing it changes no dependency, no bundle selection and no patch layer. A missing file means no
+exemptions. A malformed file never stops the profile from starting: the records its reader accepts
+still apply, each rejected record is reported on stderr next to the plugin denial, and the file is
+then treated as read-only, so granting or revoking refuses and asks for a manual repair rather than
+overwriting the content. Neither a plugin upgrade nor a DSH upgrade inherits permission: a new pair
+needs a new grant.
+
+`dsh plugin` and the `plugin_manager` tool own the write:
+
+```console
+dsh plugin --profile <profile> version-exemptions
+dsh plugin --profile <profile> allow-version <package@version> --dsh-version <exact> --accept-risk
+dsh plugin --profile <profile> revoke-version <package@version> --dsh-version <exact>
+```
+
+`allow-version` prints the risk warning before saving, and the grant covers only that package
+version on that DSH version. The Web page and the `plugin_manager` tool expose the same pair through
+`list_version_exemptions` and `set_version_exemption`, which also require the explicit
+`acceptRisk` acknowledgement. A refusal elsewhere is not waived by an exemption: a compatibility
+refusal carries `incompatible-version` with each package's unmet `requirements`, while missing
+services, peer problems and runtime errors keep their own diagnostics. An exempted plugin runs with
+the incompatibility still present, so it may crash the application or corrupt data; grant it for a
+named pair after reviewing the exact version, and revoke it once a compatible release exists.
+
 ## A whitelist does not hide `ops_bash` (#380)
 
 In the pinned DSH tools API, `tools.restrict()` masks inherited registrations.
