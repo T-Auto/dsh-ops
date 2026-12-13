@@ -13,6 +13,7 @@ import * as Standard from '../lib/components/mode-standard/index.js'
 import * as DiscoveryModule from '../lib/components/discovery/index.js'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { executableOf, lookupOf, schemaNamesOf, isRegistryHost } from './lib/tools-service.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const Discovery = legacyComponent(DiscoveryModule)
 const tool = name => ({ name, description: name, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
@@ -31,7 +32,7 @@ async function boot(subprocess) {
     live.push(agent); await ctx.serial('agent/created', { agent })
     return agent
   }
-  return { ctx, mint, names: async agent => { const captured = await prepareStep(ctx, agent); try { return ctx.tools.schemas(agent, captured.toolSet).map(tool => tool.name).sort() } finally { captured.dispose() } } }
+  return { ctx, mint, names: async agent => { const captured = await prepareStep(ctx, agent); try { return schemaNamesOf(ctx.tools, agent, captured.toolSet).sort() } finally { captured.dispose() } } }
 }
 const execute = (ctx, agent, raw, args) => executeCall(ctx, { agent, name: `ops_${raw}`, arguments: args, callId: 'third-party', signal: new AbortController().signal })
 const next = (ctx, agent) => ctx.serial('session/event', agent.session, { type: 'step/end' })
@@ -120,7 +121,8 @@ await test('PTC uses actual host presentation, keeps another native preset intac
     assert.deepEqual(actual.tools.map(tool => tool.name), ['run_code'])
     assert.equal(actual.sections.some(section => section.name.startsWith('dsh-ops:') && section.text.trim()), false)
     assert.ok((await names(native)).includes('ops_inspect_local_file'))
-    const stale = ctx.get('tools').get('ops_inspect_local_file', labeled)
+    // Registered view, not the selected root: a PTC root exposes only the program entry.
+    const stale = lookupOf(ctx.get('tools'), 'ops_inspect_local_file', labeled)
     labeled.session.header.agentPreset = 'acme-unselected'
     await ctx.serial('session/event', labeled.session, { type: 'agent-preset/selected' })
     await ctx.get('systemPrompt').assemble({ scope: labeled, agent: labeled })
@@ -148,7 +150,7 @@ await test('PTC preset withdrawal aborts an in-flight worker call', () => withTe
     await ctx.get('systemPrompt').assemble({ scope: agent, agent })
     await waitFor(async () => (await names(agent)).includes('ops_inspect_local_file'))
     const captured = await prepareStep(ctx, agent)
-    const running = ctx.get('tools').executable('ops_inspect_local_file', agent, captured.toolSet).execute({ path: 'example.txt' }, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }).finally(() => captured.dispose())
+    const running = executableOf(ctx.get('tools'), 'ops_inspect_local_file', agent, captured.toolSet).execute({ path: 'example.txt' }, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }).finally(() => captured.dispose())
     await waitFor(async () => Boolean(workerSignal))
     agent.session.header.agentPreset = 'unselected'
     await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' })
@@ -167,9 +169,26 @@ await test('conditional replacements stay agent bound and explicit ancestor mask
     await parent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { inherited.ctx = createScope(inner, inherited, { parent }).ctx } })
     await ctx.serial('agent/created', { agent: inherited })
     assert.equal((await names(inherited)).includes('ops_inspect_local_file'), false, 'an inherited registration does not grant another preset admission')
-    assert.ok((await names(inherited)).includes('read'), 'conditional counterparts leave the official fallback visible for unrelated presets')
+    // The legacy row keeps the official fallback registered for an unrelated
+    // preset (its `when` only gates the replacement). The registry row masks the
+    // replaced official name through the ancestor scope restriction, which is
+    // visible to descendants by design — the ancestor-deny assertion below states
+    // the same intersection rule.
+    if (isRegistryHost(ctx.get('tools'))) {
+      assert.equal((await names(inherited)).includes('read'), false, 'the ancestor replacement mask reaches inherited presets')
+    } else {
+      assert.ok((await names(inherited)).includes('read'), 'conditional counterparts leave the official fallback visible for unrelated presets')
+    }
     assert.equal((await execute(ctx, inherited, 'inspect_local_file', { path: '.' })).isError, true, 'inherited OPS callback cannot execute for another preset')
-    assert.equal((await executeCall(ctx, { agent: inherited, name: 'read', arguments: {}, callId: 'inherited', signal: new AbortController().signal })).isError, false)
+    const inheritedRead = () => executeCall(ctx, { agent: inherited, name: 'read', arguments: {}, callId: 'inherited', signal: new AbortController().signal })
+    if (isRegistryHost(ctx.get('tools'))) {
+      // The registry row's replacement mask is a scope restriction the child
+      // inherits, so the official call is already refused before the explicit
+      // ancestor deny below (which then states the same intersection rule).
+      assert.equal((await inheritedRead()).isError, true, 'the ancestor replacement mask refuses the official call')
+    } else {
+      assert.equal((await inheritedRead()).isError, false)
+    }
     const parentMask = parent.ctx.tools.restrict({ deny: ['read'] })
     const allow = inherited.ctx.tools.restrict({ allow: ['read', 'ops_inspect_local_file'] })
     assert.equal((await names(inherited)).includes('read'), false, 'child allow cannot lift ancestor deny')

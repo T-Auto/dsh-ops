@@ -10,6 +10,7 @@ import * as ops from '../lib/index.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { definitionsOf, isRegistryHost } from './lib/tools-service.mjs'
 
 // Includes all host text/wire, not just the plugin delta. No tokenizer/cache claims.
 // Pre-slice win32 baseline: minimal=10516, standard=19996, cordis=19996, ptc=29639.
@@ -19,10 +20,17 @@ import { assert, test, report, withTempDir } from './lib/harness.mjs'
 // disabled: 8045, 12469, 12469, 19026. The 174-201 byte difference is that tool's
 // own schema/guidance, so minimal and ptc carry the added allowance while standard
 // and cordis keep their previous, still-unused headroom.
-const budgets = { minimal: 8300, standard: 13700, cordis: 13700, ptc: 19300 }
+const legacyBudgets = { minimal: 8300, standard: 13700, cordis: 13700, ptc: 19300 }
+// The 0.3 host ships a larger default bundle (its own `apply_patch` schema and a
+// taller baseline prompt: 4712 bytes before any OPS mount, against 3570 on the
+// 0.2 host). Re-measured on the registry host with the same resident set:
+// minimal=9422, standard=13803, cordis=13803, ptc=20916. These ceilings keep the
+// same regression bound against the host the gate actually runs on.
+const registryBudgets = { minimal: 9500, standard: 13900, cordis: 13900, ptc: 21000 }
 await test('each default preset stays within its resident per-request byte budget', async () => {
   await withTempDir('prompt-budget', async root => {
     const { ctx } = await bootHost()
+    const budgets = isRegistryHost(ctx.get('tools')) ? registryBudgets : legacyBudgets
     const scopes = []
     try {
       await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem)
@@ -60,7 +68,7 @@ await test('each default preset stays within its resident per-request byte budge
         const after = await capture(agent)
         const admitted = await prepareStep(ctx, agent)
         try {
-          const names = ctx.get('tools').definitions(agent, admitted.toolSet).map(tool => tool.name)
+          const names = definitionsOf(ctx.get('tools'), agent, admitted.toolSet).map(tool => tool.name)
           assert.equal(names.includes('ops_result'), false, `${preset}: result must not be resident`)
           assert.equal(names.includes('ops_read_files'), false, `${preset}: read_files must not be resident`)
           if (preset === 'ptc') {

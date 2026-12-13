@@ -51,13 +51,114 @@ export interface ToolsServiceCompat {
   registered?(name: string, scope?: object): ToolDefinition | undefined
   readonly registrations?: { getAll?(scope?: object): readonly ToolDefinition[] }
   selectRoot?(scope?: object): SelectedToolRootLike | undefined
+  /** Present on the public 0.3 registry service; used to tell it from a bare root. */
+  setHosts?(registry: ToolInclusionRegistry): () => void
   include?(registry: ToolInclusionRegistry): () => void
   names?(scope?: object): { readonly restrictable?: Set<string>; readonly known?: Set<string> } | undefined
+  view?(scope?: object): { readonly restrictableNames?: Set<string>; readonly knownNames?: Set<string> } | undefined
   register(definition: ToolDefinition, options?: ToolConditionalOptions): () => void
   /** Legacy 0.2 step admission; absent on the 0.3 registry, which exposes scoped get/getAll only. */
   resolve?(request: ToolActivationContext): Promise<ResolvedToolSet>
   restrict?(restriction: { readonly deny?: readonly string[]; readonly allow?: readonly string[] }): () => void
   guard?(fn: unknown): () => void
+}
+
+/** One scope's names: the restrictable inherited set and, when published, the broader known set. */
+export interface ToolNameView {
+  readonly restrictable: ReadonlySet<string>
+  readonly known?: ReadonlySet<string>
+}
+
+/**
+ * The 0.2-style resolved set a fixture may hand a step-based host. Its `view`
+ * map is the admission contract `ToolStep` replaced; reading it keeps the
+ * fixture's exact-scope assertion rather than dropping the step.
+ */
+interface LegacyViewStep {
+  view?(scope?: object): ReadonlyMap<string, ToolDefinition>
+}
+
+/** Name the read a host lacks instead of degrading to an empty collection. */
+function missingRead(api: string): Error {
+  return new Error(`The host tools service does not expose ${api}; a caller that needs it cannot read the tool registry`)
+}
+
+/**
+ * The stable service behind Cordis's per-context proxy.
+ *
+ * `ctx.get('tools')` resolves a fresh proxy in every scope, so the registered
+ * bookkeeping must key off the object Cordis wraps or a read from another
+ * context would miss the record.
+ */
+function canonicalService(tools: unknown): object | undefined {
+  if (!tools || typeof tools !== 'object') return undefined
+  const original = (tools as { [key: symbol]: unknown })[Symbol.for('cordis.original')]
+  return original && typeof original === 'object' ? original : tools as object
+}
+
+/** Conditional registrations our bridge made, per service: the registered-but-unadmitted state. */
+const conditional = new WeakMap<object, Set<ToolDefinition>>()
+const conditionalOf = (service: object): Set<ToolDefinition> => {
+  let set = conditional.get(service)
+  if (set === undefined) { set = new Set(); conditional.set(service, set) }
+  return set
+}
+function noteConditional(service: object, def: ToolDefinition): void { conditionalOf(canonicalService(service) ?? service).add(def) }
+function forgetConditional(service: object, def: ToolDefinition): void {
+  const key = canonicalService(service)
+  const set = key === undefined ? undefined : conditional.get(key)
+  if (key === undefined || set === undefined) return
+  set.delete(def)
+  if (set.size === 0) conditional.delete(key)
+}
+
+
+/** Read definitions from the 0.3 registration view, falling back to the public root only when that view is absent. */
+function registeredDefinitions(candidate: ToolsServiceCompat, scope?: object): readonly ToolDefinition[] {
+  const registered = candidate.registrations?.getAll
+  if (typeof registered === 'function') return registered.call(candidate.registrations, scope)
+  if (typeof candidate.getAll === 'function') return candidate.getAll(scope)
+  throw missingRead('registrations.getAll() or getAll()')
+}
+
+/**
+ * The registered view without a step: the host's own enumeration plus the
+ * conditional definitions our bridge registered. A gated include is invisible
+ * to `getAll()`, which is what keeps it out of a step; the legacy
+ * `definitions()` listed exactly these registrations.
+ */
+function registeredDefinitionsWithConditional(candidate: ToolsServiceCompat, scope?: object): readonly ToolDefinition[] {
+  const listed = registeredDefinitions(candidate, scope)
+  const key = canonicalService(candidate)
+  const extra = [...key === undefined ? [] : conditional.get(key) ?? []].filter(definition => !listed.includes(definition)
+    // Reachability comes from the host: an include belongs to the layer that
+    // registered it, so `registered()` resolves it for that scope and its
+    // descendants only. A sibling scope, or the unscoped view of a scoped
+    // registration, must not see it in its enumeration.
+    && typeof candidate.registered === 'function' && candidate.registered(definition.name, scope) === definition)
+  return extra.length === 0 ? listed : [...listed, ...extra]
+}
+
+/**
+ * Conditional definitions this bridge registered that `scope` can reach.
+ *
+ * A gated include does not appear in the host's definition enumeration, yet the
+ * legacy `definitions()` read listed exactly these registrations — the
+ * registered half of registered/admitted/published. Reachability is answered by
+ * the host itself (`registered()`), so a sibling scope never inherits another
+ * scope's registration.
+ * @param tools - the host tools service.
+ * @param scope - the viewing agent or preset.
+ * @returns the registered-but-unadmitted definitions of the dialect.
+ */
+export function toolConditionalDefinitions(tools: unknown, scope?: object): readonly ToolDefinition[] {
+  const candidate = asCompat(tools)
+  const key = canonicalService(candidate)
+  if (!candidate || key === undefined) return []
+  const set = conditional.get(key)
+  if (set === undefined) return []
+  return [...set].filter(definition => typeof candidate.registered === 'function'
+    && candidate.registered(definition.name, scope) === definition)
 }
 
 /**
@@ -77,10 +178,6 @@ export function assertToolDialect(tools: unknown): ToolsServiceCompat {
     || typeof candidate.include === 'function' || typeof candidate.get === 'function')) return candidate
   throw new Error('The host tools service exposes neither the alpha.3 registry (registered/registrations/include) nor the '
     + 'legacy definition API (definitions/executable/get); dsh-ops cannot publish tools on this host')
-}
-
-type LegacyToolsWithView = ToolsServiceCompat & {
-  view?(scope?: object): { readonly restrictableNames?: Set<string> } | undefined
 }
 
 function asCompat(tools: unknown): ToolsServiceCompat | undefined {
@@ -134,25 +231,24 @@ export function isPtcScopeSync(tools: unknown, scope?: object): boolean | undefi
 }
 
 /**
- * The 0.2-style resolved set a fixture may hand a step-based host.
+ * List tool definitions visible to `scope` (optionally pinned by `stepOrSet`).
  *
- * Its `view` map is the admission contract `ToolStep` replaced: one exact
- * definition per admitted name, for exactly one scope. Reading it keeps a
- * fixture's exact-scope assertion instead of forcing the fixture to drop its
- * captured step. This read path is also the B1.1 registry-read migration
- * (`tools-compat`), duplicated here so this task stays independent of that
- * branch; the two hunks are intentionally identical.
+ * On 0.3 the registered view (`registrations.getAll`) is the equivalent of the
+ * legacy `definitions()` enumeration: it crosses Native and PTC scopes, while
+ * `getAll()` only lists the selected root's entries. A missing reader throws so
+ * a caller can never mistake an absent API for "this scope publishes nothing".
+ * @param tools - the host tools service.
+ * @param scope - the viewing agent or preset.
+ * @param stepOrSet - a captured ToolStep (0.3) or ResolvedToolSet (0.2).
+ * @returns the visible (or step-admitted) definitions.
+ * @throws {Error} when the host exposes no definition reader for its dialect.
  */
-interface LegacyViewStep {
-  view?(scope?: object): ReadonlyMap<string, ToolDefinition>
-}
-
-/** List tool definitions visible to `scope` (optionally pinned by `stepOrSet`). */
 export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: ToolStepOrSet): readonly ToolDefinition[] {
   const candidate = asCompat(tools)
-  if (!candidate) return []
+  if (!candidate) throw missingRead('definitions() or registrations.getAll()')
   if (!isAlpha3Tools(candidate)) {
-    return typeof candidate.definitions === 'function' ? candidate.definitions(scope, stepOrSet as ResolvedToolSet) : []
+    if (typeof candidate.definitions === 'function') return candidate.definitions(scope, stepOrSet as ResolvedToolSet)
+    throw missingRead('definitions()')
   }
   if (stepOrSet !== undefined) {
     const step = stepOrSet as ToolStepLike
@@ -168,25 +264,45 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return []
       return root.bindings(scope, stepOrSet)
     }
-    if (Array.isArray(step.declarations)) return step.declarations
+    if (Array.isArray(step.declarations)) {
+      // A ToolStep is a snapshot, while the legacy step set filtered against the
+      // live registry on every read. Keep the legacy contract by requiring the
+      // exact registered definition still to resolve for this scope.
+      const current = new Map(registeredDefinitions(candidate, scope).map(definition => [definition.name, definition]))
+      return step.declarations.filter(definition => current.get(definition.name) === definition)
+    }
   }
-  return candidate.registrations?.getAll?.(scope) ?? candidate.getAll?.(scope) ?? []
+  return registeredDefinitionsWithConditional(candidate, scope)
+}
+
+/** The names {@link toolDefinitions} reports, in registry order. */
+export function toolNames(tools: unknown, scope?: object, stepOrSet?: ToolStepOrSet): string[] {
+  return toolDefinitions(tools, scope, stepOrSet).map(definition => definition.name)
 }
 
 /** Look up one registered/visible tool definition across Native and PTC roots. */
 export function toolLookup(tools: unknown, name: string, scope?: object): ToolDefinition | undefined {
   const candidate = asCompat(tools)
-  if (!candidate) return undefined
-  if (isAlpha3Tools(candidate)) return candidate.registered!(name, scope)
-  return typeof candidate.get === 'function' ? candidate.get(name, scope) : undefined
+  if (!candidate) throw missingRead('get() or registered()')
+  if (isAlpha3Tools(candidate)) {
+    if (typeof candidate.registered !== 'function') throw missingRead('registered()')
+    return candidate.registered(name, scope)
+  }
+  // A legacy service without `get()` cannot answer a lookup; say which reader is
+  // missing rather than reporting "no such tool".
+  if (typeof candidate.get !== 'function') throw missingRead('get()')
+  return candidate.get(name, scope)
 }
 
 /** Resolve the executable tool definition for `name` in `scope` and optional step/set. */
 export function toolExecutable(tools: unknown, name: string, scope?: object, stepOrSet?: ToolStepOrSet): ToolDefinition | undefined {
   const candidate = asCompat(tools)
-  if (!candidate) return undefined
+  if (!candidate) throw missingRead('executable() or registered()')
   if (!isAlpha3Tools(candidate)) {
-    return typeof candidate.executable === 'function' ? candidate.executable(name, scope, stepOrSet as ResolvedToolSet) : undefined
+    // Callability reads a different legacy member than registration; a host
+    // without it must not look like "this scope may not call anything".
+    if (typeof candidate.executable !== 'function') throw missingRead('executable()')
+    return candidate.executable(name, scope, stepOrSet as ResolvedToolSet)
   }
   if (stepOrSet !== undefined) {
     const step = stepOrSet as ToolStepLike
@@ -198,10 +314,39 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return undefined
       return root.binding(name, scope, stepOrSet)
     }
-    const def = candidate.registered!(name, scope)
+    if (typeof candidate.registered !== 'function') throw missingRead('registered()')
+    const def = candidate.registered(name, scope)
     return def !== undefined && step.declares?.(def) ? def : undefined
   }
-  return candidate.registered!(name, scope)
+  if (typeof candidate.registered !== 'function') throw missingRead('registered()')
+  // Without a step the 0.3 registry has no admission to consult: a gated include
+  // already decided which definition the scope publishes, and the publisher's own
+  // dispatch predicate decides callability. This is the published state, the third
+  // of registered/admitted/published; a caller that wants the legacy "no step
+  // means no conditional admission" rule must pass the step.
+  return candidate.registered(name, scope)
+}
+
+/**
+ * Enumerate the tools a settings catalog may describe.
+ *
+ * The 0.3 public service (`setHosts`) is read through its root `getAll()` view:
+ * the wizard enumerates the deployment's public tool set, and the service is
+ * deliberately not asked for its private registrations. Older shapes keep the
+ * legacy `definitions()` enumeration.
+ * @param tools - the host tools service.
+ * @returns the catalog-visible definitions.
+ * @throws {Error} when the host exposes no enumerable reader.
+ */
+export function toolCatalog(tools: unknown): readonly ToolDefinition[] {
+  const candidate = asCompat(tools)
+  if (!candidate) throw missingRead('definitions() or getAll()')
+  if (!isAlpha3Tools(candidate)) {
+    if (typeof candidate.definitions === 'function') return candidate.definitions()
+    throw missingRead('definitions()')
+  }
+  if (typeof candidate.setHosts === 'function' && typeof candidate.getAll === 'function') return candidate.getAll()
+  return registeredDefinitions(candidate)
 }
 
 /**
@@ -215,11 +360,31 @@ export function registerConditional(tools: unknown, def: ToolDefinition, options
   if (isAlpha3Tools(candidate)) {
     if (typeof options?.whenSync === 'function' && typeof candidate.include === 'function') {
       const whenSync = options.whenSync
-      return candidate.include({
-        get: (name, scope) => name === def.name && scope !== undefined && whenSync(scope) ? def : undefined,
-        getAll: scope => scope !== undefined && whenSync(scope) ? [def] : [],
+      // The 0.2 registry keeps a conditional registration visible to
+      // `definitions()` / `get()` and filters it only in a step set
+      // (`resolve`/`executable`). The 0.3 registry consults an included source
+      // twice: `get()` for the registered view and `getAll()` for the root's
+      // entries a `ToolStep` declares. Answering only `get()` therefore restores
+      // the third state — registered, not admitted — instead of erasing it, which
+      // is what a gated `get()` did: an unadmitted tool simply vanished and a
+      // fixture could no longer prove it was registered.
+      const service = candidate as object
+      noteConditional(service, def)
+      const undo = candidate.include({
+        get: name => name === def.name ? def : undefined,
+        // `scope === undefined` is the unscoped query: the registry asks it while
+        // deriving the restrictable name set, where a conditional registration
+        // must be nameable (the 0.2 view listed it too). A concrete scope is an
+        // admission query and stays gated.
+        getAll: scope => scope === undefined || whenSync(scope) ? [def] : [],
       })
+      return () => {
+        undo()
+        forgetConditional(service, def)
+      }
     }
+    // No synchronous equivalent exists: register unconditionally and keep the
+    // async condition out of the host, as the older bridge did.
     return candidate.register(def)
   }
   return options === undefined ? candidate.register(def) : candidate.register(def, options)
@@ -244,14 +409,35 @@ export function buildToolStepSnapshot(tools: unknown, scope?: object): ToolStepL
   } catch { return undefined }
 }
 
-/** Read inherited restrictable tool names across legacy `view()` and alpha.3 `names()`. */
-export function toolRestrictableNames(tools: unknown, scope?: object): Set<string> | undefined {
-  const candidate = tools as LegacyToolsWithView | null | undefined
+/**
+ * Read one scope's inherited name view across legacy `view()` and 0.3 `names()`.
+ * `undefined` means the host publishes neither reader; it is deliberately not
+ * converted into an empty set, which a restriction could mistake for "nothing
+ * is restrictable".
+ * @param tools - the host tools service.
+ * @param scope - the viewing agent or preset.
+ * @returns the restrictable (and, when available, known) names, or undefined.
+ */
+export function toolNameView(tools: unknown, scope?: object): ToolNameView | undefined {
+  const candidate = asCompat(tools)
   if (!candidate) return undefined
-  if (isAlpha3Tools(candidate)) {
-    try { return candidate.names?.(scope)?.restrictable }
-    catch { return undefined }
+  const view = candidate.view?.(scope)
+  if (view !== undefined) {
+    return {
+      restrictable: view.restrictableNames ?? new Set<string>(),
+      ...view.knownNames === undefined ? {} : { known: view.knownNames },
+    }
   }
-  try { return candidate.view?.(scope)?.restrictableNames }
+  const names = candidate.names?.(scope)
+  if (names === undefined) return undefined
+  return {
+    restrictable: names.restrictable ?? new Set<string>(),
+    ...names.known === undefined ? {} : { known: names.known },
+  }
+}
+
+/** Read inherited restrictable tool names across legacy `view()` and alpha.3 `names()`. */
+export function toolRestrictableNames(tools: unknown, scope?: object): ReadonlySet<string> | undefined {
+  try { return toolNameView(tools, scope)?.restrictable }
   catch { return undefined }
 }

@@ -75,7 +75,8 @@ export function apply(root: Context, raw?: unknown): void {
       })
     }
     const maskable = (agent: object): Set<string> => {
-      if (!alpha3 && typeof tools.executable !== 'function') return new Set()
+      // Read through the adapter: a host without the executable reader fails the
+      // plan closed (no selected mask) instead of probing a missing member here.
       const owned = new Set(nativeProviders(ctx, agent).map(provider => provider.definition))
       return new Set(replaceTools.filter(tool => {
         const counterpart = toolExecutable(tools, OFFICIAL_REPLACEMENTS[tool], agent)
@@ -89,6 +90,10 @@ export function apply(root: Context, raw?: unknown): void {
       const names = visibleNames(tools, agent)
       // A conditional counterpart cannot justify an unconditional restriction.
       // Its official schema stays visible; the captured step decides dispatch.
+      // A host missing a required reader cannot verify readiness at all: report the
+      // API diagnostic first so the legacy reader's absence keeps its infrastructure
+      // meaning instead of surfacing as an unrelated blocked message.
+      if (apiError.length) return { deny: [], failure: blocked(`missing host API: ${apiError.join(', ')}`) }
       const masks = maskable(agent)
       const hidden = names.filter(name => masks.has(name))
       const ready = readiness(agent)
@@ -163,7 +168,11 @@ export function apply(root: Context, raw?: unknown): void {
                 continue
               }
             }
-            const masks = maskable(agent)
+            // A host missing a required reader cannot verify readiness at all: report the
+      // API diagnostic first so the legacy reader's absence keeps its infrastructure
+      // meaning instead of surfacing as an unrelated blocked message.
+      if (apiError.length) return { deny: [], failure: blocked(`missing host API: ${apiError.join(', ')}`) }
+      const masks = maskable(agent)
             const leaked = visibleNames(tools, agent).filter(name => masks.has(name))
             if (leaked.length) throw new Error(`host scoped restriction cannot hide own-scope tools: ${leaked.join(', ')}`)
             entry.masked = true

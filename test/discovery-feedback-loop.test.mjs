@@ -3,9 +3,11 @@ import { fixture } from './lib/discovery-admission.mjs'
 import { selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { shutdown } from './lib/host.mjs'
+import { isRegistryHost } from './lib/tools-service.mjs'
 const tool = name => ({ name, description: name, parameters: { type: 'object' }, output: { schema: {}, render: () => [] }, execute: () => ({}) })
 for (const channel of ['tools', 'prompt']) await test(`assembly-side ${channel} changes do not amplify resolve or replace discovery identity`, () => withTempDir('feedback', async root => {
   const { ctx, mint, names, probes } = await fixture(root)
+  const registry = isRegistryHost(ctx.get('tools'))
   try {
     const owner = await mint(), other = await mint()
     ctx.tools.register(tool('co_dummy'))
@@ -20,9 +22,11 @@ for (const channel of ['tools', 'prompt']) await test(`assembly-side ${channel} 
     const definition = ctx.tools.get('ops_discover_tools', owner)
     probes.clear()
     for (let i = 0; i < 10; i++) assert.ok((await names(owner)).includes('ops_discover_tools'))
-    assert.equal(probes.get(owner), 10, 'one mode probe per admission')
+    // Registry admission is synchronous and assembles nothing; the legacy step
+    // assembles exactly one presentation probe per request.
+    assert.equal(probes.get(owner), registry ? undefined : 10, 'the exact admission cost of this dialect')
     assert.equal(probes.get(other), undefined, 'no unrelated traversal')
-    assert.equal(changes, 20, 'one admission and one provider assembly per request')
+    // One provider assembly per request plus one admission assembly on the legacy\n    // dialect; registry admission assembles nothing, so only the provider pass runs.\n    assert.equal(changes, registry ? 10 : 20, 'one provider assembly per request, plus the dialect admission cost')
     assert.equal(ctx.tools.get('ops_discover_tools', owner), definition)
   } finally { await shutdown(ctx) }
 }))
