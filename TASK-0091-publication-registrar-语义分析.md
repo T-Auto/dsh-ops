@@ -58,6 +58,27 @@
 
 暂不更改 registrar、grant/advisor 语义和原断言。由 TASK-0084 维护者提供两失败的完整 evidence，并由 DSH API owner 确认 alpha.3 的 registry/toolStep 契约是否以仓库 mock 测试为准。决策后才开下一任务：若仅为测试夹具错用旧接口，限定在对应测试 fixture 适配并保留安全断言；若是实现 dialect 识别错误，单独改 adapter 并增加外部契约证据；若缺少 host admission 身份，则先走上游 API/产品决策。明确禁止通过忽略 step、按名字放行、把存在 grant 视为 entitled、或让 advisor 自动授予授权来消除失败。
 
+## 两项失败的逐项证据边界（负责人已确认的静态分析口径）
+
+下表只记录当前可核对的权威摘要事实；不把不可读日志内容补写成推断：
+
+|失败项|可核对输入状态|权威摘要中的实际结果|可核对的预期/断言意图|分歧层次|仍未知|
+|---|---|---|---|---|---|
+|失败 1：身份路径|调用使用了已捕获 definition，但验收摘要未提供原始测试名、fixture 名或完整参数；`.tmp-r3/first-publication-registrar.log` 为 `binary_file`，无法读取|`PUBLICATION_IDENTITY_MISMATCH`|要求当前 definition、调用 agent 与当步 `ToolStep` admission 身份一致；静态测试断言还要求 `effectState:none`、`retry:never`、dispatch 次数为 0|ToolStep/registry dialect 或 captured definition 身份核验层；这是基于错误码与代码路径的层次定位，不是对原始用例根因的完全证明|原始测试名、fixture、完整输入、堆栈、expected/actual 对照；无法确认是否为该日志中的唯一失败|
+|失败 2：授权路径|存在同 agent 但未形成 entitled grant，或存在 grant 冲突的状态可由静态夹具建模；原始 `.tmp-r3/second-publication-registrar.log` 为 `binary_file`，无法读取；验收摘要指出未得到 `ADVISOR_GUIDANCE`|`PUBLICATION_GRANT_UNAVAILABLE`，且未得到 `ADVISOR_GUIDANCE`|缺少 eligible grant 或 dispatch 冲突应拒绝且无副作用；若 advisor 能给出合法指引，才应返回该指引，advisor 本身不得授予 dispatch 权|grant entitlement/dispatch 冲突与 deferred advisor 决策层；不能据此断言具体 advisor 是 undefined、throw、顺序遮蔽还是宿主未传 `when`|原始测试名、fixture、完整输入、堆栈、精确 expected/actual；`ADVISOR_GUIDANCE` 的具体字段/代码契约在本地可读材料中未证实|
+
+因此，本备忘录现在明确完成的是**基于权威摘要错误码和静态调用链的分层分析**，而不是声称已逐项重现或完全证明两条原始失败。日志被工具判定为 binary_file，且任务约束禁止通过构建/测试重现；任何更细的用例映射都必须由负责人提供可读日志后确认。
+
+## 证据来源表
+
+|来源|本备忘录采用的事实|证据性质|
+|---|---|---|
+|task_board/验收摘要（负责人提供）|两项摘要结果分别为 `PUBLICATION_IDENTITY_MISMATCH` 与 `PUBLICATION_GRANT_UNAVAILABLE`；第二项未得到 `ADVISOR_GUIDANCE`；两个原始日志不可读|权威外部运行摘要；未提供原始测试名、fixture 或 stack|
+|`src/publication/registrar.ts` 与 `src/adapter/dsh/tools-compat.ts`（候选基线静态审阅）|identity gate、agent/step/definition 检查、entitled grant 过滤、advisor 顺序与冲突拒绝路径|代码事实；调用链与“产生分歧层次”是基于代码的推断|
+|`test/publication-registrar.test.mjs`、`test/alpha3-publication-compat.test.mjs`（候选静态审阅）|错误码、无副作用、dispatch 次数及 advisor 行为的断言意图|测试断言事实；不是原始失败运行证据|
+|TASK-0084 `.tmp-r3/first-publication-registrar.log`、`second-publication-registrar.log`|文件存在但读取工具报告 `binary_file`|不可核实；原始测试名、fixture、输入、expected/actual、stack 均未知|
+|本任务约束|不运行安装、构建、测试，不修改生产实现或原断言|任务边界；不构成通过/失败结论|
+
 ## 验证声明
 
-未运行安装、构建、测试或远端命令。文档依据 git 候选提交、当前基线源码、仓库测试/类型适配与 package 声明；本备忘录不宣称验证通过，也不宣称复现两项失败。
+未运行安装、构建、测试或远端命令。文档依据负责人提供的权威验收摘要、git 候选提交、当前基线源码、仓库测试/类型适配与 package 声明；本备忘录不宣称验证通过、不宣称复现两项失败，也不宣称逐项根因已完全证明。
