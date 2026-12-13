@@ -36,7 +36,7 @@ export function useRuntime(api: RuntimeRemote): RuntimeState {
   const [snapshot, setSnapshot] = useState<RuntimeSnapshot>(), [at, setAt] = useState<string>()
   const [plan, setPlan] = useState<RuntimePlan>(), [result, setResult] = useState<RuntimeResult>()
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false)
-  const cancellation = useRef<AbortController>(), mounted = useRef(true), epoch = useRef(0)
+  const cancellation = useRef<AbortController | undefined>(undefined), mounted = useRef(true), epoch = useRef(0)
 
   useEffect(() => {
     mounted.current = true
