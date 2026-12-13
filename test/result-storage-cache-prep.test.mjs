@@ -120,6 +120,41 @@ if (process.platform === 'win32') await test('legacy host retains its normal con
     } finally { await shutdown(ctx) }
   })
 })
+if (process.platform === 'win32') await test('a 0.3-style host exposes spillStore but no cache preparation; restricted confinement still owns put, page and purge', async () => {
+  await withTempDir('cache-v030', async root => {
+    const {ctx} = await bootHost(), session = {id:'cache-v030',header:{cwd:root}}, agent = {session}
+    let spills = 0
+    try {
+      await ctx.plugin(Subprocess); await ctx.plugin(CacheSandbox)
+      const sandbox = ctx.get('sandbox')
+      // DSH 0.3.0-alpha.1 ships no prepareResultStorage. Its spillStore is a text
+      // sink with no paging or purge authority, so the cache is still granted only
+      // through the provider's ordinary confine() call.
+      sandbox.prepareResultStorage = undefined
+      const policy = {mode:'workspace-write',workspaceRoot:root,sessionId:session.id}
+      await ctx.plugin(inner => inner.provide('sandboxPolicy', {resolve:()=>policy}))
+      await ctx.plugin(inner => inner.provide('spillStore', {saveText:async () => { spills++ }}))
+      await ctx.plugin(inner => mountResultLifecycle(inner))
+      // 0.3 declares confine(argv: readonly string[]); never mutate the provider's argv.
+      const normal = sandbox.confine.bind(sandbox)
+      sandbox.confine = async (...args) => Object.freeze(await normal(...args))
+      const storage = await resultStorage(ctx,session,undefined,WORKER,'glob',policy,[],false)
+      assert.ok(storage); assert.equal(sandbox.prepares,0); assert.equal(sandbox.confines,1)
+      const call = args => ptcCall(ctx,WORKER,'result',args,{agent},undefined,{denyCredentialReads:false})
+      const items = [{value:'0.3 host'}]
+      const stored = await call({action:'put',items})
+      assert.match(stored.id,/^ref:\/\//)
+      assert.deepEqual((await call({action:'page',id:stored.id})).items,items)
+      const dir = path.join(storage.root, `s-${createHash('sha256').update(session.id).digest('hex')}`)
+      const blob = path.join(dir, stored.id.split('/').at(-1) + '.json')
+      assert.ok(fs.existsSync(blob))
+      await expireResultSession(ctx,session)
+      assert.equal(fs.existsSync(blob),false)
+      assert.equal(spills,0)
+      assert.equal(sandbox.prepares,0)
+    } finally { await shutdown(ctx) }
+  })
+})
 if (process.platform === 'win32') await test('full-access legacy hosts never prepare workspace confinement for optional cache', async () => {
   await withTempDir('cache-full-access-legacy', async root => {
     fs.writeFileSync(path.join(root, 'small.txt'), 'needle\n'); fs.writeFileSync(path.join(root, 'large.txt'), 'x'.repeat(180000))
