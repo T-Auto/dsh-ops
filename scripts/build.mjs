@@ -55,7 +55,7 @@ try {
     process.exitCode = result.status ?? 1
     console.error('build: TypeScript compilation failed; assets were not copied.')
   } else {
-    bundleClient(root)
+    await bundleClient(root)
     const assets = copyAssets(source)
     if (existsSync(path.join(source, 'ptc/contract.ts'))) {
       const { writePtcDeclarations } = await import('./lib/build/ptc-sdk.mjs')

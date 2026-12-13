@@ -9,6 +9,10 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Stop declaring the exact DSH prerelease `0.2.3-0` as supported while keeping the rest of its line: the declared range is now `>=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1`, and the manifest gate's accept/reject matrix follows the declaration.
 - 不再把 DSH 预发行 `0.2.3-0` 声明为受支持，同时保留同线其余版本：声明范围改为 `>=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1`，清单门禁的接受/拒绝矩阵随声明同步。
+- Publish the settings page's CSS as the browser module's `meta().stylesheets` instead of appending a `<style>` element, so the Host's renderer installs it with the module record and removes it when the module is disabled or replaced (R-07).
+- 设置页样式改由浏览器模块的 `meta().stylesheets` 发布，不再自行追加 `<style>` 元素；宿主渲染器随模块记录安装样式，并在模块被禁用或替换时移除（R-07）。
+- Widen the page's `Switch` binding `title` to `string | undefined`, matching the Host's own declaration so a render site can forward an absent title under `exactOptionalPropertyTypes`; compile-time checks in `row-settings.tsx` and a `tsc` fixture keep both directions asserted (R-09).
+- 页面绑定的 `Switch` 的 `title` 放宽为 `string | undefined`，与宿主声明一致，渲染点在 `exactOptionalPropertyTypes` 下可直接转发空标题；`row-settings.tsx` 的编译期校验与一个 `tsc` 夹具同时固定两个方向（R-09）。
 - Keep the companion installer behind the Host's access gate: the settings bundle subscribes `remote.pluginManager` only while `pluginManager/listPlugins` is allowed, so a peer without that grant is never asked and receives no install control. The retired `remote.dsh-ops` lookup is gone; the gateway names the service after the declared namespace (`remote.<namespace>`), so only `remote.opsSettings` can answer (R-06, R-10).
 - 同伴安装器收进宿主的访问门控：设置包只在 `pluginManager/listPlugins` 被允许时订阅 `remote.pluginManager`，无授权的一端不会被询问，也看不到安装入口。已移除失效的 `remote.dsh-ops` 查找：网关按声明的命名空间命名服务（`remote.<namespace>`），只有 `remote.opsSettings` 能作答（R-06、R-10）。
 - The optional OPS sidebar logs service waits, registration failures and recovery, and accepts late `tuiPanels` injection.

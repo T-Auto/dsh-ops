@@ -11,7 +11,6 @@ import { WizardCard } from './wizard.js'
 import type { PluginInstaller } from './detail.js'
 import type { SettingsProps } from './forms.js'
 import { ROW_ID } from './row-schema.js'
-import { SETTINGS_CSS } from './styles.js'
 
 /** The slice of the host's remote gateway this half needs. */
 interface RemoteHost {
@@ -124,11 +123,9 @@ export async function apply(ctx: Context): Promise<void> {
       : props.subject.kind === 'row' ? props.subject.row.enabled : false
     return enabled ? <WizardCard t={props.t} api={api} /> : null
   }
-  ctx.effect(() => {
-    const style = document.createElement('style')
-    style.dataset.dshOpsSettings = 'true'; style.textContent = SETTINGS_CSS; document.head.append(style)
-    return () => style.remove()
-  }, 'dsh-ops: settings styles')
+  // The page's chrome travels as the bundle's own `meta().stylesheets` record:
+  // the Host's renderer installs it with the module record and removes it when
+  // the module is disabled or replaced, so nothing here may touch `document.head`.
   // One page for the one row the bundle inserts. The row carries the whole
   // configuration, so a saved row override still opens this page.
   ctx.slots.inject('plugins.row.config', function* () {
