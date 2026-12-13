@@ -403,6 +403,34 @@ await test('cancelled runtime execution preserves unknown effects and unavailabl
   } finally { finish?.(); await view.close() }
 })
 
+await test('dismissing a plan clears it and unmounting the status card aborts the running action', async () => {
+  const api = defaultApi(); let signal, settle, started = false
+  api.snapshot = async () => ok(missingSnapshot)
+  api.execute = async (_id, inputSignal) => new Promise(resolve => {
+    signal = inputSignal
+    settle = () => resolve({ ok: true, value: { status: 'completed', effectState: 'applied', message: 'Completed.' } })
+    inputSignal.addEventListener('abort', settle, { once: true })
+  })
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api })
+  try {
+    await click(button(view.container, en.installAction))
+    assert.ok(view.container.querySelector('[role=region]'), 'the reviewed plan is visible')
+    await click(button(view.container, en.dismiss))
+    assert.equal(view.container.querySelectorAll('[role=region]').length, 0, 'dismiss clears the reviewed plan')
+    await click(button(view.container, en.installAction))
+    await click(button(view.container, en.execute))
+    started = true
+    assert.equal(signal.aborted, false)
+    assert.ok(button(view.container, en.cancel), 'the running action stays cancellable')
+  } finally {
+    await view.close()
+    if (started) {
+      assert.equal(signal.aborted, true, 'unmount aborts the one in-flight action')
+      await act(async () => { settle(); await Promise.resolve() })
+    }
+  }
+})
+
 await test('the managed-copy row stays hidden while the packaged payload runs', async () => {
   const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api: defaultApi() })
   try {
