@@ -191,7 +191,7 @@ await test('no-entitled advisors answer in grant order; undefined or throwing on
   } finally { await shutdown(ctx) }
 })
 
-await test('late ancestor source withdraws fallback synchronously and unload stays conservative', async () => {
+await test('late ancestor source withdraws fallback on the next pass and unload stays conservative', async () => {
   const { ctx, tools } = await bootHost()
   const steps = []
   try {
@@ -203,6 +203,10 @@ await test('late ancestor source withdraws fallback synchronously and unload sta
     const stop = ctx.on('tools/change', () => { ++changes; tools.definitions(child) }, { global: true })
     const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
     const remove = parent.ctx.get('tools').register(source)
+    // An unattributed tools/change no longer scans inside the dispatch; the
+    // held fallback stays resolvable until the merged pass converges.
+    assert.notEqual(tools.get(name, child), source)
+    await new Promise(resolve => setImmediate(resolve))
     assert.equal(tools.get(name, child), source)
     assert.equal(tools.executable(name, child, before.toolSet), undefined)
     const inherited = await prepareStep(ctx, child); steps.push(inherited)
@@ -232,6 +236,9 @@ await test('one tools/change reads definitions once per scope, not once per publ
     solo.grant(grant(a, 'solo'))
     counted.reset()
     ctx.emit('tools/change')
+    // A bare change converges in one merged pass; the reads of that pass are the
+    // cost this test measures (#1104).
+    await new Promise(resolve => setImmediate(resolve))
     const soloCalls = counted.calls()
     assert.ok(soloCalls >= 1, 'the baseline publication must read definitions on a change')
     solo.dispose()
@@ -243,6 +250,7 @@ await test('one tools/change reads definitions once per scope, not once per publ
     }
     counted.reset()
     ctx.emit('tools/change')
+    await new Promise(resolve => setImmediate(resolve))
     const sharedCalls = counted.calls()
     assert.ok(sharedCalls <= soloCalls + 1,
       'six publications on one scope cost one publication of reads: solo=' + soloCalls + ', shared=' + sharedCalls)
@@ -254,8 +262,8 @@ await test('one tools/change reads definitions once per scope, not once per publ
 })
 
 // #1050 correctness: a cache that a change does not discard hides a late ancestor
-// source, and the synchronous retirement below would then never happen.
-await test('a change discards the cached view before it can hide a late ancestor source', async () => {
+// source, and the pass's retirement below would then never happen.
+await test('a change discards the cached view before the next pass can hide a late ancestor source', async () => {
   const { ctx, tools } = await bootHost()
   let lease, remove
   try {
@@ -267,9 +275,12 @@ await test('a change discards the cached view before it can hide a late ancestor
     counted.reset()
     const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
     remove = parent.ctx.get('tools').register(source)
-    assert.ok(counted.calls() >= 1, 'a tool change must discard the cached view before refresh')
-    assert.equal(tools.get(name, child), source, 'the fallback retires synchronously, not on a later pass')
-    assert.equal(definitionsNamed(tools, child, name), 1, 'the retired fallback is gone in the same turn')
+    // The bare change defers to the merged pass; that pass must read a discarded
+    // view, not the one the fallback warmed.
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(counted.calls() >= 1, 'a tool change must discard the cached view before the pass reads it')
+    assert.equal(tools.get(name, child), source, 'the fallback retires on the next pass, not synchronously')
+    assert.equal(definitionsNamed(tools, child, name), 1, 'the retired fallback is gone after the pass')
   } finally {
     remove?.()
     lease?.dispose()
@@ -341,6 +352,7 @@ await test('sibling scopes keep separate views and neither retires the other', a
     assert.notEqual(left, right, 'siblings own distinct definitions')
     counted.reset()
     ctx.emit('tools/change')
+    await new Promise(resolve => setImmediate(resolve))
     assert.equal(tools.get(name, a), left, 'the first sibling keeps its own view')
     assert.equal(tools.get(name, b), right, 'the second sibling keeps its own view')
     assert.ok(counted.calls() >= 2, 'each distinct scope needs its own view: ' + counted.calls())
@@ -350,9 +362,10 @@ await test('sibling scopes keep separate views and neither retires the other', a
   }
 })
 
-// #1104 listener hygiene: a close must remove both listeners it created, and later
-// changes must not reach a closed publication at all.
-await test('a closed publication drops both listeners and stops reading definitions', async () => {
+// #1104 listener hygiene: one shared subscription serves every publication of a
+// root, and the last close must remove it; later changes must not reach a closed
+// publication at all.
+await test('a closed publication drops the shared listener and stops reading definitions', async () => {
   const { ctx, tools } = await bootHost()
   try {
     const a = agentScope(ctx, 'closed-cache')
@@ -364,13 +377,19 @@ await test('a closed publication drops both listeners and stops reading definiti
     ctx.emit('tools/change')
     const baselineReads = counted.calls()
     const before = listeners()
-    const lease = await acquire(ctx, undefined, name, canonical)
-    lease.grant(grant(a, 'closed'))
-    assert.deepEqual(listeners(), [before[0] + 1, before[1] + 1, before[2] + 1], 'acquire registers one listener of each kind and one lease')
+    const first = await acquire(ctx, undefined, name + '_first', canonical)
+    first.grant(grant(a, 'closed'))
+    assert.deepEqual(listeners(), [before[0], before[1] + 1, before[2] + 1], 'the first publication installs one shared subscription and one lease')
+    const second = await acquire(ctx, undefined, name + '_second', canonical)
+    second.grant(grant(a, 'closed-two'))
+    assert.deepEqual(listeners(), [before[0], before[1] + 1, before[2] + 2], 'a second publication shares the subscription instead of adding one')
     ctx.emit('tools/change')
-    assert.deepEqual(listeners(), [before[0] + 1, before[1] + 1, before[2] + 1], 'a refresh must not register another listener')
-    lease.dispose()
-    assert.deepEqual(listeners(), before, 'dispose removes the change listener, the invalidator and the lease')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(listeners(), [before[0], before[1] + 1, before[2] + 2], 'a refresh must not register another listener')
+    first.dispose()
+    assert.deepEqual(listeners(), [before[0], before[1] + 1, before[2] + 1], 'the subscription outlives one closed publication')
+    second.dispose()
+    assert.deepEqual(listeners(), before, 'the last close removes the shared listener and the lease')
     counted.reset()
     ctx.emit('tools/change')
     assert.equal(counted.calls(), baselineReads, 'a closed publication must not read definitions on later changes')
@@ -434,6 +453,29 @@ await test('a registration closed from its own notification is withdrawn, not ca
     stop?.(); remove?.(); next?.dispose(); second?.dispose(); first?.dispose()
     await shutdown(ctx)
   }
+})
+
+await test('step admission revalidates a stale fallback and withdraws it', async () => {
+  const { ctx, tools } = await bootHost()
+  const steps = []
+  try {
+    const parent = agentScope(ctx, 'parent-admission'), child = agentScope(ctx, 'child-admission', parent)
+    const lease = await acquire(child.ctx, child, name, canonical)
+    lease.grant(grant(child, 'fallback'))
+    const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
+    const remove = parent.ctx.get('tools').register(source)
+    // The bare change is still queued; assembling a step must not admit the
+    // fallback on the strength of the view the change invalidated.
+    assert.notEqual(tools.get(name, child), source)
+    const step = await prepareStep(ctx, child); steps.push(step)
+    assert.equal(tools.get(name, child), source, 'admission withdrew the stale fallback')
+    assert.equal(tools.executable(name, child, step.toolSet), undefined, 'the fallback is not admitted')
+    const fresh = await prepareStep(ctx, child); steps.push(fresh)
+    assert.equal(tools.executable(name, child, fresh.toolSet), source, 'a fresh step admits the ancestor source')
+    remove()
+    await new Promise(resolve => setImmediate(resolve))
+    lease.dispose()
+  } finally { steps.forEach(step => step.dispose()); await shutdown(ctx) }
 })
 await test('hidden ancestor is discovered without bypassing child or parent deny', async () => {
   const { ctx, tools } = await bootHost()

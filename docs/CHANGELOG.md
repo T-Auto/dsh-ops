@@ -7,6 +7,19 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Converge unattributed `tools/change` notifications into one merged pass and revalidate a stale
+  publication at the next step admission or execution. A fallback source now retires on that pass
+  instead of inside the host's event dispatch; within the window `tools.get` may still resolve the
+  fallback, and calling an already-listed one returns `PUBLICATION_IDENTITY_MISMATCH` instead of
+  dispatching it (#1104).
+- 未归因的 `tools/change` 通知合并为一次 pass，并在下一次步骤准入或执行时重新校验过期发布。
+  fallback 来源改为在该 pass 中退役，不再于宿主事件派发内同步退役；窗口内 `tools.get` 仍可能
+  解析到 fallback，调用已列出的旧定义会返回 `PUBLICATION_IDENTITY_MISMATCH` 而不是继续分派（#1104）。
+- Scan each live scope once per `tools/change` and skip entries whose chain the change cannot touch,
+  so the cost of a change no longer grows with the number of publications (#1104).
+- 每次 `tools/change` 对每个存活视图作用域只读一次，并跳过链上不受影响的条目；变更成本不再随
+  发布数量增长（#1104）。
+
 - Respect scoped tool visibility and conditional registration on the DSH 0.3 registry (#1147).
 - 在 DSH 0.3 工具注册表上按作用域查询工具，并保留条件注册限制（#1147）。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
