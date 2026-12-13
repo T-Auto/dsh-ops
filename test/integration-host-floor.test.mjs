@@ -40,10 +40,13 @@ async function withVersion(root, version, check) {
   } finally { await shutdown(ctx) }
 }
 
+// The lists mirror the `engines.dsh` boundary as the host evaluates it
+// (`includePrerelease: true`): the rc.1 host switch added the `0.3.0-rc.1` arm,
+// while 0.3.0-0, 0.3.0-alpha.0/2 and the 0.3.0 release stay refused.
 const supported = ['0.2.2-rc.1', '0.2.2', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3', '0.2.99-beta.2',
-  '0.3.0-alpha.1', '0.3.0-alpha.1+build.42']
+  '0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1']
 const unsupported = ['0.2.1', '0.2.2-rc.0+build.42', '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2',
-  '0.3.0-rc.1', '0.3.0', '0.3.0+build.42', '0.3.1', '1.0.0']
+  '0.3.0', '0.3.0+build.42', '0.3.1', '1.0.0']
 for (const version of [...supported, ...unsupported]) {
   await test(`activation matches DSH preflight for ${version}`, () => withTempDir('host-range', root =>
     withVersion(root, version, async ctx => {
