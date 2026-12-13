@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Move the development host tree to DSH `0.3.0-rc.1` (32 `@deepseek-ai/dsh-*` packages, Cordis `4.2.0` stable, `cosmokit` `1.10.0`, `schemastery` `3.20.0`), add `0.3.0-rc.1` to the declared DSH range and `~4.2.0` to the Cordis peer range, and keep the manifest gate's accept/reject matrix in step. The host's removed `dsh-client-ui-rewind` package has no reference in this plugin.
+- 开发依赖树切换到 DSH `0.3.0-rc.1`（32 个 `@deepseek-ai/dsh-*` 包、Cordis `4.2.0` 稳定版、`cosmokit` `1.10.0`、`schemastery` `3.20.0`）；声明的 DSH 范围加入 `0.3.0-rc.1`、Cordis peer 加入 `~4.2.0`，清单门禁的接受/拒绝矩阵同步；宿主移除的 `dsh-client-ui-rewind` 在本插件中零引用。
 - Stop declaring the exact DSH prerelease `0.2.3-0` as supported while keeping the rest of its line: the declared range is now `>=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1`, and the manifest gate's accept/reject matrix follows the declaration.
 - 不再把 DSH 预发行 `0.2.3-0` 声明为受支持，同时保留同线其余版本：声明范围改为 `>=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1`，清单门禁的接受/拒绝矩阵随声明同步。
 - Record the manifest boundary in the host-integration docs (both languages): `contributes` stays extension-only because the DSH 0.3 reader registers no `x-` contribution, and `dsh.bundle.platforms` stays omitted because `os` already admits the three supported platforms and the field cannot express architecture. `test/manifest.test.mjs` fails if either decision is reversed without a doc.
