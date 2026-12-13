@@ -158,8 +158,11 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
     const step = stepOrSet as ToolStepLike
     // A 0.2 resolved set admitted one exact scope; a 0.3 ToolStep names its agent.
     if (step.agent !== undefined && step.agent !== scope) return []
+    // A legacy resolved set carries no `declares`; a registry step that also offers a
+    // legacy-shaped `view()` projection is still read through its root bindings, so
+    // the projection can never replace the admission the host actually declared.
     const legacyView = (stepOrSet as LegacyViewStep).view
-    if (typeof legacyView === 'function') return [...legacyView.call(stepOrSet, scope).values()]
+    if (typeof legacyView === 'function' && typeof step.declares !== 'function') return [...legacyView.call(stepOrSet, scope).values()]
     const root = safeSelectRoot(candidate, scope)
     if (typeof root?.bindings === 'function') {
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return []
@@ -189,7 +192,7 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
     const step = stepOrSet as ToolStepLike
     if (step.agent !== undefined && step.agent !== scope) return undefined
     const legacyView = (stepOrSet as LegacyViewStep).view
-    if (typeof legacyView === 'function') return legacyView.call(stepOrSet, scope).get(name)
+    if (typeof legacyView === 'function' && typeof step.declares !== 'function') return legacyView.call(stepOrSet, scope).get(name)
     const root = safeSelectRoot(candidate, scope)
     if (typeof root?.binding === 'function') {
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return undefined
