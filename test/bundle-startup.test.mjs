@@ -135,6 +135,11 @@ for (const mode of ['read-only', 'workspace-write', 'danger-full-access']) {
         } else {
           assert.equal(names(ptc).includes('read'), false, 'official file tools stay out of the PTC program surface')
           assert.equal(names(ptc).includes('ops_inspect_local_file'), true, 'the PTC row publishes its reader as a program binding')
+          // The registered view lists the reader; the step admission is what the
+          // model may call as a native entry. Asserting the second half keeps the
+          // contract falsifiable: a reader wrongly admitted as a native entry
+          // fails here even though its registration is correct.
+          assert.equal((await admitted(ptc)).includes('ops_inspect_local_file'), false, 'a PTC binding is not a native entry')
           assert.ok((await names(minimal)).includes('read'), 'the official tool stays registered for native rows')
         }
         const ptcPrompt = await assembled(ptc)
