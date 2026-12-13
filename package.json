@@ -218,7 +218,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.4",
-    "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.3.0-0 || 0.3.0-alpha.1"
+    "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
@@ -281,6 +281,6 @@
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.2.2-rc.1 <0.3.0-0 || 0.3.0-alpha.1"
+    "dsh": ">=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1"
   }
 }
