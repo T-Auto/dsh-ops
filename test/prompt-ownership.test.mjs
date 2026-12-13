@@ -58,16 +58,26 @@ for (const extraGuidance of ['', 'Keep this operator guidance.']) {
         await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'native') } })
         await ctx.serial('agent/created', { agent })
         const prepared = await prepareStep(ctx, agent)
+        // Count the reader this host resolves the shell definition through: a
+        // legacy host answers get(), while the 0.3 registry answers registered().
         let reads = 0
         const originalGet = tools.get
+        const originalRegistered = tools.registered
         tools.get = function (name, ...args) { if (name === 'ops_bash') ++reads; return originalGet.call(this, name, ...args) }
+        if (typeof originalRegistered === 'function') {
+          tools.registered = function (name, ...args) { if (name === 'ops_bash') ++reads; return originalRegistered.call(this, name, ...args) }
+        }
         try {
           const section = sections.find(row => row.name.startsWith('dsh-ops:discovery-tools'))
           assert.ok(section)
           const text = await section.text({ scope: agent, toolSet: prepared.toolSet })
           assert.match(text, /ops_discover_tools/)
           assert.equal(reads > 0, Boolean(extraGuidance), 'empty guidance must not read the shell definition to generate unused text')
-        } finally { tools.get = originalGet; prepared.dispose() }
+        } finally {
+          tools.get = originalGet
+          if (typeof originalRegistered === 'function') tools.registered = originalRegistered
+          prepared.dispose()
+        }
       } finally { await scope.dispose() }
     } finally { prompt.section = originalSection; await shutdown(ctx) }
   }))
