@@ -2,7 +2,9 @@
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep } from './lib/executor.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 import { assert, test, report } from './lib/harness.mjs'
+import { registerConditional } from '../lib/adapter/dsh/tools-compat.js'
 import { surfaceOf, surfaceNames, visibleNames } from '../lib/surface.js'
 const tool = name => ({ name, description: `fixture ${name}`, parameters: { type: 'object', properties: {} },
   output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
@@ -12,7 +14,7 @@ await test('one public definition read supplies names and identity without schem
   try {
     tools.register(tool('alpha')); tools.register(tool('beta'))
     let reads = 0
-    const publicOnly = { definitions(scope, toolSet) { reads++; return tools.definitions(scope, toolSet) } }
+    const publicOnly = { definitions(scope, toolSet) { reads++; return definitionsOf(tools, scope, toolSet) } }
     const before = surfaceOf(publicOnly)
     assert.equal(reads, 1)
     assert.deepEqual(surfaceNames(before), ['alpha', 'beta'])
@@ -38,18 +40,45 @@ await test('registered definitions and admitted definitions are explicitly diffe
   const { ctx, tools } = await bootHost()
   try {
     const agent = { id: 'admission' }; agent.ctx = createScope(ctx, agent).ctx
+    // The registered/unadmitted distinction has one shape per host. A legacy
+    // host keeps a conditional registration in the published view and filters
+    // it only in the step set. The 0.3 registry has no pre-admission
+    // registration view: an unadmitted tool is one registered after the step
+    // was captured, so the same captured-step assertion is exercised that way.
+    const legacy = typeof tools.definitions === 'function'
+    const old = legacy ? undefined : await prepareStep(ctx, agent)
     let enabled = false
-    await agent.ctx.plugin({ inject: ['tools'], apply(inner) { inner.tools.register(tool('conditional'), { when: () => enabled }) } })
-    const old = await prepareStep(ctx, agent)
+    await agent.ctx.plugin({ inject: ['tools'], apply(inner) {
+      registerConditional(inner.tools, tool('conditional'), {
+        when: () => enabled,
+        // 0.3 has no pre-admission registration view; register it visibly and
+        // let the already captured step prove the admission difference.
+        whenSync: () => legacy ? enabled : true,
+      })
+    } })
     try {
-      assert.deepEqual(visibleNames(tools, agent), ['conditional'])
-      assert.deepEqual(visibleNames(tools, agent, old.toolSet), [])
-      enabled = true
-      assert.deepEqual(visibleNames(tools, agent, old.toolSet), [])
-      const next = await prepareStep(ctx, agent)
-      try { assert.deepEqual(visibleNames(tools, agent, next.toolSet), ['conditional']) }
-      finally { next.dispose() }
-    } finally { old.dispose() }
+      if (legacy) {
+        const captured = await prepareStep(ctx, agent)
+        try {
+          assert.deepEqual(visibleNames(tools, agent), ['conditional'])
+          assert.deepEqual(visibleNames(tools, agent, captured.toolSet), [])
+          enabled = true
+          assert.deepEqual(visibleNames(tools, agent, captured.toolSet), [])
+          const next = await prepareStep(ctx, agent)
+          try { assert.deepEqual(visibleNames(tools, agent, next.toolSet), ['conditional']) }
+          finally { next.dispose() }
+        } finally { captured.dispose() }
+      } else {
+        // Registered now, but the step captured before the registration never admits it.
+        assert.deepEqual(visibleNames(tools, agent), ['conditional'])
+        assert.deepEqual(visibleNames(tools, agent, old.toolSet), [])
+        enabled = true
+        assert.deepEqual(visibleNames(tools, agent, old.toolSet), [])
+        const next = await prepareStep(ctx, agent)
+        try { assert.deepEqual(visibleNames(tools, agent, next.toolSet), ['conditional']) }
+        finally { next.dispose() }
+      }
+    } finally { old?.dispose() }
   } finally { await shutdown(ctx) }
 })
 await test('names containing separators round-trip without inventing registrations', () => {

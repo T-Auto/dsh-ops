@@ -2,6 +2,7 @@
 import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { assert, test, report } from './lib/harness.mjs'
 import { executeCall } from './lib/executor.mjs'
+import { executableOf } from './lib/tools-service.mjs'
 import { canonicalFixture } from './lib/canonical-projection-prototype.mjs'
 
 async function invoke(h, agent, step, ptc = false) {
@@ -17,8 +18,8 @@ await test('one ancestor identity renders Native text and real run_code returns 
     const parent = await h.agent('ptc-parent', 'ptc')
     const child = await h.agent('native-child', 'native', parent)
     const p = await h.step(parent), c = await h.step(child)
-    const inherited = h.tools.executable(h.definition.name, parent, p.toolSet)
-    assert.equal(h.tools.executable(h.definition.name, child, c.toolSet), inherited,
+    const inherited = executableOf(h.tools, h.definition.name, parent, p.toolSet)
+    assert.equal(executableOf(h.tools, h.definition.name, child, c.toolSet), inherited,
       'both executors must inherit the same registration object')
     const native = await invoke(h, child, c)
     assert.equal(native.isError, false, JSON.stringify(native))
@@ -36,7 +37,7 @@ await test('one ancestor identity renders Native text and real run_code returns 
 
     await parent.ctx.plugin({ inject: ['tools'], apply(inner) { inner.tools.restrict({ deny: [h.definition.name] }) } })
     const deniedParent = await h.step(parent), deniedChild = await h.step(child)
-    assert.equal(h.tools.executable(h.definition.name, child, deniedChild.toolSet), undefined)
+    assert.equal(executableOf(h.tools, h.definition.name, child, deniedChild.toolSet), undefined)
     const deniedNative = await invoke(h, child, deniedChild)
     assert.equal(deniedNative.isError, true)
     const deniedPtc = await invoke(h, parent, deniedParent, true)
@@ -51,7 +52,7 @@ await test('source disposal revokes both previously captured executor toolSets',
     const parent = await h.agent('disposal-parent', 'ptc')
     const child = await h.agent('disposal-child', 'native', parent)
     const p = await h.step(parent), c = await h.step(child)
-    assert.ok(h.tools.executable(h.definition.name, child, c.toolSet))
+    assert.ok(executableOf(h.tools, h.definition.name, child, c.toolSet))
     await h.source.dispose()
     const native = await invoke(h, child, c)
     const ptc = await invoke(h, parent, p, true)

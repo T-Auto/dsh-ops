@@ -93,11 +93,13 @@ await test('step-based hosts never read legacy resolve/executable on diagnostics
   assert.ok(diag.tools.includes('read'), 'step-based admission lists scoped registrations')
 })
 
-await test('a legacy host without executable fails callability closed instead of throwing', () => {
+await test('a legacy host without executable names the missing reader instead of reporting no callable tool', () => {
   const read = tool('read')
   const host = { definitions: () => [read], get: () => read, register() { return () => {} }, restrict() { return () => {} } }
-  assert.equal(toolExecutable(host, 'read', {}, undefined), undefined)
-  assert.equal(toolExecutable(host, 'read', {}), undefined)
+  // Fail closed, but say which reader is missing: an undefined answer would read
+  // as "this scope may not call anything" and hide a host contract gap.
+  assert.throws(() => toolExecutable(host, 'read', {}, undefined), /does not expose executable\(\)/)
+  assert.throws(() => toolExecutable(host, 'read', {}), /does not expose executable\(\)/)
 })
 
 report('tools-contract-compat')

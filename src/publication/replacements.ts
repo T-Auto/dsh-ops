@@ -317,6 +317,12 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       if (mutating) { defer(); return }
       for (const agent of ctx.get('agents')?.list?.() ?? []) reconcileAgent(agent, scopes)
       for (const [agent, entry] of entries) {
+        // A registry controller masks through a scope restriction that depends on
+        // the OPS counterpart being published; publication lands asynchronously
+        // after the attachment pass, so every registry change must re-derive the
+        // mask for attached agents. (The legacy shadow registration needs no
+        // second look: it is installed before the counterpart exists.)
+        if (alpha3) { reconcileAgent(agent, scopes); continue }
         mutating = true
         try { refresh(agent, () => {
           if (!gate.allows(agent)) { entries.delete(agent); lift(agent, entry) }

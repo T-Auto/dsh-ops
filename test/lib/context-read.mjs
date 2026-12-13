@@ -12,6 +12,7 @@ import { assert, waitFor, withTempDir } from './harness.mjs'
 import { bootHost, mountPlugin, shutdown } from './host.mjs'
 import { legacyComponent } from './legacy-component.mjs'
 import { prepareStep, executeCall } from './executor.mjs'
+import { definitionsOf, executableOf } from './tools-service.mjs'
 
 export const READ = publicToolName('inspect_local_file')
 export const text = result => result.content.map(block => block.type === 'text' ? block.text : '').join('\n')
@@ -76,13 +77,13 @@ export async function fixture(run) {
           // Its real agent inventory lets the initialization refresh attach missed events.
           agents.push(owner)
           await ctx.serial('agent/created', { agent: owner })
-          await waitFor(() => ctx.get('tools').definitions(owner).some(tool => tool.name === READ), {
+          await waitFor(() => definitionsOf(ctx.get('tools'), owner).some(tool => tool.name === READ), {
             timeoutMs: 5_000, what: 'context-read discovery registration and scope ownership',
           })
           admitted.add(owner)
         }
         const prepared = await prepareStep(ctx, owner)
-        assert.ok(ctx.get('tools').executable(name, owner, prepared.toolSet), `${name} registered but not admitted in resolved toolSet`)
+        assert.ok(executableOf(ctx.get('tools'), name, owner, prepared.toolSet), `${name} registered but not admitted in resolved toolSet`)
         const assistant = createAssistantMessage({ source: { provider: 'fixture', model: 'fixture' }, content: [{ type: 'tool-call', id: callId, name, arguments: JSON.stringify(args) }] })
         if (commit && owner.session.append) owner.session.append('assistant/message', { turn: 1, step: sequence, message: assistant, stream: [] }, { surfaceOp: 'append' })
         let result

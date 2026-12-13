@@ -26,25 +26,16 @@
  * @module dsh-ops/ptc/surface-lock
  */
 import type { Agent } from '../adapter/dsh/types.js'
+import { toolNameView } from '../adapter/dsh/tools-compat.js'
 import { TOOL_PREFIX } from '../policy.js'
 
 /** The restriction surface this module needs; narrowed because the host ships no types for it. */
 interface RestrictionRuntime {
-  view?(scope: unknown): { restrictableNames: ReadonlySet<string>; knownNames?: ReadonlySet<string> }
-  names?(scope: unknown): { restrictable: ReadonlySet<string>; known?: ReadonlySet<string> }
   restrict(filter: { deny?: readonly string[] }, scope?: unknown): () => void
 }
 
-/** 0.3.0-alpha.1 retains names() at runtime only. Probe it defensively.
- * The filtered root list cannot tell whether a hidden binding was removed. */
-function registryNames(tools: RestrictionRuntime, agent: Agent) {
-  const view = tools.view?.(agent)
-  if (view) return { restrictable: view.restrictableNames, known: view.knownNames }
-  return tools.names?.(agent)
-}
-
 export function hostToolKnown(tools: unknown, agent: Agent, name: string): boolean {
-  try { return registryNames(tools as RestrictionRuntime, agent)?.known?.has(name) === true }
+  try { return toolNameView(tools, agent)?.known?.has(name) === true }
   catch { return false }
 }
 
@@ -143,7 +134,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     const tools = agent.ctx.get?.('tools') as unknown as RestrictionRuntime | undefined
     if (typeof tools?.restrict !== 'function') return notice('unavailable (missing tools.restrict)')
     let restrictable: ReadonlySet<string> | undefined
-    try { restrictable = registryNames(tools, agent)?.restrictable }
+    try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
     if (!restrictable) return notice('unavailable (missing tools.view and tools.names)')
     const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_OFFICIAL_TOOLS, ...keep()])
