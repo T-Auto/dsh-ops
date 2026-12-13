@@ -110,8 +110,8 @@ await test('a published name view without restrictable names is missing, never a
   assert.equal(toolNameView({ names: () => ({}) }), undefined)
   const known = new Set(['read'])
   assert.deepEqual(toolNameView({ names: () => ({ known }) }), { known }, 'a known-only view stays readable')
-  assert.equal(toolNameView({ view: () => ({ known }) })?.restrictable, undefined,
-    'the unpublished restrictable set stays absent instead of becoming an empty set')
+  assert.deepEqual(toolNameView({ view: () => ({ knownNames: known }) }), { known },
+    'a view that publishes only knownNames is read whole, with no fabricated restrictable set')
   assert.deepEqual(toolNameView({ view: () => ({ restrictableNames: known }) }), { restrictable: known })
 })
 
