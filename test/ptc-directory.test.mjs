@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
+import { admissionCarrier, selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 /** Real host/PTC loader integration; no native file operation is exercised here. */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
@@ -9,6 +9,7 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import { mountPtc } from '../lib/publication/ptc.js'
 import { publicToolName } from '../lib/policy.js'
+import { toolDefinitions, toolExecutable, toolLookup } from '../lib/adapter/dsh/tools-compat.js'
 import { renderSdkDirectory } from '../lib/projections/ptc/directory.js'
 import { assert, test, report, TEST_HOME, waitFor, withTempDir } from './lib/harness.mjs'
 import { toolInfoDefinition } from '../lib/projections/ptc/tool-info.js'
@@ -21,7 +22,7 @@ const section = 'dsh-ops:repository-tooling:mode-ptc'
 const step = (ctx, agent) => ctx.serial('session/event', agent.session, { type: 'step/end' })
 async function assemblyFor(ctx, agent) { const step = await prepareStep(ctx, agent); try { return step.assembly } finally { step.dispose() } }
 const text = async (ctx, agent) => (await assemblyFor(ctx, agent)).sections.filter(row => row.name.startsWith(section)).map(row => row.text).join('\n')
-const configured = (ctx, agent) => ctx.get('tools').get(loader, agent)?.description.split('): ')[1]?.replace(/\.$/, '').split(', ') ?? []
+const configured = (ctx, agent) => toolLookup(ctx.get('tools'), loader, agent)?.description.split('): ')[1]?.replace(/\.$/, '').split(', ') ?? []
 async function setup(root, config = {}, gate = { allows: () => true }, profile = []) {
   const { ctx, tools: hostTools } = await bootHost()
   // A profile plugin's tool is inherited by every agent scope, which is the only
@@ -61,13 +62,16 @@ async function code(ctx, agent, body) {
 }
 async function visible(ctx, agent) {
   const captured = await prepareStep(ctx, agent)
-  try { return ctx.get('tools').schemas(agent, captured.toolSet).map(tool => tool.name).filter(name => name.startsWith('ops_')).sort() }
+  try { return toolDefinitions(ctx.get('tools'), agent, captured.toolSet).map(tool => tool.name).filter(name => name.startsWith('ops_')).sort() }
   finally { captured.dispose() }
 }
 async function direct(ctx, agent, name, args) {
   const captured = await prepareStep(ctx, agent)
-  try { return await ctx.get('tools').executable(name, agent, captured.toolSet).execute(args, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }) }
-  finally { captured.dispose() }
+  try {
+    const tools = ctx.get('tools')
+    const definition = toolExecutable(tools, name, agent, captured.toolSet)
+    return await definition.execute(args, { agent, ...admissionCarrier(tools, captured.toolSet), signal: new AbortController().signal })
+  } finally { captured.dispose() }
 }
 const callable = (ctx, agent, raw) => code(ctx, agent, `return typeof tools.${publicToolName(raw)}==='function';`)
 const load = (ctx, agent, tools) => code(ctx, agent, `return await tools.${loader}({tools:${JSON.stringify(tools)}});`)
@@ -137,7 +141,14 @@ await test('current authority narrows configured names; unavailable policy does 
     assert.equal((await load(ctx, agent, ['batch'])).error.code, 'POLICY_DENIED')
     assert.equal((await load(ctx, agent, ['grep', 'result'])).status, 'completed')
     state.available = false
-    await assert.rejects(() => text(ctx, agent), error => error.name === 'ToolActivationError' && error.cause?.message === 'policy unavailable')
+    // A host that wraps provider failures keeps its ToolActivationError; the 0.3
+    // registry surfaces the same failure unwrapped. Each dialect keeps its own
+    // exact shape — the wrapper name is asserted where it is part of the contract,
+    // and never relaxed to a bare text match. Neither may publish the stale SDK.
+    const legacyActivation = typeof ctx.get('tools').resolve === 'function'
+    await assert.rejects(() => text(ctx, agent), error => legacyActivation
+      ? error?.name === 'ToolActivationError' && error?.cause?.message === 'policy unavailable'
+      : error?.message === 'policy unavailable')
     state.available = true
     await step(ctx, agent)
     assert.equal(await callable(ctx, agent, 'grep'), true)
@@ -155,11 +166,11 @@ await test('revocation before commit and ownership withdrawal discard pending se
     assert.equal(await callable(ctx, agent, 'result'), true)
     permitted = false; notify()
     assert.equal(await text(ctx, agent), '')
-    await waitFor(() => ctx.get('tools').get(loader, agent) === undefined)
+    await waitFor(() => toolLookup(ctx.get('tools'), loader, agent) === undefined)
     await component.dispose()
     permitted = true
     const reloaded = await mount()
-    await waitFor(() => ctx.get('tools').get(loader, agent) !== undefined)
+    await waitFor(() => toolLookup(ctx.get('tools'), loader, agent) !== undefined)
     assert.equal(await callable(ctx, agent, 'result'), false)
     await reloaded.dispose()
   } finally { await shutdown(ctx) }
@@ -185,7 +196,7 @@ await test('disabled guidance, dynamic selection and unavailable worker publish 
       const agent = await mint()
       assert.doesNotMatch(await text(ctx, agent), /For on-demand APIs/)
       if (gate.guidance === false) assert.equal(await text(ctx, agent), '')
-      else assert.equal(ctx.get('tools').get(loader, agent), undefined)
+      else assert.equal(toolLookup(ctx.get('tools'), loader, agent), undefined)
     } finally { await shutdown(ctx) }
   }
 }))
@@ -215,7 +226,7 @@ await test('typed directory publishes only discovery and tool info, then mounts 
     assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_stat', 'ops_tool_info'])
     // C8: the answer must be the mounted executor's own description, not the one-line
     // catalog summary; a length check stayed green when the source reverted.
-    const executorDescription = ctx.get('tools').get(publicToolName('stat'), owner)?.description
+    const executorDescription = toolLookup(ctx.get('tools'), publicToolName('stat'), owner)?.description
     assert.equal(typeof executorDescription, 'string')
     assert.equal(receipt.info.data?.description, executorDescription)
     const catalogEntry = loadToolIndex().entries.find(item => item.id === 'stat')
@@ -312,7 +323,7 @@ await test('typed discovery degrades to the ordinary tier when the row withholds
     assert.doesNotMatch(await text(ctx, owner), /### Available tools/u)
     // No lock either: an unselected profile tool stays visible instead of vanishing
     // with no directory line to select it by.
-    const profile = ctx.get('tools').definitions(owner).map(definition => definition.name)
+    const profile = toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
     assert.ok(profile.includes('webctl_tools'), JSON.stringify(profile))
   } finally { await shutdown(ctx) }
 }))
@@ -326,7 +337,7 @@ await test('a host catalog entry is described but stays behind the lock until se
   const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/host-probe.json' }, { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
   try {
     const owner = await mint()
-    const profile = () => ctx.get('tools').definitions(owner).map(definition => definition.name)
+    const profile = () => toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
     assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
     // Described, not published: the directory line is how the model learns it exists,
     // and paying for its schema before the model asks is the cost the lock removes.
@@ -356,7 +367,7 @@ await test('a tool registered after the lock installs never reaches the surface'
   try {
     const owner = await mint()
     assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
-    const names = () => ctx.get('tools').definitions(owner).map(definition => definition.name)
+    const names = () => toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
     assert.equal(names().includes('webctl_tools'), false)
     hostTools.register({ name: 'late_tools', description: 'registered mid-session',
       parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
@@ -398,7 +409,7 @@ await test('two catalog ids may name one host target without fighting over the l
     { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
   try {
     const owner = await mint()
-    const names = () => ctx.get('tools').definitions(owner).map(definition => definition.name)
+    const names = () => toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
     assert.equal(names().includes('webctl_tools'), false)
     await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:web-fetch'});`)
     await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:web-search'});`)

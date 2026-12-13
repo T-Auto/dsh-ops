@@ -11,7 +11,7 @@ import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import type { ApiName } from '../ptc/config.js'
 import type { PtcServability } from './ptc.js'
 import type { PublicationGate } from './types.js'
-import { getTools, usesToolSteps, isPtcScopeSync, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
+import { getTools, isAlpha3Tools, isPtcScopeSync, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
 
 /** Bash preparation stages that no retry of the same call can repair; each lifts the official fallback (#962). */
 const UNRECOVERABLE_BASH_STAGES = new Set(['bash-runtime-missing', 'bash-ipc-mismatch', 'bash-lifecycle-lock-busy', 'bash-cache-unusable'])
@@ -57,7 +57,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
   root.inject(['tools'], async ctx => {
     const tools = ctx.get('tools')
     if (!tools) return
-    const stepBased = usesToolSteps(tools)
+    const alpha3 = isAlpha3Tools(tools)
     const { scopeChainOf, bindScopeParent } = await loadScopes()
     const sources = new WeakSet<ToolDefinition>()
     const entries = new Map<Agent, Entry>()
@@ -100,6 +100,8 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     }
     // Disposed agents and agents with unlinked host scopes must not receive shadows.
     const inactive = new WeakSet<Agent>()
+    // Agents whose registry scope hook was verified once; the probe is not repeated.
+    const linkChecked = new WeakSet<Agent>()
     // Agents whose counterpart reported an unrecoverable runtime failure keep their official tools (#962).
     const broken = new WeakSet<Agent>()
     const counterparts = new Set(targets.values())
@@ -154,7 +156,32 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       return undefined
     }
     const apply = (agent: Agent, entry: Entry): void => {
-      if (stepBased) {
+      if (alpha3) {
+        // A registry host has no shadow to inspect, so the same "did the scope hook
+        // actually land?" question is asked of the restriction itself: hide one
+        // inherited official, read it back through the registration view, and lift
+        // the probe again. A host whose scope binding is broken (the incident shape
+        // the legacy probe guards) still answers with the official, and hiding the
+        // rest of the surface would then be a silent lie.
+        if (!linkChecked.has(agent)) {
+          const probeName = [...targets.keys()].find(official => sourceFor(agent, official) !== undefined)
+          if (probeName !== undefined) {
+            let probeLift: (() => void) | undefined
+            let landed = false
+            try {
+              probeLift = getTools(agent.ctx)!.restrict!({ deny: [probeName] })
+              landed = toolLookup(tools, probeName, agent) === undefined
+            } catch { landed = false } finally { try { probeLift?.() } catch { /* the probe is best-effort */ } }
+            if (!landed) {
+              inactive.add(agent)
+              entries.delete(agent)
+              try { lift(agent, entry) } catch (error) { warn(agent, error) }
+              ctx.logger.warn(`dsh-ops: ${mode} replacement scope linkage unavailable; keeping official tools for this agent`)
+              return
+            }
+          }
+          linkChecked.add(agent)
+        }
         withToolChange([agent], () => {
           const hiddenNames: string[] = []
           for (const [official, counterpart] of targets) {
@@ -277,7 +304,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         if (!gate.allows(agent)) return
         let entry = entries.get(agent)
         if (!entry) {
-          const probe = stepBased ? undefined : {}
+          const probe = alpha3 ? undefined : {}
           if (probe) bindScopeParent(probe, agent)
           entry = { shadows: new Map(), probe, restrictDispose: undefined, denyKey: '' }
           entries.set(agent, entry)
@@ -309,7 +336,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       if (!unrecoverableCounterpartRuntime(value) || broken.has(exec.agent)) return decision
       broken.add(exec.agent)
       ctx.logger.warn(`dsh-ops: ${mode} replacement counterpart ${exec.name} reported an unrecoverable runtime failure; the official tools stay available for this agent`)
-      if (stepBased) reconcile([exec.agent])
+      if (alpha3) reconcile([exec.agent])
       return decision
     })
     /**
@@ -411,10 +438,17 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     if (gate.watch) ctx.effect(() => gate.watch!(() => reconcile()), `dsh-ops: ${mode} replacement observer`)
     // A held step must lose a newly restricted fallback just as it loses an inherited official.
     // The host emits tools/change synchronously after changing its restriction layer.
-    onToolChange(ctx, scopes => {
+    onToolChange(ctx, (scopes, origin) => {
       if (stopped) return
+      // A registry host materializes the replacement condition as a scope restriction,
+      // so every decision this controller makes emits the change it listens to. That
+      // self-caused event proves nothing about the condition: re-deriving from it would
+      // evaluate the counterpart admission again and (for a condition that alternates)
+      // never settle. Only the host's own changes re-derive here; the row's switch
+      // arrives through `gate.watch` and the publication through its registration.
+      if (alpha3 && origin === 'local') return
       if (mutating) { defer(); return }
-      if (stepBased) { reconcile(scopes); return }
+      if (alpha3) { reconcile(scopes); return }
       mutating = true
       try {
         for (const [agent, entry] of entries) refresh(agent, () => {
