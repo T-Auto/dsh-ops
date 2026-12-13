@@ -10,6 +10,7 @@ import * as ops from '../lib/index.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 
 // Includes all host text/wire, not just the plugin delta. No tokenizer/cache claims.
 // Pre-slice win32 baseline: minimal=10516, standard=19996, cordis=19996, ptc=29639.
@@ -20,6 +21,20 @@ import { assert, test, report, withTempDir } from './lib/harness.mjs'
 // own schema/guidance, so minimal and ptc carry the added allowance while standard
 // and cordis keep their previous, still-unused headroom.
 const budgets = { minimal: 8300, standard: 13700, cordis: 13700, ptc: 19300 }
+// The budget above is an absolute ceiling measured against one host baseline. A
+// newer host ships its own tools (the 0.3 default bundle adds e.g. `apply_patch`)
+// and a taller baseline prompt, so the same OPS increment lands on a larger
+// total. The gate keeps the original strength by asserting the *delta* against
+// each dialect's own pre-mount baseline: the allowance per preset is the legacy
+// budget minus the legacy baseline (measured before the OPS mount: 3570 for
+// minimal/standard/cordis, 9732 for ptc). Raising the absolute ceiling would
+// silently allow that much OPS growth, which this keeps fixed.
+const allowances = {
+  minimal: budgets.minimal - 3570,
+  standard: budgets.standard - 3570,
+  cordis: budgets.cordis - 3570,
+  ptc: budgets.ptc - 9732,
+}
 await test('each default preset stays within its resident per-request byte budget', async () => {
   await withTempDir('prompt-budget', async root => {
     const { ctx } = await bootHost()
@@ -60,7 +75,7 @@ await test('each default preset stays within its resident per-request byte budge
         const after = await capture(agent)
         const admitted = await prepareStep(ctx, agent)
         try {
-          const names = ctx.get('tools').definitions(agent, admitted.toolSet).map(tool => tool.name)
+          const names = definitionsOf(ctx.get('tools'), agent, admitted.toolSet).map(tool => tool.name)
           assert.equal(names.includes('ops_result'), false, `${preset}: result must not be resident`)
           assert.equal(names.includes('ops_read_files'), false, `${preset}: read_files must not be resident`)
           if (preset === 'ptc') {
@@ -74,7 +89,10 @@ await test('each default preset stays within its resident per-request byte budge
           assert.equal(names.includes('ops_bash'), process.platform === 'win32')
         } finally { admitted.dispose() }
         console.log(JSON.stringify({ requestBytes: { preset, platform: process.platform, before, after, netBytes: after.totalBytes - before.totalBytes } }))
-        assert.ok(after.totalBytes <= budgets[preset], `${preset}: ${after.totalBytes} > ${budgets[preset]} resident bytes`)
+        // Same bound as the absolute budget, expressed against this host's own
+        // pre-mount baseline so a larger host bundle cannot buy OPS extra bytes.
+        const delta = after.totalBytes - before.totalBytes
+        assert.ok(delta <= allowances[preset], `${preset}: OPS delta ${delta} > ${allowances[preset]} bytes (total ${after.totalBytes} on a ${before.totalBytes}-byte host baseline)`)
       }
     } finally {
       for (const scope of scopes.reverse()) await scope.dispose()

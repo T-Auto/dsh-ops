@@ -12,6 +12,7 @@ import { applyComponent } from '../lib/index.js'
 import * as ptc from '../lib/ptc/index.js'
 import { resolveWorker } from '../lib/ptc/runtime.js'
 import { PACKAGE_ROOT, assert, report, skipSuite, test, waitFor, withTempDir } from './lib/harness.mjs'
+import { schemasOf } from './lib/tools-service.mjs'
 import { bootHost, callTool, mountPlugin, mountScopedToolPlugin, preExecute, publicToolNames,
   registryHasOwnRegister, registryNames, renderSections, scopedToolNames,
   shutdown } from './lib/host.mjs'
@@ -366,7 +367,7 @@ await test('selected replacements fail closed when the file row publishes only i
     const hiding = await ctx.plugin(legacyComponent({ name: 'selected-file-takeover', apply: hideOfficial }), { replaceTools: ['read', 'glob', 'grep'] })
     const current = await agent(ctx, 'selected-file-takeover')
     await assert.rejects(() => ctx.get('systemPrompt').assemble({ scope: current }), /READINESS_BLOCKED/)
-    for (const name of ['read', 'glob', 'grep']) assert.ok(ctx.tools.schemas(current).some(tool => tool.name === name))
+    for (const name of ['read', 'glob', 'grep']) assert.ok(schemasOf(ctx.get('tools'), current).some(tool => tool.name === name))
     await hiding.dispose()
     const assembly = await ctx.get('systemPrompt').assemble({ scope: current })
     for (const name of ['read', 'glob', 'grep', ...EXPECTED]) assert.ok(assembly.tools.some(tool => tool.name === name))

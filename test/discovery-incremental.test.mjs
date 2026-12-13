@@ -3,11 +3,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fixture } from './lib/discovery-admission.mjs'
 import { selectExecutor } from './lib/executor.mjs'
+import { executableOf, isRegistryHost } from './lib/tools-service.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { shutdown } from './lib/host.mjs'
 const DISCOVER = 'ops_discover_tools'
 await test('creation and disposal do not assemble unrelated agents', () => withTempDir('incremental', async root => {
   const { ctx, mint, probes, names } = await fixture(root)
+  const registry = isRegistryHost(ctx.get('tools'))
   try {
     const old = []
     for (let i = 0; i < 12; i++) old.push(await mint())
@@ -16,7 +18,7 @@ await test('creation and disposal do not assemble unrelated agents', () => withT
     const added = await mint()
     assert.equal(probes.size, 0)
     assert.ok((await names(added)).includes(DISCOVER))
-    assert.equal(probes.size, 1, 'only the requesting agent pays admission')
+    assert.equal(probes.size, registry ? 0 : 1, registry ? 'registry admission assembles no probe' : 'only the requesting agent pays admission')
     for (let i = 0; i < old.length; i++) assert.equal(ctx.tools.get(DISCOVER, old[i]), identities[i])
     probes.clear()
     await ctx.serial('agent/disposed', { agent: added })
@@ -37,7 +39,7 @@ await test('selection commits only at step end without changing definition ident
       assert.equal((await names(owner)).includes('ops_stat'), false)
       await commit(owner)
       assert.equal(ctx.tools.get('ops_stat', owner).name, definition.name, 'selection preserves the canonical capability')
-      assert.equal(ctx.tools.executable('ops_stat', owner, held.toolSet), undefined, 'held step cannot expand')
+      assert.equal(executableOf(ctx.tools, 'ops_stat', owner, held.toolSet), undefined, 'held step cannot expand')
       assert.equal((await names(other)).includes('ops_stat'), false)
       const result = await call(owner, 'ops_stat', { path: 'note' })
       assert.equal(result.isError, false); assert.equal(result.value.data.bytes, 6)

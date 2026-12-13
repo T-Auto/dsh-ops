@@ -6,6 +6,7 @@ import { registerNativeCapability } from '../lib/discovery/providers.js'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { executeCall } from './lib/executor.mjs'
+import { definitionsOf, lookupOf } from './lib/tools-service.mjs'
 
 const DISCOVER = 'ops_discover_tools'
 const definition = (name, execute = () => ({ status: 'completed', answer: 42 })) => ({
@@ -50,7 +51,7 @@ async function setup() {
 
 /** Dispatch the registered definition the way a host that ignores `when` does (#934 shape). */
 const dispatch = async (ctx, agent, name) => {
-  const definition = ctx.get('tools').get(name, agent) ?? ctx.get('tools').definitions(agent).find(def => def.name === name)
+  const definition = lookupOf(ctx.get('tools'), name, agent) ?? definitionsOf(ctx.get('tools'), agent).find(def => def.name === name)
   assert.ok(definition, name + ' must be registered for this scenario')
   return definition.execute({}, { agent, signal: new AbortController().signal, toolSet: soloView(definition) })
 }

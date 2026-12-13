@@ -6,6 +6,7 @@ import { withToolChange } from '../lib/publication/changes.js'
 import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall } from './lib/executor.mjs'
+import { lookupOf } from './lib/tools-service.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 
 const tool = (name, description = name) => ({ name, description, parameters: { type: 'object', properties: {} },
@@ -43,10 +44,31 @@ async function fixture(body, { sharedParent = false } = {}) {
   } finally { await shutdown(ctx) }
 }
 
+/** Whether this host replaces an official tool by shadowing (0.2) or restricting (0.3). */
+const registryHost = tools => typeof tools.resolve !== 'function'
+
+/**
+ * Assert the replacement the controller published, in this host's real shape.
+ *
+ * A legacy controller registers a same-name shadow, so the official name keeps
+ * resolving to the replacement definition. A registry controller keeps the OPS
+ * counterpart registered and restricts the official name away instead; there is
+ * no shadow definition, and "the official name is gone, the counterpart is
+ * still published" is that dialect's contract.
+ */
+function assertReplacementShape(tools, agent, description) {
+  if (!registryHost(tools)) {
+    assert.equal(tools.get('read', agent)?.description, description)
+    return
+  }
+  assert.equal(lookupOf(tools, 'read', agent), undefined, 'the registry controller restricts the official name')
+  assert.ok(lookupOf(tools, counterpart, agent), 'the replacement counterpart stays published')
+}
+
 async function assertReplacement(ctx, tools, agent) {
   const step = await prepareStep(ctx, agent)
   try {
-    assert.equal(tools.get('read', agent).description, 'updated read')
+    assertReplacementShape(tools, agent, 'updated read')
     assert.deepEqual(step.assembly.tools.map(t => t.name).filter(name => ['read', counterpart].includes(name)), [counterpart])
     const result = await executeCall(ctx, { agent, name: counterpart, arguments: {},
       callId: 'healthy-replacement', signal: new AbortController().signal, toolSet: step.toolSet })
@@ -112,20 +134,23 @@ await test('a live agent publication failure is reported without stopping siblin
 }))
 
 await test('a source lookup failure is isolated before apply and identifies the affected agent', () => fixture(async ({ ctx, tools, agents, warnings, replaceOfficial }) => {
-  const get = tools.get.bind(tools)
+  // The controller reads the inherited official source through this host's
+  // registration reader: `get()` on 0.2, `registered()` on the 0.3 registry.
+  const key = registryHost(tools) ? 'registered' : 'get'
+  const read = tools[key].bind(tools)
   let fail = true
-  tools.get = (name, scope, toolSet) => {
+  tools[key] = (name, scope, toolSet) => {
     if (fail && name === 'read' && scope === undefined) {
       fail = false
       throw new Error('fixture source lookup failure')
     }
-    return get(name, scope, toolSet)
+    return read(name, scope, toolSet)
   }
   try {
     assert.doesNotThrow(replaceOfficial)
     await assertReplacement(ctx, tools, agents[1])
     assert.ok(warnings.some(message => message.includes('lifecycle') && message.includes('retiring') && message.includes('fixture source lookup failure')))
-  } finally { tools.get = get }
+  } finally { tools[key] = read }
   await tick()
   await assertReplacement(ctx, tools, agents[0])
 }))
@@ -134,8 +159,16 @@ await test('a registration observer can dispose its owner before the shadow is c
   const [retiring, healthy] = agents
   let disposal
   const unwatch = ctx.on('tools/change', () => {
+    if (disposal) return
+    if (registryHost(tools)) {
+      // The registry row installs a restriction instead of a shadow; the change
+      // that carries the new mask is the one where the official name stops
+      // resolving for this agent.
+      if (tools.get('read', retiring) === undefined) disposal = scopes[0].rawDispose()
+      return
+    }
     const scoped = tools.get('read', retiring)
-    if (disposal || scoped?.description !== 'updated read' || scoped === tools.get('read')) return
+    if (scoped?.description !== 'updated read' || scoped === tools.get('read')) return
     disposal = scopes[0].rawDispose()
   }, { global: true })
   try {

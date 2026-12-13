@@ -3,6 +3,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, selectExecutor } from './lib/executor.mjs'
+import { definitionNamesOf, executableOf, lookupOf } from './lib/tools-service.mjs'
 import { mountPtc } from '../lib/publication/ptc.js'
 import { acquire } from '../lib/publication/registrar.js'
 
@@ -47,7 +48,7 @@ async function setExecutor(agent, mode) {
 async function loadRaw(ctx, agent, raw) {
   const step = await prepareStep(ctx, agent)
   try {
-    const loader = ctx.get('tools').get('ops_load_sdk', agent, step.toolSet)
+    const loader = executableOf(ctx.get('tools'), 'ops_load_sdk', agent, step.toolSet)
     return await loader.execute({ tools: [raw] }, { agent, name: 'ops_load_sdk', toolSet: step.toolSet, signal: new AbortController().signal })
   } finally { step.dispose() }
 }
@@ -116,7 +117,7 @@ await test('duplicate allowed names register exactly once in the full tier', asy
       { what: 'ops_grep declared', timeoutMs: 10_000 })
     const step = await prepareStep(ctx, agent)
     try {
-      const registered = ctx.get('tools').definitions(agent, step.toolSet).map(tool => tool.name)
+      const registered = definitionNamesOf(ctx.get('tools'), agent, step.toolSet)
       assert.equal(registered.filter(name => name === 'ops_stat').length, 1, 'a duplicated name registers exactly once')
       assert.deepEqual(declared(step.assembly), ['ops_grep', 'ops_inspect_local_file', 'ops_result', 'ops_stat'])
     } finally { step.dispose() }
@@ -133,10 +134,10 @@ await test('the same agent keeps registered, declared and admitted names distinc
     assert.deepEqual(await declaredNow(ctx, agent), ['ops_inspect_local_file', 'ops_load_sdk'],
       'an unloaded name never impersonates a callable one')
     const step = await prepareStep(ctx, agent)
-    try { assert.equal(step.toolSet.view(agent).has('ops_batch'), false, 'no program binding for the unloaded name') } finally { step.dispose() }
+    try { assert.equal(definitionNamesOf(ctx.get('tools'), agent, step.toolSet).includes('ops_batch'), false, 'no program binding for the unloaded name') } finally { step.dispose() }
     // Without a step tool set: the diagnostics path. The same agent's registration
     // view still lists the pool member; recorded, never published as callable.
-    const registered = ctx.get('tools').definitions(agent).map(tool => tool.name).filter(name => name.startsWith('ops_')).sort()
+    const registered = definitionNamesOf(ctx.get('tools'), agent).filter(name => name.startsWith('ops_')).sort()
     assert.deepEqual(registered, ['ops_batch', 'ops_inspect_local_file', 'ops_load_sdk', 'ops_result'])
   } finally { await shutdown(ctx) }
 })
@@ -167,7 +168,7 @@ await test('calling an unloaded pool member through the dispatcher points at the
   try {
     await waitFor(async () => (await declaredNow(ctx, agent)).includes('ops_load_sdk'),
       { what: 'loader declared', timeoutMs: 10_000 })
-    const def = ctx.get('tools').get('ops_batch', agent)
+    const def = lookupOf(ctx.get('tools'), 'ops_batch', agent)
     assert.ok(def, 'the pool member registers without a step admission')
     // Isolate the dispatch verdict: the call runs through the definition's own
     // dispatcher over an admitted view, exactly like a retained step binding.
@@ -200,7 +201,7 @@ await test('a permission-forbidden API answers denial without a load suggestion'
     const outsider = await loadRaw(ctx, agent, 'replace')
     assert.equal(outsider.error.code, 'INVALID_ARGUMENT', JSON.stringify(outsider))
     // Through an isolated dispatch view: the same permission verdict, not a loader pointer.
-    const def = ctx.get('tools').get('ops_batch', agent)
+    const def = lookupOf(ctx.get('tools'), 'ops_batch', agent)
     const direct = await def.execute({ action: 'plan', operations: [] },
       { agent, toolSet: isolated('ops_batch', def), signal: new AbortController().signal })
     assert.equal(direct.error.code, 'POLICY_DENIED', JSON.stringify(direct))
@@ -222,7 +223,7 @@ await test('a loaded API whose admission is later withdrawn answers a revoked ve
     const step = await prepareStep(ctx, agent)
     try {
       sandbox.mode = 'read-only'
-      const def = ctx.get('tools').get('ops_batch', agent, step.toolSet)
+      const def = executableOf(ctx.get('tools'), 'ops_batch', agent, step.toolSet)
       const verdict = await def.execute({ action: 'plan', operations: [] },
         { agent, toolSet: step.toolSet, signal: new AbortController().signal })
       assert.equal(verdict.error.code, 'POLICY_DENIED', JSON.stringify(verdict))
@@ -230,7 +231,7 @@ await test('a loaded API whose admission is later withdrawn answers a revoked ve
       assert.ok(!verdict.error.message.includes('ops_load_sdk'), 'a revoked admission never suggests reloading')
     } finally { step.dispose() }
     // Disposing the scope revokes the retained handle with the scope's own verdict.
-    const retained = ctx.get('tools').get('ops_batch', agent)
+    const retained = lookupOf(ctx.get('tools'), 'ops_batch', agent)
     await ctx.serial('agent/disposed', { agent })
     const scope = await retained.execute({ action: 'plan', operations: [] },
       { agent, signal: new AbortController().signal })
@@ -255,7 +256,7 @@ await test('a pulled publication grant answers revoked rather than never availab
     // is not entitled, so the eligible set reads empty exactly as a revocation would.
     lease.grant({ consumer: {}, agent, token: {}, entitled: true, dispatch })()
     lease.grant({ consumer: {}, agent, token: {}, entitled: false, dispatch })
-    const def = ctx.get('tools').get('registrar_revoked', agent)
+    const def = lookupOf(ctx.get('tools'), 'registrar_revoked', agent)
     assert.ok(def, 'the current generation stays registered after the rotation')
     const verdict = await def.execute({},
       { agent, toolSet: isolated('registrar_revoked', def), signal: new AbortController().signal })

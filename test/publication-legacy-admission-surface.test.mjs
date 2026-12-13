@@ -4,6 +4,7 @@ import { applyComponent } from '../lib/legacy/host.js'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep } from './lib/executor.mjs'
+import { registerConditional } from '../lib/adapter/dsh/tools-compat.js'
 
 const SECTION = 'dsh-ops:repository-tooling:file'
 const tick = () => new Promise(resolve => setImmediate(resolve))
@@ -21,9 +22,12 @@ await test('a registered-but-unadmitted tool stays out of the legacy tooling tab
     // ignores `when` in definitions() reads it as declared while the step excludes it.
     let admitted = false
     await agent.ctx.plugin({ inject: ['tools'], apply(inner) {
-      inner.tools.register({ name: 'read_image', description: 'fixture image reader', parameters: { type: 'object', properties: {} },
+      // One conditional registration expressed in each host dialect: `when`
+      // on 0.2, the adapter's inclusion condition (`whenSync`) on 0.3. Both keep
+      // the same step admission the fixture's assertions describe.
+      registerConditional(inner.tools, { name: 'read_image', description: 'fixture image reader', parameters: { type: 'object', properties: {} },
         output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({ ran: 'read_image' }) },
-        { when: () => admitted })
+      { when: () => admitted, whenSync: () => admitted })
     } })
     await tick(); await tick()
     await waitFor(() => ctx.get('tools').get('ops_read_files', agent), { what: 'legacy file row publication' })

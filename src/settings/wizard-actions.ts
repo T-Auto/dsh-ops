@@ -13,6 +13,7 @@
  */
 import path from 'node:path'
 import type { Context } from '../adapter/dsh/types.js'
+import { toolCatalog } from '../adapter/dsh/tools-compat.js'
 import { CATALOG_EXECUTORS, loadToolIndex, parseToolIndex } from '../ptc/tool-index.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
@@ -42,14 +43,7 @@ export interface WizardToolRegistry {
 }
 
 function wizardDefinitions(registry: WizardToolRegistry): WizardDefinitions | undefined {
-  if (typeof registry.definitions === 'function') return registry.definitions()
-  // Both releases expose private registrations at runtime. On 0.3 prefer the
-  // public root view, distinguished by its new setHosts method.
-  if (typeof registry.setHosts !== 'function' && typeof registry.registered === 'function'
-    && typeof registry.registrations?.getAll === 'function') {
-    return registry.registrations.getAll()
-  }
-  return registry.getAll?.()
+  try { return toolCatalog(registry) } catch { return undefined }
 }
 
 /** The settings service, narrowed to the one write the wizard performs. */
