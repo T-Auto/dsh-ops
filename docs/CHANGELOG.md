@@ -9,6 +9,10 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Stop declaring the exact DSH prerelease `0.2.3-0` as supported while keeping the rest of its line: the declared range is now `>=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1`, and the manifest gate's accept/reject matrix follows the declaration.
 - 不再把 DSH 预发行 `0.2.3-0` 声明为受支持，同时保留同线其余版本：声明范围改为 `>=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1`，清单门禁的接受/拒绝矩阵随声明同步。
+- Record the manifest boundary in the host-integration docs (both languages): `contributes` stays extension-only because the DSH 0.3 reader registers no `x-` contribution, and `dsh.bundle.platforms` stays omitted because `os` already admits the three supported platforms and the field cannot express architecture. `test/manifest.test.mjs` fails if either decision is reversed without a doc.
+- 在宿主集成文档（双语）记录清单边界：DSH 0.3 的读取方不登记任何 `x-` 贡献，因此 `contributes` 只保留扩展字段；`dsh.bundle.platforms` 继续省略，因为 `os` 已恰好允许三个受支持平台，而该字段无法表达架构。两处决定若被反转而未更新文档，`test/manifest.test.mjs` 会失败。
+- Document the two temporary admission paths for an incompatible plugin version: the profile's `compatibility.json` exact-pair exemptions and `dsh plugin allow-version` (with the `plugin_manager` equivalents), including what neither one waives.
+- 记录不兼容插件版本的两种临时准入路径：profile 的 `compatibility.json` 精确版本对放行，与 `dsh plugin allow-version`（及 `plugin_manager` 的等价入口），并写明两者各自不豁免什么。
 - Publish the settings page's CSS as the browser module's `meta().stylesheets` instead of appending a `<style>` element, so the Host's renderer installs it with the module record and removes it when the module is disabled or replaced (R-07).
 - 设置页样式改由浏览器模块的 `meta().stylesheets` 发布，不再自行追加 `<style>` 元素；宿主渲染器随模块记录安装样式，并在模块被禁用或替换时移除（R-07）。
 - Widen the page's `Switch` binding `title` to `string | undefined`, matching the Host's own declaration so a render site can forward an absent title under `exactOptionalPropertyTypes`; compile-time checks in `row-settings.tsx` and a `tsc` fixture keep both directions asserted (R-09).
