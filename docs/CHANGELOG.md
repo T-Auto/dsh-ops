@@ -21,6 +21,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 同伴安装器收进宿主的访问门控：设置包只在 `pluginManager/listPlugins` 被允许时订阅 `remote.pluginManager`，无授权的一端不会被询问，也看不到安装入口。已移除失效的 `remote.dsh-ops` 查找：网关按声明的命名空间命名服务（`remote.<namespace>`），只有 `remote.opsSettings` 能作答（R-06、R-10）。
 - Read the DSH 0.3 tool registry through one dual-dialect adapter: `definitions`/`schemas`/`executable`/`resolve`/`view` now have 0.3 equivalents (`registrations.getAll`, `registered`, `names`, `ToolStep`), conditional registrations keep their registered-but-unadmitted state, and a host missing a read fails by naming it instead of returning an empty set.
 - 通过统一的双方言适配层读取 DSH 0.3 工具注册表：`definitions`/`schemas`/`executable`/`resolve`/`view` 均有 0.3 等价读法（`registrations.getAll`、`registered`、`names`、`ToolStep`），条件注册保留“已注册未准入”状态；宿主缺少读法时报出成员名而不是返回空集合。
+- Keep registration and callability distinct on 0.3: a conditional registration stays readable as the registered state (`registrations`/`registered`), while a step-less callability read asks the host's own scoped entries (`getAll(scope)`), so a replacement restriction is re-derived and lifted against the admission the scope actually has.
+- 在 0.3 上区分“已注册”与“可调用”：条件注册仍从注册视图（`registrations`/`registered`）读到，无 step 的可调用性读取改用宿主自身的作用域条目（`getAll(scope)`），替换限制按作用域真实准入重算与抬起。
 - The optional OPS sidebar logs service waits, registration failures and recovery, and accepts late `tuiPanels` injection.
 - 可选 OPS 侧栏支持迟到的 `tuiPanels` 服务，并记录等待、注册失败和恢复状态。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
