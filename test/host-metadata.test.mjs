@@ -21,14 +21,20 @@ const patch = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'),
 await test(`explicit host compatibility is consistent and bounded (${boot.getDshRuntimeVersion()})`, () => {
   assert.equal(typeof pkg.engines.dsh, 'string')
   assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh'])
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.4')
-  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.0-alpha.4')
+  // The rc.1 host tree moves the Cordis family onto its stable 4.2.0 line, so the
+  // peer now admits that whole patch line. The exact alpha.1/alpha.2/alpha.4
+  // prereleases stay named for the older hosts, and alpha.3, beta and rc stay
+  // outside every arm.
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.4 || ~4.2.0')
+  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.0')
   const cordisRange = pkg.peerDependencies['@deepseek-ai/cordis']
   assert.ok(semver.satisfies('4.1.0', cordisRange))
   assert.ok(semver.satisfies('4.1.9', cordisRange))
   assert.ok(semver.satisfies('4.2.0-alpha.1', cordisRange))
   assert.ok(semver.satisfies('4.2.0-alpha.2', cordisRange))
-  for (const version of ['4.2.0-alpha.3', '4.2.0-beta.1', '4.2.0-rc.1', '4.2.0', '4.2.1'])
+  assert.ok(semver.satisfies('4.2.0', cordisRange))
+  assert.ok(semver.satisfies('4.2.1', cordisRange))
+  for (const version of ['4.2.0-alpha.3', '4.2.0-beta.1', '4.2.0-rc.1', '4.3.0'])
     assert.equal(semver.satisfies(version, cordisRange), false, `must not claim untested Cordis ${version}`)
   // Exercise each declared range through the actual host evaluator. Older hosts
   // read peers, newer hosts prefer engines, so test both independently.
