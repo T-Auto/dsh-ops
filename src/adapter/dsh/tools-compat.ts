@@ -323,12 +323,20 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
     return def !== undefined && step.declares?.(def) ? def : undefined
   }
   if (typeof candidate.registered !== 'function') throw missingRead('registered()')
-  // Without a step the 0.3 registry has no admission to consult: a gated include
-  // already decided which definition the scope publishes, and the publisher's own
-  // dispatch predicate decides callability. This is the published state, the third
-  // of registered/admitted/published; a caller that wants the legacy "no step
-  // means no conditional admission" rule must pass the step.
-  return candidate.registered(name, scope)
+  // Without a step, callability is an admission question, not the registered
+  // identity. The 0.3 registry consults a gated include twice: `get()` always
+  // (the registered view {@link toolLookup} reports, which keeps the third state
+  // readable) and `getAll(scope)` only while the condition holds — exactly the
+  // entries a model step declares, and what the host itself reads when it names
+  // the callable entries of a step-less execution. A caller that asks "may this
+  // scope call the tool now" must read that scoped list; the registered answer
+  // alone would report an unadmitted conditional as callable.
+  const registered = candidate.registered(name, scope)
+  if (registered === undefined) return undefined
+  if (typeof candidate.getAll !== 'function') throw missingRead('getAll()')
+  const admitted = candidate.getAll(scope)
+  if (!Array.isArray(admitted)) return undefined
+  return admitted.some(definition => definition.name === name) ? registered : undefined
 }
 
 /**
