@@ -39,7 +39,11 @@ export function apply(ctx: Context, rawConfig?: unknown): void {
     catch { /* A presentation failure cannot escape into the committed event observer. */ }
   })
   ctx.on('session/event', (session, event) => {
-    if (store.observe(session.id, event) && (event.type === 'tool/result' || event.type === 'tool/ptc-dispatch')) {
+    // DSH 0.3 retired the `tool/ptc-dispatch` session event; comparing the
+    // widened string keeps the observer compiling against both host lines and
+    // simply never matches on a host that no longer emits it (#1146).
+    const type: string = event.type
+    if (store.observe(session.id, event) && (type === 'tool/result' || type === 'tool/ptc-dispatch')) {
       attention.observe(store.snapshot(session.id).recent[0])
     }
   })

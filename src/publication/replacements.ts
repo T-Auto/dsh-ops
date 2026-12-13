@@ -10,7 +10,7 @@ import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import type { ApiName } from '../ptc/config.js'
 import type { PtcServability } from './ptc.js'
 import type { PublicationGate } from './types.js'
-import { getTools, usesToolSteps, isPtcScopeSync, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
+import { getTools, usesToolSteps, isPtcScopeSync, toolExecutable, toolLookup, type ToolStepCarrier } from '../adapter/dsh/tools-compat.js'
 
 /** Bash preparation stages that no retry of the same call can repair; each lifts the official fallback (#962). */
 const UNRECOVERABLE_BASH_STAGES = new Set(['bash-runtime-missing', 'bash-ipc-mismatch', 'bash-lifecycle-lock-busy', 'bash-cache-unusable'])
@@ -334,9 +334,14 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         return hidden
       }
       // Fail open: a lifted shadow (runtime failure) or a retired entry leaves the
-      // official tool admitted, which is what the conditions below read.
-      if (broken.has(agent) || inactive.has(agent) || context.toolSet === undefined) return undefined
-      const admitted = new Set(visibleNames(tools, agent, context.toolSet))
+      // official tool admitted, which is what the conditions below read. The step
+      // evidence arrives as `toolSet` through 0.2.3-alpha.2 and as `toolStep` from
+      // 0.2.3-alpha.3 onward, where the executor augmentation that supplied the
+      // former name no longer exists (#1146).
+      const step = (context as AssembleContext & ToolStepCarrier)
+      const evidence = step.toolStep ?? step.toolSet
+      if (broken.has(agent) || inactive.has(agent) || evidence === undefined) return undefined
+      const admitted = new Set(visibleNames(tools, agent, evidence))
       // Only guidance that actually rendered can be a dead pointer.
       const rendered = (name: string): boolean => Boolean(result.sections.find(section => section.name === 'tool:' + name)?.text.trim())
       for (const [official, counterpart] of targets) {

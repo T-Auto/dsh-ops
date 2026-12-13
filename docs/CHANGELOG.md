@@ -9,6 +9,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Respect scoped tool visibility and conditional registration on the DSH 0.3 registry (#1147).
 - 在 DSH 0.3 工具注册表上按作用域查询工具，并保留条件注册限制（#1147）。
+- Read the DSH 0.3 model-step evidence from `AssembleContext.toolStep` (falling back to the legacy `toolSet`) and the enclosing execution from a `ToolCallParent` record's `token` (falling back to the bare token), so native replacement retirement and PTC result admission keep working after the executor packages are retired (#1146).
+- 从 `AssembleContext.toolStep` 读取 DSH 0.3 的模型步证据（回退到旧版 `toolSet`），并从 `ToolCallParent` 记录的 `token` 读取外层执行（回退到裸 token），使 executor 包退役后 native 替换段的退役与 PTC 结果准入继续生效（#1146）。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
 - 在 Windows 上保留本次写入的 `LastWriteTime`：原子替换不再回填编辑前的时间戳，等长编辑也会推进 mtime，Git 与 Python 不再复用旧字节（#1070、#1072）。
 - Refresh the ops-ptc preset from DSH 0.3.0-alpha.1 to drop the retired office row (#1149).

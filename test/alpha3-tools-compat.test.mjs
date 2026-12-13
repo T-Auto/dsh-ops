@@ -233,15 +233,22 @@ await test('surface, providers, diagnostics, result-admission, and job-wait work
   const token = Symbol('run_code')
   const resultName = publicToolName('result')
   const parentExec = { name: 'run_code', agent, toolStep: step, token, rootCallId: 'rc-1', signal: new AbortController().signal }
-  let seenAuth
+  let seenAuth, seenRecord
   await ctx.waterfall('tools/execute', parentExec, async () => {
     seenAuth = await admission.authorize({ name: resultName, parent: token, agent, toolStep: step, rootCallId: 'rc-1', signal: new AbortController().signal })
+    // DSH 0.3 replaces the bare parent token with a ToolCallParent record; the same
+    // live execution must authorize through `parent.token` (#1146).
+    seenRecord = await admission.authorize({ name: resultName, parent: { token }, agent, toolStep: step, rootCallId: 'rc-1', signal: new AbortController().signal })
     return { isError: false, value: {} }
   })
   assert.equal(typeof seenAuth, 'function')
+  assert.equal(typeof seenRecord, 'function', 'a 0.3 parent record authorizes by its token')
   assert.equal(seenAuth(), false, 'authorization ends once run_code completes')
   const authFn = await admission.authorize({ name: resultName, parent: Symbol('other'), agent, toolStep: step, rootCallId: 'rc-1', signal: new AbortController().signal })
   assert.equal(authFn, undefined)
+  const forgedRecord = await admission.authorize({ name: resultName, parent: { token: Symbol('other') }, agent,
+    toolStep: step, rootCallId: 'rc-1', signal: new AbortController().signal })
+  assert.equal(forgedRecord, undefined, 'a parent record outside the live pass authorizes nothing')
   admission.dispose()
 
   // diagnostics works without tools.resolve() or tools.definitions(), single-line RUNTIME_UNAVAILABLE
