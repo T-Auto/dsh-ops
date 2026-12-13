@@ -595,14 +595,14 @@ check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches DSH
 for (const version of [
   '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2',
   '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3', '0.2.99-beta.2',
-  '0.3.0-alpha.1',
+  '0.3.0-alpha.1', '0.3.0-rc.1',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
 }
 for (const version of [
   '0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0',
   '0.2.3-0',
-  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0-rc.1', '0.3.0',
+  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0',
   '0.4.0-0', '0.4.0',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
