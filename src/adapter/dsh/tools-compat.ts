@@ -133,6 +133,20 @@ export function isPtcScopeSync(tools: unknown, scope?: object): boolean | undefi
   return typeof root.renderSdk === 'function' || typeof root.bindings === 'function'
 }
 
+/**
+ * The 0.2-style resolved set a fixture may hand a step-based host.
+ *
+ * Its `view` map is the admission contract `ToolStep` replaced: one exact
+ * definition per admitted name, for exactly one scope. Reading it keeps a
+ * fixture's exact-scope assertion instead of forcing the fixture to drop its
+ * captured step. This read path is also the B1.1 registry-read migration
+ * (`tools-compat`), duplicated here so this task stays independent of that
+ * branch; the two hunks are intentionally identical.
+ */
+interface LegacyViewStep {
+  view?(scope?: object): ReadonlyMap<string, ToolDefinition>
+}
+
 /** List tool definitions visible to `scope` (optionally pinned by `stepOrSet`). */
 export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: ToolStepOrSet): readonly ToolDefinition[] {
   const candidate = asCompat(tools)
@@ -141,12 +155,16 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
     return typeof candidate.definitions === 'function' ? candidate.definitions(scope, stepOrSet as ResolvedToolSet) : []
   }
   if (stepOrSet !== undefined) {
+    const step = stepOrSet as ToolStepLike
+    // A 0.2 resolved set admitted one exact scope; a 0.3 ToolStep names its agent.
+    if (step.agent !== undefined && step.agent !== scope) return []
+    const legacyView = (stepOrSet as LegacyViewStep).view
+    if (typeof legacyView === 'function') return [...legacyView.call(stepOrSet, scope).values()]
     const root = safeSelectRoot(candidate, scope)
     if (typeof root?.bindings === 'function') {
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return []
       return root.bindings(scope, stepOrSet)
     }
-    const step = stepOrSet as ToolStepLike
     if (Array.isArray(step.declarations)) return step.declarations
   }
   return candidate.registrations?.getAll?.(scope) ?? candidate.getAll?.(scope) ?? []
@@ -168,13 +186,16 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
     return typeof candidate.executable === 'function' ? candidate.executable(name, scope, stepOrSet as ResolvedToolSet) : undefined
   }
   if (stepOrSet !== undefined) {
+    const step = stepOrSet as ToolStepLike
+    if (step.agent !== undefined && step.agent !== scope) return undefined
+    const legacyView = (stepOrSet as LegacyViewStep).view
+    if (typeof legacyView === 'function') return legacyView.call(stepOrSet, scope).get(name)
     const root = safeSelectRoot(candidate, scope)
     if (typeof root?.binding === 'function') {
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return undefined
       return root.binding(name, scope, stepOrSet)
     }
     const def = candidate.registered!(name, scope)
-    const step = stepOrSet as ToolStepLike
     return def !== undefined && step.declares?.(def) ? def : undefined
   }
   return candidate.registered!(name, scope)
