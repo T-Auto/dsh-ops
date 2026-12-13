@@ -50,7 +50,7 @@ export type { ConfinedArgv, RunnerFailureRule, SandboxExecutionPolicy, SandboxMo
 export type {
   ConfigPageForm, PluginConfigViewProps, PluginDetailProps, PluginPackageRef, PluginRowRef, PluginsSubject,
 } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-export type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+export type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 export type { ProfileContext } from '@deepseek-ai/dsh-app-boot'
 export type * as Atomic from '@deepseek-ai/dsh-atomic-write'
 export type * as Boot from '@deepseek-ai/dsh-app-boot'
@@ -59,7 +59,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-typert-registry'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc'
 
 /** Narrow runtime shapes consumed by the profile carrier. */
 export type BootApi = Pick<typeof import('@deepseek-ai/dsh-app-boot'),

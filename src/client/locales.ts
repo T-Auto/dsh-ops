@@ -227,7 +227,10 @@ export const zh: Record<keyof typeof en, string> = {
   wizardTargetUnset: '本行还没有配置 toolIndexFile。运行会写入 ops-tools.user.json 并把它配到本行，一次点击就得到一个能用的行。',
   wizardDiscarded: '有 {count} 条提议未通过目录语法被拒绝。',
 }
-declare module '@deepseek-ai/dsh-client-ui-slots' { interface LocaleNamespaceMap { dshOps: keyof typeof en } }
+// Same specifier as the TranslateNS import in `../adapter/dsh/types.js`: the
+// renderer and locale packages augment `@deepseek-ai/dsh-client-ui-slots/client`,
+// so the dictionary keys and the consuming type meet on one module.
+declare module '@deepseek-ai/dsh-client-ui-slots/client' { interface LocaleNamespaceMap { dshOps: keyof typeof en } }
 export type Translator = TranslateNS<'dshOps'>
 
 /** Every runtime action's headline, as a dictionary key rather than inline copy. */

@@ -36,7 +36,7 @@ const clientEntry = name => {
 
 const primitives = { Switch: () => null }
 const external = name => name === '@deepseek-ai/cordis' ? Cordis
-  : name === '@deepseek-ai/dsh-client-ui-primitives' ? primitives
+  : name === '@deepseek-ai/dsh-client-ui-primitives/client' ? primitives
     : require(name)
 
 const ok = value => ({ ok: true, value })
