@@ -3,11 +3,11 @@ import { pathToFileURL } from 'node:url'
 import { basename, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import { sessionPlugins } from '../../test/lib/sessions.mjs'
+import Sessions from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import { nativeTools as NativeTools } from '../../test/lib/executor-packages.mjs'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import Loop from '@deepseek-ai/dsh-agent-loop'
 import Jobs from '@deepseek-ai/dsh-jobs-local'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -56,9 +56,9 @@ export async function boot({ root, worker, baselineSource, projection = 'candida
     : undefined
   const ctx = new Context(); ctx.logger.level = 0
   const queues = new Map(), requests = [], results = [], events = [], errors = []
-  for (const plugin of [Agents, ...sessionPlugins, Projections, Prompt]) await ctx.plugin(plugin, {})
+  for (const plugin of [Agents, Sessions, Projections, Prompt]) await ctx.plugin(plugin, {})
   await ctx.plugin(Tools, {})
-  await ctx.plugin(NativeTools, {})
+  await ctx.plugin(NativeExecutor, {})
   await ctx.plugin(Policy, { mode: 'workspace-write', workspaceRoot: root })
   ctx.provide('workingDirectory', { get: session => session.header.cwd ?? root, ensure: async agent => agent.session.header.cwd ?? root })
   if (withShell) await ctx.plugin(Jobs, {})

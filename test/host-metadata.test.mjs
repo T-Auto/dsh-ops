@@ -21,7 +21,8 @@ const patch = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'),
 await test(`explicit host compatibility is consistent and bounded (${boot.getDshRuntimeVersion()})`, () => {
   assert.equal(typeof pkg.engines.dsh, 'string')
   assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh'])
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.4')
+  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.0-alpha.4')
   const cordisRange = pkg.peerDependencies['@deepseek-ai/cordis']
   assert.ok(semver.satisfies('4.1.0', cordisRange))
   assert.ok(semver.satisfies('4.1.9', cordisRange))
