@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Stop declaring the exact DSH prerelease `0.2.3-0` as supported while keeping the rest of its line: the declared range is now `>=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1`, and the manifest gate's accept/reject matrix follows the declaration.
+- 不再把 DSH 预发行 `0.2.3-0` 声明为受支持，同时保留同线其余版本：声明范围改为 `>=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1`，清单门禁的接受/拒绝矩阵随声明同步。
 - The optional OPS sidebar logs service waits, registration failures and recovery, and accepts late `tuiPanels` injection.
 - 可选 OPS 侧栏支持迟到的 `tuiPanels` 服务，并记录等待、注册失败和恢复状态。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).

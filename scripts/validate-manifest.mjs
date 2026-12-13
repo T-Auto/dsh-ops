@@ -586,15 +586,24 @@ check(
   'engines.dsh and the legacy DSH peer declare the same compatibility range',
 )
 check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches DSH 0.3.0-alpha.1')
+// The matrix is the declaration's boundary, read through the host's own evaluator
+// (`includePrerelease: true`). semver sorts the numeric prerelease `0` below every
+// alphabetic identifier, so `<0.2.3-0` drops the whole 0.2.3 prerelease line; the
+// `>0.2.3-0 <0.3.0-0` arm admits that line and the 0.2.3 release again while the
+// exact string `0.2.3-0` stays outside both arms. Listing every boundary version
+// here keeps `engines.dsh` and this gate from drifting apart in either direction.
 for (const version of [
-  '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-0', '0.2.3-alpha.1', '0.2.3-alpha.2',
-  '0.2.3-alpha.3', '0.2.3', '0.3.0-alpha.1',
+  '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2',
+  '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3', '0.2.99-beta.2',
+  '0.3.0-alpha.1',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
 }
 for (const version of [
   '0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0',
-  '0.3.0-0', '0.3.0-alpha.2', '0.3.0', '0.4.0-0', '0.4.0',
+  '0.2.3-0',
+  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0-rc.1', '0.3.0',
+  '0.4.0-0', '0.4.0',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }
