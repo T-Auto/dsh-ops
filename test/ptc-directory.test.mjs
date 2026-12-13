@@ -142,9 +142,13 @@ await test('current authority narrows configured names; unavailable policy does 
     assert.equal((await load(ctx, agent, ['grep', 'result'])).status, 'completed')
     state.available = false
     // A host that wraps provider failures keeps its ToolActivationError; the 0.3
-    // registry surfaces the same failure unwrapped. Both must name the policy, and
-    // neither may publish the stale SDK.
-    await assert.rejects(() => text(ctx, agent), error => (error?.cause?.message ?? error?.message) === 'policy unavailable')
+    // registry surfaces the same failure unwrapped. Each dialect keeps its own
+    // exact shape — the wrapper name is asserted where it is part of the contract,
+    // and never relaxed to a bare text match. Neither may publish the stale SDK.
+    const legacyActivation = typeof ctx.get('tools').resolve === 'function'
+    await assert.rejects(() => text(ctx, agent), error => legacyActivation
+      ? error?.name === 'ToolActivationError' && error?.cause?.message === 'policy unavailable'
+      : error?.message === 'policy unavailable')
     state.available = true
     await step(ctx, agent)
     assert.equal(await callable(ctx, agent, 'grep'), true)
