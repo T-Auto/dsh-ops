@@ -3,16 +3,14 @@
 #![cfg(windows)]
 mod ea;
 mod inheritance;
+mod metadata;
+mod objects;
 pub use inheritance::inherit_new_file_dacl;
-use std::{
-    ffi::c_void,
-    fs::File,
-    io,
-    mem::{size_of, zeroed},
-    os::windows::io::{AsRawHandle, FromRawHandle},
-    ptr::{addr_of_mut, null_mut},
-};
-use winapi::shared::ntdef::{OBJECT_ATTRIBUTES, UNICODE_STRING};
+pub use metadata::Metadata;
+use objects::create_private_object;
+pub use objects::{create_cache_object, probe_delete_access, verify_cache};
+use std::{ffi::c_void, fs::File, io, mem::size_of, os::windows::io::AsRawHandle, ptr::null_mut};
+use winapi::shared::ntdef::OBJECT_ATTRIBUTES;
 use windows_permissions::{
     LocalBox, SecurityDescriptor,
     constants::{SeObjectType::SE_FILE_OBJECT, SecurityInformation as Info},
@@ -20,14 +18,8 @@ use windows_permissions::{
 };
 use windows_sys::Win32::{
     Foundation::HANDLE,
-    Security::{
-        GetSecurityDescriptorControl, SetKernelObjectSecurity, SetSecurityDescriptorControl,
-    },
-    Storage::FileSystem::{
-        FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_UNPINNED, FILE_BASIC_INFO, FILE_STREAM_INFO,
-        FileBasicInfo, FileStreamInfo, GetFileInformationByHandleEx, GetVolumeInformationByHandleW,
-        SetFileInformationByHandle,
-    },
+    Security::GetSecurityDescriptorControl,
+    Storage::FileSystem::{GetVolumeInformationByHandleW, SetFileInformationByHandle},
     System::SystemServices::{
         FILE_NAMED_STREAMS, FILE_PERSISTENT_ACLS, FILE_SUPPORTS_EXTENDED_ATTRIBUTES,
     },
@@ -162,430 +154,6 @@ pub fn create_private(parent: &File, name: &str) -> io::Result<File> {
     let capabilities = VolumeCapabilities::query(parent)?;
     create_private_object(parent, name, false, None, 5, capabilities.persistent_acls())
 }
-/// A private cache directory, created relative to an already-held directory.
-pub fn create_cache_object(
-    parent: &File,
-    name: &str,
-    directory: bool,
-    write_sid: Option<&str>,
-) -> io::Result<File> {
-    if let Some(capability) = write_sid {
-        let _ = private_descriptor(Some(capability))?;
-        // The envelope names the host's exact private-temp capability, and the held
-        // parent must already grant it. Never synthesize workspace/public grants.
-        let inherited = sddl(&*descriptor(parent)?)?
-            .to_string_lossy()
-            .split('(')
-            .any(|ace| {
-                let parts: Vec<_> = ace.trim_end_matches(')').split(';').collect();
-                if parts.len() != 6 || parts[0] != "A" || parts[5] != capability {
-                    return false;
-                }
-                let mask = if parts[2] == "FA" {
-                    0x1f01ff
-                } else {
-                    u32::from_str_radix(parts[2].trim_start_matches("0x"), 16).unwrap_or(0)
-                };
-                mask & 0x116 == 0x116
-            });
-        if !inherited {
-            return Err(unsupported(
-                "Cache parent lacks the trusted private-temp write capability",
-            ));
-        }
-    }
-    create_private_object(parent, name, directory, write_sid, 7, true)
-}
-fn private_descriptor(write_sid: Option<&str>) -> io::Result<LocalBox<SecurityDescriptor>> {
-    let sid = windows_permissions::utilities::current_process_sid()?;
-    let extra = match write_sid {
-        None => String::new(),
-        Some(capability) => {
-            let parts: Vec<_> = capability.split('-').collect();
-            if parts.len() != 6
-                || parts[..3] != ["S", "1", "4"]
-                || parts[5] != "1"
-                || !parts[3..5].iter().all(|part| {
-                    part.parse::<u32>().is_ok_and(|value| {
-                        value > 0 && value < 1 << 30 && value.to_string() == *part
-                    })
-                })
-            {
-                return Err(unsupported(
-                    "Expected the host's private-temp capability SID",
-                ));
-            }
-            format!("(A;;FA;;;{capability})")
-        }
-    };
-    format!("D:P(A;;FA;;;{sid}){extra}").parse()
-}
-fn create_private_object(
-    parent: &File,
-    name: &str,
-    directory: bool,
-    write_sid: Option<&str>,
-    share: u32,
-    private_security: bool,
-) -> io::Result<File> {
-    if name.is_empty() || name.contains(['/', '\\', ':', '\0']) || name == "." || name == ".." {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Expected a single sibling name",
-        ));
-    }
-    let private = if private_security {
-        Some(private_descriptor(write_sid)?)
-    } else {
-        None
-    };
-    let mut wide: Vec<u16> = name.encode_utf16().collect();
-    let length = u16::try_from(wide.len() * 2)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Sibling name too long"))?;
-    let mut unicode = UNICODE_STRING {
-        Length: length,
-        MaximumLength: length,
-        Buffer: wide.as_mut_ptr(),
-    };
-    let attributes = OBJECT_ATTRIBUTES {
-        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
-        RootDirectory: parent.as_raw_handle(),
-        ObjectName: &mut unicode,
-        Attributes: 0x40, // OBJ_CASE_INSENSITIVE
-        SecurityDescriptor: private
-            .as_ref()
-            .map_or(null_mut(), |sd| &**sd as *const _ as *mut _),
-        SecurityQualityOfService: null_mut(),
-    };
-    let mut handle = null_mut();
-    let mut status = IoStatus {
-        status: 0,
-        information: 0,
-    };
-    // SAFETY: parent is borrowed for the syscall; unicode and descriptor storage
-    // outlive the call. FILE_CREATE is exclusive; NON_DIRECTORY|OPEN_REPARSE_POINT
-    // forbids traversal of the leaf. The returned handle is adopted exactly once.
-    let result = unsafe {
-        NtCreateFile(
-            &mut handle,
-            0xc00f0000 | 0x00100000, // GENERIC_READ|WRITE, STANDARD_RIGHTS_ALL, SYNCHRONIZE
-            &attributes,
-            &mut status,
-            std::ptr::null(),
-            if directory { 0x10 } else { 0x80 }, // DIRECTORY or NORMAL
-            share, // publication excludes WRITE; cache retains READ|WRITE|DELETE
-            2,     // FILE_CREATE (never overwrite)
-            0x00200000 | (if directory { 0x1 } else { 0x40 }) | 0x20, // no-follow, object kind, synchronous
-            std::ptr::null(),
-            0,
-        )
-    };
-    if result < 0 {
-        return Err(nt_error(result));
-    }
-    // SAFETY: successful NtCreateFile transferred one live owned file handle.
-    let file = unsafe { File::from_raw_handle(handle) };
-    let verified = if private_security {
-        verify_cache(&file, write_sid)
-    } else {
-        Ok(())
-    };
-    if let Err(error) = verified {
-        let _ = discard(&file);
-        return Err(error);
-    }
-    Ok(file)
-}
-
-/// Asks the volume whether this process could delete an existing sibling, without
-/// unlinking anything: the returned handle is opened for `DELETE` and closed at once.
-///
-/// This is what separates a genuine ACL denial from transient contention. NT
-/// evaluates `SeAccessCheck` before `IoCheckShareAccess`, so a target whose DACL
-/// refuses `DELETE` answers `ERROR_ACCESS_DENIED` (5), while a target that is merely
-/// open elsewhere without `FILE_SHARE_DELETE` answers `ERROR_SHARING_VIOLATION` (32).
-pub fn probe_delete_access(parent: &File, name: &str) -> io::Result<()> {
-    if name.is_empty() || name.contains(['/', '\\', ':', '\0']) || name == "." || name == ".." {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Expected a single sibling name",
-        ));
-    }
-    let mut wide: Vec<u16> = name.encode_utf16().collect();
-    let length = u16::try_from(wide.len() * 2)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Sibling name too long"))?;
-    let mut unicode = UNICODE_STRING {
-        Length: length,
-        MaximumLength: length,
-        Buffer: wide.as_mut_ptr(),
-    };
-    let attributes = OBJECT_ATTRIBUTES {
-        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
-        RootDirectory: parent.as_raw_handle(),
-        ObjectName: &mut unicode,
-        Attributes: 0x40, // OBJ_CASE_INSENSITIVE
-        SecurityDescriptor: null_mut(),
-        SecurityQualityOfService: null_mut(),
-    };
-    let mut handle = null_mut();
-    let mut status = IoStatus {
-        status: 0,
-        information: 0,
-    };
-    // SAFETY: parent is borrowed for the syscall; unicode storage outlives the call.
-    // FILE_OPEN never creates, truncates or writes; NON_DIRECTORY|OPEN_REPARSE_POINT
-    // forbids traversing the leaf. The returned handle is adopted exactly once below.
-    let result = unsafe {
-        NtCreateFile(
-            &mut handle,
-            0x0001_0000, // DELETE
-            &attributes,
-            &mut status,
-            std::ptr::null(),
-            0,                    // file attributes are ignored by FILE_OPEN
-            7,                    // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
-            1,                    // FILE_OPEN (never create or overwrite)
-            0x0020_0000 | 0x0040, // no-follow, object kind
-            std::ptr::null(),
-            0,
-        )
-    };
-    if result < 0 {
-        return Err(nt_error(result));
-    }
-    // SAFETY: successful NtCreateFile transferred one live owned handle and closed it is
-    // the only obligation left; the access was acquired for a probe, not to remove the link.
-    drop(unsafe { File::from_raw_handle(handle) });
-    Ok(())
-}
-
-/// Cache objects are private to the current user plus exactly the trusted temp capability.
-pub fn verify_cache(file: &File, write_sid: Option<&str>) -> io::Result<()> {
-    let private = private_descriptor(write_sid)?;
-    let actual = descriptor(file)?;
-    let actual_dacl = sddl(&actual)?
-        .to_string_lossy()
-        .split("D:")
-        .nth(1)
-        .unwrap_or("")
-        .replace("AI", "");
-    let expected = sddl(&private)?.to_string_lossy().into_owned();
-    if actual_dacl != expected.trim_start_matches("D:") {
-        return Err(unsupported("Private creation DACL verification failed"));
-    }
-    Ok(())
-}
-
-/// Basic attributes an atomic publish can carry onto its replacement file.
-/// Anything outside this set (offline, encrypted, sparse, reparse point, ...)
-/// describes storage the replacement would silently lose, so capture fails closed
-/// instead of guessing. `PINNED` and `UNPINNED` are retention hints that
-/// `SetFileInformationByHandle` round-trips, so they are preserved rather than
-/// refused (#1096).
-const PRESERVED_ATTRIBUTES: u32 = 0x1
-    | 0x2
-    | 0x4
-    | 0x20
-    | 0x80
-    | 0x100
-    | 0x2000
-    | FILE_ATTRIBUTE_PINNED
-    | FILE_ATTRIBUTE_UNPINNED;
-
-/// Captures security and basic metadata supported by the source volume. Metadata
-/// that genuinely exists but cannot be preserved still fails closed; capabilities
-/// absent from the volume are reported as warnings instead.
-pub struct Metadata {
-    sd: Option<LocalBox<SecurityDescriptor>>,
-    basic: FILE_BASIC_INFO,
-    eas: ea::CapturedEas,
-    warnings: Vec<String>,
-    preserve_timestamps: bool,
-}
-impl Metadata {
-    pub fn capture(file: &File) -> io::Result<Self> {
-        let capabilities = VolumeCapabilities::query(file)?;
-        // SAFETY: zero is a valid initial output struct; API writes its full size.
-        let mut basic: FILE_BASIC_INFO = unsafe { zeroed() };
-        if unsafe {
-            GetFileInformationByHandleEx(
-                file.as_raw_handle(),
-                FileBasicInfo,
-                addr_of_mut!(basic).cast(),
-                size_of::<FILE_BASIC_INFO>() as u32,
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        if basic.FileAttributes & !PRESERVED_ATTRIBUTES != 0 {
-            return Err(unsupported(
-                "Special Windows storage attributes are not supported",
-            ));
-        }
-        if capabilities.named_streams() {
-            // SAFETY: aligned buffer is writable for its advertised byte size. The
-            // only accepted record is one fixed, bounded unnamed data stream.
-            let mut streams = vec![0u64; 8192];
-            if unsafe {
-                GetFileInformationByHandleEx(
-                    file.as_raw_handle(),
-                    FileStreamInfo,
-                    streams.as_mut_ptr().cast(),
-                    (streams.len() * 8) as u32,
-                )
-            } == 0
-            {
-                let error = io::Error::last_os_error();
-                if matches!(error.raw_os_error(), Some(234 | 122)) {
-                    return Err(unsupported(
-                        "Windows stream metadata exceeds the bounded capture budget",
-                    ));
-                }
-                return Err(error);
-            }
-            // SAFETY: the aligned allocation holds a full FILE_STREAM_INFO; Windows
-            // returned success, and name length/next offset are checked before use.
-            let stream = unsafe { &*streams.as_ptr().cast::<FILE_STREAM_INFO>() };
-            if stream.NextEntryOffset != 0 || stream.StreamNameLength != 14 {
-                return Err(unsupported("Named Windows streams are not supported"));
-            }
-            // SAFETY: 14 name bytes fit in the 64KiB allocation after the fixed header.
-            let name = unsafe { std::slice::from_raw_parts(stream.StreamName.as_ptr(), 7) };
-            if name != "::$DATA".encode_utf16().collect::<Vec<_>>() {
-                return Err(unsupported("Unknown Windows stream metadata"));
-            }
-        }
-        // #874: user EAs are captured for an exact restore instead of refusing
-        // the whole write; kernel-owned EAs degrade with named evidence.
-        let eas = if capabilities.extended_attributes() {
-            ea::capture(file)?
-        } else {
-            ea::CapturedEas::default()
-        };
-        let mut warnings = capabilities.warnings();
-        warnings.extend(eas.warnings());
-        Ok(Self {
-            sd: if capabilities.persistent_acls() {
-                Some(descriptor(file)?)
-            } else {
-                None
-            },
-            basic,
-            eas,
-            warnings,
-            preserve_timestamps: true,
-        })
-    }
-    /// Controls whether `LastWriteTime`, `LastAccessTime`, and `ChangeTime`
-    /// are restored from the source handle instead of keeping the staged file's
-    /// new write timestamp. `CreationTime` and `FileAttributes` stay preserved.
-    pub fn with_timestamp_preservation(mut self, preserve: bool) -> Self {
-        self.preserve_timestamps = preserve;
-        self
-    }
-    pub fn warnings(&self) -> &[String] {
-        &self.warnings
-    }
-    pub fn has_persistent_acls(&self) -> bool {
-        self.sd.is_some()
-    }
-    pub fn readonly(&self) -> bool {
-        self.basic.FileAttributes & 1 != 0
-    }
-    pub fn restore(&self, file: &File) -> io::Result<()> {
-        if let Some(sd) = &self.sd {
-            let original_control = control(sd)?;
-            let mut working: LocalBox<SecurityDescriptor> = sddl(sd)?.to_string_lossy().parse()?;
-            // SAFETY: working is freshly allocated and exclusively owned here.
-            // AR is an input request consumed by the kernel into AI.
-            if unsafe {
-                SetSecurityDescriptorControl(
-                    &mut *working as *mut _ as *mut _,
-                    0x0100,
-                    if original_control & 0x0400 != 0 {
-                        0x0100
-                    } else {
-                        0
-                    },
-                )
-            } == 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: borrowed handle and OS-owned valid descriptor. No privilege is
-            // enabled; inability to restore a different owner aborts publication.
-            let result = unsafe {
-                SetKernelObjectSecurity(
-                    file.as_raw_handle(),
-                    info().bits(),
-                    &mut *working as *mut _ as *mut _,
-                )
-            };
-            if result == 0 {
-                return Err(io::Error::last_os_error());
-            }
-        }
-        let mut basic = self.basic;
-        if !self.preserve_timestamps {
-            // Zero tells SetFileInformationByHandle to leave the staged write/create
-            // timestamps intact while still restoring CreationTime and FileAttributes.
-            basic.LastAccessTime = 0;
-            basic.LastWriteTime = 0;
-            basic.ChangeTime = 0;
-        }
-        // SAFETY: FILE_BASIC_INFO is fully initialized and borrowed for the call.
-        if unsafe {
-            SetFileInformationByHandle(
-                file.as_raw_handle(),
-                FileBasicInfo,
-                &basic as *const _ as *const _,
-                size_of::<FILE_BASIC_INFO>() as u32,
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        // Restored before verification: the destination is our own staged file.
-        ea::restore(file, &self.eas)?;
-        self.verify(file)
-    }
-    pub fn verify(&self, file: &File) -> io::Result<()> {
-        if let Some(sd) = &self.sd {
-            let actual = descriptor(file)?;
-            if actual.owner() != sd.owner()
-                || actual.group() != sd.group()
-                || sddl(&actual)? != sddl(sd)?
-                || control(&actual)? != control(sd)?
-            {
-                return Err(unsupported(
-                    "Windows owner/group/DACL/control preservation verification failed",
-                ));
-            }
-        }
-        // SAFETY: fixed-size initialized output for the borrowed live handle.
-        let mut basic: FILE_BASIC_INFO = unsafe { zeroed() };
-        if unsafe {
-            GetFileInformationByHandleEx(
-                file.as_raw_handle(),
-                FileBasicInfo,
-                addr_of_mut!(basic).cast(),
-                size_of::<FILE_BASIC_INFO>() as u32,
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        if basic.FileAttributes != self.basic.FileAttributes
-            || basic.CreationTime != self.basic.CreationTime
-            || (self.preserve_timestamps && basic.LastWriteTime != self.basic.LastWriteTime)
-        {
-            return Err(unsupported("Windows basic metadata verification failed"));
-        }
-        ea::verify(file, &self.eas)?;
-        Ok(())
-    }
-}
 
 /// Remove only the link associated with this staged handle, even if captured
 /// readonly attributes were restored. Other hardlinks keep their attributes.
@@ -618,10 +186,17 @@ pub fn discard(file: &File) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::metadata::PRESERVED_ATTRIBUTES;
     use std::{
         io::Write,
+        mem::zeroed,
         os::windows::fs::OpenOptionsExt,
+        ptr::addr_of_mut,
         time::{SystemTime, UNIX_EPOCH},
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_UNPINNED, FILE_BASIC_INFO, FileBasicInfo,
+        GetFileInformationByHandleEx,
     };
 
     fn canonical_dacl(sd: &SecurityDescriptor) -> String {
