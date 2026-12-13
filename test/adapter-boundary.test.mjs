@@ -28,7 +28,7 @@ await test('all host-facing DSH imports converge through the project adapter', (
 await test('the browser seam exports the native controls and nothing else', () => {
   const text = fs.readFileSync(path.join(adapter, 'browser.ts'), 'utf8')
   const names = [...text.matchAll(/^export .* from '([^']+)'/gmu)].map(match => match[1])
-  assert.deepEqual(names, ['@deepseek-ai/dsh-client-ui-primitives'])
+  assert.deepEqual(names, ['@deepseek-ai/dsh-client-ui-primitives/client'])
 })
 
 await test('the adapter keeps scope discovery lazy', () => {
