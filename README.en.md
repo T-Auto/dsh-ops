@@ -113,7 +113,7 @@ Direct `git+https` installation and unbuilt source checkouts lack the complete r
 
 #### Update
 
-The 0.5 series supports DSH **0.2.2-rc.1 and later 0.2.2 releases**, and is adapted to **0.2.3-alpha.2** (not alpha.1 or the eventual 0.2.3 release). This includes Cordis 4.2 root access and the PTC scoped-REPL output syntax. See
+The supported host surface is the exact pair **`0.3.0-alpha.1 || 0.3.0-rc.1`** (`engines.dsh` and the DSH peer carry the same string): every 0.2.x release, every other 0.3.0 prerelease, the 0.3.0 release and all later versions are refused, and no future host is promised. The four rc.1 host smoke checks and the Windows Job breakaway measurement are documented in the bilingual host-integration notes. See
 [host versions and display metadata](docs/usage.md#host-compatibility-and-display-metadata)
 for component icon exports, profile refresh and config/schema checks.
 
