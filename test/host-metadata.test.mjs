@@ -40,12 +40,14 @@ await test(`explicit host compatibility is consistent and bounded (${boot.getDsh
   // read peers, newer hosts prefer engines, so test both independently.
   for (const range of [pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh']]) {
     const candidate = { name: pkg.name, version: pkg.version, engines: { dsh: range }, peerDependencies: { '@deepseek-ai/dsh': range } }
-    // The wide semantics are the T-01 (0034) accepted declaration; D2 narrowed it
-    // only for the exact string 0.2.3-0, so the whole 0.2.3 prerelease line and the
-    // 0.2.3 release stay admitted. The alpha.3 registry bridge still has its own
-    // history under #1123, and the current declaration already admits that window.
-    for (const version of ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3']) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
-    for (const version of ['0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0', '0.2.3-0', '0.3.0']) assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
+    // The maintainer decision locks the declaration to the two tested hosts,
+    // `0.3.0-alpha.1 || 0.3.0-rc.1`, as an exact allowlist rather than a range.
+    // Build metadata rides on a named exact version, while every 0.2.x release
+    // and preview, every other 0.3.0 prerelease, the 0.3.0 release and all later
+    // versions stay refused. No future host is promised.
+    assert.equal(range, '0.3.0-alpha.1 || 0.3.0-rc.1')
+    for (const version of ['0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7']) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
+    for (const version of ['0.2.0-rc.2', '0.2.1', '0.2.2-rc.1', '0.2.2', '0.2.3-alpha.2', '0.2.3', '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0', '0.3.0+build.42', '0.3.1', '1.0.0']) assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
   }
 })
 

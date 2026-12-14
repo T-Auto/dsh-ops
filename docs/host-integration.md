@@ -6,9 +6,42 @@ These checks separate plugin configuration from host presentation and provider
 transport failures. They do not establish that an unobserved Desktop freeze or
 an old conversation has been repaired.
 
-## DSH 0.2.3-alpha.2 compatibility
+## DSH 0.3.0-rc.1 compatibility
 
-Compatibility declares `>=0.2.2-rc.1 <0.2.3-0` plus the tested `0.2.3-alpha.2`; alpha.1 and the 0.2.3 release are excluded. The published DSH 0.2.2-rc.1 and Cordis 4.1.0 host metadata evaluator accepts the declared legacy line under Node 24.22.3. An isolated profile with a linked local build also composed successfully, and headless startup reached the missing-credential check without a reported plugin error. This smoke test did not exercise a model turn. Cordis 4.2 is limited to the published/tested 4.2.0-alpha.1 prerelease. Alpha.2 uses `Symbol.for("cordis.root")` (with a Cordis 4.1 property fallback), requires the scoped PTC REPL form `inspect(...)` rather than top-level `return`, and uses the provider-owned `executionInstructions` for output selection. The working-directory adapter uses the injected live `workingDirectory` service.
+Compatibility is an exact allowlist, not an open range. `engines.dsh` and the
+legacy DSH peer both declare `0.3.0-alpha.1 || 0.3.0-rc.1`: every 0.2.x release
+and preview, every other 0.3.0 prerelease, the 0.3.0 release and all later
+versions are refused, and no future host is promised. The development tree uses
+the 32 `@deepseek-ai/dsh-*` packages at `0.3.0-rc.1` and Cordis `4.2.0` stable;
+the Cordis peer stays `~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 ||
+4.2.0-alpha.4 || ~4.2.0`.
+
+An isolated real `0.3.0-rc.1` host (its own `DSH_HOME` and profile; the
+production profile was not read or written) loaded the bundle, put the `ops_*`
+tools in the model request table, rendered the built settings page from the
+shipped browser record, and executed `ops_inspect_local_file` through the
+native worker. A headless Edge session then opened the same built settings page
+inside an isolated rc.1 Web profile: the plugin manager listed the installed
+`dsh-ops` row, the plugin detail page rendered its runtime cards, and the
+settings page showed 12 switches in 9 groups with no console errors. The rc.1
+default headless composition advertises 28 tools; with the unrelated
+`tool-goal` row disabled by an overlay it advertises the 25 tools recorded for
+the alpha.1 smoke, still including five `ops_*` tools. Commands, exit codes and
+outputs are in
+[the TASK-0134 rc.1 host smoke](<TASK-0134-W-R8-事实底座刷新与rc.1宿主冒烟证据.md>).
+
+The rc.1 runtime keeps the 0.3 contracts OPS reads: `Symbol.for('cordis.root')`
+scope root with the Cordis 4.1 property fallback, scoped PTC REPL
+`inspect(...)` instead of top-level `return`, provider-owned
+`executionInstructions` for output selection, and the injected live
+`workingDirectory` service. rc.1 adds `JOB_OBJECT_LIMIT_BREAKAWAY_OK` to the
+Windows Job object. That limit only lets a child created with
+`CREATE_BREAKAWAY_FROM_JOB` leave; the rc.1 `@deepseek-ai/dsh-win32-process`
+code never passes that creation flag, and a directed run of its exact spawn
+helper showed the direct child and an inherited grandchild still die when the
+Job closes. A positive control with `CREATE_BREAKAWAY_FROM_JOB` escaped as
+declared, so the limit is real but inert for OPS worker and shell children (see
+the same record).
 
 ## DSH 0.2.2 publication migration
 
@@ -191,7 +224,7 @@ use the PTC SDK loader under the host's `run_code` presentation. Check the scope
 assembled tools and presentation, not just a global registry or a prompt section
 name. An empty discovery section alone does not identify the cause.
 
-The 0.5 adapter targets DSH `>=0.2.2-rc.1 <0.2.3-0 || 0.2.3-alpha.2`; this retains the 0.2.2 line and adds only the tested alpha.2 prerelease. Alpha.1 and the eventual 0.2.3 release are not declared supported. Host imports remain centralized in `src/adapter/dsh`, with type-only declarations and lazy runtime loading. The 0.2.2 host owns executor selection and captures a `ResolvedToolSet` before prompt assembly and pre-step. Stable conditional registrations expose committed discovery/PTC selection on the next step; prompt callbacks never publish tools. Request guidance reads the captured set, replacement fallbacks share step-time admission, and registry diagnostics use public `definitions()` without schema cloning. A missing live working-directory service is an infrastructure error, not permission to use the original session header as an execution directory. Runtime evidence must name the tested dependency graph and actual checks; version strings alone do not establish compatibility.
+The 0.5 adapter targets the exact hosts DSH `0.3.0-alpha.1 || 0.3.0-rc.1`; all 0.2.x releases and previews, other 0.3.0 prereleases, the 0.3.0 release and later versions are not declared supported. The development dependency tree is `0.3.0-rc.1` with Cordis `4.2.0` stable. Host imports remain centralized in `src/adapter/dsh`, with type-only declarations and lazy runtime loading. The 0.3 host owns executor selection and captures a `ResolvedToolSet` before prompt assembly and pre-step. Stable conditional registrations expose committed discovery/PTC selection on the next step; prompt callbacks never publish tools. Request guidance reads the captured set, replacement fallbacks share step-time admission, and registry diagnostics use public `definitions()` without schema cloning. A missing live working-directory service is an infrastructure error, not permission to use the original session header as an execution directory. Runtime evidence must name the tested dependency graph and actual checks; version strings alone do not establish compatibility.
 
 The original #346 report also describes an enabled row and a stalled publication
 chain. The profile checks above do not prove that failure fixed. If the row is
