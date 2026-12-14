@@ -14,6 +14,7 @@ import { DISCOVERY_TOOL_NAME } from '../lib/capabilities/registry.js'
 import { NATIVE_RESIDENT_RAW } from '../lib/capabilities/profiles.js'
 import { DESCRIPTIONS } from '../lib/capabilities/file.js'
 import { bootHost, shutdown } from './lib/host.mjs'
+import { definitionNamesOf } from './lib/tools-service.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { requireWorker, WORKER } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
@@ -151,7 +152,7 @@ await test('a native step aligns the tool list, the prompt and the callable set 
       try {
         const byName = new Map(step.assembly.sections.map(section => [section.name, section.text]))
         return {
-          admitted: ctx.get('tools').definitions(agent, step.toolSet).map(tool => tool.name),
+          admitted: definitionNamesOf(ctx.get('tools'), agent, step.toolSet),
           texts: step.assembly.sections.filter(section => section.text).map(section => section.text),
           tooling: byName.get('dsh-ops:repository-tooling:mode-standard') ?? '',
           note: byName.get('dsh-ops:replaced-official:mode-standard') ?? '',
@@ -220,7 +221,7 @@ await test('the discovery presentation retires read and routes the host image re
         const byName = new Map(step.assembly.sections.map(section => [section.name, section.text ?? '']))
         const notes = [...byName].filter(([name]) => name.includes('discovery-tools')).map(([, text]) => text)
         return {
-          admitted: ctx.get('tools').definitions(agent, step.toolSet).map(tool => tool.name),
+          admitted: definitionNamesOf(ctx.get('tools'), agent, step.toolSet),
           texts: step.assembly.sections.filter(section => section.text).map(section => section.text),
           discovery: notes.join('\n'),
           note: byName.get('dsh-ops:replaced-official:discovery') ?? '',
