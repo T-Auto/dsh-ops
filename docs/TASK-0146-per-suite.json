@@ -1,0 +1,3193 @@
+{
+  "log": "D:\\dsh-t-0146\\logs\\verify-gate.log",
+  "rule": "checks = last suite summary line in the block; no summary leaves checks empty with checks_note",
+  "total": 304,
+  "counts": {
+    "PASS": 294,
+    "FAIL": 6,
+    "SKIP": 4,
+    "TIMEOUT": 0,
+    "UNKNOWN": 0
+  },
+  "suites": [
+    {
+      "suite": "adapter-boundary",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops adapter-boundary: all 4 checks passed",
+      "duration_s": 4.9,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "additional-write-roots",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops additional-write-roots: all 3 checks passed",
+      "duration_s": 1.23,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "audit-store-paths",
+      "status": "PASS",
+      "checks": "63/63",
+      "checks_source": "dsh-ops audit-store-paths: all 63 checks passed",
+      "duration_s": 7.17,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "authority",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops authority: all 12 checks passed",
+      "duration_s": 4.94,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bash-ipc",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops bash-ipc: all 8 checks passed",
+      "duration_s": 118.6,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bash-ipc-build",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops bash-ipc-build: all 2 checks passed",
+      "duration_s": 0.36,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bash-ipc-cache",
+      "status": "PASS",
+      "checks": "9/9",
+      "checks_source": "dsh-ops bash-ipc-cache: all 9 checks passed",
+      "duration_s": 0.73,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bash-ipc-roots",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops bash-ipc-roots: all 4 checks passed",
+      "duration_s": 56.96,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bash-runtime-diagnostics",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops bash-runtime-diagnostics: all 7 checks passed",
+      "duration_s": 1.23,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bash-unavailable-notice",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops bash-unavailable-notice: all 1 checks passed",
+      "duration_s": 1.37,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bash-workdir",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops bash-workdir: all 8 checks passed",
+      "duration_s": 0.34,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "batching-examples",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops batching-examples: all 4 checks passed",
+      "duration_s": 4.44,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "batching-guidance",
+      "status": "PASS",
+      "checks": "37/37",
+      "checks_source": "dsh-ops batching-guidance: all 37 checks passed",
+      "duration_s": 0.83,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "batching-trigger",
+      "status": "PASS",
+      "checks": "26/26",
+      "checks_source": "dsh-ops batching-trigger: all 26 checks passed",
+      "duration_s": 0.29,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-aggregate",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops bench-aggregate: all 10 checks passed",
+      "duration_s": 0.23,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-call-versions",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops bench-call-versions: all 6 checks passed",
+      "duration_s": 2.64,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-calls",
+      "status": "PASS",
+      "checks": "19/19",
+      "checks_source": "dsh-ops bench-calls: all 19 checks passed",
+      "duration_s": 1.04,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-ci",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops bench-ci: all 6 checks passed",
+      "duration_s": 0.46,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-cli",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops bench-cli: all 12 checks passed",
+      "duration_s": 1.99,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-compare",
+      "status": "PASS",
+      "checks": "11/11",
+      "checks_source": "dsh-ops bench-compare: all 11 checks passed",
+      "duration_s": 1.04,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-compare-core",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops bench-compare-core: all 12 checks passed",
+      "duration_s": 0.6,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-conditions",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops bench-conditions: all 6 checks passed",
+      "duration_s": 3.28,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-fixtures",
+      "status": "PASS",
+      "checks": "16/16",
+      "checks_source": "dsh-ops bench-fixtures: all 16 checks passed",
+      "duration_s": 1.44,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-gates",
+      "status": "PASS",
+      "checks": "11/11",
+      "checks_source": "dsh-ops bench-gates: all 11 checks passed",
+      "duration_s": 3.18,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-index-ab",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops bench-index-ab: all 3 checks passed",
+      "duration_s": 18.19,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-integrity",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops bench-integrity: all 5 checks passed",
+      "duration_s": 5.33,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-observe",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops bench-observe: all 8 checks passed",
+      "duration_s": 0.32,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-panel",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops bench-panel: all 6 checks passed",
+      "duration_s": 1.75,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-platform",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops bench-platform: all 6 checks passed",
+      "duration_s": 0.79,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-run-session",
+      "status": "PASS",
+      "checks": "9/9",
+      "checks_source": "dsh-ops bench-run-session: all 9 checks passed",
+      "duration_s": 2.3,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-schedule",
+      "status": "PASS",
+      "checks": "19/19",
+      "checks_source": "dsh-ops bench-schedule: all 19 checks passed",
+      "duration_s": 1.55,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-seal",
+      "status": "PASS",
+      "checks": "13/13",
+      "checks_source": "dsh-ops bench-seal: all 13 checks passed",
+      "duration_s": 1.38,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-setup-preflight",
+      "status": "PASS",
+      "checks": "14/14",
+      "checks_source": "dsh-ops bench-setup-preflight: all 14 checks passed",
+      "duration_s": 1.19,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-setup-profile",
+      "status": "PASS",
+      "checks": "15/15",
+      "checks_source": "dsh-ops bench-setup-profile: all 15 checks passed",
+      "duration_s": 1.74,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-switches",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops bench-switches: all 10 checks passed",
+      "duration_s": 2.75,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-tools",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops bench-tools: all 12 checks passed",
+      "duration_s": 21.33,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-tracks",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops bench-tracks: all 10 checks passed",
+      "duration_s": 1.48,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bench-verify",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops bench-verify: all 8 checks passed",
+      "duration_s": 4.02,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bin",
+      "status": "PASS",
+      "checks": "21/21",
+      "checks_source": "dsh-ops bin: all 21 checks passed",
+      "duration_s": 46.94,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "build",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops build: all 4 checks passed",
+      "duration_s": 29.65,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "bundle-startup",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops bundle-startup: all 4 checks passed",
+      "duration_s": 28.67,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "cache-cli",
+      "status": "PASS",
+      "checks": "9/9",
+      "checks_source": "dsh-ops cache-cli: all 9 checks passed",
+      "duration_s": 7.58,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "call-budget",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops call-budget: all 3 checks passed",
+      "duration_s": 1.1,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "canonical-file-runtime",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops canonical-file-runtime: all 2 checks passed",
+      "duration_s": 6.63,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "canonical-output",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops canonical-output: all 10 checks passed",
+      "duration_s": 0.39,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "canonical-projection-prototype",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops canonical-projection-prototype: all 2 checks passed",
+      "duration_s": 2.81,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "capabilities",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops capabilities: all 7 checks passed",
+      "duration_s": 0.33,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "catalogue-consistency",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops catalogue-consistency: all 6 checks passed",
+      "duration_s": 1.08,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "cli-integrity",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops cli-integrity: all 3 checks passed",
+      "duration_s": 23.52,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "client-remote-access",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops client-remote-access: all 4 checks passed",
+      "duration_s": 2.11,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "client-settings-plugin-manager",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops client-settings-plugin-manager: all 10 checks passed",
+      "duration_s": 2.53,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "compat-alias",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops compat-alias: all 4 checks passed",
+      "duration_s": 0.22,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "component-migration",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops component-migration: all 3 checks passed",
+      "duration_s": 2.78,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "config",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops config: all 6 checks passed",
+      "duration_s": 0.47,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "config-updates",
+      "status": "PASS",
+      "checks": "20/20",
+      "checks_source": "dsh-ops config-updates: all 20 checks passed",
+      "duration_s": 1.25,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "consumer-assembly",
+      "status": "PASS",
+      "checks": "17/17",
+      "checks_source": "dsh-ops consumer-assembly: all 17 checks passed",
+      "duration_s": 3.63,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "consumer-identity",
+      "status": "PASS",
+      "checks": "",
+      "checks_source": null,
+      "checks_note": "no standard summary line in this block; checks left empty on purpose",
+      "duration_s": 0.3,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "context-read-dedup",
+      "status": "PASS",
+      "checks": "18/18",
+      "checks_source": "dsh-ops context-read-dedup: all 18 checks passed",
+      "duration_s": 58.89,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "context-read-files",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops context-read-many: all 5 checks passed",
+      "duration_s": 11.15,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "context-root",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops context-root: all 5 checks passed",
+      "duration_s": 0.25,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "credential-denial",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops credential-denial: all 3 checks passed",
+      "duration_s": 8.22,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "credential-fence",
+      "status": "PASS",
+      "checks": "11/11",
+      "checks_source": "dsh-ops credential-fence: all 11 checks passed",
+      "duration_s": 1.31,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery",
+      "status": "PASS",
+      "checks": "14/14",
+      "checks_source": "dsh-ops discovery: all 14 checks passed",
+      "duration_s": 6.14,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-attachment",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops discovery-attachment: all 7 checks passed",
+      "duration_s": 7.72,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-catalog",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops discovery-catalog: all 12 checks passed",
+      "duration_s": 2.5,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-composition",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops discovery-composition: all 7 checks passed",
+      "duration_s": 40.33,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-deferred-rejection",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops discovery-deferred-rejection: all 5 checks passed",
+      "duration_s": 1.59,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-external-lazy",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops external-lazy: all 1 checks passed",
+      "duration_s": 1.47,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-feedback-loop",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops discovery-feedback-loop: all 3 checks passed",
+      "duration_s": 2.71,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-incremental",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops discovery-incremental: all 5 checks passed",
+      "duration_s": 33.64,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-lazy-family",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops lazy-family: all 1 checks passed",
+      "duration_s": 2.45,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-lazy-invalidation",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops lazy-invalidation: all 1 checks passed",
+      "duration_s": 52,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-probe-memo",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops discovery-probe-memo: all 2 checks passed",
+      "duration_s": 2.97,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "discovery-shared-source",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops discovery-shared-source: all 1 checks passed",
+      "duration_s": 5.84,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "disk-ownership",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops disk-ownership: all 10 checks passed",
+      "duration_s": 0.31,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "disk-status",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops disk-status: all 10 checks passed",
+      "duration_s": 3.62,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "docs-facts",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops docs-facts: all 7 checks passed",
+      "duration_s": 4.41,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "docx-host",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops docx-host: all 5 checks passed",
+      "duration_s": 25.44,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "docx-worker",
+      "status": "PASS",
+      "checks": "13/13",
+      "checks_source": "dsh-ops docx-worker: all 13 checks passed",
+      "duration_s": 4.06,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "download-guard-detect",
+      "status": "PASS",
+      "checks": "56/56",
+      "checks_source": "PASS download-guard detection: 56 checks",
+      "duration_s": 0.23,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "download-guard-dispatch",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops download-guard-dispatch: all 1 checks passed",
+      "duration_s": 2.09,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "download-guard-edge",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops download-guard-edge: all 7 checks passed",
+      "duration_s": 3.7,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "download-guard-mount",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops download-guard row via the composition root: all 5 checks passed",
+      "duration_s": 1.34,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "download-guard-policy",
+      "status": "PASS",
+      "checks": "15/15",
+      "checks_source": "PASS download-guard policy: 15 checks",
+      "duration_s": 0.24,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "download-guard-row",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops download-guard row: all 7 checks passed",
+      "duration_s": 0.3,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "external-discovery",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops external-discovery: all 7 checks passed",
+      "duration_s": 2.02,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "file-args",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops file-args: all 8 checks passed",
+      "duration_s": 0.23,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "file-asar-path",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops file-asar-path: all 2 checks passed",
+      "duration_s": 0.54,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "file-batching-worker",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops file-batching-worker: all 8 checks passed",
+      "duration_s": 1.98,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "file-contract",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops file-contract: all 8 checks passed",
+      "duration_s": 0.22,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "file-escaped-edit",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops file-escaped-edit: all 5 checks passed",
+      "duration_s": 0.61,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "file-metadata",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops file-metadata: all 5 checks passed",
+      "duration_s": 82.58,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "file-operations",
+      "status": "PASS",
+      "checks": "14/14",
+      "checks_source": "dsh-ops file-operations: all 14 checks passed",
+      "duration_s": 144.66,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "file-sdk-render",
+      "status": "PASS",
+      "checks": "15/15",
+      "checks_source": "dsh-ops file-sdk-render: all 15 checks passed",
+      "duration_s": 0.44,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "fixture-owner",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops fixture-owner: all 7 checks passed",
+      "duration_s": 2.54,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "gate-output",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops gate-output: all 1 checks passed",
+      "duration_s": 0.89,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "grep-definitions",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops grep-definitions: all 4 checks passed",
+      "duration_s": 1.01,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "grep-multiline",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops grep-multiline: all 6 checks passed",
+      "duration_s": 1.48,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "grep-pagination",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops grep-pagination: all 4 checks passed",
+      "duration_s": 2.92,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "hardening",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops hardening: all 2 checks passed",
+      "duration_s": 0.63,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "host-metadata",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops host-metadata: all 4 checks passed",
+      "duration_s": 1.76,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "host-scope-source",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops host-scope-source: all 6 checks passed",
+      "duration_s": 1.74,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "index-cache",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops index-cache: all 8 checks passed",
+      "duration_s": 0.72,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "index-mode-diagnostics",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops index-mode-diagnostics: all 1 checks passed",
+      "duration_s": 2.09,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "inspect-hex",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops inspect-hex: all 2 checks passed",
+      "duration_s": 0.86,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "install-channel",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops install-channel: all 4 checks passed",
+      "duration_s": 20.54,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "integration-diagnostics",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops integration-diagnostics: all 6 checks passed",
+      "duration_s": 2.24,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "integration-host-floor",
+      "status": "PASS",
+      "checks": "21/21",
+      "checks_source": "dsh-ops integration-host-floor: all 21 checks passed",
+      "duration_s": 2.83,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "integration-status-builtin",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops integration-status-builtin: all 3 checks passed",
+      "duration_s": 1.88,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "job-wait-guidance",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops job-wait-guidance: all 2 checks passed",
+      "duration_s": 2.59,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "kernel-errors",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops kernel-errors: all 3 checks passed",
+      "duration_s": 0.24,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "kernel-types",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops kernel-types: all 1 checks passed",
+      "duration_s": 10.21,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "linux-args",
+      "status": "PASS",
+      "checks": "14/14",
+      "checks_source": "dsh-ops linux-args: all 14 checks passed",
+      "duration_s": 3.7,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "linux-attributes",
+      "status": "SKIP",
+      "checks": "",
+      "checks_source": null,
+      "checks_note": "skipped suite: no checks ran (a skip is not a pass)",
+      "duration_s": 0.33,
+      "exit_code": null,
+      "marker": "skipped",
+      "failures": []
+    },
+    {
+      "suite": "linux-paths",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops linux-paths: all 8 checks passed",
+      "duration_s": 1.45,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "linux-protocol",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops linux-protocol: all 4 checks passed",
+      "duration_s": 1.56,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "linux-sandbox",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops linux-sandbox: all 5 checks passed",
+      "duration_s": 0.62,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "linux-scope",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops linux-scope: all 5 checks passed",
+      "duration_s": 0.84,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "linux-shell",
+      "status": "SKIP",
+      "checks": "",
+      "checks_source": null,
+      "checks_note": "skipped suite: no checks ran (a skip is not a pass)",
+      "duration_s": 0.89,
+      "exit_code": null,
+      "marker": "skipped",
+      "failures": []
+    },
+    {
+      "suite": "lock-sidecar",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops lock-sidecar: all 4 checks passed",
+      "duration_s": 1.18,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "manifest",
+      "status": "PASS",
+      "checks": "16/16",
+      "checks_source": "dsh-ops manifest: all 16 checks passed",
+      "duration_s": 0.42,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "mode-contract-audit",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops mode-contract-audit: all 4 checks passed",
+      "duration_s": 7.61,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "modes",
+      "status": "FAIL",
+      "checks": "8/12",
+      "checks_source": "dsh-ops modes: 4 of 12 check(s) failed",
+      "duration_s": 100.23,
+      "exit_code": 1,
+      "marker": "exited 1",
+      "failures": [
+        "FAIL mode-standard publishes resident OPS tools only for its preset and hides its official counterparts",
+        "AssertionError [ERR_ASSERTION]: conditional counterpart retains official visibility",
+        "FAIL disposing a mode row withdraws both its OPS surface and its replacements",
+        "Error: timed out after 30000 ms waiting for mode applied",
+        "FAIL mode-cordis serves its own preset with the same resident surface and section",
+        "Error: timed out after 30000 ms waiting for cordis mode applied",
+        "FAIL a preset selection change withdraws the old mode surface and the new row takes over",
+        "Error: timed out after 30000 ms waiting for standard mode applied"
+      ]
+    },
+    {
+      "suite": "mount",
+      "status": "FAIL",
+      "checks": "53/54",
+      "checks_source": "dsh-ops mount: 1 of 54 check(s) failed",
+      "duration_s": 22.44,
+      "exit_code": 1,
+      "marker": "exited 1",
+      "failures": [
+        "FAIL PTC batch/result mount only in pure PTC scopes and withdraw on presentation teardown",
+        "Error: timed out after 5000 ms waiting for ops_batch, ops_result"
+      ]
+    },
+    {
+      "suite": "native-guidance",
+      "status": "FAIL",
+      "checks": "3/4",
+      "checks_source": "dsh-ops native-guidance: 1 of 4 check(s) failed",
+      "duration_s": 3.03,
+      "exit_code": 1,
+      "marker": "exited 1",
+      "failures": [
+        "FAIL Native guidance follows readiness, dynamic publication, hiding and mode changes",
+        "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:"
+      ]
+    },
+    {
+      "suite": "native-line-encoding",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops native-line-encoding: all 2 checks passed",
+      "duration_s": 0.45,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "native-projection",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops native-projection: all 5 checks passed",
+      "duration_s": 3.66,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "native-providers-view",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops undefined: all 2 checks passed",
+      "duration_s": 1.17,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "native-ptc-shared-source",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops native-ptc-shared-source: all 5 checks passed",
+      "duration_s": 17.4,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "native-ranges",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops native-ranges: all 4 checks passed",
+      "duration_s": 1.5,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "native-result",
+      "status": "PASS",
+      "checks": "13/13",
+      "checks_source": "dsh-ops native-result: all 13 checks passed",
+      "duration_s": 85.36,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "native-summary",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops native-summary: all 6 checks passed",
+      "duration_s": 0.44,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "niubash-consumer",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops niubash-consumer: all 1 checks passed",
+      "duration_s": 41.33,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "niubash-faces-consistency",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops niubash-faces-consistency: all 6 checks passed",
+      "duration_s": 17.08,
+      "exit_code": null,
+      "marker": null,
+      "failures": [
+        "FAIL full suite verification"
+      ]
+    },
+    {
+      "suite": "niubash-payload",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops niubash-payload: all 3 checks passed",
+      "duration_s": 0.76,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "niubash-payload-integration",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops niubash-payload-integration: all 3 checks passed",
+      "duration_s": 54.35,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "niubash-preparation",
+      "status": "PASS",
+      "checks": "18/18",
+      "checks_source": "dsh-ops niubash-preparation: all 18 checks passed",
+      "duration_s": 34.8,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "niubash-prepared-cache",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops niubash-prepared-cache: all 2 checks passed",
+      "duration_s": 0.63,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "niubash-security",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops niubash-security: all 4 checks passed",
+      "duration_s": 1.2,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "niubash-security-host",
+      "status": "PASS",
+      "checks": "11/11",
+      "checks_source": "dsh-ops niubash-security-host: all 11 checks passed",
+      "duration_s": 68.26,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "niubash-workspace-mode",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops niubash-workspace-mode: all 1 checks passed",
+      "duration_s": 2.38,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "official-tool-hiding",
+      "status": "PASS",
+      "checks": "36/36",
+      "checks_source": "dsh-ops official-tool-hiding: all 36 checks passed",
+      "duration_s": 2.52,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ops-panel-collect",
+      "status": "PASS",
+      "checks": "17/17",
+      "checks_source": "dsh-ops ops-panel-collect: all 17 checks passed",
+      "duration_s": 2.95,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ops-ptc-mode",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops ops-ptc-mode: all 3 checks passed",
+      "duration_s": 8.8,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "output-budget",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops output-budget: all 4 checks passed",
+      "duration_s": 3.28,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "package-source",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops package-source: all 1 checks passed",
+      "duration_s": 26.8,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "panel-capture-dom",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops panel-capture-dom: all 1 checks passed",
+      "duration_s": 1.6,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "panel-event-fields",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops panel-event-fields: all 12 checks passed",
+      "duration_s": 0.41,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "panel-prune-fold",
+      "status": "PASS",
+      "checks": "15/15",
+      "checks_source": "dsh-ops panel-prune-fold: all 15 checks passed",
+      "duration_s": 2.1,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "panel-ptc-host",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops panel-ptc-host: all 4 checks passed",
+      "duration_s": 4.2,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "panel-records",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops panel-records: all 3 checks passed",
+      "duration_s": 0.57,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "panel-recovery",
+      "status": "PASS",
+      "checks": "11/11",
+      "checks_source": "dsh-ops panel-recovery: all 11 checks passed",
+      "duration_s": 2.1,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "panel-serve",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops panel-serve: all 7 checks passed",
+      "duration_s": 3.12,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "panel-stop",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops panel-stop: all 3 checks passed",
+      "duration_s": 1.39,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "pdf-host",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops pdf-host: all 5 checks passed",
+      "duration_s": 25.81,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "pdf-indirect-length",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops pdf-indirect-length: all 3 checks passed",
+      "duration_s": 0.85,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "pdf-worker",
+      "status": "PASS",
+      "checks": "14/14",
+      "checks_source": "dsh-ops pdf-worker: all 14 checks passed",
+      "duration_s": 3.89,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "permissions",
+      "status": "PASS",
+      "checks": "15/15",
+      "checks_source": "dsh-ops permissions: all 15 checks passed",
+      "duration_s": 64.55,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "platform-defaults",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops platform-defaults: all 6 checks passed",
+      "duration_s": 2.58,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "policy",
+      "status": "PASS",
+      "checks": "15/15",
+      "checks_source": "dsh-ops policy: all 15 checks passed",
+      "duration_s": 0.22,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "prepack",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops prepack: all 3 checks passed",
+      "duration_s": 3.26,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "presentation-context",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops presentation-context: all 5 checks passed",
+      "duration_s": 2.01,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "presentation-readiness",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops presentation-readiness: all 6 checks passed",
+      "duration_s": 11.53,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "presentation-rebuild",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops presentation-rebuild: all 1 checks passed",
+      "duration_s": 1.89,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "preset-default-leftover",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops preset-default-leftover: all 4 checks passed",
+      "duration_s": 0.64,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "preset-fragment",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops preset-fragment: all 4 checks passed",
+      "duration_s": 0.73,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "preset-integration",
+      "status": "PASS",
+      "checks": "13/13",
+      "checks_source": "dsh-ops preset-integration: all 13 checks passed",
+      "duration_s": 4.32,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "preset-registration",
+      "status": "PASS",
+      "checks": "24/24",
+      "checks_source": "dsh-ops preset-registration: all 24 checks passed",
+      "duration_s": 3.61,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "probe-isolation",
+      "status": "PASS",
+      "checks": "13/13",
+      "checks_source": "dsh-ops probe-isolation-v0.3: all 13 checks passed",
+      "duration_s": 3.52,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "profile-temp",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops profile-temp: all 12 checks passed",
+      "duration_s": 6.09,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "progressive-loop",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops progressive-loop: all 8 checks passed",
+      "duration_s": 23.1,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "prompt-budget",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops prompt-budget: all 1 checks passed",
+      "duration_s": 5.71,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "prompt-injection",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops prompt-injection: all 10 checks passed",
+      "duration_s": 0.99,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "prompt-injection-types",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops prompt-injection-types: all 1 checks passed",
+      "duration_s": 2.5,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "prompt-ownership",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops prompt-ownership: all 4 checks passed",
+      "duration_s": 1.65,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "prompt-user-teaching",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops prompt-user-teaching: all 3 checks passed",
+      "duration_s": 5.56,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "provision-reclaim",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops provision-reclaim: all 7 checks passed",
+      "duration_s": 0.94,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc",
+      "status": "PASS",
+      "checks": "",
+      "checks_source": null,
+      "checks_note": "no standard summary line in this block; checks left empty on purpose",
+      "duration_s": 41,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-audit-refs",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops ptc-audit-refs: all 10 checks passed",
+      "duration_s": 20.41,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-composition",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops ptc-composition: all 5 checks passed",
+      "duration_s": 42.01,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-config-truth",
+      "status": "PASS",
+      "checks": "13/13",
+      "checks_source": "dsh-ops ptc-config-truth: all 13 checks passed",
+      "duration_s": 7.07,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-cost",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops ptc-cost: all 1 checks passed",
+      "duration_s": 2.05,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-cost-accounts",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops ptc-cost-accounts: all 2 checks passed",
+      "duration_s": 36.51,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-declaration-surface",
+      "status": "PASS",
+      "checks": "11/11",
+      "checks_source": "dsh-ops ptc-declaration-surface: all 11 checks passed",
+      "duration_s": 1.99,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-deferred-rejection",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops ptc-deferred-rejection: all 4 checks passed",
+      "duration_s": 1.52,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-departure",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops ptc-departure: all 1 checks passed",
+      "duration_s": 2.71,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-directory",
+      "status": "PASS",
+      "checks": "22/22",
+      "checks_source": "dsh-ops ptc-directory: all 22 checks passed",
+      "duration_s": 15.87,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-disclosure-policy",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops ptc-disclosure-policy: all 8 checks passed",
+      "duration_s": 0.46,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-full-disclosure",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops ptc-full-disclosure: all 8 checks passed",
+      "duration_s": 13.84,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-grant-lifecycle",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops ptc-grant-lifecycle: all 1 checks passed",
+      "duration_s": 3.5,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-guidance-cleanup",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops ptc-guidance-cleanup: all 6 checks passed",
+      "duration_s": 5.73,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-hide-official",
+      "status": "PASS",
+      "checks": "13/13",
+      "checks_source": "dsh-ops ptc-hide-official: all 13 checks passed",
+      "duration_s": 9.04,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-native-precheck",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops ptc-native-precheck: all 2 checks passed",
+      "duration_s": 1.97,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-outcome",
+      "status": "PASS",
+      "checks": "17/17",
+      "checks_source": "dsh-ops ptc-outcome: all 17 checks passed",
+      "duration_s": 0.6,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-projection-worker",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops ptc-projection-worker: all 10 checks passed",
+      "duration_s": 2.98,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-schema",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops ptc-schema: all 2 checks passed",
+      "duration_s": 0.56,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-sdk",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops ptc-sdk: all 12 checks passed",
+      "duration_s": 27.02,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-sdk-declarations",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops ptc-sdk-declarations: all 2 checks passed",
+      "duration_s": 0.35,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-surface",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops ptc-surface: all 4 checks passed",
+      "duration_s": 1.21,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-surface-lock",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops ptc-surface-lock: all 8 checks passed",
+      "duration_s": 0.71,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "ptc-two-tier-matrix",
+      "status": "PASS",
+      "checks": "16/16",
+      "checks_source": "dsh-ops ptc-two-tier-matrix: all 16 checks passed",
+      "duration_s": 21.48,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-boundary",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops publication-boundary: all 2 checks passed",
+      "duration_s": 0.25,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-controller-restart",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops publication-controller-restart: all 4 checks passed",
+      "duration_s": 1.62,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-fail-open",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops publication-fail-open: all 4 checks passed",
+      "duration_s": 1.56,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-lease-state",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops publication-lease-state: all 5 checks passed",
+      "duration_s": 0.88,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-legacy-admission-surface",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops publication-legacy-admission-surface: all 1 checks passed",
+      "duration_s": 1.42,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-lifecycle",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops publication-lifecycle: all 10 checks passed",
+      "duration_s": 0.79,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-reentry",
+      "status": "PASS",
+      "checks": "9/9",
+      "checks_source": "dsh-ops publication-reentry: all 9 checks passed",
+      "duration_s": 3.84,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-reentry-rows",
+      "status": "FAIL",
+      "checks": "9/10",
+      "checks_source": "dsh-ops publication-reentry-rows: 1 of 10 check(s) failed",
+      "duration_s": 9.25,
+      "exit_code": 1,
+      "marker": "exited 1",
+      "failures": [
+        "FAIL replacements controller recovers owed publication and teardown without another host event",
+        "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:"
+      ]
+    },
+    {
+      "suite": "publication-registrar",
+      "status": "PASS",
+      "checks": "22/22",
+      "checks_source": "dsh-ops publication-registrar: all 22 checks passed",
+      "duration_s": 1.4,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-reload",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops publication-reload: all 8 checks passed",
+      "duration_s": 0.99,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-root-guard",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops publication-root-guard: all 3 checks passed",
+      "duration_s": 0.32,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "publication-scope-owner",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops publication-scope-owner: all 3 checks passed",
+      "duration_s": 1.25,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "pwsh-upgrade",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops pwsh-upgrade: all 10 checks passed",
+      "duration_s": 34.37,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "read-files-host",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops read-many-host: all 4 checks passed",
+      "duration_s": 1.51,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "release-scope",
+      "status": "PASS",
+      "checks": "11/11",
+      "checks_source": "dsh-ops release-scope: all 11 checks passed",
+      "duration_s": 24.56,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "release-tar-modes",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops release-tar-modes: all 5 checks passed",
+      "duration_s": 51.22,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "replace-concurrency",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops replace-concurrency: all 2 checks passed",
+      "duration_s": 0.71,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "replace-size",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops replace-size: all 3 checks passed",
+      "duration_s": 1,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "replacements-admission",
+      "status": "PASS",
+      "checks": "11/11",
+      "checks_source": "dsh-ops replacements-admission: all 11 checks passed",
+      "duration_s": 1.89,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "replacements-admission-legacy",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops replacements-admission-legacy: all 3 checks passed",
+      "duration_s": 0.31,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "replacements-lifecycle",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops replacements-lifecycle: all 7 checks passed",
+      "duration_s": 1.49,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "resident-switch",
+      "status": "PASS",
+      "checks": "25/25",
+      "checks_source": "dsh-ops resident-switch: all 25 checks passed",
+      "duration_s": 19.02,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "resident-tools",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops resident-tools: all 4 checks passed",
+      "duration_s": 7.38,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "result-cache-gc",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops result-cache-gc: all 4 checks passed",
+      "duration_s": 2.13,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "result-lifecycle",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops result-lifecycle: all 5 checks passed",
+      "duration_s": 0.97,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "result-references",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops result-references: all 12 checks passed",
+      "duration_s": 17.42,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "result-spill",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops result-spill: all 12 checks passed",
+      "duration_s": 3.62,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "result-storage-cache-prep",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops result-storage-cache-prep: all 8 checks passed",
+      "duration_s": 26.89,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "result-storage-host",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops result-storage-host: all 5 checks passed",
+      "duration_s": 18.41,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "review-snapshot",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops review-snapshot: all 7 checks passed",
+      "duration_s": 6.45,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "runtime-version",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops runtime-version: all 3 checks passed",
+      "duration_s": 0.58,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "safety-atomicity",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops safety-atomicity: all 4 checks passed",
+      "duration_s": 8.88,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "scoped-native-inheritance",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops scoped-native-inheritance: all 1 checks passed",
+      "duration_s": 1.67,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "scoped-tools-delay",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops scoped-tools-delay: all 4 checks passed",
+      "duration_s": 1.06,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "search-coverage",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops search-coverage: all 10 checks passed",
+      "duration_s": 2.94,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "search-early-exit",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops search-early-exit: all 6 checks passed",
+      "duration_s": 1.44,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "search-profiling",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops search-profiling: all 1 checks passed",
+      "duration_s": 0.51,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "session-cwd",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops session-cwd: all 6 checks passed",
+      "duration_s": 5.9,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "session-idempotent-reconcile",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops session-idempotent-reconcile: all 4 checks passed",
+      "duration_s": 1.38,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "session-incremental",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops session-incremental: all 2 checks passed",
+      "duration_s": 34.02,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "session-lifecycle",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops session-lifecycle: all 3 checks passed",
+      "duration_s": 1.75,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "settings-client",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops settings-client: all 3 checks passed",
+      "duration_s": 3.06,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "settings-disclosure-e2e",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops settings-disclosure-e2e: all 3 checks passed",
+      "duration_s": 7.08,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "settings-editor",
+      "status": "PASS",
+      "checks": "13/13",
+      "checks_source": "dsh-ops settings-editor: all 13 checks passed",
+      "duration_s": 2.5,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "settings-host",
+      "status": "PASS",
+      "checks": "11/11",
+      "checks_source": "dsh-ops settings-host: all 11 checks passed",
+      "duration_s": 3.42,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "settings-rows",
+      "status": "PASS",
+      "checks": "16/16",
+      "checks_source": "dsh-ops settings-rows: all 16 checks passed",
+      "duration_s": 0.45,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "settings-runtime",
+      "status": "PASS",
+      "checks": "14/14",
+      "checks_source": "dsh-ops settings-runtime: all 14 checks passed",
+      "duration_s": 1.72,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "settings-ui",
+      "status": "PASS",
+      "checks": "27/27",
+      "checks_source": "dsh-ops settings-ui: all 27 checks passed",
+      "duration_s": 4.67,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "settings-wizard",
+      "status": "FAIL",
+      "checks": "16/17",
+      "checks_source": "dsh-ops settings-wizard: 1 of 17 check(s) failed",
+      "duration_s": 1.14,
+      "exit_code": 1,
+      "marker": "exited 1",
+      "failures": [
+        "FAIL a symlinked directory cannot carry the write outside the DSH home",
+        "Error: EPERM: operation not permitted, symlink 'D:\\dsh-t-0146\\tmp\\dsh-ops-test-b4e26379\\run-JGWaGS\\dsh-ops-test-suite-wZB5fN\\home\\wizard-symlink-t6Of3R\\outside' -> 'D:\\dsh-t-0146\\tmp\\dsh-ops-test-b4e26379\\run-JGWaGS\\dsh-ops-test-suite-wZB5fN\\home\\wizard-symlink-t6Of3R\\home\\nested'"
+      ]
+    },
+    {
+      "suite": "settings-wizard-ui",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops settings-wizard-ui: all 5 checks passed",
+      "duration_s": 1.43,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shared-file-cancellation",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops shared-file-cancellation: all 1 checks passed",
+      "duration_s": 2.98,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shared-file-mutations",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops shared-file-mutations: all 1 checks passed",
+      "duration_s": 9.11,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shared-file-read-contracts",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops shared-file-read-contracts: all 1 checks passed",
+      "duration_s": 6.09,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shell-slot",
+      "status": "PASS",
+      "checks": "21/21",
+      "checks_source": "dsh-ops shell-slot: all 21 checks passed",
+      "duration_s": 10.46,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-bash-run",
+      "status": "PASS",
+      "checks": "16/16",
+      "checks_source": "dsh-ops shells-bash-run: all 16 checks passed",
+      "duration_s": 1.01,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-bash-tool",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops shells-bash-tool: all 6 checks passed",
+      "duration_s": 0.73,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-electron-runner",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops shells-electron-runner: all 7 checks passed",
+      "duration_s": 0.27,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-env",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops shells-env: all 2 checks passed",
+      "duration_s": 0.37,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-execution",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops shells-execution: all 5 checks passed",
+      "duration_s": 0.42,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-full-access-confinement",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops shells-full-access-confinement: all 1 checks passed",
+      "duration_s": 6.01,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-guards",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops shells-guards: all 7 checks passed",
+      "duration_s": 0.55,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-host",
+      "status": "PASS",
+      "checks": "30/30",
+      "checks_source": "dsh-ops shells-host: all 30 checks passed",
+      "duration_s": 0.69,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-incremental",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops shells-incremental: all 2 checks passed",
+      "duration_s": 0.7,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-input",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops shells-input: all 2 checks passed",
+      "duration_s": 2.06,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-job-promoted-guidance",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops shells-job-promoted-guidance: all 2 checks passed",
+      "duration_s": 0.27,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-json-digest",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops shells-json-digest: all 8 checks passed",
+      "duration_s": 3.43,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-manager",
+      "status": "PASS",
+      "checks": "9/9",
+      "checks_source": "dsh-ops shells-manager: all 9 checks passed",
+      "duration_s": 4.41,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-msys-shared-section",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops shells-msys-shared-section: all 1 checks passed",
+      "duration_s": 6.56,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-niubash-prepared-boundary",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops shells-niubash-prepared-boundary: all 1 checks passed",
+      "duration_s": 2.37,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-patch",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops shells-patch: all 5 checks passed",
+      "duration_s": 0.53,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-presentation",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops shells-presentation: all 5 checks passed",
+      "duration_s": 0.3,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-preset-handoff",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops shells-preset-handoff: all 5 checks passed",
+      "duration_s": 0.97,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-resolution",
+      "status": "PASS",
+      "checks": "22/22",
+      "checks_source": "dsh-ops shells-resolution: all 22 checks passed",
+      "duration_s": 1.35,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-session",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops shells-session: all 6 checks passed",
+      "duration_s": 7.61,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-spill-ledger",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops shells-spill-ledger: all 6 checks passed",
+      "duration_s": 2.15,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-spill-retention",
+      "status": "PASS",
+      "checks": "13/13",
+      "checks_source": "dsh-ops shells-spill-retention: all 13 checks passed",
+      "duration_s": 2.91,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "shells-windows-startup",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops shells-windows-startup: all 2 checks passed",
+      "duration_s": 0.33,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "standard-mode-costs",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops standard-mode-costs: all 5 checks passed",
+      "duration_s": 1.01,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "suite-runner",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops suite-runner: all 8 checks passed",
+      "duration_s": 12.61,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "table-host",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops table-host: all 6 checks passed",
+      "duration_s": 19.15,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "table-worker",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops table-worker: all 12 checks passed",
+      "duration_s": 3.75,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "tool-change-scopes",
+      "status": "FAIL",
+      "checks": "0/1",
+      "checks_source": "dsh-ops tool-change-scopes: 1 of 1 check(s) failed",
+      "duration_s": 5.05,
+      "exit_code": 1,
+      "marker": "exited 1",
+      "failures": [
+        "FAIL a host-attributed tools/change probes only the named scope, while a bare one stays conservative",
+        "AssertionError [ERR_ASSERTION]: only an actual resolve pays its admission probe"
+      ]
+    },
+    {
+      "suite": "tool-changes",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops tool-changes: all 1 checks passed",
+      "duration_s": 0.15,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "tool-index",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops tool-index: all 8 checks passed",
+      "duration_s": 0.36,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "tools-contract-compat",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops tools-contract-compat: all 4 checks passed",
+      "duration_s": 0.38,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "tui-activity",
+      "status": "PASS",
+      "checks": "12/12",
+      "checks_source": "dsh-ops TUI activity: all 12 checks passed",
+      "duration_s": 0.28,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "tui-attention",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops TUI aggregate attention: all 4 checks passed",
+      "duration_s": 0.2,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "tui-host",
+      "status": "SKIP",
+      "checks": "",
+      "checks_source": null,
+      "checks_note": "skipped suite: no checks ran (a skip is not a pass)",
+      "duration_s": 0.23,
+      "exit_code": null,
+      "marker": "skipped",
+      "failures": []
+    },
+    {
+      "suite": "tui-native",
+      "status": "SKIP",
+      "checks": "",
+      "checks_source": null,
+      "checks_note": "skipped suite: no checks ran (a skip is not a pass)",
+      "duration_s": 0.31,
+      "exit_code": null,
+      "marker": "skipped",
+      "failures": []
+    },
+    {
+      "suite": "tui-navigation",
+      "status": "PASS",
+      "checks": "5/5",
+      "checks_source": "dsh-ops TUI read-only navigation: all 5 checks passed",
+      "duration_s": 0.25,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "tui-panel",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops TUI panel: all 7 checks passed",
+      "duration_s": 0.28,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "tui-result",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops TUI result diagnostics: all 10 checks passed",
+      "duration_s": 0.31,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "verify-gate",
+      "status": "PASS",
+      "checks": "1/1",
+      "checks_source": "dsh-ops verify-gate: all 1 checks passed",
+      "duration_s": 9.14,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "windows-security",
+      "status": "PASS",
+      "checks": "4/4",
+      "checks_source": "dsh-ops windows-security: all 4 checks passed",
+      "duration_s": 20.94,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "wizard-parse",
+      "status": "PASS",
+      "checks": "7/7",
+      "checks_source": "dsh-ops wizard-parse: all 7 checks passed",
+      "duration_s": 0.29,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "worker-boundary",
+      "status": "PASS",
+      "checks": "10/10",
+      "checks_source": "dsh-ops worker-boundary: all 10 checks passed",
+      "duration_s": 1.63,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "worker-protocol",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops worker-protocol: all 6 checks passed",
+      "duration_s": 2.17,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "workspace-acl",
+      "status": "PASS",
+      "checks": "8/8",
+      "checks_source": "dsh-ops workspace-acl: all 8 checks passed",
+      "duration_s": 23.06,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "workspace-language",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops workspace-language: all 2 checks passed",
+      "duration_s": 3.28,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "workspace-reparse-ready",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops workspace-reparse-ready: all 3 checks passed",
+      "duration_s": 23.15,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "workspace-wsl-redirector",
+      "status": "PASS",
+      "checks": "2/2",
+      "checks_source": "dsh-ops workspace-wsl-redirector: all 2 checks passed",
+      "duration_s": 15.03,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "wsl-prepare-merge",
+      "status": "PASS",
+      "checks": "3/3",
+      "checks_source": "dsh-ops wsl-prepare-merge: all 3 checks passed",
+      "duration_s": 0.71,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    },
+    {
+      "suite": "wsl-readonly",
+      "status": "PASS",
+      "checks": "6/6",
+      "checks_source": "dsh-ops wsl-readonly: all 6 checks passed",
+      "duration_s": 0.48,
+      "exit_code": null,
+      "marker": null,
+      "failures": []
+    }
+  ],
+  "gate": {
+    "task": "TASK-0146",
+    "command": "node scripts/verify-gate.mjs --skip-install",
+    "cwd": "D:\\dsh-workstation\\data\\workstation\\worktrees\\TASK-0146",
+    "exitCode": 1,
+    "durationSeconds": 354.5,
+    "start": "2026-12-14T15:24:02.4146232+08:00",
+    "end": "2026-12-14T15:29:56.8953082+08:00",
+    "suitesSeconds": 286,
+    "runnerHeader": [
+      "dsh-ops test: 304 suites, 2 registered exclusion(s), 16 worker(s); temp root D:\\dsh-t-0146\\tmp\\dsh-ops-test-b4e26379",
+      "dsh-ops test: exclusive suites run afterwards: permissions, niubash-consumer, niubash-faces-consistency"
+    ],
+    "runnerSummary": "dsh-ops test: 6 of 306 suite(s) failed, 6 skipped in 286s",
+    "registeredExclusions": [
+      {
+        "suite": "alpha3-tools-compat",
+        "logLine": 1234,
+        "text": "--- alpha3-tools-compat.test.mjs skipped (registered exclusion: outside the supported host surface, TASK-0143)",
+        "executed": false,
+        "reason": "maintainer decision 2026-12-14; alpha.3 outside the supported host surface (TASK-0133/0143)"
+      },
+      {
+        "suite": "alpha3-publication-compat",
+        "logLine": 1233,
+        "text": "--- alpha3-publication-compat.test.mjs skipped (registered exclusion: outside the supported host surface, TASK-0143)",
+        "executed": false,
+        "reason": "maintainer decision 2026-12-14; alpha.3 outside the supported host surface (TASK-0133/0143)"
+      }
+    ],
+    "allowedSkips": [
+      "linux-attributes",
+      "linux-shell",
+      "tui-host",
+      "tui-native"
+    ],
+    "suiteFiles": 306,
+    "rows": 304,
+    "counts": {
+      "PASS": 294,
+      "FAIL": 6,
+      "SKIP": 4,
+      "TIMEOUT": 0,
+      "UNKNOWN": 0
+    },
+    "tailSteps": {
+      "executed": false,
+      "reason": "verify-gate.mjs short-circuits on the first failed step; the four tail steps (staged runtime closure, pack, unpack, packed runtime closure) therefore do not run. TASK-0146 does not re-run them (out of the task's stated command and scope)."
+    },
+    "log": {
+      "path": "D:\\dsh-t-0146\\logs\\verify-gate.log",
+      "bytes": 928246
+    },
+    "environment": {
+      "taskRoot": "D:\\dsh-t-0146",
+      "HOME": "D:\\dsh-t-0146\\home",
+      "USERPROFILE": "D:\\dsh-t-0146\\home",
+      "TEMP": "D:\\dsh-t-0146\\tmp",
+      "TMP": "D:\\dsh-t-0146\\tmp",
+      "TMPDIR": "D:\\dsh-t-0146\\tmp",
+      "DSH_HOME": "D:\\dsh-t-0146\\dsh-home",
+      "CARGO_HOME": "D:\\dsh-t-0146\\cargo",
+      "RUSTUP_HOME": "D:\\dsh-t-0146\\rustup",
+      "npm_config_cache": "D:\\dsh-t-0146\\npm-cache",
+      "DSH_OPS_EXCLUDE_SUITES": "unset in the environment; the gate hands its own EXCLUDED_SUITES constant to the runner",
+      "DSH_OPS_SUITE_TIMEOUT_MS": "unset (gate uses its own 300000 default)"
+    },
+    "toolchain": {
+      "node": "v24.22.3",
+      "cargo": "1.97.1 (c980f4866 2026-06-30)",
+      "rustc": "1.97.1 (8bab26f4f 2026-07-14)"
+    },
+    "baseline": {
+      "branch": "task/task-0146",
+      "head": "f2625346f3aba44df0fe020bb7889bd818242157",
+      "taskBookBaseline": "f2625346f3aba44df0fe020bb7889bd818242157",
+      "nativeTree": "6e88a2fca624780a49af20e42f501af56aeef3a8",
+      "cargoLockSha256": "C4CBCB66014BFD473D4FE8527518F78A65EDE0F661DD2AD3EEB26C2E2D2BE0F3",
+      "packageLockSha256": "719CCCC18A49A631C3A3372FA1739C7E3E380E60CC82407D2AFB0F618499F417"
+    },
+    "expectedRedSet": {
+      "modes": "8/12",
+      "tool-change-scopes": "0/1",
+      "native-guidance": "3/4",
+      "publication-reentry-rows": "9/10",
+      "mount": "53/54",
+      "settings-wizard": "16/17"
+    },
+    "actualRedSet": {
+      "modes": "8/12",
+      "mount": "53/54",
+      "native-guidance": "3/4",
+      "publication-reentry-rows": "9/10",
+      "settings-wizard": "16/17",
+      "tool-change-scopes": "0/1"
+    },
+    "zeroChange": {
+      "gitDiffStat": "",
+      "gitStatusShort": [
+        "docs/TASK-0146-per-suite.csv",
+        "docs/TASK-0146-per-suite.json",
+        "docs/TASK-0146-rc.1签收门禁报告.md"
+      ],
+      "suiteFiles": 306,
+      "sourceDiff": "empty; only the three docs files are added"
+    }
+  }
+}
