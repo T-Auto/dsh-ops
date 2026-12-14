@@ -25,7 +25,7 @@ import { invoke } from '../lib/ptc/worker.js'
 import { invoke as invokeFile } from '../lib/file/worker.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 import { isPresentationProbe } from '../lib/presentation.js'
-import { executableOf, lookupOf, schemasOf } from './lib/tools-service.mjs'
+import { executableOf, isRegistryHost, lookupOf, schemasOf } from './lib/tools-service.mjs'
 const ptc = legacyComponent(ptcModule)
 /**
  * `npm run build:ptc` builds a host binary into `native/target/release`, but a
@@ -250,7 +250,10 @@ try {
     }
     const pure = await makeAgent('pure', 'ptc'), native = await makeAgent('native', 'native', pure)
     const switched = await makeAgent('switched', 'native')
-    assert.throws(() => selectExecutor(switched.executorContext, 'ptc'), /Only one (?:tool executor|root tool registry)/)
+    // Each host refuses a second executor with its own wording; the check is the
+    // refusal, not the literal text, so the dialect names its own message.
+    const duplicateExecutor = isRegistryHost(ctx.get('tools')) ? /Only one root tool registry/ : /Only one tool executor/
+    assert.throws(() => selectExecutor(switched.executorContext, 'ptc'), duplicateExecutor)
     const nativeParent = await makeAgent('native-parent', 'native')
     const ptcChild = await makeAgent('ptc-child', 'ptc', nativeParent)
     const visible = async agent => { const captured = await prepareStep(ctx, agent); try { return schemasOf(ctx.tools, agent, captured.toolSet).map(tool => tool.name) } finally { captured.dispose() } }

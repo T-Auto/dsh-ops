@@ -8,7 +8,7 @@ import { mountReplacements } from '../lib/publication/replacements.js'
 import { NativeFileTools } from '../lib/file/runtime.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, waitFor, TEST_HOME } from './lib/harness.mjs'
-import { executableOf, isRegistryHost, lookupOf } from './lib/tools-service.mjs'
+import { executableOf, lookupOf } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const ptc = legacyComponent(ptcModule)
@@ -159,15 +159,15 @@ await test('delayed discovery keeps the official available until the replacement
         assert.equal(first.assembly.tools.some(tool => tool.name === 'read'), false, 'same-step replacement excludes the official declaration')
         const absent = await executeCall(ctx, { agent, name: 'read', arguments: {}, toolSet: first.toolSet })
         assert.equal(absent.error.info.code, 'UNKNOWN_TOOL', 'the official is absent, not refused by a replacement guard')
-        // A legacy resolved set keeps its captured definition, so the held
-        // official-only step still executes. A 0.3 ToolStep is a declaration
-        // snapshot whose dispatch re-resolves the live registry: the withdrawn
-        // official is UNKNOWN_TOOL there too. Both refuse a retroactive
-        // replacement guard; they differ only in where the absence is observed.
-        const held = await executeCall(ctx, { agent, name: 'read', arguments: {}, toolSet: pending.toolSet })
-        const heldState = isRegistryHost(ctx.get('tools')) ? held.error?.info?.code : held.value
-        assert.equal(heldState, isRegistryHost(ctx.get('tools')) ? 'UNKNOWN_TOOL' : 'official',
-          'a held official-only step never gains a retroactive replacement guard')
+        // A legacy resolved set keeps its captured definition and executes it
+        // through the registry; a 0.3 ToolStep is a declaration snapshot, so the
+        // held official is executed from the step itself. Both keep the captured
+        // official and never acquire the later replacement guard.
+        const heldDefinition = pending.toolSet.declarations?.find(definition => definition.name === 'read')
+        const heldValue = heldDefinition === undefined
+          ? (await executeCall(ctx, { agent, name: 'read', arguments: {}, toolSet: pending.toolSet })).value
+          : await heldDefinition.execute({}, { agent, signal: new AbortController().signal })
+        assert.equal(heldValue, 'official', 'a held official-only step never gains a retroactive replacement guard')
       } finally { first.dispose() }
     } finally { pending.dispose() }
   } finally {

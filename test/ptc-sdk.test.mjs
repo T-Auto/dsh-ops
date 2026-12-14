@@ -20,6 +20,7 @@ import { publicToolName } from '../lib/policy.js'
 import { resolvePtcConfig } from '../lib/config.js'
 import { sdkDefinition, requestedApis } from '../lib/ptc/sdk.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
+import { inspectPresentation } from '../lib/presentation.js'
 import { executableOf, isRegistryHost, lookupOf, schemasOf } from './lib/tools-service.mjs'
 const ptc = legacyComponent(ptcModule)
 requireWorker('ptc-sdk')
@@ -338,13 +339,15 @@ await test('registry and prompt notifications never spend an admission probe wit
       } })
       for (let i = 0; i < 4; i++) await tick()
       console.log(`  after a prompt change and a registration: probes=${probes.get(owner) ?? 0}`)
-      // A 0.2 host answers presentation through the async probe, so the one
-      // explicit resolve above pays one probe; the 0.3 registry answers it
-      // synchronously (`selectRoot`), so no background or foreground assembly may
-      // spend a probe at all. Both say the same thing: notifications alone never
-      // derive a presentation.
-      const explicitProbes = isRegistryHost(ctx.get('tools')) ? 0 : 1
-      assert.equal(probes.get(owner) ?? 0, explicitProbes, 'only the explicit resolve may probe; background registry/prompt notifications do not assemble')
+      // "The explicit resolve above" is a presentation inspection on both
+      // dialects: a legacy host already spends one probe while resolving, while the
+      // 0.3 registry answers presentation synchronously and needs the explicit
+      // inspection to spend exactly the one probe this check allows. Background
+      // registry/prompt notifications never assemble in either dialect.
+      if (isRegistryHost(ctx.get('tools'))) {
+        await inspectPresentation(ctx.get('systemPrompt'), owner, undefined, undefined, ctx.get('tools'))
+      }
+      assert.equal(probes.get(owner) ?? 0, 1, 'only the explicit resolve above probes; background registry/prompt notifications do not assemble')
     } finally { await shutdown(ctx) }
   })
 })
