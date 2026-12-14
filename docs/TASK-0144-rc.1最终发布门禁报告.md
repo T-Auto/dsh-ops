@@ -5,6 +5,8 @@
 > 本报告只记录**实际执行**的命令、退出码、逐套状态与对照；本任务**未改源码、测试、断言、超时**，不合并、不 push。全部运行在 D 盘短根任务专属隔离环境内（§2），排除项按 TASK-0143 口径经 `DSH_OPS_EXCLUDE_SUITES` 登记并在日志留痕（§3.2、§7）。
 >
 > **判定口径**：skip 不计通过；到期限按失败登记；门禁结论以脚本自身退出码为准，不以补跑尾步骤替代整体结论；已登记红面（TASK-0143）单独逐项对照，登记之外一律按失败处理。
+>
+> **返工修订（第 2 版）**：第 1 轮验收指出提交的逐套 JSON/CSV 与门禁日志不一致——`niubash-consumer` 的 `checks` 记为 `11/11`（实为它以内嵌子进程运行的 `niubash-security-host` 的读数，本套自身是 `1/1`），`download-guard-detect` / `download-guard-policy` 的 `checks` 却因汇总行格式不同留空。本版按日志重新导出逐套证据：取数改为「块内**最后一条**套件汇总行」，三种汇总行格式都识别，无汇总行的套件留空并注明（不臆造），并新增 JSON↔CSV↔日志的可复核对账（§3.4）。**门禁运行、红集与发布结论未变，未重跑门禁**；本次只改逐套证据的导出与说明。
 
 ## 0. 结论摘要
 
@@ -132,14 +134,52 @@ dsh-ops test: exclusive suites run afterwards: permissions, niubash-consumer, ni
 
 日志：`D:\dsh-t-0144\logs\verify-gate-tail.log`（`all_exit_codes=0,0,0,0`）。**说明**：尾 4 步转绿不改变 `verify-gate` 的整体退出码 **1**。
 
-### 3.4 逐套证据文件
+### 3.4 逐套证据文件与取数口径（第 2 版，修正第 1 轮验收缺陷）
 
 | 文件（已随本任务提交） | 内容 |
 | --- | --- |
-| [TASK-0144-per-suite.json](TASK-0144-per-suite.json) | 304 行逐套数据：suite、status、checks、duration_s、exit_code、marker、failures（首错原文），外加 `gate` 元数据块（命令、退出码、耗时、runner 汇总行、登记排除、重复计数对账说明） |
-| [TASK-0144-per-suite.csv](TASK-0144-per-suite.csv) | 同数据的 CSV 视图（suite,status,checks,duration_s,exit_code,failures） |
+| [TASK-0144-per-suite.json](TASK-0144-per-suite.json) | 304 行逐套数据：`suite`、`status`、`checks`、`checks_source`（该计数取自日志的哪一行原文）、`checks_note`（仅无汇总行时出现）、`duration_s`、`exit_code`、`marker`、`failures`（首错原文）；另有 `gate` 元数据（命令、退出码、耗时、runner 汇总行/头行、登记排除、取数规则、计数对账）与 `verification` 对账块（worker 日志自检输出、独立复跑对照） |
+| [TASK-0144-per-suite.csv](TASK-0144-per-suite.csv) | 同数据的 CSV 视图：`suite,status,checks,duration_s,exit_code,failures,checks_note`（第 7 列承载取数说明，其余列与 JSON 逐格相同） |
 
-生成器为任务临时目录内、不入库的 `scripts\parse-gate-log.mjs`（只解析门禁日志，不改测试）；该生成器在 TASK-0138 日志上自检得到与其报告一致的 `254/48/4/0`，再用于本轮：**293 PASS / 7 FAIL / 4 SKIP / 0 TIMEOUT**，与 runner 汇总行一致（`306 = 293 + 7 + 6 skip`，其中 2 个登记排除只出现在 `--- … skipped` 行，因此表内 304 行）。
+**取数规则（v2，已写入 JSON `gate.checksRule`）**
+
+1. 套件块的边界是 `=== <file>.test.mjs (<秒>s)` 表头到下一条表头。
+2. `status`：runner 标记含 timeout/deadline → `TIMEOUT`；标记 `skipped` → `SKIP`；标记 `exited N≠0` 或块内汇总为失败行 → `FAIL`；否则 `PASS`（marker 为 null 且无失败汇总）。
+3. `checks` 取块内**最后一条**套件汇总行，绝不取第一条；识别三种形状：`dsh-ops <label>: all N checks passed` → `N/N`；`dsh-ops <label>: X of Y check(s) failed` → `(Y−X)/Y`；`PASS <label>: N checks` → `N/N`。取「最后一条」是因为套件可以把另一个套件当子进程内嵌运行：`niubash-consumer` 的块里先出现子套件 `niubash-security-host: all 11 checks passed`（`verify-gate.log:5466`），本套自己的汇总在最后（`:5470` `all 1 checks passed`）。
+4. 块内没有可识别汇总行时，`checks` 留空并写 `checks_note`，**不臆造**。本轮共 6 行留空：4 个 skip 套件（`linux-attributes`、`linux-shell`、`tui-host`、`tui-native`，注明「skipped suite: no checks ran」）+ 2 个通过但无标准汇总行的套件（`ptc` 的块只打印 `ok: …` 自由行，`consumer-identity` 的块为空；两者均以 exit 0 判 PASS，`checks` 留空并注明）。
+
+**第 1 轮缺陷与修正（同一日志重导，未重跑门禁）**
+
+| 套件 | 第 1 版 `checks` | 第 2 版 `checks` | 日志依据 |
+| --- | --- | --- | --- |
+| `niubash-consumer` | `11/11`（错：取了块内第一条汇总，实为内嵌 `niubash-security-host` 的读数） | **`1/1`** | `verify-gate.log:5466` 子套件 `all 11 checks passed`；`:5470` 本套 `dsh-ops niubash-consumer: all 1 checks passed` |
+| `download-guard-detect` | 空 | **`56/56`** | `:2213` `PASS download-guard detection: 56 checks` |
+| `download-guard-policy` | 空 | **`15/15`** | `:2247` `PASS download-guard policy: 15 checks` |
+| 其余 301 行 | — | 不变 | 首条与末条汇总相同（无嵌套子套件） |
+
+**可复核对账（本次实际执行，退出码 0）**
+
+```powershell
+node D:\dsh-t-0144\scripts\parse-gate-log.mjs logs\verify-gate.log state\per-suite.json state\per-suite.csv
+node D:\dsh-t-0144\scripts\verify-per-suite.mjs logs\verify-gate.log docs\TASK-0144-per-suite.json docs\TASK-0144-per-suite.csv
+```
+
+`verify-per-suite.mjs` 对每一行做四件事：① 用与导出器**独立实现**的同一规则从日志重新求 `checks` 并与 JSON 比对；② 校验 `checks_source` 正是该块最后一条汇总行、且汇总行形状与 `status` 自洽（失败行 ↔ FAIL）；③ CSV 与 JSON 逐格相等（含 `checks`/`status`/`duration_s`/`failures`）；④ 与 runner 汇总行对账：`306 = 304 行 + 2 登记排除`、`6 skipped = 4 允许 skip + 2 登记排除`、`293 passed = 306 − 7 failed − 6 skipped`，并确认两套登记排除只以 `--- … skipped (registered exclusion …)` 出现、无执行块。
+
+结果（`logs\verify-per-suite.log`）：
+
+```text
+runner summary: 7 of 306 failed, 6 skipped in 298s; registered exclusions: alpha3-publication-compat, alpha3-tools-compat
+rows: 304 (PASS 293, FAIL 7, SKIP 4, TIMEOUT 0); checks filled 298, blank 6
+JSON/CSV row problems: 0
+JSON/log row problems: 0
+summary-line problems: 0
+per-suite JSON/CSV/log agree
+```
+
+**独立复跑交叉校验**：用同一导出/校验器解析验收方独立复跑日志 `D:\dsh-t-0144\logs\review-verify-gate.log`（`exit=1`、`312.7s`、`7 of 306 suite(s) failed, 6 skipped in 278s`），得到 **304 行、同一 counts（293/7/4/0）、status 与 checks 差异 0 行**（`logs\verify-per-suite-review.log`；对照同时写入 JSON `verification.independentRerun`）。两次独立运行的逐套状态与检查数完全一致，说明本表不是一次偶然读数。
+
+生成器自检：同一套 v2 规则在 TASK-0138 日志上仍得到与其报告一致的 `254 PASS / 48 FAIL / 4 SKIP / 0 TIMEOUT`。解析器/校验器位于任务根 `D:\dsh-t-0144\scripts\`（不入库，规则已在本节与 JSON `gate.checksRule` 中固化，可据日志重放）。
 
 ## 4. 全量结果
 
@@ -263,6 +303,10 @@ npm pack --pack-destination D:\dsh-t-0144\pack
 tar -xzf dsh-ops-0.5.7.tgz                            # cwd = D:\dsh-t-0144\pack
 node bin/native-runtime.mjs check --root D:\dsh-t-0144\pack\package --platform win32-x64
 node test/run.mjs ptc-cost-accounts.test.mjs          # 预期外失败单套复现（1/2）
+
+# 逐套证据重导与对账（第 2 版；只读日志，不改测试）
+node D:\dsh-t-0144\scripts\parse-gate-log.mjs logs\verify-gate.log <json> <csv>
+node D:\dsh-t-0144\scripts\verify-per-suite.mjs logs\verify-gate.log docs\TASK-0144-per-suite.json docs\TASK-0144-per-suite.csv
 ```
 
 ### 10.2 证据位置
@@ -278,7 +322,9 @@ node test/run.mjs ptc-cost-accounts.test.mjs          # 预期外失败单套复
 | 准备步骤 | `…\logs\npm-ci.log`、`…\logs\npm-cache-add-semver.log`、`…\logs\steps.txt` |
 | 预期外失败复现 | `…\logs\rerun-ptc-cost-accounts-1.log`、`…\logs\rerun-ptc-cost-accounts-2.log` |
 | 逐套 JSON/CSV | 仓库 [TASK-0144-per-suite.json](TASK-0144-per-suite.json)、[TASK-0144-per-suite.csv](TASK-0144-per-suite.csv) |
-| 环境脚本与解析器（不入库） | `D:\dsh-t-0144\scripts\env.ps1`、`run-gate.ps1`、`run-gate-tail.ps1`、`parse-gate-log.mjs` |
+| 逐套对账输出（JSON↔CSV↔日志，均 0 problem） | `…\logs\verify-per-suite.log` |
+| 独立复跑交叉校验输出（status/checks 差异 0） | `…\logs\verify-per-suite-review.log`；对照日志 `…\logs\review-verify-gate.log`（验收方独立复跑，`exit=1`/`312.7s`） |
+| 环境脚本与证据工具（不入库） | `D:\dsh-t-0144\scripts\env.ps1`、`run-gate.ps1`、`run-gate-tail.ps1`、`parse-gate-log.mjs`（v2 取数）、`verify-per-suite.mjs`（对账）、`assemble-per-suite.mjs`（JSON 元数据块） |
 
 ### 10.3 工作树状态
 
@@ -289,6 +335,7 @@ node test/run.mjs ptc-cost-accounts.test.mjs          # 预期外失败单套复
 
 | 项 | 状态 | 理由 |
 | --- | --- | --- |
+| 返工重跑门禁 | 未重跑 | 第 1 轮验收指出的是**逐套证据导出**错误（`niubash-consumer` 取了内嵌子套件读数、两条 `download-guard-*` 计数留空），不是运行/日志错误；worker 日志与验收方独立复跑日志（`review-verify-gate.log`）已互为佐证（§3.4）。门禁再次运行属重复验证，无新信息 |
 | 修复 `ptc-cost-accounts` 夹具 | 未执行 | 任务书范围：不改测试/断言；只给出阻断项与修复建议（§6.4） |
 | 修改 6 项已登记红面的断言/超时 | 未执行 | 任务书与 TASK-0143 明确禁止；仍按失败计 |
 | 以 `--keep-going` 或 `--json` 复跑门禁 | 未执行 | 任务书命令为 `--skip-install`；短路尾步骤已按同命令行补跑（§3.3） |
