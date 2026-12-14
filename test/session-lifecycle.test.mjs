@@ -8,7 +8,7 @@ import { mountReplacements } from '../lib/publication/replacements.js'
 import { NativeFileTools } from '../lib/file/runtime.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, waitFor, TEST_HOME } from './lib/harness.mjs'
-import { executableOf, lookupOf } from './lib/tools-service.mjs'
+import { executableOf, isRegistryHost, lookupOf } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const ptc = legacyComponent(ptcModule)
@@ -159,15 +159,31 @@ await test('delayed discovery keeps the official available until the replacement
         assert.equal(first.assembly.tools.some(tool => tool.name === 'read'), false, 'same-step replacement excludes the official declaration')
         const absent = await executeCall(ctx, { agent, name: 'read', arguments: {}, toolSet: first.toolSet })
         assert.equal(absent.error.info.code, 'UNKNOWN_TOOL', 'the official is absent, not refused by a replacement guard')
-        // A legacy resolved set keeps its captured definition and executes it
-        // through the registry; a 0.3 ToolStep is a declaration snapshot, so the
-        // held official is executed from the step itself. Both keep the captured
-        // official and never acquire the later replacement guard.
-        const heldDefinition = pending.toolSet.declarations?.find(definition => definition.name === 'read')
-        const heldValue = heldDefinition === undefined
-          ? (await executeCall(ctx, { agent, name: 'read', arguments: {}, toolSet: pending.toolSet })).value
-          : await heldDefinition.execute({}, { agent, signal: new AbortController().signal })
-        assert.equal(heldValue, 'official', 'a held official-only step never gains a retroactive replacement guard')
+        // Replay the held step through the host's real dispatch, never by calling
+        // a captured definition directly: only the host decides whether the step
+        // still admits its declared official.
+        //
+        // A legacy resolved set keeps the captured definition, so the replayed
+        // call still executes it and returns the captured `official`. A 0.3 step
+        // is a declaration snapshot: `tools.execute` admits the call from the
+        // step's declarations and then requires the Agent's current entry to be
+        // the declared one — `@deepseek-ai/dsh-tools` `lib/types/registry.d.ts`
+        // (ToolBatchInput.toolStep, lines 64-69): "A call whose current entry
+        // differs from the declared one fails as `UNKNOWN_TOOL`"; and a step
+        // taken while the model responds must reflect a later removal —
+        // `lib/types/step.d.ts` lines 8-11: "a declared tool that is removed or
+        // withdrawn for the Agent fails the step's unstarted calls as
+        // `UNKNOWN_TOOL`". This assertion is falsifiable in place: the same held
+        // step returned `official` while the official was still live (`official`
+        // above), so a host that stopped withdrawing the official would return
+        // `official` here and fail. Both dialects prove the held step never gains
+        // the later replacement guard; they differ only in where the withdrawal
+        // is observed.
+        const held = await executeCall(ctx, { agent, name: 'read', arguments: {}, toolSet: pending.toolSet })
+        const registry = isRegistryHost(ctx.get('tools'))
+        assert.equal(registry ? held.error?.info?.code : held.value,
+          registry ? 'UNKNOWN_TOOL' : 'official',
+          'a held official-only step never gains a retroactive replacement guard')
       } finally { first.dispose() }
     } finally { pending.dispose() }
   } finally {
