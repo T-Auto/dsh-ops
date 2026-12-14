@@ -12,7 +12,7 @@ import { requestedApis, sdkDefinition } from '../projections/ptc/loader.js'
 import { discoveryDefinition, requestedIndexQuery } from '../projections/ptc/discovery.js'
 import { toolInfoDefinition, requestedToolInfoId } from '../projections/ptc/tool-info.js'
 import { loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
-import { mountSurfaceLock } from '../ptc/surface-lock.js'
+import { hostToolKnown, mountSurfaceLock } from '../ptc/surface-lock.js'
 import type { SurfaceLock } from '../ptc/surface-lock.js'
 import type { IndexedTool } from '../ptc/tool-index.js'
 import { renderSdkDirectory } from '../projections/ptc/directory.js'
@@ -189,17 +189,13 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // `tools.get` answers from the restricted view, so a name this lock is hiding
     // reads as absent. Liveness must come from the pre-restriction name set instead:
     // a tool the plugin removed is gone there, and one the lock hid is still listed.
-    const registeredNow = (agent: Agent, name: string): boolean => {
-      const runtime = tools as unknown as { view?: (scope: unknown) => { knownNames?: ReadonlySet<string> } }
-      try { return runtime.view?.(agent).knownNames?.has(name) === true } catch { return false }
-    }
     const indexable = (agent: Agent, item: IndexedTool): boolean => item.kind === 'host'
       // A host entry names a tool another plugin registered. Only a name this
       // scope actually knew when the row attached may be addressed, so a catalog
       // cannot invent a target and a removed plugin cannot be resurrected — and the
       // name must still be registered now, or the entry would be listed and selected
       // for a tool that is gone.
-      ? entries.get(agent)?.knownHosts?.has(item.executor) === true && registeredNow(agent, item.executor)
+      ? entries.get(agent)?.knownHosts?.has(item.executor) === true && hostToolKnown(tools, agent, item.executor)
       : pool.has(item.executor as ApiName) && permitted(agent, item.executor as ApiName)
     const loadable = catalog ? [...pool] : plan.loadable
     const allowedApis = (agent: Agent): ApiName[] => gate.dynamic === false ? [] : loadable.filter(api => permitted(agent, api))
