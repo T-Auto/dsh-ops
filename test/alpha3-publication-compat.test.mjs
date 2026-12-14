@@ -1,4 +1,12 @@
 /**
+ * OUTSIDE THE SUPPORTED HOST SURFACE (TASK-0133). DSH 0.2.3-alpha.3, and every
+ * pre-0.3.0 host, is not supported; the support claim is exactly 0.3.0-alpha.1
+ * and 0.3.0-rc.1. This suite is retained as a written registration with its
+ * assertions unchanged and is expected to fail because it pins the pre-0.3
+ * registered/callable contract. Do not delete it, skip it, or relax these
+ * assertions without a new maintainer scope decision; see
+ * docs/TASK-0133-alpha.3不支持面登记与复核证据.md.
+ *
  * End-to-end compatibility regression suite simulating DSH 0.2.3-alpha.3 `ToolsService`
  * (`registered`, `registrations.getAll`, `include` with cycle detection, `selectRoot`
  * for `PtcToolRegistry` vs `NativeToolRegistry`, `restrict({ deny })`, `toolStep`) and
