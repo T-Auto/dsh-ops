@@ -43,6 +43,8 @@ import { integration } from '../lib/integration/index.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, wait, waitFor, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
+import { isRegistryHost } from './lib/tools-service.mjs'
 import { BASH_TOOL } from '../lib/policy.js'
 import { MODE_IDS } from '../lib/presets/types.js'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
@@ -80,12 +82,19 @@ const declaredOfficial = assembly => OFFICIAL_TRIO.filter(name => new RegExp(`^ 
 /** A host assembly without the step tool set reads every registered definition; never an admission proof. */
 const diagnosticOps = async (ctx, agent) => {
   const assembly = await ctx.get('systemPrompt').assemble({ scope: agent })
-  return [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))]
+  const sectioned = [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))]
     .filter(name => name !== BASH_TOOL).sort()
+  // The 0.3 registry renders SDK declarations only for a declared model step, so
+  // a scope-only assembly carries no name list there. The same registration
+  // superset is its registered view: every definition the scope can reach before
+  // any step admission. It stays a registration view, never an admission proof.
+  if (sectioned.length > 0 || isRegistryHost(ctx.get('tools')) === false) return sectioned
+  return definitionsOf(ctx.get('tools'), agent).map(definition => definition.name)
+    .filter(name => name.startsWith('ops_') && name !== BASH_TOOL && name !== 'ops_status').sort()
 }
 // The Windows Bash tool is published beside the PTC row (shell suites cover it);
 // the tier matrix enumerates the published PTC surface.
-const admittedNames = (ctx, agent) => ctx.get('tools').definitions(agent, agent.prepared.toolSet).map(tool => tool.name)
+const admittedNames = (ctx, agent) => definitionsOf(ctx.get('tools'), agent, agent.prepared.toolSet).map(tool => tool.name)
   .filter(name => name !== BASH_TOOL)
 /** The integration diagnostics row publishes ops_status beside every built-in preset (#753). */
 const OPS_ADMITTED_EXTRA = ['ops_status']
@@ -198,7 +207,7 @@ async function collectViews(ctx, agent, row, phase, evidence) {
   assert.equal(assembly.sections.some(section => section.text.includes('For on-demand APIs, use tools.ops_load_sdk')),
     spec.directory, `${row.id}:${phase} directory recommendation text`)
   if (spec.loaderDescription) {
-    const loader = ctx.get('tools').definitions(agent, agent.prepared.toolSet).find(tool => tool.name === L)
+    const loader = definitionsOf(ctx.get('tools'), agent, agent.prepared.toolSet).find(tool => tool.name === L)
     for (const word of spec.loaderDescription.includes) assert.ok(loader?.description.includes(word), `${row.id} loader description names ${word}`)
     for (const word of spec.loaderDescription.excludes) assert.equal(loader?.description.includes(word), false, `${row.id} loader description must stay narrowed (${word})`)
   }

@@ -3,6 +3,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import { publicationRegistration, publicationReady, publicationPending } from '../lib/publication/reentry.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const refusal = () => new Error('session append cannot reenter while another append is being published')
@@ -158,7 +159,7 @@ await test('fallback owner teardown cannot drop a refused withdrawal or let its 
     locked = false
     await ready(replacement)
     assert.equal(undos, 2, 'the owed withdrawal must precede registration of the same name')
-    assert.equal(tools.definitions(sibling).filter(tool => tool.name === 'fallback-refused').length, 1)
+    assert.equal(definitionsOf(tools, sibling).filter(tool => tool.name === 'fallback-refused').length, 1)
     replacement()
     assert.equal(tools.get('fallback-refused', sibling), undefined)
   } finally { locked = false; replacement?.(); registration(); first() }

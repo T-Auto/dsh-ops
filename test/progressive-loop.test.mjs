@@ -7,6 +7,7 @@ import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { bootLoop } from './lib/agent-loop.mjs'
 import { workerName } from '../lib/execution/runtime.js'
 import { bootEntryGroup, enterPtc } from './lib/ptc-entry.mjs'
+import { executableOf } from './lib/tools-service.mjs'
 requireWorker('progressive-loop')
 const names = request => request.tools.map(tool => tool.name)
 const text = request => JSON.stringify(request.messages)
@@ -33,7 +34,7 @@ await test('real Native loop exposes discovery at startup and activates exactly 
       return [{ name: 'ops_discover_tools', args: { query: 'select:ops_stat' } }]
     }, request => {
       assert.ok(names(request).includes('ops_stat'), 'the second request must already include the selected schema')
-      assert.equal(host.ctx.get('tools').executable('ops_stat', sibling), undefined)
+      assert.equal(executableOf(host.ctx.get('tools'), 'ops_stat', sibling), undefined)
       return [{ name: 'ops_stat', args: { path: 'note' } }]
     }, []])
     assert.equal(diagnostic, true); assert.equal(run.requests.length, 3)
@@ -52,7 +53,7 @@ await test('real PTC loop keeps the current run_code snapshot fixed and publishe
       return [sdkCall("const selected = await tools.ops_load_sdk({tools:['stat']}); let unavailable = false; try { await tools.ops_stat({path:'note'}); } catch { unavailable = true; } return {selected,unavailable};")]
     }, request => {
       assert.deepEqual(names(request), ['run_code']); assert.match(text(request), /ops_stat:/)
-      assert.equal(host.ctx.get('tools').executable('ops_stat', sibling), undefined)
+      assert.equal(executableOf(host.ctx.get('tools'), 'ops_stat', sibling), undefined)
       return [sdkCall("return await tools.ops_stat({path:'note'});")]
     }, []])
     const calls = run.results.filter(value => value.exec.name === 'run_code')

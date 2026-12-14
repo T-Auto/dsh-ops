@@ -209,8 +209,13 @@ await test('spill alone and refused or changed grants cannot authorize a cached 
     const policy = {mode:'danger-full-access', workspaceRoot:root, sessionId:session.id}
     const warnings = []
     let sandbox, spills = 0, spawns = 0
+    // The minimal tools stub must speak the registry dialect this host runs on:
+    // the 0.3 reader is `registered`/`registrations.getAll` (the removed
+    // `definitions()`/`schemas()` pair is only kept for legacy hosts). The cache
+    // grant decision under test never needs a tool, so the stub publishes none.
+    const tools = { schemas: () => [], registered: () => undefined, registrations: { getAll: () => [] } }
     const services = {
-      tools:{schemas:()=>[]}, spillStore:{saveText:async () => { spills++ }}, sandboxPolicy:{resolve:()=>policy},
+      tools, spillStore:{saveText:async () => { spills++ }}, sandboxPolicy:{resolve:()=>policy},
       subprocess:{spawn(){ spawns++; throw new Error('unexpected purge') }},
     }
     const ctx = {logger:{warn:message=>warnings.push(message)}, get:name=>name === 'sandbox' ? sandbox : services[name]}

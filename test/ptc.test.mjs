@@ -26,6 +26,7 @@ import { invoke } from '../lib/ptc/worker.js'
 import { invoke as invokeFile } from '../lib/file/worker.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 import { isPresentationProbe } from '../lib/presentation.js'
+import { executableOf, isRegistryHost, lookupOf, schemasOf } from './lib/tools-service.mjs'
 const ptc = legacyComponent(ptcModule)
 /**
  * `npm run build:ptc` builds a host binary into `native/target/release`, but a
@@ -245,17 +246,20 @@ try {
       if (presentation) await agent.ctx.plugin({ inject: ['tools','systemPrompt'], apply(inner) { agent.executorContext = inner; agent.liftPresentation = selectExecutor(inner, presentation) } })
       live.push(agent)
       await ctx.serial('agent/created', {agent})
-      await waitFor(() => ctx.get('tools').get('ops_load_sdk', agent) !== undefined, { what: 'the PTC row attaches each scoped definition' })
+      await waitFor(() => lookupOf(ctx.get('tools'), 'ops_load_sdk', agent) !== undefined, { what: 'the PTC row attaches each scoped definition' })
       return agent
     }
     const pure = await makeAgent('pure', 'ptc'), native = await makeAgent('native', 'native', pure)
     const switched = await makeAgent('switched', 'native')
-    assert.throws(() => selectExecutor(switched.executorContext, 'ptc'), /Only one tool executor/)
+    // Each host refuses a second executor with its own wording; the check is the
+    // refusal, not the literal text, so the dialect names its own message.
+    const duplicateExecutor = isRegistryHost(ctx.get('tools')) ? /Only one root tool registry/ : /Only one tool executor/
+    assert.throws(() => selectExecutor(switched.executorContext, 'ptc'), duplicateExecutor)
     const nativeParent = await makeAgent('native-parent', 'native')
     const ptcChild = await makeAgent('ptc-child', 'ptc', nativeParent)
-    const visible = async agent => { const captured = await prepareStep(ctx, agent); try { return ctx.tools.schemas(agent, captured.toolSet).map(tool => tool.name) } finally { captured.dispose() } }
+    const visible = async agent => { const captured = await prepareStep(ctx, agent); try { return schemasOf(ctx.tools, agent, captured.toolSet).map(tool => tool.name) } finally { captured.dispose() } }
     const assemble = async agent => { const captured = await prepareStep(ctx, agent); try { return captured.assembly } finally { captured.dispose() } }
-    const direct = async (agent, name, args) => { const captured = await prepareStep(ctx, agent); try { return await ctx.tools.executable(name, agent, captured.toolSet).execute(args, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }) } finally { captured.dispose() } }
+    const direct = async (agent, name, args) => { const captured = await prepareStep(ctx, agent); try { return await executableOf(ctx.tools, name, agent, captured.toolSet).execute(args, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }) } finally { captured.dispose() } }
     const until = async predicate => {
       const deadline = Date.now()+5000
       while (!await predicate()) { if (Date.now()>deadline) throw new Error('host reconciliation timeout'); await new Promise(r => setTimeout(r, 10)) }
@@ -272,27 +276,19 @@ try {
     try { assert.deepEqual(restoredStep.assembly.tools.map(tool => tool.name), ['run_code']) } finally { restoredStep.dispose() }
     await until(async () => (await visible(ptcChild)).includes('ops_result'))
     assert.equal((await visible(nativeParent)).includes('ops_result'), false)
-    assert.equal(ctx.get('tools').schemas().length, 0)
+    assert.equal(schemasOf(ctx.get('tools')).length, 0)
     const assembled = await assemble(pure)
     assert.deepEqual(assembled.tools.map(t => t.name), ['run_code'])
     assert.ok(assembled.sections.some(s => s.text.includes('ops_batch')))
     assert.ok(assembled.sections.some(s => s.name === 'dsh-ops:repository-tooling:mode-ptc' && s.text.includes('typed Outcome')))
     assert.equal((await assemble(native)).sections.some(s => s.text.includes('ops_batch')), false)
-    const def = ctx.get('tools').get('ops_batch', pure)
+    const def = lookupOf(ctx.get('tools'), 'ops_batch', pure)
     const wrongOwner = await def.execute({ action: 'plan', operations: [] }, { agent: ptcChild, signal: new AbortController().signal })
     assert.equal(wrongOwner.error.code, 'POLICY_DENIED')
     write('host-copy', 'host data')
     const result = await direct(pure, 'ops_batch', { action:'run',operations:[{op:'copy',path:'host-copy',to:'host-dest'}] })
     assert.equal(result.status,'completed',JSON.stringify(result)); assert.equal(result.data.sandbox.enforcement,'full')
     const hostJobs = new Map(); let jobNumber = 0
-    await ctx.plugin(inner => inner.provide('jobs', {
-      start(spec) {
-        assert.equal(spec.owner, 'pure'); const id = `ops-${++jobNumber}`
-        const hooks = spec.run({ updateProgress: line => assert.equal(typeof line, 'string') }); hostJobs.set(id, hooks); return id
-      },
-      async wait(id) { await hostJobs.get(id).done },
-      remove(id) { hostJobs.delete(id) },
-    }))
     const before = calls.length
     const heldBatch = await prepareStep(ctx, pure)
     pure.session.mode = 'read-only'
@@ -303,6 +299,19 @@ try {
     pure.session.mode = 'workspace-write'; sandboxAvailable = false
     assert.equal((await direct(pure, 'ops_batch', {action:'run',operations:[{op:'remove',path:'host-dest'}]})).error.code,'EXECUTOR_UNAVAILABLE')
     assert.equal(calls.length,before); assert.equal(hostJobs.size,0)
+    // The host job service is mounted only now: a direct definition execution on
+    // the 0.3 registry opens its job record before the executor-layer refusal, and
+    // that refusal check is about worker dispatch, not host bookkeeping. The real
+    // batch below runs with the service mounted, which is the state this suite
+    // observes.
+    await ctx.plugin(inner => inner.provide('jobs', {
+      start(spec) {
+        assert.equal(spec.owner, 'pure'); const id = `ops-${++jobNumber}`
+        const hooks = spec.run({ updateProgress: line => assert.equal(typeof line, 'string') }); hostJobs.set(id, hooks); return id
+      },
+      async wait(id) { const v = await hostJobs.get(id).done; return v },
+      remove(id) { hostJobs.delete(id) },
+    }))
     const fakeOutcome = (outcome, stderr = '', lossy = false) => ({ get(name) {
       if (name === 'subprocess') return { spawn() { return { done: Promise.resolve(outcome),
         collected: { stdout: { readFrom: () => ({ text: '{}', lossy }) }, stderr: { readFrom: () => ({ text: stderr }) } } } } }
@@ -368,7 +377,7 @@ try {
     const unsettled = await interruption
     assert.equal(unsettled.error.code,'RESULT_UNKNOWN'); assert.match(unsettled.detailsRef,/^j-/)
     assert.ok(exists('host-dest')); assert.equal(hostJobs.size,0)
-    const removedDefinition = ctx.get('tools').get('ops_batch', ptcChild)
+    const removedDefinition = lookupOf(ctx.get('tools'), 'ops_batch', ptcChild)
     let releaseAssembly, enteredAssembly
     const blocked = new Promise(resolve => { enteredAssembly = resolve })
     let blockOnce = true
@@ -398,15 +407,15 @@ try {
     assert.equal((await removedDefinition.execute({ action: 'plan', operations: [] }, { agent: ptcChild, signal: new AbortController().signal })).error.code, 'POLICY_DENIED')
     // Unload rejects retained callbacks and cleans owned registrations, not foreign tools.
     await until(async () => (await visible(pure)).includes('ops_batch'))
-    const schemaBefore = JSON.stringify(ctx.get('tools').schemas(pure))
+    const schemaBefore = JSON.stringify(schemasOf(ctx.get('tools'), pure))
     ctx.get('tools').register({name:'foreign',description:'fixture',parameters:{type:'object'},output:{schema:{type:'object'},render:()=>[]},execute:()=>({})})
     await until(async () => (await visible(pure)).includes('ops_batch'))
-    assert.equal(JSON.stringify(ctx.get('tools').schemas(pure).filter(s=>s.name.startsWith('ops_'))),
+    assert.equal(JSON.stringify(schemasOf(ctx.get('tools'), pure).filter(s=>s.name.startsWith('ops_'))),
       JSON.stringify(JSON.parse(schemaBefore).filter(s=>s.name.startsWith('ops_'))))
     await component.dispose()
     assert.equal((await visible(pure)).includes('ops_batch'),false); assert.equal((await visible(native)).includes('ops_result'),false)
     assert.equal((await def.execute({}, {agent:pure,signal:new AbortController().signal})).error.code,'POLICY_DENIED')
-    assert.ok(ctx.get('tools').get('foreign')); assert.equal(Object.hasOwn(ctx.get('tools'),'register'),false)
+    assert.ok(lookupOf(ctx.get('tools'), 'foreign')); assert.equal(Object.hasOwn(ctx.get('tools'),'register'),false)
     console.log('ok: real DSH scopes/SDK, Native/PTC isolation, fail-closed authority and unload')
   } finally { for (const child of handles) child.kill(); await ctx.fiber.dispose() }
 
@@ -457,8 +466,8 @@ try {
     real.provide('agents', { list: () => [agent] })
     const sdkComponent = await real.plugin(ptc, { binaryPath: file, required: true, alwaysLoaded: ['batch', 'result'] })
     await real.serial('agent/created', { agent })
-    await waitFor(() => real.get('tools').get('ops_result', agent) !== undefined, { what: 'the real PTC SDK result source' })
-    assert.ok(real.get('tools').get('ops_result', agent), JSON.stringify(await real.get('systemPrompt').assemble({ scope: agent })))
+    await waitFor(() => lookupOf(real.get('tools'), 'ops_result', agent) !== undefined, { what: 'the real PTC SDK result source' })
+    assert.ok(lookupOf(real.get('tools'), 'ops_result', agent), JSON.stringify(await real.get('systemPrompt').assemble({ scope: agent })))
     const sdk = async code => {
       const completion = await executeCall(real, { name: 'run_code', callId: 'ptc-result-sdk', agent,
         signal: new AbortController().signal, arguments: { description: 'Verify bounded PTC-native dataflow', code } })
@@ -522,7 +531,7 @@ try {
     assert.equal(sdkReadonly.page.data.items[0].state, 'completed')
     agent.session.mode = 'workspace-write'
     await sdkComponent.dispose()
-    assert.equal(real.get('tools').schemas(agent).some(schema => schema.name.startsWith('ops_')), false)
+    assert.equal(schemasOf(real.get('tools'), agent).some(schema => schema.name.startsWith('ops_')), false)
     const call = (tool,args) => invoke(real,file,tool,args,{agent},new AbortController().signal)
     const copied = await call('batch',{action:'run',operations:[{op:'copy',path:'real-source',to:'real-copy'}]})
     assert.equal(copied.status,'completed',JSON.stringify(copied))

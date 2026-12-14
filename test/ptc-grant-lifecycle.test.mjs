@@ -10,6 +10,7 @@ import { mountPtc } from '../lib/publication/ptc.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { definitionsOf, executableOf } from './lib/tools-service.mjs'
 import { requireWorker, WORKER } from './lib/boundary.mjs'
 requireWorker('ptc-grant-lifecycle')
 
@@ -33,12 +34,12 @@ await test('unchanged ancestor step/end preserves descendant file identity and r
     }
     const ancestor = await mint('ancestor'), descendant = await mint('descendant', ancestor)
     prepared = await prepareStep(ctx, descendant)
-    const tools = ctx.get('tools'), before = tools.executable('ops_stat', descendant, prepared.toolSet)
+    const tools = ctx.get('tools'), before = executableOf(tools, 'ops_stat', descendant, prepared.toolSet)
     assert.ok(before, 'descendant must have an admitted file API')
-    assert.equal(tools.definitions(ancestor).find(def => def.name === 'ops_stat'), before, 'agents share the ancestor source')
+    assert.equal(definitionsOf(tools, ancestor).find(def => def.name === 'ops_stat'), before, 'agents share the ancestor source')
     for (let step = 1; step <= 2; step++) {
       ctx.emit('session/event', ancestor.session, { type: 'step/end', turn: 1, step })
-      assert.equal(tools.executable('ops_stat', descendant, prepared.toolSet), before, 'no-change step must not retire the descendant snapshot')
+      assert.equal(executableOf(tools, 'ops_stat', descendant, prepared.toolSet), before, 'no-change step must not retire the descendant snapshot')
     }
     const result = await executeCall(ctx, { agent: descendant, toolSet: prepared.toolSet, name: 'run_code',
       arguments: { description: 'Read stat through preserved SDK handle', code: "return await tools.ops_stat({path:'note'});" }, callId: 'stable-stat' })
