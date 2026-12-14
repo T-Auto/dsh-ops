@@ -148,12 +148,12 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // src/ptc/disclosure.ts so the diagnostics read the same plan instead of
     // guessing expected names.
     const plan = disclosurePlan(config, gate.resident !== false, gate.dynamic !== false)
-    // Typed discovery only works while the row grants progressive loading: its two
-    // directory APIs are published under that same gate, and the prompt directory
-    // plus the surface lock are what make the tier legible. With the loader off the
-    // row degrades to its ordinary tier instead of locking every profile tool behind
-    // a directory the model can never read.
+    // The bundled directory describes OPS executors, not inherited host bindings.
+    // Leave profile tools to the host unless a custom directory was explicitly set.
+    // Check the configured path, not the parsed contents: an unreadable or malformed
+    // custom catalog must not accidentally expose previously restricted tools.
     const catalog = gate.typedDiscovery === true && gate.dynamic !== false
+    const lockProfile = catalog && config.toolIndexFile !== undefined
     const full = plan.full
     const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
     const pool = new Set<ApiName>(catalog ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result'] : plan.pool)
@@ -443,9 +443,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         entry.fiber = agent.ctx!.plugin({ inject: ['tools'], apply(scoped) { entry.ctx = scoped } })
         await entry.fiber
         if (!owns(agent) || entries.get(agent) !== entry || !entry.ctx) return
-        // Snapshot the profile's tool names before the surface lock hides them: a
-        // catalog host entry may only address a name this scope already knew.
-        entry.knownHosts = new Set(visibleNames(tools, agent).filter(name => name !== 'run_code'))
+        // A host entry can only address a tool visible before the lock was installed.
+        if (lockProfile) entry.knownHosts = new Set(visibleNames(tools, agent).filter(name => name !== 'run_code'))
         // A new host turn starts a fresh repeated-write window. This listener is
         // agent-scoped and unwinds with the entry's other disposers.
         if (gate.batching === true) {
@@ -577,15 +576,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         }
         if (!owns(agent) || entries.get(agent) !== entry) return
         rotateFiles(entry)
-        // The directory preset publishes one line per tool and expects selection to
-        // be the only way a schema reaches the model. The lock is what makes that
-        // true for profile plugins too; without it every plugin's schema ships on
-        // every step no matter what the directory says.
-        if (catalog) {
-          // The preset hides every inherited profile tool, not only the described
-          // ones: the directory is the surface, so a plugin with no catalog entry is
-          // invisible until its entry is written. The one log line is what makes that
-          // state diagnosable instead of a silent disappearance.
+        if (lockProfile) {
           entry.surface = mountSurfaceLock(agent, () => [
             ...entry.definitions.keys(),
             ...(entry.index ?? []).filter(item => item.kind === 'host' && entry.selectedIndex.has(item.id))
@@ -695,12 +686,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       }
     })
     if (gate.watch) ctx.effect(() => gate.watch!(refresh), 'dsh-ops: PTC consumer observer')
-    // The surface lock denies the names it can see, so a plugin that registers a tool
-    // mid-session would otherwise stay visible until the next step boundary. The host
-    // announces every registry change; re-deriving the deny list here keeps the
-    // directory the only surface, including for a plugin or MCP server that connects
-    // while the session is idle.
-    ctx.effect(() => ctx.on('tools/change', () => {
+    // Only catalog-only profiles need to hide late plugin and MCP registrations.
+    if (lockProfile) ctx.effect(() => ctx.on('tools/change', () => {
       for (const [, entry] of entries) entry.surface?.refresh()
     }), 'dsh-ops: surface lock registry watch')
     const renderGuidance = (agent: Agent, stepOrSet?: ToolStepOrSet): string => {

@@ -97,13 +97,14 @@ published only while both `ops-ptc.dynamicTools` and the bundle-level `global.dy
   preset chosen on the settings page stays the default across restarts, remounts and the row being disabled (see
   [Presets and the default mode](presets.md)).
 
-## Surface lock: a compact scope shows only what the directory can name
+## Surface lock: inherited bindings and explicit catalogs
 
-`ops-ptc` treats the catalog as the surface: the model reads one line per tool and pays for a
-schema only after selecting it. That promise holds only if nothing else leaks into the scope — a
-profile with web, search or office plugins otherwise ships every one of those schemas on every
-model step, which is exactly the cost the directory exists to remove. `src/ptc/surface-lock.ts`
-holds the scope to it.
+With no `toolIndexFile`, the bundled directory controls OPS executors only. Other plugins and
+MCP servers keep their ordinary host bindings, including tools registered mid-session. These
+bindings can add schema tokens to each step and remain subject to all host restrictions.
+
+Setting `toolIndexFile` opts into a compact, catalog-only profile. The lock stays in place even
+if the configured file cannot be loaded. In this mode:
 
 - **Mechanism.** The host offers one restriction per scoped context: `tools.restrict({ deny })`.
   A step's inherited tools are intersected with every restriction in the scope chain, and
@@ -126,9 +127,7 @@ holds the scope to it.
   selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach
   and re-checked against the pre-restriction registry on every render, so an entry whose tool
   unregistered stops being listed and selection refuses it instead of promising a schema the next
-  step cannot publish. This is why the preset locks by default — the directory is the only surface, and
-  writing the entry is how a plugin becomes reachable again. A plugin that never gets an entry is
-  invisible by design, not by accident.
+  step cannot publish.
 - **What it can lock.** Only inherited names are restrictable. `run_code` is registered in the
   agent's own layer, so it is exempt, and the lock never names it in `deny`.
 - **Failure degrades.** A host without a usable `restrict`/`view`, a refused filter or a failed

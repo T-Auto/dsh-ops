@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Keep inherited host bindings in `ops-ptc` without a custom catalog. Explicit `toolIndexFile` profiles retain the scope lock.
+- `ops-ptc` 未配置自定义目录时保留宿主工具绑定；显式配置 `toolIndexFile` 的预设继续启用作用域锁。
 - Respect scoped tool visibility and conditional registration on the DSH 0.3 registry (#1147).
 - 在 DSH 0.3 工具注册表上按作用域查询工具，并保留条件注册限制（#1147）。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).

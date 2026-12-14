@@ -348,11 +348,26 @@ await test('a host catalog entry is described but stays behind the lock until se
   } finally { await shutdown(ctx) }
 }))
 
-await test('a tool registered after the lock installs never reaches the surface', () => withTempDir('ptc-directory-late-tool', async root => {
-  // The deny list can only name what the registry shows when it is derived. A plugin or
-  // MCP server that connects while the session is idle would therefore appear on its
-  // own unless the lock re-derives on the host's registry change event.
-  const { ctx, mint, hostTools } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
+await test('bundled OPS discovery preserves existing and late profile tools', () => withTempDir('ptc-directory-inherit', async root => {
+  const { ctx, mint, hostTools } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true }, ['github_help'])
+  try {
+    const owner = await mint()
+    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    assert.deepEqual(await code(ctx, owner, 'return await tools.github_help({});'), {})
+    const remove = hostTools.register({ name: 'late_tools', description: 'registered mid-session',
+      parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
+    assert.deepEqual(await code(ctx, owner, 'return await tools.late_tools({});'), {})
+    remove()
+    assert.equal(await code(ctx, owner, 'return typeof tools.late_tools;'), 'undefined')
+  } finally { await shutdown(ctx) }
+}))
+
+await test('an explicit catalog also locks late profile tools', () => withTempDir('ptc-directory-late-tool', async root => {
+  const catalogs = path.join(TEST_HOME, 'catalogs')
+  fs.mkdirSync(catalogs, { recursive: true })
+  fs.writeFileSync(path.join(catalogs, 'locked.json'), JSON.stringify({ version: 2, tools: [] }))
+  const { ctx, mint, hostTools } = await setup(root, { toolIndexFile: 'catalogs/locked.json' },
+    { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
   try {
     const owner = await mint()
     assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
