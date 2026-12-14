@@ -12,7 +12,7 @@ import { applyComponent } from '../lib/index.js'
 import * as ptc from '../lib/ptc/index.js'
 import { resolveWorker } from '../lib/ptc/runtime.js'
 import { PACKAGE_ROOT, assert, report, skipSuite, test, waitFor, withTempDir } from './lib/harness.mjs'
-import { schemasOf } from './lib/tools-service.mjs'
+import { executableOf, lookupOf, schemasOf } from './lib/tools-service.mjs'
 import { bootHost, callTool, mountPlugin, mountScopedToolPlugin, preExecute, publicToolNames,
   registryHasOwnRegister, registryNames, renderSections, scopedToolNames,
   shutdown } from './lib/host.mjs'
@@ -142,12 +142,12 @@ await test('PTC batch/result mount only in pure PTC scopes and withdraw on prese
     for (const name of ['ops_batch', 'ops_result']) {
       assert.equal(registryNames(ctx).includes(name), false)
       const step = await prepareStep(ctx, native)
-      try { assert.equal(Boolean(ctx.tools.executable(name, native, step.toolSet)), false) } finally { step.dispose() }
+      try { assert.equal(Boolean(executableOf(ctx.get('tools'), name, native, step.toolSet)), false) } finally { step.dispose() }
     }
-    const stale = ctx.get('tools').get('ops_result', pure)
+    const stale = lookupOf(ctx.get('tools'), 'ops_result', pure)
     lift(); selectExecutor(pure.ctx, 'native')
     const restored = await prepareStep(ctx, pure)
-    try { assert.equal(Boolean(ctx.tools.executable('ops_result', pure, restored.toolSet)), false) } finally { restored.dispose() }
+    try { assert.equal(Boolean(executableOf(ctx.get('tools'), 'ops_result', pure, restored.toolSet)), false) } finally { restored.dispose() }
     assert.equal((await stale.execute({ action: 'page', id: 'unused' }, { agent: pure, signal: new AbortController().signal })).error.code, 'PUBLICATION_IDENTITY_MISMATCH')
     await component.dispose()
     assert.equal((await sections(ctx, pure)).has('tools:ptc-only'), false)

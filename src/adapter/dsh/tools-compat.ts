@@ -144,6 +144,53 @@ function registeredDefinitionsWithConditional(candidate: ToolsServiceCompat, sco
 }
 
 /**
+ * Names this plugin has masked for one scope, keyed by the host tools service.
+ *
+ * A registry host materializes a replacement as a scope restriction, and a captured
+ * `ToolStep` is a snapshot: a step captured before the restriction landed keeps
+ * declaring the official tool, so a reader that trusted the snapshot alone would
+ * report a hidden tool as admitted until the next capture (#961). The mask set is
+ * the controller's own decision — written where it is decided and cleared where it
+ * is lifted — so the projection can follow it without a second registry query.
+ */
+const maskedNamesByService = new WeakMap<object, Map<object, ReadonlySet<string>>>()
+const NO_NAMES: ReadonlySet<string> = new Set()
+
+/**
+ * Record (or replace) the names one scope currently masks.
+ * @param tools - the host tools service.
+ * @param scope - the masked scope (the Agent).
+ * @param names - every name the mask hides; an empty list clears the record.
+ * @returns {void}
+ */
+export function noteMaskedNames(tools: unknown, scope: object, names: readonly string[]): void {
+  const candidate = asCompat(tools)
+  const key = canonicalService(candidate)
+  if (key === undefined || scope === undefined || scope === null) return
+  let byScope = maskedNamesByService.get(key)
+  if (byScope === undefined) {
+    if (names.length === 0) return
+    byScope = new Map()
+    maskedNamesByService.set(key, byScope)
+  }
+  if (names.length === 0) byScope.delete(scope)
+  else byScope.set(scope, new Set(names))
+}
+
+/**
+ * The names one scope currently masks, as its own controller last decided.
+ * @param tools - the host tools service.
+ * @param scope - the viewing scope.
+ * @returns {ReadonlySet<string>} the masked names, empty when nothing is masked.
+ */
+export function maskedNames(tools: unknown, scope?: object): ReadonlySet<string> {
+  const candidate = asCompat(tools)
+  const key = canonicalService(candidate)
+  if (key === undefined || scope === undefined || scope === null) return NO_NAMES
+  return maskedNamesByService.get(key)?.get(scope) ?? NO_NAMES
+}
+
+/**
  * Conditional definitions this bridge registered that `scope` can reach.
  *
  * A gated include does not appear in the host's definition enumeration, yet the
@@ -263,17 +310,31 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
     // the projection can never replace the admission the host actually declared.
     const legacyView = (stepOrSet as LegacyViewStep).view
     if (typeof legacyView === 'function' && typeof step.declares !== 'function') return [...legacyView.call(stepOrSet, scope).values()]
+    /** Drop what this plugin's controller decided to hide for this scope. */
+    const project = (definitions: readonly ToolDefinition[]): readonly ToolDefinition[] => {
+      const hidden = maskedNames(candidate, scope)
+      return hidden.size === 0 ? definitions : definitions.filter(definition => !hidden.has(definition.name))
+    }
     const root = safeSelectRoot(candidate, scope)
     if (typeof root?.bindings === 'function') {
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return []
-      return root.bindings(scope, stepOrSet)
+      // A PTC root binds the scope's registrations for its programs, so its binding
+      // list carries the inherited native officials too: the mask this plugin
+      // recorded must project through it exactly as it does through declarations.
+      return project(root.bindings(scope, stepOrSet))
     }
     if (Array.isArray(step.declarations)) {
-      // A ToolStep is a snapshot, while the legacy step set filtered against the
-      // live registry on every read. Keep the legacy contract by requiring the
-      // exact registered definition still to resolve for this scope.
-      const current = new Map(registeredDefinitions(candidate, scope).map(definition => [definition.name, definition]))
-      return step.declarations.filter(definition => current.get(definition.name) === definition)
+      // A ToolStep is the host's own admission snapshot: the host renders a step's
+      // declared entries verbatim (`systemPrompt.tools()` reads `declarations`), so a
+      // caller holding the step reads the exact same admission. Re-reading the live
+      // registry here to "confirm" each entry cost one extra registry query per
+      // resolve — on a host with a gated inclusion that is a second admission
+      // notification, which the discovery guidance assembly must not produce (#1103
+      // lazy-notification contract). The one thing the snapshot cannot see is a mask
+      // this plugin materialized *after* the capture, and that decision is recorded
+      // locally by its controller (see {@link noteMaskedNames}), so the projection
+      // follows it without asking the host again.
+      return project(step.declarations)
     }
   }
   return registeredDefinitionsWithConditional(candidate, scope)

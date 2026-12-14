@@ -11,7 +11,7 @@ import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import type { ApiName } from '../ptc/config.js'
 import type { PtcServability } from './ptc.js'
 import type { PublicationGate } from './types.js'
-import { getTools, isAlpha3Tools, isPtcScopeSync, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
+import { getTools, isAlpha3Tools, isPtcScopeSync, noteMaskedNames, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
 
 /** Bash preparation stages that no retry of the same call can repair; each lifts the official fallback (#962). */
 const UNRECOVERABLE_BASH_STAGES = new Set(['bash-runtime-missing', 'bash-ipc-mismatch', 'bash-lifecycle-lock-busy', 'bash-cache-unusable'])
@@ -130,6 +130,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     }
     const lift = (agent: Agent, entry: Entry): void => {
       materialize(() => withToolChange([agent], () => {
+        noteMaskedNames(tools, agent, [])
         for (const shadow of entry.shadows.values()) shadow.dispose()
         entry.shadows.clear()
         if (entry.restrictDispose) {
@@ -166,8 +167,15 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         const source = toolLookup(tools, name, scope)
         if (!source || sources.has(source)) continue
         // The host has no public predicate reader for foreign conditional tools.
-        // Leave an official tool with its own unknown condition untouched.
-        return toolExecutable(tools, name, scope) === source ? source : undefined
+        // Leave an official tool with its own unknown condition untouched. A PTC root
+        // selected for this scope declares only its program entry, so its executable
+        // view answers "no" for every native official; reading admission through it
+        // made a hidden official unresolvable and left the replacement undecided
+        // (#961). On a PTC-presenting scope the registered identity is the honest
+        // source test; on a native scope admission stays the stricter one.
+        const ptcScope = isPtcScopeSync(tools, scope) === true
+        const callable = ptcScope ? source !== undefined : toolExecutable(tools, name, scope) === source
+        return callable ? source : undefined
       }
       return undefined
     }
@@ -182,12 +190,30 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         if (!linkChecked.has(agent)) {
           const probeName = [...targets.keys()].find(official => sourceFor(agent, official) !== undefined)
           if (probeName !== undefined) {
-            let probeLift: (() => void) | undefined
+            // The linkage probe is a raw restriction: it must land *now* to answer
+            // "does this scope's registry hook work at all". A host that is mid-
+            // `tools/change` refuses the write and rolls it back, and a later Cordis
+            // reports that as one event-named AggregateError. That refusal is not
+            // evidence about this scope's linkage, so it returns without a verdict
+            // and leaves the question open for the next reconcile instead of
+            // disabling the whole mask for good (#1103). Routing the probe through
+            // the publication queue instead was measured to re-enter this reconcile
+            // unboundedly (heap exhaustion), so the owed-write path stays the mask's.
             let landed = false
+            let refused = false
+            let probeLift: (() => void) | undefined
             try {
               probeLift = materialize(() => getTools(agent.ctx)!.restrict!({ deny: [probeName] }))
               landed = toolLookup(tools, probeName, agent) === undefined
-            } catch { landed = false } finally { try { materialize(() => probeLift?.()) } catch { /* the probe is best-effort */ } }
+            } catch {
+              // A host mid-`tools/change` refuses the write and rolls it back; a
+              // later Cordis reports that as one event-named AggregateError. The
+              // refusal is not evidence about this scope's linkage — the queue owns
+              // that write elsewhere — so the probe stays open for the next
+              // reconcile instead of disabling the whole mask (#1103).
+              refused = true
+            } finally { try { materialize(() => probeLift?.()) } catch { /* the probe is best-effort */ } }
+            if (refused) return
             if (!landed) {
               inactive.add(agent)
               entries.delete(agent)
@@ -227,6 +253,8 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             entry.denyKey = ''
             oldDispose()
           }
+          // Whatever the next decision is, the previous mask no longer applies.
+          noteMaskedNames(tools, agent, [])
           if (hiddenNames.length === 0 || !isCurrent(agent, entry)) return
           const dispose = publicationRegistration(agent.ctx, () => {
             if (!isCurrent(agent, entry)) return () => {}
@@ -239,6 +267,10 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           }
           entry.restrictDispose = dispose
           entry.denyKey = nextKey
+          // The mask is this controller's decision, and a step captured before it
+          // landed still declares the official: record it so every projection of the
+          // scope follows the decision without another registry read (#961).
+          noteMaskedNames(tools, agent, hiddenNames)
         }))
         return
       }
@@ -408,8 +440,12 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         if (owner === undefined || owner !== agent || owner !== context.scope) return undefined
       }
       const admitted = new Set(visibleNames(tools, agent, step))
-      // Only guidance that actually rendered can be a dead pointer.
-      const rendered = (name: string): boolean => Boolean(result.sections.find(section => section.name === 'tool:' + name)?.text.trim())
+      // Only guidance the host actually published can be a dead pointer. A registry
+      // host renders the `tool:<name>` section from its live visibility, so hiding
+      // the name there empties the section instead of removing it: the model-facing
+      // sentence is already gone, and the section object must still be retired (and
+      // replaced by the note below) or the empty `tool:` row outlives the admission.
+      const rendered = (name: string): boolean => result.sections.some(section => section.name === 'tool:' + name)
       for (const [official, counterpart] of targets) {
         if (!Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official)) continue
         if (!admitted.has(official) && admitted.has(counterpart) && rendered(official)) hidden.push(official)
