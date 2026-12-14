@@ -1,7 +1,18 @@
-# Executor construction compatibility record (DSH 0.3.0-alpha.1)
+# Executor construction compatibility record (DSH 0.3.0-alpha.1, revalidated on 0.3.0-rc.1)
 
 Task: TASK-0079. Scope: `test/` and `bench/` only. Production code, `package.json`,
 `package-lock.json`, and `prepareStep` are unchanged.
+
+> **Version scope.** The constructor and registry contract below was measured on
+> DSH `0.3.0-alpha.1` (TASK-0079). The current declaration admits exactly
+> `0.3.0-alpha.1 || 0.3.0-rc.1`; no 0.2.x host and no later 0.3 host is declared.
+> The rc.1 tree keeps the same `NativeToolRegistry` / `PtcToolRegistry` contract:
+> `packages/core/tool-registry-native/src` and
+> `packages/core/tool-registry-ptc/src` are byte-identical between the two hosts
+> (TASK-0125 §3, §6.1 items 6–8). The `0.3.0-alpha.1` values and commands below
+> describe that historical measurement. The rc.1 revalidation is the
+> [TASK-0134 rc.1 host smoke](<../docs/TASK-0134-W-R8-事实底座刷新与rc.1宿主冒烟证据.md>),
+> which executed an OPS tool through the real 0.3.0-rc.1 host registry root.
 
 ## Contract change
 
@@ -30,7 +41,7 @@ only a package-specifier rename.
 | # | Call site | Old writing | New writing | Difference |
 | --- | --- | --- | --- | --- |
 | 1 | `test/lib/executor-packages.mjs` (new helper) | none | `importExecutorPackage(current, legacy)` dynamically imports the registry package and falls back to the executor package only when the registry package itself is absent | Keeps one fixture layer usable on both dependency lines. A failure inside an installed package is rethrown instead of masked by the fallback. |
-| 2 | `test/lib/executor.mjs` `selectExecutor()` | `const Executor = native.NativeToolExecutor : ptc.PtcExecutor; ctx.tools.setExecutor(new Executor(ctx))` | When `tools.setRoot` and `NativeToolRegistry` exist: `setRoot(new NativeToolRegistry())` for native; `new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, host: 'bound' }).mountRoot()` for PTC. Otherwise keep the legacy `setExecutor(new Executor(ctx))` path | Constructor arity and selection API differ; PTC also needs `mountRoot()` for root selection and prompt sections. The legacy branch remains for pre-0.3 hosts. |
+| 2 | `test/lib/executor.mjs` `selectExecutor()` | `const Executor = native.NativeToolExecutor : ptc.PtcExecutor; ctx.tools.setExecutor(new Executor(ctx))` | When `tools.setRoot` and `NativeToolRegistry` exist: `setRoot(new NativeToolRegistry())` for native; `new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, host: 'bound' }).mountRoot()` for PTC. Otherwise keep the legacy `setExecutor(new Executor(ctx))` path | Constructor arity and selection API differ; PTC also needs `mountRoot()` for root selection and prompt sections. The legacy branch remains in the helper for the 0.2 dependency line, which the current declaration no longer admits. |
 | 3 | `test/lib/agent-loop.mjs` plugin mount | `import * as NativeExecutor/PtcExecutor from '@deepseek-ai/dsh-tool-executor-*'`; `ctx.plugin(ptcMode ? PtcExecutor : NativeExecutor, {})` | Modules come from `executor-packages.mjs` as `NativeTools`/`PtcTools`; same `ctx.plugin(...)` mount | Only the module identity changes: 0.3 `apply()` calls `setRoot` internally, 0.2 `apply()` calls `setExecutor`. |
 | 4 | `test/lib/host.mjs` `bootHost()` | dynamic `import(toolsMode === 'ptc' ? '@deepseek-ai/dsh-tool-executor-ptc' : '@deepseek-ai/dsh-tool-executor-native')` | static import of `NativeTools`/`PtcTools` from `executor-packages.mjs`; plugin mount unchanged | The package resolution now follows the installed generation once per process instead of naming the legacy package in the boot helper. |
 | 5 | `test/lib/prompt-injection-host.mjs` | `import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'`; `ctx.plugin(NativeExecutor)` | `nativeTools as NativeTools` from `executor-packages.mjs`; `ctx.plugin(NativeTools)` | Same plugin, resolved for either package generation. |
@@ -94,3 +105,17 @@ overlaid only in that copy; nothing outside the task worktree was edited.
 The exact commands and result excerpts are in the task report. No full
 `npm run verify`, typecheck, or complete test sweep was run; the acceptance
 commands are deliberately limited to the target and adjacent suites.
+
+## rc.1 status
+
+- The published `@deepseek-ai/dsh-tool-registry-native` and
+  `@deepseek-ai/dsh-tool-registry-ptc` sources are byte-identical in the
+  `0.3.0-alpha.1` and `0.3.0-rc.1` trees (TASK-0125 §3), so the constructor and
+  `mountRoot()` contract above carries over without a code change.
+- The declaration now names exactly `0.3.0-alpha.1 || 0.3.0-rc.1`. The legacy
+  `setExecutor` branch and the 0.2 fixture helper stay for old installations,
+  but no 0.2.x host is a supported target.
+- The rc.1 host smoke executed `ops_inspect_local_file` through the real host's
+  registry root and native worker (TASK-0134 record §3.5). It did not re-run the
+  eight-suite alpha.1 construction probe, so this section claims contract
+  equivalence from the unchanged package sources, not a second eight-suite run.
