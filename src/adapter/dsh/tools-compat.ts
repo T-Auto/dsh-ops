@@ -82,9 +82,24 @@ interface LegacyViewStep {
   view?(scope?: object): ReadonlyMap<string, ToolDefinition>
 }
 
+/** Marks the "no reader of this shape" outcome so a caller can report it as unavailable, not as a failed read. */
+const MISSING_READER: unique symbol = Symbol('dsh-ops.tools.missing-reader')
+
 /** Name the read a host lacks instead of degrading to an empty collection. */
 function missingRead(api: string): Error {
-  return new Error(`The host tools service does not expose ${api}; a caller that needs it cannot read the tool registry`)
+  const error = new Error(`The host tools service does not expose ${api}; a caller that needs it cannot read the tool registry`)
+  ;(error as Error & { [MISSING_READER]?: true })[MISSING_READER] = true
+  return error
+}
+
+/**
+ * Whether `error` reports a host that exposes no catalog reader, rather than a
+ * reader that was present and failed while enumerating.
+ * @param error - the value a catalog read threw.
+ * @returns true only for {@link toolCatalog}'s missing-reader outcome.
+ */
+export function isMissingToolReader(error: unknown): boolean {
+  return error instanceof Error && (error as Error & { [MISSING_READER]?: true })[MISSING_READER] === true
 }
 
 /**
@@ -416,7 +431,12 @@ export function toolCatalog(tools: unknown): readonly ToolDefinition[] {
   if (!candidate) throw missingRead('definitions() or getAll()')
   if (!isAlpha3Tools(candidate)) {
     if (typeof candidate.definitions === 'function') return candidate.definitions()
-    throw missingRead('definitions()')
+    // The accepted catalog reader also served a host that exposes only getAll(),
+    // before the alpha.3 registration view was required to identify the dialect.
+    // Keep that fallback: such a host can enumerate its root view, and reporting
+    // it as unreadable would hide a catalogue the operator can still receive.
+    if (typeof candidate.getAll === 'function') return candidate.getAll()
+    throw missingRead('definitions() or getAll()')
   }
   if (typeof candidate.setHosts === 'function' && typeof candidate.getAll === 'function') return candidate.getAll()
   return registeredDefinitions(candidate)
