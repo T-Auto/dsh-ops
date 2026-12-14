@@ -115,6 +115,58 @@ node scripts/tools-trial.mjs
 node test/run.mjs bench
 ```
 
+### Windows local gate: short temp root and npm metadata prewarm
+
+Two Windows Niubash suites prepare a version directory named after the pinned payload digest with a
+`mkdtemp` suffix below the suite home. Windows limits a directory path to 248 characters (measured:
+250 fails, 213 passes), so a long temporary root fails with `ENAMETOOLONG` before any assertion runs
+even though the payload is intact. `niubash-consumer` also installs the packed artifact with
+`npm install --offline`, and `npm ci` caches the `semver@7.8.6` tarball but not its packument, so a
+cold isolated cache fails with `ENOTCACHED`.
+
+Run from a short task root (about 40 characters or less), keep `USERPROFILE`, `DSH_HOME` and the npm
+cache inside that root, and shorten only `TEMP`/`TMP`. Never assign `HOME`/`$HOME`: the harness
+refuses a home it did not create, and an override has moved user data before. A task root directly
+below a volume root inherits an ACL that grants `Authenticated Users` only Modify, while the runner
+claims every fixture with `icacls /setowner`; grant the account full control on the task root once,
+or the runner silently falls back to another temporary directory.
+
+```powershell
+$task = 'D:\dsh-t-0142'                          # example short task root, about 40 characters or less
+New-Item -ItemType Directory -Force "$task\tmp", "$task\logs", "$task\npm-cache", "$task\home", "$task\dsh-home" | Out-Null
+icacls $task /grant "$($env:USERNAME):(OI)(CI)F" /T /C /Q
+
+$env:TEMP = "$task\tmp"; $env:TMP = "$task\tmp"; $env:TMPDIR = "$task\tmp"
+$env:USERPROFILE = "$task\home"                  # account files stay in the task root
+$env:DSH_HOME = "$task\dsh-home"
+$env:npm_config_cache = "$task\npm-cache"        # never the repository or the account cache
+$env:DSH_OPS_REQUIRE_RUNTIME = '1'               # a skip is not a pass, as on POSIX
+$env:DSH_OPS_SUITE_TIMEOUT_MS = '300000'         # the gate's own deadline, unchanged
+
+# npm ci caches the tarball but not the packument the offline consumer needs.
+npm cache add semver@7.8.6 --registry=https://registry.npmjs.org
+
+npm ci --ignore-scripts --registry=https://registry.npmjs.org
+npm run build
+npm run stage:niubash                           # downloads the pinned 33 MB archive once
+$env:DSH_OPS_NIUBASH_ARCHIVE = "$(Get-Location)\dist\downloads\niubash-v1.5.0-win-x64.tar.gz"
+$env:DSH_OPS_TEST_NIUBASH = "$(Get-Location)\runtime\win32-x64\niubash\niu.exe"
+
+# The three environment-sensitive suites, one at a time: niubash-consumer's npm pack rebuilds
+# shared lib/, so it must not overlap a suite that imports lib/.
+node test/run.mjs niubash-preparation.test.mjs     # 18/18
+node test/run.mjs niubash-workspace-mode.test.mjs  # 1/1
+node test/run.mjs niubash-consumer.test.mjs        # 1/1, including security-host 11/11
+```
+
+The recipe measured 18/18 (5.67 s), 1/1 (0.34 s) and 1/1 including `niubash-security-host` 11/11
+(41.22 s), each exit code 0, with no source, assertion or deadline change; commands, exit codes and
+logs are in [the recipe record](TASK-0142-门禁环境配方修复记录.md). If a run still prints
+`ENAMETOOLONG` or `ENOTCACHED`, the temporary root or the cache is wrong — these are environment
+failures, not source regressions, so do not extend a timeout or widen a skip list. The runner prints
+the fixed `temp root` it actually selected on its second line; a path other than the short one means
+the candidate was rejected by the fixture-ownership probe above.
+
 `native/rust-toolchain.toml` is the single source of the Rust version: it lists 1.97.1 with `rustfmt`
 and `clippy`, and every workflow's `rustup toolchain install` must name the same channel
 (`workflow-lint` asserts that).
