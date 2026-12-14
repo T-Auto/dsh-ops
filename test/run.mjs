@@ -54,8 +54,29 @@ function suites() {
 // Test homes stay isolated; only the explicitly acquired executable is shared read-only.
 const bashFixture = process.platform === 'win32'
   ? (await import('../lib/shells/pinned.js')).pinnedBashExecutable({ file: process.env.DSH_OPS_TEST_BASH, required: false }) : undefined
-const selected = suites()
+/**
+ * Registered exclusions from the release gate: the list and the maintainer decision
+ * live in `scripts/verify-gate.mjs`, and `docs/TASK-0143-rc.1发布门禁口径.md` records
+ * the basis. The gate passes the names in this variable; `npm test` and
+ * `npm run verify` leave it unset and still sweep every suite. An excluded suite is
+ * never executed, is reported as skipped, and is never counted as passed — the gate's
+ * discovery assertion still counts every test file on disk.
+ */
+const excludedSuites = new Set((process.env.DSH_OPS_EXCLUDE_SUITES ?? '')
+  .split(',').map((name) => name.trim()).filter(Boolean)
+  .map((name) => name.replace(/\.test\.mjs$/, '')))
+const suiteName = (suite) => path.basename(suite).replace(/\.test\.mjs$/, '')
+
+const requestedSuites = suites()
+const excluded = requestedSuites.filter((suite) => excludedSuites.has(suiteName(suite)))
+const selected = requestedSuites.filter((suite) => !excludedSuites.has(suiteName(suite)))
+const reportExcluded = () => {
+  for (const suite of excluded) {
+    console.log(`--- ${path.basename(suite)} skipped (registered exclusion: outside the supported host surface, TASK-0143)`)
+  }
+}
 if (selected.length === 0) {
+  reportExcluded()
   console.error('dsh-ops test: no suites matched')
   process.exit(1)
 }
@@ -149,8 +170,9 @@ process.once('exit', () => removeRunRoot(runRoots.run))
 const started = Date.now()
 const durations = []
 const exclusiveNames = selected.filter(suite => EXCLUSIVE.has(path.basename(suite))).map(suite => path.basename(suite, '.test.mjs'))
-console.log(`dsh-ops test: ${selected.length} suites, ${jobs} worker(s); temp root ${runRoots.root}`)
+console.log(`dsh-ops test: ${selected.length} suites${excluded.length === 0 ? '' : `, ${excluded.length} registered exclusion(s)`}, ${jobs} worker(s); temp root ${runRoots.root}`)
 console.log(`dsh-ops test: exclusive suites run afterwards${exclusiveNames.length === 0 ? '' : `: ${exclusiveNames.join(', ')}`}`)
+reportExcluded()
 
 await runPool(selected, { jobs, exclusive: EXCLUSIVE, run: async suite => {
   const label = path.basename(suite)
@@ -188,10 +210,13 @@ for (const { label, durationMs } of durations.sort((a, b) => b.durationMs - a.du
 
 const seconds = Math.round((Date.now() - started) / 1000)
 const passed = selected.length - failed - skipped
-const skipNote = skipped === 0 ? '' : `, ${skipped} skipped`
+// Registered exclusions are reported as skipped: neither passed nor failed, and the
+// gate's discovery total (passed + skipped) still equals every test file on disk.
+const skippedTotal = skipped + excluded.length
+const skipNote = skippedTotal === 0 ? '' : `, ${skippedTotal} skipped`
 if (failed === 0) {
   console.log(`\ndsh-ops test: ${passed} suite(s) passed${skipNote} in ${seconds}s`)
   process.exit(0)
 }
-console.error(`\ndsh-ops test: ${failed} of ${selected.length} suite(s) failed${skipNote} in ${seconds}s`)
+console.error(`\ndsh-ops test: ${failed} of ${selected.length + excluded.length} suite(s) failed${skipNote} in ${seconds}s`)
 process.exit(1)

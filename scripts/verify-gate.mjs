@@ -12,6 +12,12 @@
  *     silently skips a suite still exits 0, so "green" and "answered" are different
  *     claims. This script knows which suites are *allowed* to skip on this platform,
  *     names any other one, and fails on it.
+ *   · **A registered exclusion is neither a skip nor a pass.** Two suites pin the
+ *     pre-0.3 host dialect, which is outside the supported host surface (TASK-0133),
+ *     so the release gate does not execute them (TASK-0143). They stay on disk with
+ *     their assertions unchanged, the runner reports them as skipped, and the gate
+ *     asserts both the file and the absence of a `=== <suite>` execution block — an
+ *     exclusion cannot become a deletion, a rename, or a silent green.
  *   · **The number in the docs matches the number on the host.** The manifest check
  *     count and the skip set are printed, and both are asserted, so a stale document or
  *     a newly-guarded suite is a failure here rather than a quiet drift.
@@ -86,6 +92,28 @@ const ALLOWED_SKIPS = TARGET === 'win32-x64'
  */
 const EXTERNAL_SUITE_DEPS = ['tui-host', 'tui-native']
 
+/**
+ * The release gate's execution list excludes exactly these suites, and only these.
+ *
+ * Maintainer decision 2026-12-14 (landed by TASK-0143, recorded in
+ * `docs/TASK-0143-rc.1发布门禁口径.md`): DSH `0.2.3-alpha.3` and every pre-`0.3.0`
+ * host are outside the supported host surface, so the two alpha.3 dialect suites are
+ * not executed by the rc.1 release gate. They stay on disk with their assertions
+ * unchanged as a written registration (TASK-0133); a suite that disappears from
+ * `test/` is a failure below, so this list can never become a deletion or a rename.
+ *
+ * What the exclusion does not change: every other suite must still be discovered and
+ * executed — the discovery assertion still counts every `test/*.test.mjs` file, with a
+ * registered exclusion counted as skipped rather than passed — a skip is still not a
+ * pass, and any unexpected failure still fails this gate. `npm test` and
+ * `npm run verify` do not set the runner's exclusion variable, so they still execute
+ * all suites, including these two.
+ *
+ * Revocation: remove an entry only under a new maintainer scope decision that puts
+ * that host version back inside the supported surface.
+ */
+const EXCLUDED_SUITES = ['alpha3-tools-compat', 'alpha3-publication-compat']
+
 /** The manifest check count the docs promise. */
 /**
  * A floor, not the current size. `validate-manifest.mjs` gains checks as the manifest grows, and a
@@ -101,8 +129,15 @@ const MANIFEST_CHECK_FLOOR = 59
  * assertion meaningful (a suite whose file is still on disk but which stops being collected is a
  * failure) without pinning a number that every new suite invalidates.
  */
-const EXPECTED_SUITES = readdirSync(new URL('../test/', import.meta.url))
-  .filter((name) => name.endsWith('.test.mjs')).length
+const DISCOVERED_FILES = readdirSync(new URL('../test/', import.meta.url))
+  .filter((name) => name.endsWith('.test.mjs'))
+const EXPECTED_SUITES = DISCOVERED_FILES.length
+/**
+ * Registered exclusions are still *files*. A missing one means the suite was deleted or
+ * renamed, which is not what the maintainer decision allowed, so it fails below.
+ */
+const missingExcludedSuites = EXCLUDED_SUITES
+  .filter((name) => !DISCOVERED_FILES.includes(`${name}.test.mjs`))
 
 const steps = []
 /** Steps that exited non-zero; only populated under `--keep-going`. */
@@ -160,7 +195,8 @@ function parseSummary(output) {
   }
   const red = /dsh-ops test: (\d+) of (\d+) suite\(s\) failed/.exec(output)
   if (red !== null) {
-    return { passed: Number(red[2]) - Number(red[1]), failed: Number(red[1]), skippedCount: skipped.length, skipped, reported: true }
+    // Skips (including registered exclusions) are not passes, so they come off the total.
+    return { passed: Number(red[2]) - Number(red[1]) - skipped.length, failed: Number(red[1]), skippedCount: skipped.length, skipped, reported: true }
   }
   return { passed: null, failed: null, skippedCount: null, skipped, reported: false }
 }
@@ -233,9 +269,18 @@ async function main() {
   // Keep the external-checkout suites as skips: `DSH_OPS_REQUIRE_RUNTIME=1` would otherwise
   // count them as failures and make this gate permanently red on a machine without that checkout.
   env.DSH_OPS_ALLOW_SKIPS = [...EXTERNAL_SUITE_DEPS, ...ALLOWED_SKIPS].join(',')
+  // The registered exclusions are handed to the runner as one list, so this file stays the
+  // single source of truth. The runner does not execute them and reports them as skipped;
+  // `npm test`/`npm run verify` leave the variable unset and still sweep every suite.
+  env.DSH_OPS_EXCLUDE_SUITES = EXCLUDED_SUITES.join(',')
   // Plugin and manifest were already built/validated above; do not repeat npm verify's prelude.
   const verify = await run('full suite verification', 'node', ['test/run.mjs'], { env })
   const summary = parseSummary(verify.output)
+  // The runner prints one `=== <file> (<seconds>)` block per executed suite. A registered
+  // exclusion must never appear there: that is the executable form of "not in the list".
+  const executedSuites = [...verify.output.matchAll(/^=== (\S+\.test\.mjs) \(/gm)]
+    .map((match) => match[1].replace(/\.test\.mjs$/, ''))
+  const excludedThatRan = executedSuites.filter((name) => EXCLUDED_SUITES.includes(name))
 
   await run('staged runtime closure', 'node', ['bin/native-runtime.mjs', 'check', '--platform', TARGET])
 
@@ -263,9 +308,12 @@ async function main() {
   const discovered = summary.reported ? summary.passed + summary.skippedCount : null
   if (discovered !== null && summary.failed === 0 && discovered !== EXPECTED_SUITES) failures.push(`the runner discovered ${discovered} suite(s); ${EXPECTED_SUITES} test file(s) are on disk (a suite that stops being collected still exits 0)`)
   if (verify.code !== 0 && stepFailures.length === 0) failures.push(`the verification step exited ${verify.code}`)
-  const unexpected = summary.skipped.filter(name => !ALLOWED_SKIPS.includes(name) && !EXTERNAL_SUITE_DEPS.includes(name))
+  const unexpected = summary.skipped.filter(name => !ALLOWED_SKIPS.includes(name)
+    && !EXTERNAL_SUITE_DEPS.includes(name) && !EXCLUDED_SUITES.includes(name))
   if (unexpected.length > 0) failures.push(`suites skipped that must not skip on ${TARGET}: ${unexpected.join(', ')} (a skip is not a pass)`)
   if (summary.reported && summary.skippedCount !== summary.skipped.length) failures.push(`the runner counted ${summary.skippedCount} skip(s) but ${summary.skipped.length} were named`)
+  if (missingExcludedSuites.length > 0) failures.push(`registered exclusion(s) missing from test/: ${missingExcludedSuites.join(', ')} (the file stays on disk with its assertions; remove an entry only under a new maintainer scope decision)`)
+  if (excludedThatRan.length > 0) failures.push(`registered exclusion(s) were executed: ${excludedThatRan.join(', ')} (outside the supported host surface: the runner must report them as skipped, never run them)`)
 
   const result = {
     host: HOST,
@@ -275,6 +323,7 @@ async function main() {
     suitesFailed: summary.failed,
     suitesSkipped: summary.skipped,
     allowedSkips: ALLOWED_SKIPS,
+    excludedSuites: EXCLUDED_SUITES,
     failures,
     steps: steps.map(({ title, command, code }) => ({ title, command, code })),
   }
@@ -283,6 +332,7 @@ async function main() {
     process.stdout.write('\n=== summary\n')
     for (const step of steps) process.stdout.write(`  ${step.code === 0 ? 'ok  ' : 'FAIL'} ${step.title}\n`)
     process.stdout.write(`  ${summary.passed ?? '?'} suites passed${summary.failed === null || summary.failed === 0 ? '' : `, ${summary.failed} failed`}; skipped: ${summary.skipped.join(', ') || 'none'} (allowed: ${[...ALLOWED_SKIPS, ...EXTERNAL_SUITE_DEPS].join(', ')})\n`)
+    process.stdout.write(`  registered exclusions (not executed, not passed): ${EXCLUDED_SUITES.join(', ') || 'none'}\n`)
     process.stdout.write(`  manifest: ${manifestChecks ?? '?'}/${MANIFEST_CHECK_FLOOR} checks\n`)
     for (const failure of failures) process.stdout.write(`  FAIL ${failure}\n`)
   }
