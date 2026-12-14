@@ -183,13 +183,15 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         if (!linkChecked.has(agent)) {
           const probeName = [...targets.keys()].find(official => sourceFor(agent, official) !== undefined)
           if (probeName !== undefined) {
-            // The probe is a registry restriction like the mask itself, so it goes
-            // through the same publication queue. A host that refuses writes while a
-            // `tools/change` listener is running then *owes* this probe: the queue
-            // retries it on its own timer, and the retried registration's change
-            // re-enters this reconcile — so one transient refusal no longer reads as
-            // "this scope's linkage is broken" and keeps the official tools for good,
-            // and the refusal is recovered with a host event of its own (#1103).
+            // The linkage probe is a raw restriction: it must land *now* to answer
+            // "does this scope's registry hook work at all". A host that is mid-
+            // `tools/change` refuses the write and rolls it back, and a later Cordis
+            // reports that as one event-named AggregateError. That refusal is not
+            // evidence about this scope's linkage, so it returns without a verdict
+            // and leaves the question open for the next reconcile instead of
+            // disabling the whole mask for good (#1103). Routing the probe through
+            // the publication queue instead was measured to re-enter this reconcile
+            // unboundedly (heap exhaustion), so the owed-write path stays the mask's.
             let landed = false
             let refused = false
             let probeLift: (() => void) | undefined

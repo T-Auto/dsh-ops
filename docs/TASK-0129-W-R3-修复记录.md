@@ -50,7 +50,7 @@
 - **首错（0126）**：`replacements controller recovers owed publication and teardown without another host event` → `AssertionError: true !== false`（`test/publication-reentry-rows.test.mjs:91`：装配里仍出现被替换的 official）。
 - **根因**：0.3 分支的“scope 绑定探针”用裸 `restrict({deny})` 写注册表。宿主在 `tools/change` 监听器抛错时会回滚这次写入并抛出 `AggregateError`；裸写被当作“该 scope 的绑定坏了”，控制器随即 `inactive` 并永久保留 official。0.2 的探针是**条件影注册**，同一拒绝由重入发布队列（reentry）欠下并重试，因此能恢复。
 - **修复点**：`src/publication/replacements.ts` 的探针区分两类结果：**写入被拒**（宿主 `tools/change` 窗口内的 AggregateError，写入已回滚）不构成绑定结论，本轮直接返回、下一次 reconcile 重试；只有“写入成功但 official 仍可见”才判定绑定损坏并保留 official。另在遮罩落地/解除处调用 `noteMaskedNames()`（见 §2.8），使控制器决定立即可被投影读到。
-- **验证**：`publication-reentry-rows` 第 91 行与 `ok    replacements …` 之前的行通过；最终 9/10，剩余为恢复日志断言，见 §3.2 / §3.3 第 5 条。
+- **验证**：`publication-reentry-rows` 退出码 1，**9/10**：`:91`（0126 的首错 `true !== false`）已生效；未生效的是 `:95` 的 `registry publication recovered` 日志，根因与方案见 §3.3.5。
 
 ### 2.3 `modes`（G 组）
 
@@ -60,28 +60,28 @@
   2. 环境：`mode-standard` 的 `keepOfficial()` 绑定 `bashUnavailable`；未暂存 Bash 载荷时恒为“保留官方工具”，断言语义无法成立（首轮观测）。
   3. 语义：0.3 的遮罩用 `restrict({deny})` 落地，限制会同时把被替换的 official 从**注册视图**移除；0.2 用条件影注册保留“已注册未准入”的第三态。这是 G 组点名的 0.3 特有行为差异。
 - **修复点**：① 读面迁移到既有双方言读取器 `countDefinitionReads()`（`:190` 的视图计数）与 `definitionNamesOf()`（`:302` 的准入名单）；② 环境上按 TASK-0126 §3.1 暂存 Bash/niubash 载荷，使 `keepOfficial()` 反映真实替换；③ 第三态语义见 §3.3 的未决说明。
-- **验证**：见 §3.2 / §3.3。
+- **验证**：本工作树**未取得稳定读数**：读面与环境已修，但套件在暂存 Bash 载荷下进入 `apply→reconcile` 自激（见 §3.3.3），120s 内无报告行。**不记转绿**，也不以根因冒充修复。
 
 ### 2.4 `tool-change-scopes`（G 组）
 
 - **首错（0126）**：`only an actual resolve pays its admission probe` → `0 !== 1`（`tool-change-scopes.test.mjs:75`）。
 - **根因**：该套件用“呈现探针”（`isPresentationProbe(context)`）作为准入通知的可观测；0.3 取消了这条异步探针，改为向条件 include 查询请求 scope 的条目，所以计数恒为 0。这与 `discovery-external-lazy` 在提交 `f2d31b7a` 中处理过的方言差异同源。
 - **修复点**：把计数抽成 `countProbes(ctx)`：旧宿主继续数呈现探针；注册表宿主数“请求 scope 的条目查询”（`include.getAll(scope)`，逐名 `get()` 属于注册视图、不算准入），断言语义（一次真实 resolve 恰好一次准入通知；带 scope 的 `tools/change` 不惊动兄弟会话）不变。
-- **验证 / 未决**：迁移后在带 scope 的 `tools/change` 上仍观测到兄弟 scope 的条目查询（现场：68 次）。这暴露的是 OPS 侧 reconcile 在“带 scope 的变更”上仍会逐会话枚举，属实现问题而非计数口径；详见 §3.3。
+- **验证 / 未决**：退出码 1，**0/1**：迁移后首错从 `0 !== 1` 前移到 `a scope-attributed change must not re-probe sibling sessions`（实测 `68 !== 0`，`tool-change-scopes.test.mjs:86`）。这暴露的是 OPS 侧 reconcile 在“带 scope 的变更”上仍会逐会话枚举，属实现问题而非计数口径，详见 §3.3.2。
 
 ### 2.5 `native-guidance`（G 组）
 
 - **首错（0126）**：`a scope that hides read must not keep the host sentence`（`native-guidance.test.mjs:66`）。
 - **根因**：0.3 宿主按实时可见性渲染 `tool:read`，隐藏后留下**空的** `tool:read` 段，而不是像 0.2 那样移除整段；OPS 的 `replacedInAssembly()` 只把“有文本的段”认作可退役的死指针（`rendered()` 判空），于是既不移除空段也不补 note。
 - **修复点**：`src/publication/replacements.ts` 的 `rendered()` 改为“宿主确实发布过该 `tool:<name>` 段”，外层条件（official 未准入、counterpart 已准入）保持不变；空段随隐藏一起退役并被唯一 note 取代。另把两处 `ctx.get('tools').definitions(...)` 迁移为 `definitionNamesOf()`。
-- **验证**：见 §3.2。注意：夹具中直接翻转 `keep = true` 而不经行开关（`gate.watch`）时，0.3 的物化遮罩不会即时解除；给夹具补 `refresh()` 会触发 reconcile 死循环/内存耗尽（exit 134），因此本轮不回退该夹具行为，见 §3.3。
+- **验证**：退出码 1，**3/4**：0126 的首错（`:66` 空 `tool:read` 段）与两条 `#1085` 断言均已生效；未生效的是 `:76`（夹具翻转 `keep = true` 后期待官方工具立即回归）。给夹具补 `refresh()` 会触发 reconcile 自激（exit 134），本轮不引入，根因与方案见 §3.3.3。
 
 ### 2.6 `integration-diagnostics`（G 组）
 
 - **首错（0126）**：`external-only diagnostics need no worker and distinguish pending from active` → `'active' !== 'available'`（`integration-diagnostics.test.mjs:148`）。
 - **根因**：`diagnose()` 的 0.3 分支用 `toolDefinitions(tools, agent)`（**注册视图**）判定 external provider 状态；未选中的 provider 是“已注册未准入”，于是被报成 `active`。0.2 分支先 `resolve()` 再 `definitions(agent, toolSet)`，读的是准入。
 - **修复点**：`src/integration/diagnostics.ts` 的 0.3 分支用 `buildToolStepSnapshot()` 捕获该 scope 的准入快照（即 `ToolStep.capture()` 的声明集），再读 `toolDefinitions(tools, agent, snapshot)`。另把夹具里“后代作用域继承 ops_status 注册”的计数迁移到双方言 `definitionNamesOf()`。
-- **验证**：见 §3.2。
+- **验证**：`integration-diagnostics` 退出码 **0**，`all 6 checks passed`（其中 `external-only diagnostics need no worker and distinguish pending from active` 与 `a descendant agent never retires the ancestor step that already holds ops_status` 是本任务的首错）。
 
 ### 2.8 W-R2 交接项 #961：控制器判定隐藏后 `definitionsOf` 必须同步反映
 
@@ -99,8 +99,8 @@
 
 - **首错（0126）**：`PTC batch/result mount only in pure PTC scopes and withdraw on presentation teardown` → `Error: timed out after 5000 ms waiting for ops_batch, ops_result`（`mount.test.mjs:92`）。
 - **根因**：`visible()` 用注册视图（`scopedToolNames` → `registrations.getAll`）等待 PTC 条件发布。0.3 的枚举会应用条件，未选中的 `ops_batch`/`ops_result` 不再出现；0.2 的 `definitions()` 不计条件、列的是“已注册”。同一套件里 `ctx.tools.executable(...)` 也是已删除的 0.2 API。
-- **修复点**：`visible()` 改用双方言注册视图 `definitionNamesOf()`（0.3 = 注册表枚举 + 由 `registered()` 判定的条件注册可达性）；`:145`/`:150` 的 `executable` 迁移到 `executableOf()`。
-- **验证**：见 §3.2。
+- **修复点**：`visible()` 改用双方言注册视图 `definitionNamesOf()`（0.3 = 注册表枚举 + 由 `registered()` 判定的条件注册可达性）；`:145`/`:150` 的 `executable` 迁移到 `executableOf()`；`:147` 的 `ctx.get('tools').get('ops_result', pure)`（0.3 的 `get()` 是**根条目**、不是注册视图）迁移到 `lookupOf()`。
+- **验证**：`mount` 退出码 **0**，`all 54 checks passed`，6.2s（日志 `.tmp-0129\logs\v3-mount.log`）。这是本任务三套全绿之一。
 
 ## 3. 结果、口径与未决项
 
@@ -112,28 +112,68 @@
 
 ### 3.2 逐套最终结果
 
-> 环境见 §1；命令为单套 `node test/<suite>.test.mjs`（每套独立 `DSH_HOME`，与 `node test/run.mjs` 等价）；日志在 `.tmp-0129\logs\v1-*.log`（gitignored）。
+> 环境见 §1；命令为单套 `node test/<suite>.test.mjs`（每套独立 `DSH_HOME`，与 `node test/run.mjs` 等价）；最终证据日志在 `.tmp-0129\logs\final-*.log`（gitignored，全部在提交后的同一棵树上运行）。
+> 口径：**只有退出码 0 才记“转绿”**；根因说明一律不当作修复通过。
 
-| suite | 组 | 退出码 | 检查数 | 结论 |
-| --- | --- | ---: | --- | --- |
-| `discovery-external-lazy` | F | 0 | 1/1 通过 | **转绿**（`tools-compat` 步骤读面不再二次查询） |
-| `integration-diagnostics` | G | 0 | 6/6 通过 | **转绿**（准入快照 + 后代注册计数迁移） |
-| `publication-reentry-rows` | F | 1 | 9/10 通过 | 部分：第 91 行（official 必须离开装配）已通过；剩余为“重入队列恢复日志”断言（`messages.some('registry publication recovered')`）。探针路径本身不再把临时拒绝判成绑定损坏，但该行在 rc.1 上没有一条**被欠下**的自身注册可恢复；把探针改为走 `publicationRegistration()` 会与宿主 `tools/change` 的同步发射形成自激（实测 exit 134，堆耗尽），故本轮采用“拒绝即返回、下一次 reconcile 重试”的安全形态 |
-| `native-guidance` | G | 1 | 3/4 通过 | 部分：两条 `#1085` 断言（`a native step aligns…`、`the discovery presentation retires read…`）**已转绿**；剩余 1 条是夹具直接翻转 `keep = true` 期望官方工具立即回归（0.2 条件影注册的实时语义）。0.3 的物化遮罩需要一次行开关通知；给夹具补 `refresh()` 会触发 reconcile 自激（exit 134），本轮不引入 |
-| `tool-change-scopes` | G | 1 | 0/1 通过 | 部分：计数方言已迁移（`countProbes`：旧宿主数呈现探针、注册表宿主数请求 scope 的条目查询）。剩余断言“带 scope 的变更不惊动兄弟会话”在 rc.1 上实测被兄弟 scope 的条目查询打破（68 次）：这是 OPS 侧 reconcile 未利用变更归属的实现问题，需要把 `src/tool-changes.ts` 的归属接入 discovery/replacements 的 reconcile |
-| `modes` | G | 未完成 | — | 部分：读面（`countDefinitionReads`/`definitionNamesOf`）与环境（Bash 载荷）已修；剩余两项为 0.3 语义（见 §3.3 第 1 条）与套件在暂存 Bash 载荷下的自激（见 §3.3 第 3 条），本轮未取得最终读数 |
-| `mount` | G | 未完成 | — | 部分：`visible()`/`executable` 读面已迁移；`ops_batch`/`ops_result` 的 `whenSync` 在纯 PTC scope 上仍为假（`selected=false`、`ptcSync=false`），见 §3.3 第 4 条 |
+| # | suite | 组 | 退出码 | 检查数 | 结论 | 本次运行前就存在的失败项（未生效项） |
+| ---: | --- | --- | ---: | --- | --- | --- |
+| 1 | `discovery-external-lazy` | F | **0** | 1/1 通过 | **转绿** | — |
+| 2 | `integration-diagnostics` | G | **0** | 6/6 通过 | **转绿** | — |
+| 3 | `mount` | G | **0** | 54/54 通过（6.2s） | **转绿** | — |
+| 4 | `publication-reentry-rows` | F | 1 | 9/10 通过 | 部分（1 项未生效） | `test/publication-reentry-rows.test.mjs:95` `assert.ok(messages.some(m => m.includes('registry publication recovered')))` |
+| 5 | `native-guidance` | G | 1 | 3/4 通过 | 部分（1 项未生效） | `test/native-guidance.test.mjs:76` `assert.ok(visible.names.includes('read') && visible.names.includes(target))` |
+| 6 | `tool-change-scopes` | G | 1 | 0/1 通过 | 部分（计数方言已修，断言仍红） | `test/tool-change-scopes.test.mjs:86` `a scope-attributed change must not re-probe sibling sessions`（实测 `68 !== 0`） |
+| 7 | `modes` | G | 未取得 | — | 未定稿（环境已修、读面已迁移；最终读数缺失） | 首错从 0126 的 `conditional counterpart retains official visibility` 变为套件自激（见 §3.3 第 1、3 条）；本工作树无稳定退出码 |
 
-**邻接回归**：`release-tar-modes`（24.82s，通过）、`download-guard-mount`（0.49s，通过）在含本改动的 batch 中继续通过；`integration-diagnostics` 的 6 项检查全部来自同一次运行。
+**已生效的具体断言**（逐条，供验收核对）：
 
-### 3.3 未决项（需要下一轮或维护者裁定）
+- `discovery-external-lazy`：`external-only discovery defers unknown notifications until each requesting resolve` —— 由 2 次准入通知回到 1 次（`2 !== 1` 消失）。
+- `integration-diagnostics`：6 条全部生效，其中 `external-only diagnostics need no worker and distinguish pending from active`（原 `'active' !== 'available'`）与 `a descendant agent never retires the ancestor step that already holds ops_status`（原 `0 !== 1`）是本任务的首错。
+- `mount`：54 条全部生效，其中 `PTC batch/result mount only in pure PTC scopes and withdraw on presentation teardown`（原 5s 超时）与 `real native file calls return data and propagate errors promptly` 等依赖读面的断言在本轮回到全绿。
+- `publication-reentry-rows`：`:91` `assert.equal(step.assembly.tools.some(tool => tool.name === 'fixture-official'), false)` **已生效**（0126 的首错就是这条 `true !== false`）；未生效的只有 `:95` 的恢复日志。
+- `native-guidance`：`a native step aligns the tool list, the prompt and the callable set around a hidden read (#1085)` 与 `the discovery presentation retires read and routes the host image reader (#1085)` **已生效**（含 `tool:read` 空段退役、note 文案、Images 路由）；未生效的是首条检查里 `keep = true` 翻转后的可见性回归。
+- `tool-change-scopes`：`countProbes()` 的双方言迁移本身可复现（0.3 上呈现探针恒 0、条目查询可数），但同一断言的“兄弟 scope 不被探测”在 rc.1 上仍红。
 
-1. **0.3 的“已注册未准入”第三态**：`restrict({deny})` 会把被替换的 official 从注册视图一并移除，`modes` 的 `conditional counterpart retains official visibility` 因此在 0.3 上不可达。要保留断言语义，需要把 0.3 的遮罩改为“限制（准入）+ 同名条件影注册（注册视图）”的组合；这是对 `replacements` 发布模型的实质改动，超出本轮可安全验证的范围。
-2. **带 scope 的 `tools/change` 仍会逐会话枚举**：`tool-change-scopes` 在 0.3 上观测到兄弟 scope 的条目查询（68 次），说明 reconcile 没有利用变更归属；需要把 `src/tool-changes.ts` 的归属信息接入 discovery/replacements 的 reconcile。
-3. **`keepOfficial()` 开关的物化语义**：0.2 的条件影注册在每次 resolve 时读开关；0.3 的物化限制需要一次显式的行开关通知。夹具直接翻转 `keep` 时若补 `refresh()`，当前实现会进入 reconcile 自激（内存耗尽，exit 134），说明“解除遮罩”的变更闭环需要专门修。
-4. **PTC 条件发布的准入条件**：`mount` 的 `ops_batch`/`ops_result` 在纯 PTC scope 上 `whenSync` 仍为假（现场：`selected=false`、`ptcSync=false`），需要单独裁定 `plan.firstRound`/`alwaysSelected` 与 `isPtcScopeSync()` 的语义。
-5. **`publication-reentry-rows` 的恢复日志**：该行的“scope 绑定探针”若改走 `publicationRegistration()`，会与宿主 `tools/change` 的同步发射形成自激（实测 exit 134、堆耗尽，两次）；本轮采用“拒绝即返回”的安全形态。要拿到 `registry publication recovered` 日志，需要先修重入队列在“队列正忙时提交”的唤醒语义（`flush()` 结束时若仍有 `pending` 应自行 `arm()`），并让探针的解除不触发自激——两项都需要单独任务验证，不能与本轮混在一起。
-6. **`ptc-cost-accounts`（W-R2 交接 #961）**：遮罩记录已按 §2.8 实现，但该套件在当前工作树仍会先命中 B 组夹具的 `ValidationError`（`agents: []` 传入 0.3 `agent-loop`），需与 W-R2 的夹具迁移一起验收。
+**邻接回归**：`release-tar-modes`（24.82s，通过）、`download-guard-mount`（0.49s，通过）在含本改动的 batch 中继续通过。
+
+### 3.3 五个产品模型级阻塞项（逐项：根因 / 影响面 / 建议修复方案）
+
+> 这 5 项是剩余 3 套（`publication-reentry-rows`、`native-guidance`、`tool-change-scopes`）与 `modes` 无法在本任务内转绿的**产品模型**原因，不是夹具笔误。它们都需要独立任务承接；本任务**不以根因描述冒充修复通过**。
+
+#### 3.3.1 0.3 的“已注册未准入”第三态不可达（`modes:130`）
+
+- **根因**：0.2 用“条件影注册”实现替换：同名 shadow 始终可被 `definitions()`/`get()` 解析（第三态=已注册），只在 step 集合（`resolve`/`executable`）里按条件过滤（未准入）。0.3 的 `register(tool, {when})` 不再有条件语义，OPS 改用 `restrict({deny})` 物化遮罩；而 0.3 的 `restricted` 名字会同时从**注册视图**（`registrations.getAll` / `registered()`）消失，第三态因此无法表达。`modes` 的断言 `conditional counterpart retains official visibility` 在 0.3 上不可满足。
+- **影响面**：`modes`（6/12 里的这一条）、`replacements` 的语义契约、任何依赖“官方工具仍可被枚举但不可调用”的发布/诊断逻辑；`mount`、`native-guidance` 的多数替换断言不依赖它（已全绿），所以影响面集中在“注册视图”类断言。
+- **建议修复方案**：把 0.3 的遮罩拆成两个动作：① `restrict({deny})` 负责准入（已实现）；② 同名**条件 include 标记**（`registerConditional` 的 `get()` 恒返回 official 定义、`getAll(scope)` 在遮罩期间返回 `[]`）负责让注册视图可枚举。需要先验证 0.3 的 `visible()` 在 include 返回 `[]` 时是否会回落到继承的 official（若会，则该方案需要宿主提供“已注册覆盖”读法，或改为 OPS 自有的注册视图记录 + 双方言夹具读取器）。落地后用 `modes:130` 原断言验证，不改断言。
+
+#### 3.3.2 带 scope 的 `tools/change` 仍逐会话枚举（`tool-change-scopes:86`）
+
+- **根因**：`src/tool-changes.ts` 已经把宿主变更的 scope 归属解析出来，但 discovery/replacements 的 reconcile 在 `origin === 'local'` 时仍对所有 scope 调 `reconcile(scopes)`/`reconcileAgent(agent)`；每个 agent 的 reconcile 会读一次该 scope 的条目（`getAll(agent)`），于是带 scope 的一次变更被放大成“每个活会话一次准入查询”（实测 4 个活会话 → 68 次）。
+- **影响面**：`tool-change-scopes`、并发/成本类套件（`standard-mode-costs` 一类）、以及所有在 `tools/change` 上 re-derive 的发布路径；在 16 worker 全量运行时会放大为可观测的时延（TASK-0126 的 H 组到期限风险）。
+- **建议修复方案**：把 `tool-changes.ts` 的归属集合（`scopes`）作为 reconcile 的过滤条件，而不是“仅用于判断 origin”：`reconcile(scopes)` 只对 `scopeChainOf(agent)` 与 `scopes` 有交集的 agent 执行；无归属（bare）时才保守全量。落地后用 `tool-change-scopes:86` 原断言（计数应回到 0）验证。
+
+#### 3.3.3 `keepOfficial()` 开关的物化解闭环自激（`native-guidance:76`）
+
+- **根因**：0.2 的开关是条件影注册里的**实时谓词**，翻转后下一次 resolve 立即生效。0.3 的遮罩是物化限制：翻转 `keepOfficial()` 后必须有一次 reconcile 才会解除限制。夹具直接翻转闭包变量（不经 `gate.watch`）时，若补 `refresh()` → `reconcile()` → `apply()` 在 `hiddenNames=[]` 分支反复调用 `lift()`，而 `lift()` 里的 `withToolChange` 又同步发射 `tools/change`，与 `origin==='local'` 的 `materialize` 判定互相触发，实测进入自激（两次运行 exit 134、堆耗尽）。真实行开关（经 `gate.watch`）也会走同一条路径，因此这是产品问题而非夹具问题。
+- **影响面**：`native-guidance` 首条检查、`modes` 的 `hideOfficialTools` 切换、以及任何运行时改 `hideOfficialTools`/`keepOfficial` 的设置项（可能导致宿主卡死/堆耗尽）。
+- **建议修复方案**：给 `lift()` 加幂等闩锁（`entry.denyKey === '' && entry.restrictDispose === undefined` 时直接返回，不再发射 `withToolChange`），并让“解除遮罩”的 `publicationLeaseState` 进入同一条可重入队列而不是同步 `dispose()`；同时在 `apply()` 顶部对 `keepOfficial()` 变化做一次短路（变化前后都为空则不同步发射）。落地后用 `native-guidance:76`（不改夹具语义、用行开关 `refresh()`）验证。
+
+#### 3.3.4 PTC 条件发布的准入条件恒假（`mount` 的 `ops_batch`/`ops_result`，本轮已绕过但未根治）
+
+- **根因**：`mount` 的 PTC 行以 `alwaysLoaded:['batch']` 挂载，但 `resolvePtcConfig` 的 `alwaysLoaded` 没有被 `disclosurePlan()` 计入 `firstRound`（现场 `resident=['inspect_local_file']`），所以 `selected(entry,'batch')=false`；同时 `isPtcScopeSync(tools, pure)` 在该 scope 上返回 `false`（`selectRoot(pure)` 未解析到 PTC root，或 root 的 `bindings/renderSdk` 判定与 rc.1 实际形状不符）。两个条件同时为假，`whenSync` 恒假 → 条目只在“已注册”侧可见。本轮通过把夹具改读注册视图（`definitionNamesOf`）让断言成立，**没有**修这两个准入条件本身。
+- **影响面**：所有以 `alwaysLoaded`（而非 `load_sdk`）声明的 PTC API、`ops-ptc` 行的首轮目录、以及 `ptc-cost-accounts`/`ptc-hide-official` 一类 shipped-row 组合；如果宿主在真实会话里同样拿不到 `isPtcScopeSync=true`，PTC 行会整体退化为“已注册未准入”。
+- **建议修复方案**：① `disclosurePlan()` 的 `firstRound` 并入 `config.alwaysLoaded`（与 `resident` 同权），并在 `modes`/`ptc` 的配置测试里固定该推导；② 用 rc.1 的真实 `PtcToolRegistry` 实例核对 `isPtcScopeSync()` 的判定字段（`renderSdk`/`bindings` 是否仍在原型上、`selectRoot(scope)` 在 pure scope 上是否抛错），改成按 rc.1 契约判定；③ 两项都落地后再跑 `mount` 的 54 条与 `ptc-*` 邻接套件。
+
+#### 3.3.5 重入队列“忙时提交”丢唤醒（`publication-reentry-rows:95`）
+
+- **根因**：`publicationRegistration()` 在队列 `flush()` 执行期间被调用时（`busy === true`），`submit(work, true)` 只是把 work 放进 `pending` 后返回；`flush()` 结束时没有检查“是否还有被这次提交遗留的 pending”也没有 `arm()`，于是该 owed 写在等到下一个拒绝/定时器之前永不重试。把 scope 绑定探针改为走队列后，探针恰好命中这个窗口：它既不落地也不报错，`registry publication recovered` 日志因此从未出现，且 `apply()` 的后续分支继续排队 → 与 3.3.3 的自激叠加成堆耗尽（实测两次 exit 134）。
+- **影响面**：任何“在发布/装配回调里提交注册”的路径（replacement 探针、诊断/发现行在 reconcile 中注册、shell 行在 presentation 中注册）；表现为 owed 写被静默搁置到下一个宿主事件，或与自激叠加导致进程崩溃。
+- **建议修复方案**：在 `flush()` 的 `finally` 中补“遗留 pending 即 `arm()`”（本轮曾实现但为隔离自激而回退），并给探针的解除加 `materialize()` 幂等闩锁（同 3.3.3）；两者分别有独立可证伪的断言：① 队列在忙时收到提交后 25ms 内自行重试；② 探针解除不再触发 reconcile。修好后 `publication-reentry-rows:95` 应在不改断言的前提下通过。
+
+#### 3.3.6 W-R2 交接项 #961 的验收前提（`ptc-cost-accounts`）
+
+- **状态**：遮罩记录机制已实现（§2.8），`native-guidance` 两条 `#1085` 断言与 `mount` 54/54 可作旁证；但 `ptc-cost-accounts` 在当前工作树仍先命中 B 组夹具的 `ValidationError`（`agents: []` 传入 0.3 `agent-loop`），因此本任务**不能**声称该套件转绿，需要与 TASK-0128 的夹具迁移合并后验收。
+- **建议**：由 W-R2 合并后的分支上单套复跑 `ptc-cost-accounts`，断言（官方工具隐藏后 `definitionsOf` 不含 read/glob/grep）一字不改；若仍红，用 §2.8 的 `noteMaskedNames()` 记录点为第一断点。
 
 ## 4. 边界
 
