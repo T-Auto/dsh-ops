@@ -16,7 +16,7 @@ if (!Number.isFinite(suiteBudget) || suiteBudget <= 0) throw new Error('DSH_OPS_
 const securityBudget = Math.floor(suiteBudget - 60_000)
 if (securityBudget <= 0) throw new Error('Niubash consumer requires a suite budget greater than its 60000ms artifact setup reserve')
 await test('clean full-plugin pack consumer uses production prepare for repeated calls, scripts, Native/PTC and all three permission modes', async () => {
-  await withTempDir('niu-full-consumer', async root => {
+  await withTempDir('nc', async root => {
     const packed = npm(['pack', '--json', '--pack-destination', root], { cwd: PACKAGE_ROOT })
     assert.equal(packed.status, 0, packed.stderr)
     // Lifecycle output precedes --json on some npm versions; use the fresh destination,
@@ -45,7 +45,7 @@ await test('clean full-plugin pack consumer uses production prepare for repeated
       'exercise actual pnpm store hardlink imports, not copy/reflink fallback')
     assert.equal(fs.lstatSync(installed).isSymbolicLink(), false, 'consumer is a real installed artifact, not a workspace link')
     assert.equal(fs.existsSync(path.join(installed, 'src')), false, 'consumer cannot import source')
-    const home = path.join(root, 'host-home'); fs.mkdirSync(home)
+    const home = path.join(root, 'h'); fs.mkdirSync(home)
     const run = spawnSync(process.execPath, [path.join(PACKAGE_ROOT, 'test/niubash-security-host.test.mjs')], {
       // The child owns this canonical scratch root. Windows runner TEMP may use
       // an alias/short spelling unlike the physical parent fixture; keep its home
