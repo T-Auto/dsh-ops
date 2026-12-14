@@ -88,7 +88,7 @@
 
 初轮 16 worker 全量（旧代码：`permissions` 独占、faces 仍在并行池、TEMP 与 DSH_HOME 同目录）暴露了两个待办：`niubash-faces-consistency` 在池中 121.76s 到期限，`shells-spill-retention` 因 TEMP==DSH_HOME 失败。两者均以隔离/目录分离修正（faces 独占、`home`/`tmp` 并列），没有延长任何超时、没有弱化断言。
 
-## 3. 最终 16 worker 全量复跑
+## 3. R1：首个 16 worker 全量（09:47–09:52）
 
 命令（环境变量见 §6）：
 
@@ -114,7 +114,7 @@ node test/run.mjs
 
 其余 15 套失败均不来自 W-R6 改动：14 套是 TASK-0126 已记录的保留失败（`alpha3-publication-compat`、`alpha3-tools-compat`、`bench-call-versions`、`discovery-external-lazy`、`integration-diagnostics`、`mount`、`native-providers-view`、`native-ptc-shared-source`、`prompt-injection`、`ptc-cost`、`publication-reentry-rows`、`publication-reload`、`settings-wizard`、`standard-mode-costs`），1 套是在负载 99% 时超过其未改 120s 期限的 `bash-ipc`（同轮 `permissions`、`preset-registration`、两个 Niubash 目标套件均通过）。`niubash-consumer` 的失败是本地 npm 离线缓存缺 `semver`，发布门禁会在有缓存/网络的环境执行同一断言。
 
-### 3.1 第二次 16 worker 复跑（稳定性观察）
+### 3.1 R2：第二次 16 worker 全量（预热模块路径写错、预热失效时）
 
 | 项 | 值 |
 | --- | --- |
@@ -209,11 +209,11 @@ R4 是预热修正后的第二次 16 worker 全量，用于和 R3 构成连续�
 | 主机负载 | 32% → 54% | R3 为 33% → 39% |
 | 总时长 | 201s | R3 228s，短 27s |
 | 汇总 | **15 of 306 suite(s) failed, 84 skipped** | 失败/跳过数完全相同 |
-| `permissions`（独占，含期限外预热的显示时长） | **PASS 63.76s，15/15** | R3 92.24s；内联冷准备同为 765ms 量级，差异来自外部负载 |
-| `preset-registration` | **PASS 3.28s，24/24** | R3 4.18s |
+| `permissions`（独占，含期限外预热的显示时长） | **PASS 63.76s，15/15** | R3 92.24s；内联冷准备 R4 为 `701ms`、R3 为 `765ms`，两轮差异来自外部负载 |
+| `preset-registration` | **PASS 3.28s，24/24** | R3 3.27s |
 | `niubash-security-host`（并行池，私有副本） | **PASS 73.00s，11/11** | R3 76.56s |
-| `niubash-faces-consistency`（独占，私有副本） | **PASS 17.41s，6/6** | R3 26.84s |
-| `suite-runner` | **PASS 12.60s，8/8** | R3 28.16s（R4 的日志抓取开销更小） |
+| `niubash-faces-consistency`（独占，私有副本） | **PASS 17.41s，6/6** | R3 17.72s |
+| `suite-runner` | **PASS 12.60s，8/8** | R3 13.06s |
 | `niubash-consumer`（独占） | FAIL 1/1：`npm install --offline` 报 `ENOTCACHED semver` | 与 R3 同因（本机 npm 缓存缺该包），非 W-R6 断言 |
 | `bash-ipc`（并行池） | PASS 100.59s（最慢套件） | R3 99.22s；两轮均在未改的 120s 内，R2 的 127.86s 到期限未再复现 |
 | 共享 staged 树 | 159 个文件；与运行前快照逐字节相同（路径/大小/mtime/sha256），`winuxcmd/dev` 不存在 | 与 R3 相同 |
