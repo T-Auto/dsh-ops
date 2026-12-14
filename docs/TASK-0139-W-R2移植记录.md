@@ -65,7 +65,7 @@
 | 原生 worker | `native\target\release\dsh-ops-worker.exe`，4,183,552 B，SHA-256 `1096C5FE14DE4F57FC4F3AE6387A0C0FEE6811147B3006ED23E2F58F56CF06DA`；`native/**` 相对源与 main 均未改 |
 | staged runtime | `runtime\win32-x64\{dsh-ops-worker.exe,provenance.json}`（同 SHA-256）；`node bin/native-runtime.mjs check --staged` → `Validated 1 native runtime(s)`，退出 0 |
 | 隔离变量 | `HOME`/`USERPROFILE` = `temp\TASK-0139\home`；`TEMP`/`TMP` = `temp\TASK-0139\tmp`；`npm_config_cache` = `temp\TASK-0139\npm-cache`；每个套件的 `DSH_HOME` 由 `test/run.mjs` 建在 `TEMP` 下；另设 `DSH_OPS_REQUIRE_RUNTIME=1`（无 worker 的 skip 计为失败）。证据轮日志首行为 `temp root D:\dsh-workstation\data\workstation\temp\TASK-0139\tmp\dsh-ops-test-6c6e83a0` |
-| ACL | 仅对 gitignored 的 `temp\TASK-0139` 授予一次 `DESKTOP-BA60D6A\Nicholas023:(OI)(CI)F`，使 `ownWindowsFixture()` 的 `icacls /setowner` 退出 0（与 TASK-0128/0136 相同做法）。授予前 runner 的候选根曾回退到系统临时目录，留下 3 个空目录（未删除，见 §7） |
+| ACL | 仅对 gitignored 的 `temp\TASK-0139` 授予一次 `WORKSTATION\operator:(OI)(CI)F`，使 `ownWindowsFixture()` 的 `icacls /setowner` 退出 0（与 TASK-0128/0136 相同做法）。授予前 runner 的候选根曾回退到系统临时目录，留下 3 个空目录（未删除，见 §7） |
 | Rust | 不可用（`cargo` 不在 PATH）：`cargo test` / `verify-gate` 未运行，沿用 D-05 记录 |
 
 ## 5. 命令与结果
@@ -119,4 +119,4 @@ A/B 三轮（同机、同依赖树、同一隔离根）：
   1. #961 与 W-R2 D 前置的交接（§6）；
   2. 计时受同机负载影响（本轮全量 43s；`session-incremental` 22.21s，预算是 120s）；
   3. Rust 门禁未跑（`cargo` 不可用，沿用 D-05）；
-  4. ACL 授予前 runner 曾回退到系统临时根，留下 3 个空目录（`C:\Users\Nicholas023\AppData\Local\Temp\dsh-ops-test-*`，内容为空）；按任务约束未删除、未写入，交由操作者处置。
+  4. ACL 授予前 runner 曾回退到系统临时根，留下 3 个空目录（`C:\Users\operator\AppData\Local\Temp\dsh-ops-test-*`，内容为空）；按任务约束未删除、未写入，交由操作者处置。

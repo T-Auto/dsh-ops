@@ -149,7 +149,7 @@ R3 的 `permissions` 在期限内仍有约 28 秒余量；R2 的到期限由“�
 
 - **触发命令**：临时对照实验脚本中的 `$home=Join-Path $base 'niu-direct-home'; if(Test-Path $home){Remove-Item $home -Recurse -Force}`。脚本随后还有 `New-Item -Force $stage,$home`、`robocopy`、以 `$home` 作为 `DSH_HOME/TEMP/TMP` 运行套件等步骤。
 - **时间窗**：2026-12-14 约 09:43:40–09:44:30（Asia/Shanghai）。删除痕迹的目录 mtime 集中在 09:43:57–09:44:29；发现后立即 `job_kill` 终止后台 pwsh，后续步骤（`New-Item`/`robocopy`/套件）未执行。
-- **根因**：PowerShell 的 `$HOME` 是只读自动变量，变量名大小写不敏感；`$home = ...` 赋值失败并保留 `C:\Users\Nicholas023`，下一行 `Remove-Item -Recurse -Force` 因此作用于用户目录。与仓库既有约束「禁止 `$home`/`$HOME` 可赋值变量」是同一类自伤，禁止项继续生效。
+- **根因**：PowerShell 的 `$HOME` 是只读自动变量，变量名大小写不敏感；`$home = ...` 赋值失败并保留 `C:\Users\operator`，下一行 `Remove-Item -Recurse -Force` 因此作用于用户目录。与仓库既有约束「禁止 `$home`/`$HOME` 可赋值变量」是同一类自伤，禁止项继续生效。
 
 其余影响范围、恢复材料盘点与恢复方案按维护者 2026-12-14 的后续指示不纳入本报告；任务 worktree 未受影响（事故期间 `git status` 仅有本任务的预期改动）。
 

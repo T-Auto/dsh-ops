@@ -37,9 +37,9 @@
 
 `.tmp-0106-env/` 命中仓库 `.gitignore` 的 `.tmp-*`，不进入 git。
 
-ACL 说明：套件夹具 `test/lib/harness.mjs` 的 `ownWindowsFixture` 会对自己的临时目录执行 `icacls /setowner`；D: 卷的默认继承 ACL 只给 `Authenticated Users` 的 `Modify`（不含 `WRITE_OWNER`），因此在该 worktree 的临时目录上会报 `Access is denied`。为让测试夹具在本机可用，对 gitignored 的 `.tmp-0106-env` 一次性授予 `DESKTOP-BA60D6A\Nicholas023:(OI)(CI)F`（子目录继承），随后 `icacls /setowner` 探针退出 0。该 ACL 只作用于任务本地 scratch 目录，不进入交付。
+ACL 说明：套件夹具 `test/lib/harness.mjs` 的 `ownWindowsFixture` 会对自己的临时目录执行 `icacls /setowner`；D: 卷的默认继承 ACL 只给 `Authenticated Users` 的 `Modify`（不含 `WRITE_OWNER`），因此在该 worktree 的临时目录上会报 `Access is denied`。为让测试夹具在本机可用，对 gitignored 的 `.tmp-0106-env` 一次性授予 `WORKSTATION\operator:(OI)(CI)F`（子目录继承），随后 `icacls /setowner` 探针退出 0。该 ACL 只作用于任务本地 scratch 目录，不进入交付。
 
-约束发布前的若干次探索性复跑曾使用系统 `%TEMP%`（`C:\Users\Nicholas023\AppData\Local\Temp`）；自约束发布起，所有 node/npm/cargo 命令改为上表的工作区内隔离目录，此前的日志不作为本文证据。既有系统临时目录未做任何删除。
+约束发布前的若干次探索性复跑曾使用系统 `%TEMP%`（`C:\Users\operator\AppData\Local\Temp`）；自约束发布起，所有 node/npm/cargo 命令改为上表的工作区内隔离目录，此前的日志不作为本文证据。既有系统临时目录未做任何删除。
 
 ### 2.2 安装、构建与产物
 

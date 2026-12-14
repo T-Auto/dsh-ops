@@ -50,7 +50,7 @@
 
 | 项 | 事实 | 影响/建议 |
 | --- | --- | --- |
-| Rust 工具链缺失 | `cargo`/`rustc` 不可用，`D:\_RESCUE_20261212` 仅为 rustup-init 替身 | `npm run verify`、`node scripts/verify-gate.mjs`（cargo + build:ptc 步骤）、`cargo test` 均未执行；发布门禁不能算绿 |
+| Rust 工具链缺失 | `cargo`/`rustc` 不可用，`D:\LOCAL_BACKUP` 仅为 rustup-init 替身 | `npm run verify`、`node scripts/verify-gate.mjs`（cargo + build:ptc 步骤）、`cargo test` 均未执行；发布门禁不能算绿 |
 | worker 哈希 | 任务书点名 `4c0c4174…`；本机无该产物，只用同源码（`git diff 0d668cec..3152ea4f -- native` 为空）重建的 `1096C5FE…` | **需维护者确认**是否接受该证据前提；否则应在有 Rust 1.97.1 的环境重建并复跑受影响的 27+ 套 |
 | 符号链接能力 | 目录符号链接创建 `EPERM` | `settings-wizard` 的该检查无法在本机判定；需授权能力或书面豁免 |
 | Niubash 共享载荷 | 多套件并发执行会在 staged 载荷创建 `winuxcmd/dev` | 单套通过、全量误红；修测试隔离，不改「执行后不变」断言 |

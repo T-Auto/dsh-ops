@@ -106,7 +106,7 @@ for (const v of ['0.2.1', '0.2.2-rc.0+build.42', '0.3.0-0', '0.3.0-alpha.0', '0.
 - 数量不缩水：`host-metadata` 第一条 check 内断言 41 → 42（Cordis 段 11 → 12，DSH 段 28 与 2 条声明一致性断言不变）；`integration-host-floor` 版本用例 18 → 18、套件 checks 22 → 22。
 - 未改超时（仍用 `test/run.mjs` 默认 120s/300s），未使用任何 skip/跳过开关。
 - 仅两个测试文件的版本矩阵与注释改动；`package.json`、`package-lock.json`、`scripts/`、`src/`、`native/`、其它 `test/**` 全部未动（代码提交 `bd09ac57` 的 2 文件 +14/−5 可复核）。
-- 全程在任务 worktree 内完成，未合并、未 push；命令未向 `C:\Users\Nicholas023` 主动写入任务数据（TEMP/npm cache/DSH_HOME 均指向上述任务专属目录）。
+- 全程在任务 worktree 内完成，未合并、未 push；命令未向 `C:\Users\operator` 主动写入任务数据（TEMP/npm cache/DSH_HOME 均指向上述任务专属目录）。
 - 未执行：`npm run verify`、`npx tsc -p . --noEmit`、`cargo test`、`npm run build:ptc`、`node scripts/verify-gate.mjs --skip-install`（本任务交付物只要求两套 + `validate-manifest`；发布门禁仍按 TASK-0126 §6 留给后续波次）。
 
 ## 6. 可复核性
