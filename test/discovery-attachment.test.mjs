@@ -15,6 +15,7 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { executeCall, prepareStep } from './lib/executor.mjs'
 import { profileFixture } from './lib/settings-profile.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { definitionsOf, executableOf } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 requireWorker('discovery-attachment')
 
@@ -83,14 +84,14 @@ await test('background discovery conflict is observed, leaves no partial state a
     ctx.provide('agents', { list: () => [agent] })
     const source = await acquireSharedFile(agent, 'stat', { workerPath: WORKER, denyCredentialReads: false })
     source.grant({ consumer: {}, agent, token: {}, entitled: true, present: () => true, dispatch: async () => undefined })
-    const baseline = tools.definitions(agent)
+    const baseline = definitionsOf(tools, agent)
     await ctx.plugin({ apply(inner) { mountDiscovery(inner, config, {
       allows: () => enabled, watch(callback) { notify = callback; return () => { notify = undefined } },
     }) } })
     await settle()
     enabled = true; notify(); await settle()
     assert.deepEqual(unhandled, [], 'background attachment must observe rejection')
-    assert.deepEqual(tools.definitions(agent), baseline, 'all partial registrations must be rolled back')
+    assert.deepEqual(definitionsOf(tools, agent), baseline, 'all partial registrations must be rolled back')
     assert.equal(pendingSelection(ctx, agent), undefined)
     const original = await stat(ctx, agent)
     assert.equal(original.isError, false, JSON.stringify(original))
@@ -164,10 +165,10 @@ await test('withdrawal revokes captured shared-file authority before yielding to
     await settle()
     await ctx.serial('agent/created', { agent })
     step = await prepareStep(ctx, agent)
-    const retained = tools.executable(STAT_TOOL, agent, step.toolSet)
+    const retained = executableOf(tools, STAT_TOOL, agent, step.toolSet)
     assert.ok(retained)
     enabled = false; notify()
-    assert.equal(tools.executable(STAT_TOOL, agent, step.toolSet), undefined, 'a held step must lose authority synchronously')
+    assert.equal(executableOf(tools, STAT_TOOL, agent, step.toolSet), undefined, 'a held step must lose authority synchronously')
     const result = await retained.execute({ path: 'note' }, { agent, toolSet: step.toolSet,
       name: STAT_TOOL, callId: 'withdrawn', arguments: { path: 'note' }, signal: new AbortController().signal })
     assert.equal(result.error.code, 'PUBLICATION_IDENTITY_MISMATCH')

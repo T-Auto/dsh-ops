@@ -28,7 +28,8 @@ export async function promptHost() {
     inner.on('agent/error', ({ error }) => errors.push(error))
     inner.on('session/event', (session, event) => events.push({ session, event }))
   })
-  await ctx.plugin(Loop, { agents: [] })
+  // DSH 0.3 removed the loop-owned `agents` config; agents come from `ctx.agents`.
+  await ctx.plugin(Loop, {})
   const agent = async parentAgent => (await handle(parentAgent)).agent
   const handle = parentAgent => ctx.get('agents').create({ sessionId: `prompt-loop-${++serial}`, parentAgent,
     agentOptions: { provider: 'fixture', model: 'capture' } })

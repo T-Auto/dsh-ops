@@ -13,6 +13,7 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
+import { definitionsOf, lookupOf } from './lib/tools-service.mjs'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
 requireWorker('mode-contract-audit')
 const official = ['read', 'glob', 'grep', 'edit', 'read_image']
@@ -44,14 +45,14 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
       // Each row publishes a different anchor: native files, the typed loader, the
       // typed directory. Waiting for the wrong one would assert on a half-built surface.
       const anchor = mode === 'standard' ? 'ops_glob' : mode === 'ops-ptc' ? 'ops_discover_tool' : 'ops_load_sdk'
-      if (component) await waitFor(() => ctx.tools.get(anchor, agent))
+      if (component) await waitFor(() => lookupOf(ctx.tools, anchor, agent))
       const capture = async stage => {
         const step = await prepareStep(ctx, agent)
         try {
           const text = step.assembly.sections.map(section => section.text).join('\n\n')
           const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
           const direct = step.assembly.tools.map(tool => tool.name)
-          const admitted = ctx.tools.definitions(agent, step.toolSet).map(tool => tool.name)
+          const admitted = definitionsOf(ctx.tools, agent, step.toolSet).map(tool => tool.name)
           samples.push({ mode, stage, promptBytes: Buffer.byteLength(text), sdkBytes: Buffer.byteLength(sdk),
             schemaBytes: Buffer.byteLength(JSON.stringify(step.assembly.tools)), direct, admitted })
           assert.doesNotMatch(text, /runtimeVersion|OPS batch-call guidance/u, 'unqueried version and disabled teaching add no text')
@@ -137,7 +138,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
         await row.dispose()
         const step = await prepareStep(ctx, agent)
         try {
-          const admitted = ctx.tools.definitions(agent, step.toolSet).map(tool => tool.name)
+          const admitted = definitionsOf(ctx.tools, agent, step.toolSet).map(tool => tool.name)
           assert.equal(admitted.some(name => name.startsWith('ops_')), false)
           for (const name of official) assert.ok(admitted.includes(name))
         } finally { step.dispose() }

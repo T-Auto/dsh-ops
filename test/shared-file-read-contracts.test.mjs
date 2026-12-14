@@ -17,6 +17,7 @@ import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 import { requireWorker, WORKER } from './lib/boundary.mjs'
 import { docx, paragraph } from './lib/document-fixture.mjs'
 import { textPdf, show } from './lib/pdf-fixture.mjs'
@@ -62,7 +63,7 @@ await test('four audited reads preserve typed data, Native text and single worke
     for (const api of added) {
       assert.ok(SHARED_FILE_APIS.includes(api))
       assert.deepEqual(nativeDefinition(api, async () => {}).parameters, ptcDefinition(api, async () => {}).parameters)
-      assert.equal(tools.definitions(agent).filter(def => def.name === publicToolName(api)).length, 1)
+      assert.equal(definitionsOf(tools, agent).filter(def => def.name === publicToolName(api)).length, 1)
     }
     for (const mode of ['native', 'ptc']) {
       if (mode === 'ptc') {
@@ -71,7 +72,7 @@ await test('four audited reads preserve typed data, Native text and single worke
       }
       const step = await prepareStep(ctx, agent); steps.push(step)
       for (const [index, [api, args, check]] of cases.entries()) {
-        const name = publicToolName(api), definition = tools.definitions(agent).find(def => def.name === name)
+        const name = publicToolName(api), definition = definitionsOf(tools, agent).find(def => def.name === name)
         assert.deepEqual(validateJsonSchemaValue(definition.parameters, args), [])
         const before = envelopes.length
         const result = await executeCall(ctx, { agent, toolSet: step.toolSet, name: mode === 'native' ? name : 'run_code',

@@ -125,7 +125,8 @@ export async function boot({ root, worker, baselineSource, projection = 'candida
   // The real bundles always mount this: a tool's declared `timeoutMs` becomes a cooperative
   // deadline on `exec.signal`. Mounted after our listener, so our span still contains the timeout.
   if (toolTimeout) await mountTimeoutPolicy(ctx)
-  await ctx.plugin(Loop, { agents: [], maxParallelToolCalls: 3 })
+  // DSH 0.3 removed the loop-owned `agents` config; agents come from `ctx.agents`.
+  await ctx.plugin(Loop, { maxParallelToolCalls: 3 })
   async function agent(mode = 'workspace-write', parentAgent) {
     const { agent } = await ctx.get('agents').create({ sessionId: 'benchmark-' + ++identity, meta: { cwd: root }, parentAgent,
       agentOptions: { provider: 'fixture', model: 'scripted' } })

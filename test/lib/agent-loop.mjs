@@ -73,7 +73,10 @@ export async function bootLoop(root, { ptcMode = false, discoveryConfig = {}, pr
     ? integration({ preset, profile: ptcMode ? 'ptc' : 'native', binaryPath: WORKER, required: true, ...discoveryConfig })
     : { name: 'dsh-ops-shipped-row', apply: inner => applyShippedRow(inner, row) }
   const ptcFiber = await ctx.plugin(composition)
-  await ctx.plugin(Loop, { agents: [], maxParallelToolCalls: 3 })
+  // DSH 0.3 removed the loop's owned `agents` config (`z.never()`): agents are
+  // created and resumed through `ctx.agents`. Omitting the key is the migration;
+  // the loop still owns the parallel-call budget.
+  await ctx.plugin(Loop, { maxParallelToolCalls: 3 })
   async function agent(parentAgent) {
     const { agent } = await ctx.get('agents').create({ sessionId: 'real-loop-' + ++identity, meta: { cwd: root, agentPreset: preset }, parentAgent,
       agentOptions: { provider: 'fixture', model: 'scripted' } })

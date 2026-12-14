@@ -11,6 +11,7 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
 requireWorker('ptc-guidance-cleanup')
 
@@ -52,7 +53,7 @@ async function capture(ctx, owner) {
   try {
     const byName = new Map(step.assembly.sections.map(section => [section.name, section.text]))
     return {
-      admitted: ctx.get('tools').definitions(owner, step.toolSet).map(tool => tool.name),
+      admitted: definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name),
       sdk: byName.get('tools:sdk') ?? '',
       section: name => byName.get(name),
       texts: step.assembly.sections.filter(section => section.text).map(section => section.text),
@@ -66,7 +67,7 @@ const waitHidden = async (ctx, owner, names) => {
   while (true) {
     const step = await prepareStep(ctx, owner)
     let admitted
-    try { admitted = ctx.get('tools').definitions(owner, step.toolSet).map(tool => tool.name) } finally { step.dispose() }
+    try { admitted = definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name) } finally { step.dispose() }
     if (names.every(name => !admitted.includes(name))) return
     if (Date.now() > deadline) throw new Error('timed out waiting for hidden ' + names.join(', '))
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -74,7 +75,7 @@ const waitHidden = async (ctx, owner, names) => {
 }
 const waitPublish = async (ctx, owner, hidden = []) => {
   const deadline = Date.now() + 5000
-  while (!ctx.get('tools').definitions(owner).some(tool => tool.name.startsWith('ops_'))) {
+  while (!definitionsOf(ctx.get('tools'), owner).some(tool => tool.name.startsWith('ops_'))) {
     if (Date.now() > deadline) throw new Error('timed out waiting for PTC publication')
     await new Promise(resolve => setTimeout(resolve, 50))
   }
@@ -85,7 +86,7 @@ const waitRestored = async (ctx, owner, names) => {
   for (;;) {
     const step = await prepareStep(ctx, owner)
     try {
-      const admitted = ctx.get('tools').definitions(owner, step.toolSet).map(tool => tool.name)
+      const admitted = definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name)
       const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
       const declared = name => new RegExp('(?:^|\\n)\\s*' + name + ':', 'u').test(sdk)
       if (names.every(name => admitted.includes(name) && declared(name))) return
