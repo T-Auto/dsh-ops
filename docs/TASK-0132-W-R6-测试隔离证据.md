@@ -143,7 +143,7 @@ R3 的 `permissions` 在期限内仍有约 28 秒余量；R2 的到期限由“�
 
 ### 4.1 R4 结果
 
-见文末“R4 追加记录”。
+见 §8「R4 追加记录」。
 
 ## 5. 误删事故简要记录（按维护者要求仅留三项事实）
 
@@ -198,3 +198,26 @@ Get-ChildItem $root -Recurse -File | ForEach-Object {
     MTime = $_.LastWriteTimeUtc.Ticks; Sha = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
 } | Sort-Object Path | ConvertTo-Json -Compress | Set-Content '<输出>.json'
 ```
+
+## 8. R4 追加记录（§4.1 引用的本节）
+
+R4 是预热修正后的第二次 16 worker 全量，用于和 R3 构成连续两轮稳定对照。原始输出：`D:\dsh-workstation\data\workstation\temp\TASK-0132-full-run-4.log`。
+
+| 项 | R4 实测 | 与 R3 的差异 |
+| --- | --- | --- |
+| 日期/时间窗 | 2026-12-14 10:19:50 → 10:23:12（Asia/Shanghai） | 晚于 R3（10:15:01 → 10:18:50） |
+| 主机负载 | 32% → 54% | R3 为 33% → 39% |
+| 总时长 | 201s | R3 228s，短 27s |
+| 汇总 | **15 of 306 suite(s) failed, 84 skipped** | 失败/跳过数完全相同 |
+| `permissions`（独占，含期限外预热的显示时长） | **PASS 63.76s，15/15** | R3 92.24s；内联冷准备同为 765ms 量级，差异来自外部负载 |
+| `preset-registration` | **PASS 3.28s，24/24** | R3 4.18s |
+| `niubash-security-host`（并行池，私有副本） | **PASS 73.00s，11/11** | R3 76.56s |
+| `niubash-faces-consistency`（独占，私有副本） | **PASS 17.41s，6/6** | R3 26.84s |
+| `suite-runner` | **PASS 12.60s，8/8** | R3 28.16s（R4 的日志抓取开销更小） |
+| `niubash-consumer`（独占） | FAIL 1/1：`npm install --offline` 报 `ENOTCACHED semver` | 与 R3 同因（本机 npm 缓存缺该包），非 W-R6 断言 |
+| `bash-ipc`（并行池） | PASS 100.59s（最慢套件） | R3 99.22s；两轮均在未改的 120s 内，R2 的 127.86s 到期限未再复现 |
+| 共享 staged 树 | 159 个文件；与运行前快照逐字节相同（路径/大小/mtime/sha256），`winuxcmd/dev` 不存在 | 与 R3 相同 |
+| 其余 14 套保留失败（合计 15 套 = 这 14 套 + 上一行的 `niubash-consumer`） | 与 R3 同一集合：TASK-0126 记录的 `alpha3-publication-compat`、`alpha3-tools-compat`、`bench-call-versions`、`discovery-external-lazy`、`integration-diagnostics`、`mount`、`native-providers-view`、`native-ptc-shared-source`、`prompt-injection`、`ptc-cost`、`publication-reentry-rows`、`publication-reload`、`settings-wizard`、`standard-mode-costs` | 与 R3 完全一致，无新增失败 |
+
+与验收复跑（R3）的差异结论：唯一变化是耗时随外部负载起伏，失败集合、跳过数、检查数（15/24/6/11/8）与共享载荷快照完全一致；`permissions` 在两轮里都未触及未改的 120s 期限（R3 余量约 28s，R4 余量约 56s）。
+
