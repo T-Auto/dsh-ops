@@ -241,7 +241,8 @@ async function bootGroup(root, arm) {
   ctx.on('agent/error', ({ error }) => errors.push(String(error?.stack ?? error)))
   const { apply: applyShippedRow } = await import(pathToFileURL(path.join(REPO_ROOT, 'lib', 'index.js')).href)
   await ctx.plugin({ name: 'dsh-ops-v5-row', apply: inner => applyShippedRow(inner, armRow(arm)) })
-  await ctx.plugin(Loop, { agents: [], maxParallelToolCalls: 3 })
+  // DSH 0.3 removed the loop-owned `agents` config; agents come from `ctx.agents`.
+  await ctx.plugin(Loop, { maxParallelToolCalls: 3 })
   await ctx.get('loader')?.await()
   return { ctx, events, execs, errors }
 }

@@ -8,6 +8,7 @@ import { mountReplacements } from '../lib/publication/replacements.js'
 import { NativeFileTools } from '../lib/file/runtime.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, waitFor, TEST_HOME } from './lib/harness.mjs'
+import { executableOf, isRegistryHost, lookupOf } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const ptc = legacyComponent(ptcModule)
@@ -97,10 +98,10 @@ await test('PTC presentation waterfall accepts sections without pre-attached too
     await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     agents.push(agent)
     await ctx.serial('agent/created', { agent }); await flush()
-    await waitFor(async () => { const step = await prepareStep(ctx, agent); try { return Boolean(tools.executable('ops_load_sdk', agent, step.toolSet)) } finally { step.dispose() } })
+    await waitFor(async () => { const step = await prepareStep(ctx, agent); try { return Boolean(executableOf(tools, 'ops_load_sdk', agent, step.toolSet)) } finally { step.dispose() } })
     await prompt.assemble({ scope: agent }); await flush()
     const step = await prepareStep(ctx, agent)
-    const before = tools.executable('ops_load_sdk', agent, step.toolSet)
+    const before = executableOf(tools, 'ops_load_sdk', agent, step.toolSet)
     assert.ok(before)
     const assembly = step.assembly
     const { tools: wire, ...presentation } = assembly
@@ -114,7 +115,7 @@ await test('PTC presentation waterfall accepts sections without pre-attached too
     assert.equal(captured, presentation, 'an unchanged admitted guidance section preserves exact provider identity')
     const unrelated = { sections: [{ name: 'unrelated-provider', text: 'unchanged' }] }
     assert.equal(await ctx.waterfall('system-prompt/assemble', unrelated, { scope: agent }, async () => unrelated), unrelated, 'absence of own guidance preserves exact presentation identity')
-    assert.equal(tools.get('ops_load_sdk', agent), before, 'a valid PTC projection is retained')
+    assert.equal(lookupOf(tools, 'ops_load_sdk', agent), before, 'a valid PTC projection is retained')
     try {
       const selected = await before.execute({ tools: ['stat'] }, { agent, toolSet: step.toolSet, signal: new AbortController().signal })
       assert.equal(selected.status, 'completed')
@@ -149,7 +150,7 @@ await test('delayed discovery keeps the official available until the replacement
       release.resolve(); await created
       await waitFor(async () => {
         const step = await prepareStep(ctx, agent)
-        try { return Boolean(ctx.get('tools').executable('ops_inspect_local_file', agent, step.toolSet)) }
+        try { return Boolean(executableOf(ctx.get('tools'), 'ops_inspect_local_file', agent, step.toolSet)) }
         finally { step.dispose() }
       })
       const first = await prepareStep(ctx, agent)
@@ -158,8 +159,15 @@ await test('delayed discovery keeps the official available until the replacement
         assert.equal(first.assembly.tools.some(tool => tool.name === 'read'), false, 'same-step replacement excludes the official declaration')
         const absent = await executeCall(ctx, { agent, name: 'read', arguments: {}, toolSet: first.toolSet })
         assert.equal(absent.error.info.code, 'UNKNOWN_TOOL', 'the official is absent, not refused by a replacement guard')
-        assert.equal((await executeCall(ctx, { agent, name: 'read', arguments: {}, toolSet: pending.toolSet })).value,
-          'official', 'a held official-only step never gains a retroactive replacement guard')
+        // A legacy resolved set keeps its captured definition, so the held
+        // official-only step still executes. A 0.3 ToolStep is a declaration
+        // snapshot whose dispatch re-resolves the live registry: the withdrawn
+        // official is UNKNOWN_TOOL there too. Both refuse a retroactive
+        // replacement guard; they differ only in where the absence is observed.
+        const held = await executeCall(ctx, { agent, name: 'read', arguments: {}, toolSet: pending.toolSet })
+        const heldState = isRegistryHost(ctx.get('tools')) ? held.error?.info?.code : held.value
+        assert.equal(heldState, isRegistryHost(ctx.get('tools')) ? 'UNKNOWN_TOOL' : 'official',
+          'a held official-only step never gains a retroactive replacement guard')
       } finally { first.dispose() }
     } finally { pending.dispose() }
   } finally {

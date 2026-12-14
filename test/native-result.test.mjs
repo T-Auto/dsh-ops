@@ -9,6 +9,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
+import { definitionsOf, executableOf } from './lib/tools-service.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { invoke } from '../lib/ptc/worker.js'
@@ -19,10 +20,10 @@ import * as discoveryModule from '../lib/discovery/index.js'
 const discovery = legacyComponent(discoveryModule)
 const hostAgents = new WeakMap()
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
-const definition = (ctx, name, owner) => ctx.get('tools').definitions(owner).find(tool => tool.name === name)
+const definition = (ctx, name, owner) => definitionsOf(ctx.get('tools'), owner).find(tool => tool.name === name)
 async function admitted(ctx, owner) {
   const step = await prepareStep(ctx, owner)
-  try { return ctx.get('tools').definitions(owner, step.toolSet) }
+  try { return definitionsOf(ctx.get('tools'), owner, step.toolSet) }
   finally { step.dispose() }
 }
 const admittedDefinition = async (ctx, name, owner) => (await admitted(ctx, owner)).find(tool => tool.name === name)
@@ -67,7 +68,7 @@ async function call(ctx, owner, name, args) {
   await waitFor(() => definition(ctx, name, owner), { timeoutMs: 5000, what: `${name} agent registration` })
   const prepared = await prepareStep(ctx, owner)
   try {
-    assert.ok(ctx.get('tools').executable(name, owner, prepared.toolSet), `${name} admitted to resolved toolSet`)
+    assert.ok(executableOf(ctx.get('tools'), name, owner, prepared.toolSet), `${name} admitted to resolved toolSet`)
     return await executeCall(ctx, { name, callId: 'native-page-' + ++serial, arguments: args, agent: owner, toolSet: prepared.toolSet })
   } finally { prepared.dispose() }
 }
@@ -278,12 +279,25 @@ await test('put rejects Native nested calls, forged parent and stale admission b
     try {
       const owner = await agent(ctx, root)
       let nested
+      const tools = ctx.get('tools')
+      // The registry pipeline takes its lookup source as a second argument; a
+      // legacy host owns the one-argument pipeline. The source resolves the
+      // registered definition and applies the admitting step's declarations.
+      const registrySource = () => ({
+        get: (name, scope, toolStep) => {
+          const registered = tools.registered(name, scope)
+          return registered !== undefined && (toolStep?.declares?.(registered) ?? true) ? registered : undefined
+        },
+      })
+      const registry = typeof tools.registered === 'function'
+      const pipelineAt = () => new ToolExecutionPipeline(ctx, registry ? registrySource() : undefined)
       owner.ctx.get('tools').register({ name: 'native_nested_put', description: 'Native parent fixture',
         parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] },
         execute: async (_args, exec) => {
-          const pipeline = new ToolExecutionPipeline(ctx)
+          const pipeline = pipelineAt()
           const prepared = await pipeline.prepare({ name: 'ops_result', callId: 'nested-put', arguments: { action: 'put', items: [{ unsafe: true }] },
-            agent: owner, toolSet: exec.toolSet, parent: exec.token, rootCallId: exec.rootCallId, signal: exec.signal })
+            agent: owner, toolSet: exec.toolSet, toolStep: exec.toolStep, parent: registry ? { token: exec.token, host: exec.host } : exec.token,
+            rootCallId: exec.rootCallId, signal: exec.signal })
           const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
           nested = await pipeline.complete(prepared.exec, outcome)
           return { rejected: nested.isError ? nested.error.info.code : nested.value.error.code }
@@ -292,9 +306,9 @@ await test('put rejects Native nested calls, forged parent and stale admission b
       const result = await executeCall(ctx, { agent: owner, toolSet: step.toolSet, name: 'native_nested_put', callId: 'native-parent', arguments: {} })
       assert.equal(result.isError, false, JSON.stringify(result))
       assert.equal(result.value.rejected, 'UNKNOWN_TOOL', 'Native executor rejects transport sub-dispatch before IO')
-      const pipeline = new ToolExecutionPipeline(ctx)
+      const pipeline = pipelineAt()
       const prepared = await pipeline.prepare({ name: 'ops_result', callId: 'forged', arguments: { action: 'put', items: [] },
-        agent: owner, toolSet: step.toolSet, parent: Symbol('forged'), signal: new AbortController().signal })
+        agent: owner, toolSet: step.toolSet, toolStep: step.toolSet, parent: Symbol('forged'), signal: new AbortController().signal })
       const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
       const forged = await pipeline.complete(prepared.exec, outcome)
       assert.equal(forged.isError, true)

@@ -14,6 +14,7 @@ import { mountReplacements } from '../lib/publication/replacements.js'
 import { integration } from '../lib/integration/index.js'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { definitionsOf, isRegistryHost } from './lib/tools-service.mjs'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
 requireWorker('ptc-hide-official')
 
@@ -105,7 +106,7 @@ async function capture(ctx, owner) {
   const step = await prepareStep(ctx, owner)
   try {
     const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-    return { admitted: ctx.get('tools').definitions(owner, step.toolSet).map(tool => tool.name), sdk }
+    return { admitted: definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name), sdk }
   } finally { step.dispose() }
 }
 const has = (names, name) => names.includes(name)
@@ -115,7 +116,7 @@ const waitHidden = async (ctx, owner, names) => {
   while (true) {
     const step = await prepareStep(ctx, owner)
     let admitted
-    try { admitted = ctx.get('tools').definitions(owner, step.toolSet).map(tool => tool.name) } finally { step.dispose() }
+    try { admitted = definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name) } finally { step.dispose() }
     if (names.every(name => !admitted.includes(name))) return
     if (Date.now() > deadline) throw new Error('timed out waiting for hidden ' + names.join(', '))
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -127,7 +128,7 @@ const waitRestored = async (ctx, owner, names) => {
   for (;;) {
     const step = await prepareStep(ctx, owner)
     try {
-      const admitted = ctx.get('tools').definitions(owner, step.toolSet).map(tool => tool.name)
+      const admitted = definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name)
       const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
       const declared = name => new RegExp('(?:^|\\n)\\s*' + name + ':', 'u').test(sdk)
       if (names.every(name => admitted.includes(name) && declared(name))) return { admitted, sdk }
@@ -138,7 +139,7 @@ const waitRestored = async (ctx, owner, names) => {
 }
 const waitPublish = async (ctx, owner, hidden = []) => {
   const deadline = Date.now() + 5000
-  while (!ctx.get('tools').definitions(owner).some(tool => tool.name.startsWith('ops_'))) {
+  while (!definitionsOf(ctx.get('tools'), owner).some(tool => tool.name.startsWith('ops_'))) {
     if (Date.now() > deadline) throw new Error('timed out waiting for PTC publication')
     await new Promise(resolve => setTimeout(resolve, 50))
   }
@@ -241,11 +242,20 @@ await test('a failing presentation probe keeps the official tools', () => withTe
     await new Promise(resolve => setImmediate(resolve))
     const step = await prepareStep(ctx, owner)
     try {
-      const admitted = ctx.get('tools').definitions(owner, step.toolSet).map(tool => tool.name)
+      const admitted = definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name)
       for (const name of REPLACED) assert.ok(admitted.includes(name), name + ' stays visible when the probe fails')
       const failed = warnings.filter(line => line.includes('PTC presentation probe failed'))
-      assert.ok(probes >= 1, 'the failing probe was actually consulted')
-      assert.equal(failed.length, 1, 'the failure is reported once')
+      if (isRegistryHost(ctx.get('tools'))) {
+        // The 0.3 registry answers presentation synchronously (`selectRoot`), so the
+        // legacy async probe this fixture rejects is never consulted: officials stay
+        // visible and no probe failure can be reported. The fail-open outcome is
+        // still the asserted fact; only the 0.2 path pays the probe and its warning.
+        assert.equal(probes, 0, 'the registry dialect never consults the async presentation probe')
+        assert.equal(failed.length, 0, 'no probe ran, so no probe failure may be reported')
+      } else {
+        assert.ok(probes >= 1, 'the failing probe was actually consulted')
+        assert.equal(failed.length, 1, 'the failure is reported once')
+      }
     } finally { step.dispose() }
   } finally { await shutdown(ctx) }
 }))
@@ -345,7 +355,7 @@ await test('an unattached projection keeps the official file tools callable', ()
     await new Promise(resolve => setImmediate(resolve))
     const step = await prepareStep(ctx, owner)
     try {
-      const admitted = ctx.get('tools').definitions(owner, step.toolSet).map(tool => tool.name)
+      const admitted = definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name)
       for (const name of REPLACED) assert.ok(admitted.includes(name), name + ' stays visible while the projection is unattached')
       assert.ok(notes.some(line => line.includes('for read: unattached')), 'the unattached state is observable')
       const run = await executeCall(ctx, { agent: owner, toolSet: step.toolSet, name: 'run_code', callId: 'hide-unattached',

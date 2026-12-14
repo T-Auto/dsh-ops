@@ -11,6 +11,7 @@ import * as ptcModule from '../lib/ptc/index.js'
 import { applyComponent } from '../lib/index.js'
 import { definition } from '../lib/file/contract.js'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { lookupOf, schemasOf } from './lib/tools-service.mjs'
 import { isPresentationProbe } from '../lib/presentation.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
@@ -19,7 +20,7 @@ const discovery = legacyComponent(discoveryModule)
 const ptc = legacyComponent(ptcModule)
 requireWorker('discovery-composition')
 let sequence = 0
-const names = async (ctx, agent) => { const step = await prepareStep(ctx, agent); try { return ctx.get('tools').schemas(agent, step.toolSet).map(t => t.name).filter(n => n.startsWith('ops_')).sort() } finally { step.dispose() } }
+const names = async (ctx, agent) => { const step = await prepareStep(ctx, agent); try { return schemasOf(ctx.get('tools'), agent, step.toolSet).map(t => t.name).filter(n => n.startsWith('ops_')).sort() } finally { step.dispose() } }
 const step = (ctx, agent) => ctx.serial('session/event', agent.session, { type: 'step/end' })
 const call = (ctx, agent, name, args) => executeCall(ctx, { agent, name, arguments: args, callId: 'combined-' + ++sequence, signal: new AbortController().signal })
 async function setup(dir, discoveryFirst = true) {
@@ -107,10 +108,14 @@ await test('a scoped change on a settled PTC surface does not trigger another pr
       return next()
     })
     await ctx.plugin({ inject: ['tools'], apply(inner) { inner.tools.register(definition('stat')) } })
-    const first = await prompt.assemble({ scope: owner })
+    // The host renders `tools:ptc-only` from the model step's declared entry, so a
+    // settled presentation is read from a prepared step rather than a bare
+    // scope-only assembly (which declares nothing on the 0.3 registry).
+    const capture = async () => { const prepared = await prepareStep(ctx, owner); try { return prepared.assembly } finally { prepared.dispose() } }
+    const first = await capture()
     const afterUnattributedChange = probes.size
     await ctx.serial('tools/change', { scope: owner.ctx })
-    const second = await prompt.assemble({ scope: owner })
+    const second = await capture()
     stopCounting()
     assert.equal(afterUnattributedChange, 0)
     assert.equal(probes.size, 0, 'notifications alone do not inspect presentation')
@@ -126,12 +131,12 @@ await test('overlapping discovery rows restore nearest ownership and preserve un
     const external = definition('stat', async () => ({ status: 'completed', bytes: 7 }))
     const removeExternal = ctx.tools.register(external)
     const parent = await mint(), child = await mint('native', parent), sibling = await mint()
-    assert.equal(ctx.get('tools').get('ops_stat', parent), external, 'an unrelated global registration must remain visible')
+    assert.equal(lookupOf(ctx.get('tools'), 'ops_stat', parent), external, 'an unrelated global registration must remain visible')
     removeExternal()
     const first = await mountDiscovery(parent.ctx, { allowedTools: ['grep'], alwaysLoaded: ['grep'] })
     await waitFor(async () => (await names(ctx, parent)).includes('ops_grep') && (await names(ctx, child)).includes('ops_grep'))
     assert.equal((await names(ctx, sibling)).includes('ops_grep'), false)
-    const old = ctx.get('tools').get('ops_discover_tools', parent)
+    const old = lookupOf(ctx.get('tools'), 'ops_discover_tools', parent)
     const second = await mountDiscovery(parent.ctx, { allowedTools: ['diff'], alwaysLoaded: ['diff'] })
     await waitFor(async () => (await names(ctx, parent)).includes('ops_diff') && !(await names(ctx, parent)).includes('ops_grep'))
     assert.equal((await old.execute({ query: 'select:ops_grep' }, { agent: parent, signal: new AbortController().signal })).status, 'rejected')
@@ -168,7 +173,7 @@ await test('late discovery discovers existing agents and exposes the Native page
     assert.deepEqual(selected.value.activated, ['ops_result'])
     assert.equal((await names(ctx, owner)).includes('ops_result'), false)
     await step(ctx, owner)
-    const pager = ctx.get('tools').get('ops_result', owner)
+    const pager = lookupOf(ctx.get('tools'), 'ops_result', owner)
     assert.deepEqual(pager.parameters.properties.action.enum, ['put', 'page', 'release'])
     assert.equal((await names(ctx, sibling)).includes('ops_result'), false)
     const invalid = await call(ctx, owner, 'ops_result', { action: 'put', items: [] })
