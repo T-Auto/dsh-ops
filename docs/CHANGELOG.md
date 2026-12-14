@@ -34,18 +34,26 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   line, and leaves the hex recovery action available if the page made no progress (#1045).
 - 文本查看按第 1 行判断 legacy `offset: 0` 的续页进度。读完至少一整行时，游标指向第一条尚未
   读完的行。没有进展时，可继续使用十六进制查看操作（#1045）。
+- Respect scoped tool visibility and conditional registration on the DSH 0.3 registry (#1147).
+- 在 DSH 0.3 工具注册表上按作用域查询工具，并保留条件注册限制（#1147）。
 - Preserve the written file's own `LastWriteTime` on Windows: an atomic replace no longer restores the pre-edit timestamp, so equal-length edits advance mtime and Git or Python no longer reuses stale bytes (#1070, #1072).
 - 在 Windows 上保留本次写入的 `LastWriteTime`：原子替换不再回填编辑前的时间戳，等长编辑也会推进 mtime，Git 与 Python 不再复用旧字节（#1070、#1072）。
+- Refresh the ops-ptc preset from DSH 0.3.0-alpha.1 to drop the retired office row (#1149).
+- 从 DSH 0.3.0-alpha.1 重新生成 ops-ptc 预设，移除已停用的 office 行（#1149）。
 - Accept the restorable Windows `PINNED` and `UNPINNED` attributes in the metadata whitelist, so pinned files can be replaced atomically (#1096).
 - 在元数据白名单中放行可恢复的 Windows `PINNED` 与 `UNPINNED` 属性，被固定的文件也能原子替换（#1096）。
 - Share one `definitions` view per scope across publications and invalidate it at `internal/dispatch`, so one `tools/change` costs one scan per scope instead of one per publication (#1104, #1050).
 - 同一作用域内共享一份 `definitions` 视图，并在 `internal/dispatch` 阶段失效；一次 `tools/change` 从“每发布项各扫一次”降为“每作用域扫一次”（#1104、#1050）。
 - Retire the dead official `tool:read` section in native assemblies by judging each assembly's own admission set, and route the mounted image reader with a disambiguation line (#1085, #1101).
 - 按每次装配自身的准入集合退役 native 下失效的官方 `tool:read` 段，并为已挂载的图片读取器补上归属消歧句（#1085、#1101）。
+- Let the catalog wizard enumerate registry-based hosts and report lookup failures before calling a model (#1151).
+- 目录向导支持新版工具注册表，读取失败时会在调用模型前给出提示（#1151）。
 - Bridge both host tool dialects: adapt the DSH 0.2.3-alpha.3 tool registry and Cordis 4.2 contexts through one compatibility layer, and name an unrecognizable tools surface instead of throwing `AggregateError` (#1084).
 - 兼容宿主的两种工具方言：通过一层兼容层适配 DSH 0.2.3-alpha.3 的工具注册表与 Cordis 4.2 上下文；工具面无法识别时给出具名错误，而不是 `AggregateError`（#1084）。
 - Publish `ops_status` through the shared publication lease so a preset handoff reuses one registration instead of re-registering into a live scope (#1098).
 - `ops_status` 改走共享发布租约，预设交接时复用同一注册，不再向活动作用域重复注册（#1098）。
+- Refresh the ops-ptc scope lock and host catalog from registry names and diagnose missing host support (#1153).
+- ops-ptc 使用注册表名称集合刷新作用域锁与宿主目录，缺少所需接口时给出提示（#1153）。
 - Support brace alternation, character classes and escaping in glob patterns, and reject malformed patterns with `INVALID_ARGUMENT` before traversal instead of answering zero matches with `scanComplete: true` (#1110).
 - glob 模式支持花括号选择、字符类与转义；畸形模式在遍历前以 `INVALID_ARGUMENT` 拒绝，不再返回 0 条却报 `scanComplete: true`（#1110）。
 - Make a truncated line reachable through its byte offset: the native hint prints the hex row arithmetic instead of pointing at a non-existent “smaller or binary range” (#1113).

@@ -45,7 +45,7 @@ export const PRESET_ID = 'ops-ptc'
  * Continue dropping the rows the JSON directory replaces: tool-bash, tool-fs,
  * tool-fs-search, tool-jobs, tool-schedule, skill-filesystem, tool-skill,
  * command-goal, tool-goal, planning, compaction, tool-ask-user, tool-todo,
- * tool-web, present, tool-document, tool-office, tool-plugin-manager, and
+ * tool-web, present, tool-document, tool-plugin-manager, and
  * tool-plugin-market.
  * Review this allowlist when the host adds or renames a tool group, since the
  * filter silently drops unlisted groups (#1139).
@@ -546,7 +546,7 @@ const PTC_TOOL_ROWS: ReadonlySet<string> = new Set(['tool-registry-ptc', 'tool-e
 const COMPACT_PRESET_ROWS: ReadonlySet<string> = new Set(['persona', 'agent-instructions', 'time-context'])
 
 /**
- * Adapt the alpha.3 `ops-ptc` preset plugin list when mounted on a legacy DSH
+ * Adapt the registry-based `ops-ptc` preset plugin list when mounted on a legacy DSH
  * `0.2.2` / `0.2.3-alpha.2` host where `dsh-tool-registry-ptc` and
  * `dsh-tool-document` are absent and `dsh-tool-executor-ptc` owns PTC.
  * @param definition - parsed preset definition from `presets/ops-ptc.patch.yml`.

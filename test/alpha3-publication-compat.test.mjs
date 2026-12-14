@@ -294,10 +294,11 @@ await test('replacements hides glob/grep in alpha.3 on-demand PTC before ops_loa
   }
 })
 
-await test('official-tool-hiding works on alpha.3 without tools.schemas() or tools.executable()', async () => {
+for (const version of ['alpha.3', '0.3.0']) await test(`official-tool-hiding works on ${version} without schemas or executable`, async () => {
   const ctx = new Context(); ctx.logger.level = 0
   const host = createAlpha3Host(ctx, { ptc: false })
-  ctx.provide('tools', host.tools)
+  const { registered, registrations, ...rootOnly } = host.tools
+  ctx.provide('tools', version === 'alpha.3' ? host.tools : rootOnly)
   ctx.provide('systemPrompt', {
     async assemble(context) {
       return { tools: host.tools.registrations.getAll(context.scope), sections: [] }
@@ -311,7 +312,7 @@ await test('official-tool-hiding works on alpha.3 without tools.schemas() or too
     stopProvider = await registerNativeProvider(agent.ctx, [makeTool(publicToolName('inspect_local_file'))], def => agent.ctx.get('tools').register(def))
     await ctx.plugin(legacyComponent({ apply: applyHideOfficial }), { replaceTools: ['read'] })
     await ctx.serial('agent/created', { agent })
-    await waitFor(() => host.tools.registered('read', agent) === undefined, { timeoutMs: 3000, what: 'hide-official restricts read on alpha.3' })
+    await waitFor(() => host.tools.registered('read', agent) === undefined, { timeoutMs: 3000, what: `hide-official restricts read on ${version}` })
     const assembled = await ctx.waterfall('system-prompt/assemble', { tools: host.tools.registrations.getAll(agent), sections: [] }, { scope: agent, agent, toolStep: buildToolStepSnapshot(host.tools, agent) }, async () => ({ tools: host.tools.registrations.getAll(agent), sections: [] }))
     assert.equal(assembled.tools.some(t => t.name === 'read'), false, 'assembled step omits hidden read')
     const denied = await ctx.serial('tools/pre-execute', { name: 'read', agent, toolStep: buildToolStepSnapshot(host.tools, agent) })

@@ -30,8 +30,22 @@ import { TOOL_PREFIX } from '../policy.js'
 
 /** The restriction surface this module needs; narrowed because the host ships no types for it. */
 interface RestrictionRuntime {
-  view(scope: unknown): { restrictableNames: ReadonlySet<string> }
+  view?(scope: unknown): { restrictableNames: ReadonlySet<string>; knownNames?: ReadonlySet<string> }
+  names?(scope: unknown): { restrictable: ReadonlySet<string>; known?: ReadonlySet<string> }
   restrict(filter: { deny?: readonly string[] }, scope?: unknown): () => void
+}
+
+/** 0.3.0-alpha.1 retains names() at runtime only. Probe it defensively.
+ * The filtered root list cannot tell whether a hidden binding was removed. */
+function registryNames(tools: RestrictionRuntime, agent: Agent) {
+  const view = tools.view?.(agent)
+  if (view) return { restrictable: view.restrictableNames, known: view.knownNames }
+  return tools.names?.(agent)
+}
+
+export function hostToolKnown(tools: unknown, agent: Agent, name: string): boolean {
+  try { return registryNames(tools as RestrictionRuntime, agent)?.known?.has(name) === true }
+  catch { return false }
 }
 
 /** Live lock for one agent scope. */
@@ -90,6 +104,18 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
   let lift: (() => void) | undefined
   let installed: string | undefined
   let disposed = false
+  let lastNotice: string | undefined
+  const notice = (reason: string): void => {
+    if (lastNotice !== reason) warn(`dsh-ops: PTC surface lock ${reason}`)
+    lastNotice = reason
+  }
+  const release = (): boolean => {
+    try { lift?.() }
+    catch { notice('cleanup failed, previous restriction may remain active'); return false }
+    lift = undefined
+    installed = undefined
+    return true
+  }
   // `tools.restrict()` and the disposer it returns both announce a registry change
   // synchronously, so a listener that refreshes on that event re-enters this function
   // before `lift` and `installed` are updated. Without a guard that is unbounded
@@ -106,7 +132,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
       do { again = false; derive() } while (again && !disposed)
       // A listener may dispose the lock from inside `restrict()`. The filter installed
       // by that very call would otherwise outlive the lock and stay on the surface.
-      if (disposed && lift !== undefined) { lift(); lift = undefined; installed = undefined }
+      if (disposed && lift !== undefined) release()
     } finally { applying = false }
   }
   const derive = (): void => {
@@ -115,22 +141,21 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     // there throws; `ctx.get` resolves the service while the proxy still binds the
     // caller's scope, which is what makes the restriction land on the agent layer.
     const tools = agent.ctx.get?.('tools') as unknown as RestrictionRuntime | undefined
-    if (tools === undefined || typeof tools.restrict !== 'function' || typeof tools.view !== 'function') return
-    let restrictable: ReadonlySet<string>
-    try { restrictable = tools.view(agent).restrictableNames }
-    catch { return }
+    if (typeof tools?.restrict !== 'function') return notice('unavailable (missing tools.restrict)')
+    let restrictable: ReadonlySet<string> | undefined
+    try { restrictable = registryNames(tools, agent)?.restrictable }
+    catch { return notice('unavailable (registry name lookup failed)') }
+    if (!restrictable) return notice('unavailable (missing tools.view and tools.names)')
     const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
     const deny = [...restrictable]
       .filter(name => name !== RESERVED && !name.startsWith(TOOL_PREFIX) && !visible.has(name))
       .sort()
     const signature = deny.join('\u0000')
-    if (installed === signature) return
-    const previous = lift
-    lift = undefined
-    installed = undefined
-    previous?.()
-    if (deny.length === 0) return
+    if (installed === signature) { lastNotice = undefined; return }
+    if (!release() || disposed) return
+    if (deny.length === 0) return notice('idle (no inherited tools to hide)')
+    lastNotice = undefined
     try {
       lift = tools.restrict({ deny })
       installed = signature
@@ -144,10 +169,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     refresh: apply,
     dispose(): void {
       disposed = true
-      const previous = lift
-      lift = undefined
-      installed = undefined
-      previous?.()
+      if (!applying) release()
     },
   }
 }
