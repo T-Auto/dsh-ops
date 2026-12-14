@@ -13,7 +13,7 @@
  */
 import path from 'node:path'
 import type { Context } from '../adapter/dsh/types.js'
-import { toolCatalog } from '../adapter/dsh/tools-compat.js'
+import { isMissingToolReader, toolCatalog } from '../adapter/dsh/tools-compat.js'
 import { CATALOG_EXECUTORS, loadToolIndex, parseToolIndex } from '../ptc/tool-index.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
@@ -40,10 +40,6 @@ export interface WizardToolRegistry {
   setHosts?: unknown
   registered?: unknown
   registrations?: { getAll?(): WizardDefinitions }
-}
-
-function wizardDefinitions(registry: WizardToolRegistry): WizardDefinitions | undefined {
-  try { return toolCatalog(registry) } catch { return undefined }
 }
 
 /** The settings service, narrowed to the one write the wizard performs. */
@@ -223,10 +219,14 @@ export class WizardActions {
     }
     const registry = this.registry()
     if (registry === undefined) return { status: 'unavailable', message: 'the host tool registry is unavailable' }
-    let definitions: WizardDefinitions | undefined
-    try { definitions = wizardDefinitions(registry) }
-    catch { return { status: 'failed', message: 'the host tool registry could not list its tools' } }
-    if (!definitions) return { status: 'unavailable', message: 'the host tool registry cannot list tools' }
+    // A host without a catalog reader is unavailable; a reader that throws is a
+    // failed enumeration the operator must see as a failure, not as a missing service.
+    let definitions: WizardDefinitions
+    try { definitions = toolCatalog(registry) }
+    catch (error) {
+      if (isMissingToolReader(error)) return { status: 'unavailable', message: 'the host tool registry cannot list tools' }
+      return { status: 'failed', message: 'the host tool registry could not list its tools' }
+    }
     const tools = enumerableHostTools(definitions)
     if (tools.length === 0) return { status: 'failed', message: 'this profile publishes no tool a catalog could describe' }
     let answer = ''
