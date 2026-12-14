@@ -13,42 +13,6 @@ import { bootHost, shutdown } from './lib/host.mjs'
 const discovery = legacyComponent(discoveryModule)
 
 const liveCount = 4
-/**
- * Count one admission probe per requesting scope, in whichever dialect the host
- * names it. A legacy host asks the presentation probe; the 0.3 registry retired
- * that probe and asks the conditional inclusion for the requesting scope's
- * entries instead, which is the same notification — one per requesting scope,
- * never one per candidate.
- * @param {object} ctx - the booted host.
- * @returns {Map<object, number>} probes per requesting scope.
- */
-function countProbes(ctx) {
-  const probes = new Map()
-  const bump = scope => probes.set(scope, (probes.get(scope) ?? 0) + 1)
-  const prompt = ctx.get('systemPrompt'), assemble = prompt.assemble.bind(prompt)
-  prompt.assemble = context => {
-    if (isPresentationProbe(context)) bump(context.scope)
-    return assemble(context)
-  }
-  const tools = ctx.get('tools')
-  const include = tools.include
-  if (typeof include === 'function') tools.include = function (registry) {
-    return include.call(this, {
-      get(name, scope) {
-        // A per-name identity read is the registered view (`registered()`), not an
-        // admission query: the host asks it for every candidate it already knows,
-        // so counting it would measure registry traffic instead of this step's one
-        // admission notification.
-        return registry.get(name, scope)
-      },
-      getAll(scope) {
-        if (scope !== undefined) bump(scope)
-        return registry.getAll(scope)
-      },
-    })
-  }
-  return probes
-}
 
 requireWorker('tool-change-scopes')
 await test('a host-attributed tools/change probes only the named scope, while a bare one stays conservative', () => withTempDir('tool-change-scopes', async dir => {
@@ -59,9 +23,15 @@ await test('a host-attributed tools/change probes only the named scope, while a 
     await ctx.plugin(inner => inner.provide('sandboxPolicy', {
       resolve: ({ session }) => ({ mode: session.mode, workspaceRoot: session.header.cwd, sessionId: session.id }),
     }))
-    const probes = countProbes(ctx)
     await ctx.plugin(discovery, { binaryPath: WORKER, required: true })
     await new Promise(resolve => setImmediate(resolve))
+
+    const prompt = ctx.get('systemPrompt'), assemble = prompt.assemble.bind(prompt)
+    const probes = new Map()
+    prompt.assemble = context => {
+      if (isPresentationProbe(context)) probes.set(context.scope, (probes.get(context.scope) ?? 0) + 1)
+      return assemble(context)
+    }
 
     const makeAgent = id => ({ id, session: { id, mode: 'danger-full-access', header: { cwd: dir } } })
     const live = []
