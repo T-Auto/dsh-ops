@@ -9,9 +9,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Extend DSH compatibility from `0.2.3-0` through stable `0.3.0`, including rc.3 and rc.4. Accept Cordis `4.2.0-alpha.3` and require both alpha.3 registry suites in the release gate (#1254).
 - 扩展 DSH 兼容范围，从 `0.2.3-0` 到 `0.3.0` 正式版，含 rc.3 和 rc.4。补充 Cordis `4.2.0-alpha.3` 声明，恢复两套 alpha.3 注册表测试的发布门禁（#1254）。
+- Name the callable Bash tool first in host and standalone descriptions. Remove the unconditional recommendation to use `pwsh` from `script_path` when that tool may be hidden (#1157).
+- 在宿主和独立模式的 Bash 描述开头注明实际工具名，移除 `script_path` 对可能已隐藏的 `pwsh` 的调用建议（#1157）。
 
-- Name the callable Bash tool in both the host and standalone descriptions (#1157).
-- 在宿主和独立模式的 Bash 描述中注明实际可调用的工具名（#1157）。
 ## [0.5.9] — [DSH 0.3.0 and PTC](release-notes/v0.5.9.md)
 
 - Accept DSH from `0.3.0-alpha.1` through `0.3.0`, including `0.3.0-rc.3`, at installation and activation (#1248).

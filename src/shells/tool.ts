@@ -233,7 +233,7 @@ export function bashToolDefinition({ file, source, subprocess, prepareArgv, env 
         },
         script_path: {
           type: 'string',
-          description: 'Existing Bash script path, always executed by Bash regardless of extension. Use host pwsh for PowerShell scripts. Omit or leave empty when using command. Never use /dev/null as a placeholder.',
+          description: 'Existing Bash script path, always executed by Bash regardless of extension. Omit or leave empty when using command. Never use /dev/null as a placeholder.',
         },
         workdir: {
           type: 'string',

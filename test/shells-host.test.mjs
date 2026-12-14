@@ -238,7 +238,7 @@ await test('completed foreground jobs leave the registry with their result', asy
 await test('the host projection carries the shared Bash parse contract with and without jobs', () => {
   for (const options of [{}, { jobs: jobRegistry() }]) {
     const { definition } = fixture(options)
-    assert.ok(definition.description.includes(definition.name), 'name the registered Bash tool')
+    assert.ok(definition.description.startsWith(`Use ${definition.name} `), 'lead with the registered Bash tool')
     assert.equal(definition.description.includes(BASH_PARSE_CONTRACT), true,
       options.jobs === undefined ? 'foreground-only' : 'with jobs')
   }

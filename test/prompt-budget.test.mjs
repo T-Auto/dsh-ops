@@ -7,6 +7,7 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import * as FsTools from '@deepseek-ai/dsh-tool-fs'
 import * as SearchTools from '@deepseek-ai/dsh-tool-fs-search'
 import * as ops from '../lib/index.js'
+import { BASH_TOOL } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
@@ -86,7 +87,18 @@ await test('each default preset stays within its resident per-request byte budge
             assert.ok(names.includes('ops_discover_tools'))
             for (const tool of ['ops_inspect_local_file', 'ops_glob', 'ops_grep']) assert.equal(names.includes(tool), preset !== 'minimal')
           }
-          assert.equal(names.includes('ops_bash'), process.platform === 'win32')
+          assert.equal(names.includes(BASH_TOOL), process.platform === 'win32')
+          if (names.includes(BASH_TOOL)) {
+            // PTC exposes only run_code on the wire. Its tool descriptions live in the SDK.
+            const { tools, sections } = admitted.assembly
+            const bash = tools.find(tool => tool.name === BASH_TOOL)
+            const sdk = sections.find(section => section.name === 'tools:sdk')?.text
+            const prefix = `Use ${BASH_TOOL} `
+            if (preset === 'ptc') assert.ok(sdk?.includes(prefix), 'name the callable Bash tool in the SDK')
+            else assert.ok(bash?.description.startsWith(prefix), `${preset}: name the callable Bash tool`)
+            const script = preset === 'ptc' ? sdk : bash.parameters.properties.script_path.description
+            assert.doesNotMatch(script, /Use host pwsh for PowerShell scripts/i)
+          }
         } finally { admitted.dispose() }
         console.log(JSON.stringify({ requestBytes: { preset, platform: process.platform, before, after, netBytes: after.totalBytes - before.totalBytes } }))
         // Same bound as the absolute budget, expressed against this host's own
