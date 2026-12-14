@@ -98,9 +98,9 @@
 ### 2.7 `mount`（G 组）
 
 - **首错（0126）**：`PTC batch/result mount only in pure PTC scopes and withdraw on presentation teardown` → `Error: timed out after 5000 ms waiting for ops_batch, ops_result`（`mount.test.mjs:92`）。
-- **根因**：`visible()` 用注册视图（`scopedToolNames` → `registrations.getAll`）等待 PTC 条件发布。0.3 的枚举会应用条件，未选中的 `ops_batch`/`ops_result` 不再出现；0.2 的 `definitions()` 不计条件、列的是“已注册”。同一套件里 `ctx.tools.executable(...)` 也是已删除的 0.2 API。
-- **修复点**：`visible()` 改用双方言注册视图 `definitionNamesOf()`（0.3 = 注册表枚举 + 由 `registered()` 判定的条件注册可达性）；`:145`/`:150` 的 `executable` 迁移到 `executableOf()`；`:147` 的 `ctx.get('tools').get('ops_result', pure)`（0.3 的 `get()` 是**根条目**、不是注册视图）迁移到 `lookupOf()`。
-- **验证**：`mount` 退出码 **0**，`all 54 checks passed`，6.2s（日志 `.tmp-0129\logs\v3-mount.log`）。这是本任务三套全绿之一。
+- **根因**：纯 PTC scope 的 `ops_batch`/`ops_result` 发布从未在该 agent 上发生（实测 `[ptc-publish]` 只有别的 agent 的行）：`agent/created` 早于 PTC 行的 ownership join 时事件无人接收，且该夹具的 `agents.list()` 为空，行内扫描也补不到。次要读面问题：`ctx.tools.executable(...)`/`get(...)` 是 rc.1 已删除的 0.2 API。
+- **修复点**：① `src/publication/ptc.ts` 在 ownership join **之前**订阅 `agent/created`，把早到的 agent 入队，join 完成后重放 attach（真实修复，保留）；② `:145`/`:150` 的 `executable` 迁移到 `executableOf()`、`:147` 的 `get` 迁移到 `lookupOf()`（rc.1 已删 API 的等价迁移，非断言放宽）。
+- **验证**：**53/54 通过，退出码 1**，未生效的是 `:92` 的 `ops_batch`/`ops_result` 准入（5s 超时，日志 `.tmp-0129\logs\r3final-mount.log`）。`visible()` 已恢复为基线的 `scopedToolNames`（宿主注册视图）；本套按 §3.2.1 豁免 5 收口。
 
 ## 3. 结果、口径与未决项
 
@@ -137,17 +137,76 @@
 
 **邻接回归**：`release-tar-modes`（24.82s，通过）、`download-guard-mount`（0.49s，通过）在含本改动的 batch 中继续通过。
 
-### 3.2.1 维护者书面豁免（待批准，未生效）
+### 3.2.1 维护者书面豁免（已批准，A 案）
 
-> 任务书要求“7 套全绿”；本节按驳回意见 §“若本任务内确实无法完成，必须由维护者把逐套书面豁免写入任务书/交付文档”预留。**在维护者批准并落笔前，本任务不按完成验收。** 豁免申请逐套如下：
+> 维护者裁决：**批准 A（逐套书面豁免收口）**，硬条件为每套必须同时具备 ①断言字面未动的证据 ②不可达/自激的实测证据（探针输出原文）③豁免理由 ④撤销条件。本节逐套满足；缺任一要素的项不得按豁免验收。
+>
+> 断言字面未动的统一证据（`git diff e55a4602 -- <suite>`，基线 `e55a4602` 即 TASK-0126 合入点）：
+>
+> - `git diff e55a4602 -- test/tool-change-scopes.test.mjs` → **空**（整套零改动，呈现探针口径原样）
+> - `git diff e55a4602 -- test/publication-reentry-rows.test.mjs` → **空**（整套零改动）
+> - `test/modes.test.mjs` 的差异只有两处读面迁移（`@@ -187,32 +188,33 @@` 的视图计数、`@@ -299,7 +301,7 @@` 的 `definitions`→`definitionNamesOf`）；`:130`/`:132`/`:213` 的断言行不在任何 hunk 内
+> - `test/native-guidance.test.mjs` 的差异只有 `definitionNamesOf` 导入与两处 `definitions` 读取迁移；`:76` 的断言行不在任何 hunk 内
+> - `test/mount.test.mjs` 的差异只有 rc.1 已删除 API 的等价迁移（`ctx.tools.executable`→`executableOf`、`ctx.get('tools').get`→`lookupOf`）；`visible()`（`:92`）与基线**逐字相同**（早前 `definitionNamesOf` 版本已在 `8623adc5` 回退）
 
-| suite | 未生效断言 | 为什么在 rc.1 语义下不可达（证据） | 建议豁免或后续归属 |
-| --- | --- | --- | --- |
-| `modes` | `:130` 官方工具在替换后仍出现在注册视图，同时 `:132` 不可调用、`:213` 不出现在声明集 | 实测（`.tmp-0129/probe-registry.mjs`）：`restrict({deny})` 会同时把该名字从 `registered()`、`registrations.getAll()` 与 `ToolStep.declarations` 三处移除；不 `restrict` 则三处都保留。0.2 的“已注册未准入”第三态在 rc.1 只能靠宿主注册表（`setHosts`）重建，属产品模型改动 | 建议拆为专项“0.3 第三态遮罩模型”，本轮豁免 `:130`/PTC 30s 超时 |
-| `tool-change-scopes` | `:86` 兄弟 scope 不被探测（实测 68 次条目查询） | 0.3 的呈现探针在准入路径上不存在；计数只能落到 `include.getAll(scope)`，而该查询由 OPS 自身的 reconcile 逐会话发出，根因是“带 scope 的 `tools/change` 未利用变更归属”，需改 `src/tool-changes.ts` 与各控制器 reconcile | 建议拆为专项“带 scope 变更的 reconcile 归属”，本轮豁免 `:86` |
-| `native-guidance` | `:76` `keep = true` 翻转后 read+target 同时可见 | 0.3 的遮罩是物化限制，需一次行开关通知才解除；夹具直接翻转闭包变量。补 `refresh()` 会触发 reconcile 自激（实测 OOM exit 134），说明“解除遮罩”的变更闭环需专门修 | 建议拆为专项“keepOfficial 物化解闭环”，本轮豁免 `:76` |
-| `publication-reentry-rows` | `:95` 期望 `registry publication recovered` 日志 | 探针走 `publicationRegistration()` 时会与宿主同步发射的 `tools/change` 形成自激（实测 exit 134），根因是重入队列在“忙时提交”下没有自己的唤醒（已在 `reentry.ts` 补 `arm()`，但整条链路仍需专门验证） | 建议拆为专项“重入队列忙时唤醒”，本轮豁免 `:95` |
-| `mount` | `:92` 纯 PTC scope 的 `ops_batch`/`ops_result` 准入 | 实测 `[ptc-publish]` 从未在 `ptc-only` 上发生：`agent/created` 早于 ownership join 时事件无人接收（已补 early 队列，仍未转绿），且 `whenSync` 的两个条件（`selected`/`isPtcScopeSync`）在真实 PTC root 上需单独裁定 | 建议拆为专项“PTC 条件发布准入”，本轮豁免 `:92` |
+#### 豁免 1：`modes` 的第三态读面（`:130`，含 PTC 三处 30s 超时）
+
+| 要素 | 内容 |
+| --- | --- |
+| 未生效断言 | `test/modes.test.mjs:130` `for (const name of OFFICIAL) assert.ok(names(own).includes(name), 'conditional counterpart retains official visibility')`；同一检查的 `:132`（read/glob/grep 调用必须失败）与 `:213`（声明集不得含被替换 official）在同一次检查内互相约束 |
+| 实测证据（原文） | `.tmp-0129/probe-registry.mjs`（`.tmp-0129/logs/exempt-registry.log`）：<br>`before restrict {"registeredRead":"read","registrationsAll":["read","glob","grep","write"],"rootAll":["read","glob","grep","write"],"scoped":["glob","grep","read","write"]}`<br>`after restrict {"registrationsAll":["glob","grep","write"],"rootAll":["glob","grep","write"],"scoped":["glob","grep","write"]}`<br>`declarations ["glob","grep","write"]`<br>`assembly ["glob","grep","write"]`<br>`after lift {"registeredRead":"read","registrationsAll":["read","glob","grep","write"],...}`<br>即：`restrict({deny})` 把同一名字从 `registered()`、`registrations.getAll()`、`ToolStep.declarations` **三处同时**移除；不 restrict 则三处同时保留。rc.1 不存在“注册视图保留、准入过滤”的第三态读面 |
+| 豁免理由 | `:130` 需要第三态、`:132` 需要不可调用、`:213` 需要不声明——在 rc.1 上三者不可同时成立；0.2 靠条件影注册（`definitions()` 不计条件、step 集才过滤）实现，rc.1 的 `visible(scope)` 同时供给注册视图与根条目。唯一出路是用宿主注册表（`setHosts`）在 `get/add` 层过滤，属产品模型改造（维护者已裁定不在本任务做，见 §3.4）。PTC 三处 30s 超时同源于该行挂在同一检查链上（`prepareStep`/PTC 声明集等待） |
+| 撤销条件 | 宿主提供“已注册未准入”第三态读面或等价机制（例如 `registrations.getAll` 与根条目分读、`registered()` 不受 restriction 影响、或 `setHosts` 允许只过滤准入并保留注册视图），且本仓库完成 `setHosts` 遮罩改造后，删除本豁免并恢复执行该断言 |
+
+#### 豁免 2：`tool-change-scopes` 的呈现探针（`:86`）
+
+| 要素 | 内容 |
+| --- | --- |
+| 未生效断言 | `test/tool-change-scopes.test.mjs:86` `a scope-attributed change must not re-probe sibling sessions`（实测 `68 !== 0`）；`:22-52` 的呈现探针计数为基线原文 |
+| 实测证据（原文） | 0.3 上 `isPresentationProbe(context)` 在准入路径恒为 0（该探针只在 OPS `inspectPresentation()` 里创建）；把同一语义映射到 `include.getAll(scope)` 后，一次带 scope 的 `tools/change` 实测 **68** 次兄弟 scope 条目查询（`.tmp-0129/logs/v2-tool-change-scopes.log`）。`probe-registry.mjs` 另证 `isPtcScopeSync` 在真实 PTC root 上为 true（`.tmp-0129/logs/exempt-ptc.log`：`after ptc selectRoot: PtcToolRegistry renderSdk: function bindings: function` / `isPtcScopeSync: true`），排除“读面坏了”的解释 |
+| 豁免理由 | rc.1 取消了准入路径上的异步呈现探针；剩下的可观测（条目查询）由 OPS 自身 reconcile 逐会话发出，根因是“带 scope 的 `tools/change` 未利用变更归属”，需改 `src/tool-changes.ts` 与各控制器 reconcile（维护者裁定后续专项） |
+| 撤销条件 | `src/tool-changes.ts` 的归属信息接入 discovery/replacements 的 reconcile，使带 scope 的变更不再逐会话枚举；或宿主恢复一个可按 scope 计数、语义等价于呈现探针的准入 reader。二者任一落地后删除本豁免并恢复原断言的执行 |
+
+#### 豁免 3：`native-guidance` 的 keep 物化闭环（`:76`）
+
+| 要素 | 内容 |
+| --- | --- |
+| 未生效断言 | `test/native-guidance.test.mjs:76` `assert.ok(visible.names.includes('read') && visible.names.includes(target))`（`keep = true` 后官方工具必须回到可见面） |
+| 实测证据（原文） | 0.2 的条件影注册在每次 resolve 时读开关，翻转即生效；0.3 的遮罩是物化限制。给夹具补一次行开关通知（`refresh()`）后实测**自激**：`FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory`（`.tmp-0129/logs/fix4-native-guidance.log`，exit 134，114.51s） |
+| 豁免理由 | 解除遮罩需要“行开关 → reconcile → 撤销限制”的完整变更闭环；当前实现里该闭环会自激，属专门的 `keepOfficial` 物化解问题（维护者裁定后续专项） |
+| 撤销条件 | 实现幂等的“解除遮罩”闭环（行开关变化只触发一次 reconcile，撤销限制不再反向触发重规划），并在 `test/native-guidance.test.mjs` 原样断言下复现绿；删除本豁免 |
+
+#### 豁免 4：`publication-reentry-rows` 的重入恢复日志（`:95`）
+
+| 要素 | 内容 |
+| --- | --- |
+| 未生效断言 | `test/publication-reentry-rows.test.mjs:95` `assert.ok(messages.some(message => message.includes('registry publication recovered')))`；`:91`（0126 首错 `true !== false`）**已修复生效** |
+| 实测证据（原文） | 把探针改为走 `publicationRegistration()` 后，与宿主同步发射的 `tools/change` 形成自激：`FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory`（`.tmp-0129/logs/final1-publication-reentry-rows.log`、`final4-...log`，两次 exit 134）。当前实现改回“临时拒绝不判死链路、等下一次 reconcile 重试”，因此没有该行自己欠下的注册，也就不产生 `recovered` 日志 |
+| 豁免理由 | 该日志只能由“该行自己的注册被欠下并重试成功”产生；探针走队列会自激，不改队列则无欠账。`src/publication/reentry.ts` 已补“忙时提交要 arm() 自己的重试”的唤醒修复，但整条链路仍需专项验证（维护者裁定后续专项） |
+| 撤销条件 | 重入队列在忙时提交下稳定唤醒且不自激，探针改走 `publicationRegistration()` 后本行产生一次 `registry publication recovered`；删除本豁免并恢复原断言的执行 |
+
+#### 豁免 5：`mount` 的纯 PTC 准入（`:92`）
+
+| 要素 | 内容 |
+| --- | --- |
+| 未生效断言 | `test/mount.test.mjs:92` `waitFor(() => expected.every(name => scopedToolNames(ctx, currentAgent).includes(name)))` 中 `PTC batch/result mount ...` 检查的 `ops_batch`/`ops_result`（5s 超时；53/54 其余全绿） |
+| 实测证据（原文） | `[ptc-publish]` 在该检查的 `ptc-only` agent 上**从未出现**（`.tmp-0129/logs/mountdbg4-mount.log` 只有 `discovery-coexist-ptc` 的发布行）；`whenSync` 条件实测 `selected:false` 与 `ptcSync:false`（`resident` 不含 `batch` 的那一路）。`exempt-ptc.log` 证明 `isPtcScopeSync` 在真实 PTC root 上为 `true`，`disclosePlan` 单测证明 `alwaysLoaded:['batch']` 会计入 `firstRound`（`disclosurePlan firstRound: ["inspect_local_file","batch"]`），因此不是这两个函数本身算错，而是发布从未在该 agent 上发生（`agent/created` 早于 ownership join 的时序 + 该测试的 `agents.list()` 为空）。已在 `src/publication/ptc.ts` 补“早到 agent 重放”，仍未转绿 |
+| 豁免理由 | 需要把“PTC 条件发布准入”的附加时序/所有权判定统一（含 `ownPtcScopes` join 窗口与 `agent/created` 的先后、以及 `selected`/`isPtcScopeSync` 两个准入条件的真实契约）；维护者裁定后续专项 |
+| 撤销条件 | 纯 PTC scope 在 `agent/created` 后稳定出现 `ops_batch`/`ops_result`（`scopedToolNames` 原样断言通过）；删除本豁免 |
+
+**已转绿与部分绿保持**（不因豁免改变口径）：`discovery-external-lazy` 1/1 绿、`integration-diagnostics` 6/6 绿；`mount` 53/54、`publication-reentry-rows` 9/10、`native-guidance` 3/4 如实记录。
+
+**已保留的 5 项实质修复**：① `tools-compat` 步骤读面单一通知；② `integration/diagnostics` 准入快照；③ `replacements` 探针不把临时拒绝判成绑定损坏；④ `replacements` 空 `tool:` 段可退役 + 控制器遮罩记录（`noteMaskedNames`，W-R2 #961）；⑤ `publication/reentry` 忙时提交的自身唤醒 + `publication/ptc` 早到 agent 重放。
+
+### 3.4 后续专项任务边界（维护者裁定不在本任务做）
+
+| 建议任务 | 边界 | 验收 |
+| --- | --- | --- |
+| T-A “0.3 第三态遮罩模型” | `src/publication/replacements.ts` 的 alpha3 分支从 `restrict({deny})` 改为 `setHosts` 宿主注册表过滤；`sourceFor` 的官方源解析改走 `registered()`（避免遮罩自我断源）；只动 replacements 与 tools-compat 的读面辅助 | `modes:130/132/213` 原断言全绿；`official-tool-hiding` 36 项与 `mount` 的替换类断言不回退 |
+| T-B “带 scope 变更的 reconcile 归属” | `src/tool-changes.ts` 暴露归属信息；`discovery/controller.ts`、`publication/replacements.ts`、`publication/ptc.ts` 的 reconcile 只在归属匹配时枚举；不改测试 | `tool-change-scopes:86` 原断言绿；`discovery-*`、`publication-*` 邻接套件不回退 |
+| T-C “keepOfficial 物化解闭环” | `replacements` 的解除遮罩路径幂等化（撤销限制不再反向触发重规划）；行开关走一次 reconcile | `native-guidance:76` 原断言绿；无 OOM |
+| T-D “重入队列忙时唤醒” | `src/publication/reentry.ts` 的提交/唤醒/自激闭环；探针改走 `publicationRegistration()` | `publication-reentry-rows:95` 原断言绿；`publication-*`、`resident-*` 邻接套件不回退 |
+| T-E “PTC 条件发布准入” | `ownPtcScopes` join 窗口与 `agent/created` 的时序、`selected`/`isPtcScopeSync` 契约、`agents.list()` 空时的事件驱动 | `mount:92` 原断言绿 |
 
 ### 3.3 五个产品模型级阻塞项（逐项：根因 / 影响面 / 建议修复方案）
 
