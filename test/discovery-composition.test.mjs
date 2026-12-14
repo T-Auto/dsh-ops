@@ -11,7 +11,7 @@ import * as ptcModule from '../lib/ptc/index.js'
 import { applyComponent } from '../lib/index.js'
 import { definition } from '../lib/file/contract.js'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
-import { lookupOf, schemasOf } from './lib/tools-service.mjs'
+import { isRegistryHost, lookupOf, schemasOf } from './lib/tools-service.mjs'
 import { isPresentationProbe } from '../lib/presentation.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
@@ -110,8 +110,14 @@ await test('a scoped change on a settled PTC surface does not trigger another pr
     await ctx.plugin({ inject: ['tools'], apply(inner) { inner.tools.register(definition('stat')) } })
     // The host renders `tools:ptc-only` from the model step's declared entry, so a
     // settled presentation is read from a prepared step rather than a bare
-    // scope-only assembly (which declares nothing on the 0.3 registry).
-    const capture = async () => { const prepared = await prepareStep(ctx, owner); try { return prepared.assembly } finally { prepared.dispose() } }
+    // scope-only assembly (which declares nothing on the 0.3 registry). A legacy
+    // host renders the same section from the scope-only assembly, and preparing a
+    // step there would spend the presentation probe this check forbids.
+    const capture = async () => {
+      if (!isRegistryHost(ctx.get('tools'))) return prompt.assemble({ scope: owner })
+      const prepared = await prepareStep(ctx, owner)
+      try { return prepared.assembly } finally { prepared.dispose() }
+    }
     const first = await capture()
     const afterUnattributedChange = probes.size
     await ctx.serial('tools/change', { scope: owner.ctx })
