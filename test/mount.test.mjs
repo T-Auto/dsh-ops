@@ -12,7 +12,7 @@ import { applyComponent } from '../lib/index.js'
 import * as ptc from '../lib/ptc/index.js'
 import { resolveWorker } from '../lib/ptc/runtime.js'
 import { PACKAGE_ROOT, assert, report, skipSuite, test, waitFor, withTempDir } from './lib/harness.mjs'
-import { schemasOf } from './lib/tools-service.mjs'
+import { definitionNamesOf, executableOf, schemasOf } from './lib/tools-service.mjs'
 import { bootHost, callTool, mountPlugin, mountScopedToolPlugin, preExecute, publicToolNames,
   registryHasOwnRegister, registryNames, renderSections, scopedToolNames,
   shutdown } from './lib/host.mjs'
@@ -89,7 +89,9 @@ async function agent(ctx, id, mode = 'danger-full-access', parent) {
 }
 async function sections(ctx, currentAgent) { return renderSections(ctx, currentAgent) }
 async function visible(ctx, currentAgent, expected) {
-  await waitFor(() => expected.every(name => scopedToolNames(ctx, currentAgent).includes(name)), { timeoutMs: 5000, what: expected.join(', ') })
+  // The registered view, on either dialect: a conditional publication is registered
+  // before it is admitted, and 0.2's definitions() listed exactly those.
+  await waitFor(() => expected.every(name => definitionNamesOf(ctx.get('tools'), currentAgent).includes(name)), { timeoutMs: 5000, what: expected.join(', ') })
 }
 await test('file mount owns exactly the declared native tools and never overrides the registry', async () => {
   const { ctx } = await bootHost()
@@ -142,12 +144,12 @@ await test('PTC batch/result mount only in pure PTC scopes and withdraw on prese
     for (const name of ['ops_batch', 'ops_result']) {
       assert.equal(registryNames(ctx).includes(name), false)
       const step = await prepareStep(ctx, native)
-      try { assert.equal(Boolean(ctx.tools.executable(name, native, step.toolSet)), false) } finally { step.dispose() }
+      try { assert.equal(Boolean(executableOf(ctx.get('tools'), name, native, step.toolSet)), false) } finally { step.dispose() }
     }
     const stale = ctx.get('tools').get('ops_result', pure)
     lift(); selectExecutor(pure.ctx, 'native')
     const restored = await prepareStep(ctx, pure)
-    try { assert.equal(Boolean(ctx.tools.executable('ops_result', pure, restored.toolSet)), false) } finally { restored.dispose() }
+    try { assert.equal(Boolean(executableOf(ctx.get('tools'), 'ops_result', pure, restored.toolSet)), false) } finally { restored.dispose() }
     assert.equal((await stale.execute({ action: 'page', id: 'unused' }, { agent: pure, signal: new AbortController().signal })).error.code, 'PUBLICATION_IDENTITY_MISMATCH')
     await component.dispose()
     assert.equal((await sections(ctx, pure)).has('tools:ptc-only'), false)
