@@ -14,8 +14,8 @@ export const BASH_PARSE_CONTRACT = 'stdout/stderr.text may be partial: check tru
 
 /** Describe the executor honestly without changing the host's OS identity. */
 export function bashOperationDescription(platform: string = process.platform): string {
-  return 'Execute a Bash command in a fresh non-login shell. Use Bash syntax for quoting, $VAR, '
-    + '$(command), globs, redirects and pipelines; shell state does not persist between calls. '
+  return `Use ${BASH_TOOL} for Bash commands in a fresh non-login shell. Use Bash syntax for quoting, $VAR, `
+    + '$(command), globs, redirects and pipelines. Shell state resets each call. '
     + (platform === 'win32'
       ? 'On Windows this is a local MSYS Bash environment, not Linux, WSL or PowerShell. '
       : 'This uses the local host Bash, not a remote shell. ')

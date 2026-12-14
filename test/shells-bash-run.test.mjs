@@ -20,6 +20,7 @@ import {
   resolveShells,
   withBashStatus,
 } from '../lib/shells.js'
+import { BASH_TOOL_NAME } from '../lib/shells/constants.js'
 import { BASH_PARSE_CONTRACT } from '../lib/shells/prompt.js'
 import { sessionWorkdir } from '../lib/session-shells.js'
 import { assert, TEST_HOME, report, test, withTempDir } from './lib/harness.mjs'
@@ -426,6 +427,7 @@ await test('the ops_bash argument guard and its schema cannot drift apart', asyn
 
 await test('the standalone Bash description preserves its fresh-shell and foreground-only contract without a false pwsh fallback', () => {
   const description = bashToolDescription()
+  assert.ok(description.includes(BASH_TOOL_NAME), 'name the callable Bash tool')
   assert.match(description, /fresh non-login shell/)
   assert.match(description, /set workdir explicitly/)
   assert.match(description, /write the script to a file first and pass script_path/)

@@ -194,7 +194,7 @@ export function withBashStatus(value: ShellResult): SettledShellResult {
  * @returns {string} the description.
  */
 export function bashToolDescription() {
-  return 'Run general commands, builds, git/gh, pipelines and scripts in the local Bash environment. Use file '
+  return `Use ${BASH_TOOL_NAME} for local Bash commands, builds, git/gh, pipelines and scripts. Use file `
     + 'tools for file operations. Each call uses a fresh non-login shell; set workdir explicitly. For Bash scripts '
     + 'longer than about 1 KB or containing heredocs, quotes, backslashes or non-ASCII text, write the script to '
     + 'a file first and pass script_path instead of embedding it in command. Use command for short commands and '
