@@ -1,12 +1,28 @@
-/** Real DSH 0.2.2 executor and model-step preparation helpers. */
-import * as native from '@deepseek-ai/dsh-tool-registry-native'
-import * as ptc from '@deepseek-ai/dsh-tool-registry-ptc'
+/** Real DSH tool executor/registry and model-step preparation helpers. */
+import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
+import { nativeTools, ptcTools } from './executor-packages.mjs'
 import { adaptPtcCode, capturePtcReturn } from './ptc-compat.mjs'
 
-/** Register a host executor in the caller's scope; its returned effect is disposable. */
+/**
+ * Select the host's tool executor in the caller's scope.
+ *
+ * DSH 0.3 replaced the `ToolExecutor` classes with tool registries selected
+ * through `tools.setRoot()`: `NativeToolRegistry` takes no constructor
+ * arguments and `PtcToolRegistry` takes the owning context plus the program
+ * entry it publishes, then mounts itself. Hosts before that split export
+ * `NativeToolExecutor`/`PtcExecutor`, which take the context and are selected
+ * through `tools.setExecutor()`.
+ * @param {object} ctx - scope that owns the selection.
+ * @param {'native'|'ptc'} mode - projection to select.
+ * @returns {() => void} disposer that lifts the selection.
+ */
 export function selectExecutor(ctx, mode) {
   if (mode !== 'native' && mode !== 'ptc') throw new Error(`Unknown executor mode: ${mode}`)
-  const Executor = mode === 'native' ? native.NativeToolExecutor : ptc.PtcExecutor
+  if (typeof ctx.tools.setRoot === 'function' && typeof nativeTools.NativeToolRegistry === 'function') {
+    if (mode === 'native') return ctx.tools.setRoot(new nativeTools.NativeToolRegistry())
+    return new ptcTools.PtcToolRegistry(ctx, { name: RUN_CODE_NAME, host: 'bound' }).mountRoot()
+  }
+  const Executor = mode === 'native' ? nativeTools.NativeToolExecutor : ptcTools.PtcExecutor
   return ctx.tools.setExecutor(new Executor(ctx))
 }
 

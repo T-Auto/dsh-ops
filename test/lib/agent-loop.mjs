@@ -1,12 +1,11 @@
 /** Actual AgentLoop and Session with a scripted provider; no network model requests. */
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import Sessions from '@deepseek-ai/dsh-session'
+import { sessionPlugins } from './sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
-import * as PtcExecutor from '@deepseek-ai/dsh-tool-registry-ptc'
+import { nativeTools as NativeTools, ptcTools as PtcTools } from './executor-packages.mjs'
 import Loop from '@deepseek-ai/dsh-agent-loop'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import Policy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
@@ -27,7 +26,7 @@ export async function bootLoop(root, { ptcMode = false, discoveryConfig = {}, pr
   // rc.5 asks the host for the directory a run_code call executes in.
   ctx.provide('workingDirectory', workingDirectoryOver(root))
   const queues = new Map(), adaptedCalls = new Set(), requests = [], results = [], errors = []
-  for (const plugin of [Agents, Sessions, Projections, Prompt]) await ctx.plugin(plugin, {})
+  for (const plugin of [Agents, ...sessionPlugins, Projections, Prompt]) await ctx.plugin(plugin, {})
   await ctx.plugin(Tools, {})
   await ctx.plugin(Policy, { mode: 'workspace-write', workspaceRoot: root })
   await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem, { cwd: root })
@@ -39,7 +38,7 @@ export async function bootLoop(root, { ptcMode = false, discoveryConfig = {}, pr
     await ctx.plugin(plugin, config)
   }
   if (ptcMode) await ctx.plugin(NodePtc, {})
-  await ctx.plugin(ptcMode ? PtcExecutor : NativeExecutor, {})
+  await ctx.plugin(ptcMode ? PtcTools : NativeTools, {})
   await ctx.plugin(inner => {
     inner.provide('llm', { async prepareCall(config) { return { config, adapterDefaults: {}, stream: async function* (request) {
       assert.equal(request.purpose, undefined)

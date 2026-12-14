@@ -41,11 +41,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import Sessions from '@deepseek-ai/dsh-session'
+import { sessionPlugins } from '../test/lib/sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as PtcExecutor from '@deepseek-ai/dsh-tool-registry-ptc'
+import { ptcTools as PtcTools } from '../test/lib/executor-packages.mjs'
 import Llm from '@deepseek-ai/dsh-llm'
 import * as LlmPiAiModule from '@deepseek-ai/dsh-llm-pi-ai'
 import Loop from '@deepseek-ai/dsh-agent-loop'
@@ -223,14 +223,14 @@ async function bootGroup(root, arm) {
   const events = []
   const execs = []
   const errors = []
-  for (const plugin of [Agents, Sessions, Projections, Prompt]) await ctx.plugin(plugin, {})
+  for (const plugin of [Agents, ...sessionPlugins, Projections, Prompt]) await ctx.plugin(plugin, {})
   await ctx.plugin(Tools, {})
   await ctx.plugin(Policy, { mode: SANDBOX_MODE, workspaceRoot: root })
   await ctx.plugin(Subprocess)
   await ctx.plugin(Sandbox)
   await ctx.plugin(FileSystem, { cwd: root })
   await ctx.plugin(NodePtc, {})
-  await ctx.plugin(PtcExecutor, {})
+  await ctx.plugin(PtcTools, {})
   ctx.on('session/event', (session, event) => events.push(event))
   await ctx.plugin(Llm, {})
   await ctx.plugin(LlmPiAi, { providers: { [CONDITION.provider]: {
