@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Report a catalog-wizard registry that fails while enumerating as `failed` instead of `unavailable`, while a host that exposes no reader still reports `unavailable`; a host whose only enumerable reader is `getAll()` remains readable, so the wizard no longer hides a catalogue it can receive.
+- 目录向导对“读取时抛错”的工具注册表报 `failed` 而不是 `unavailable`；宿主完全不提供读法时仍报 `unavailable`。仅暴露 `getAll()` 的宿主保持可枚举，向导不再把本可读取的目录判为不可用。
 - Move the development host tree to DSH `0.3.0-rc.1` (32 `@deepseek-ai/dsh-*` packages, Cordis `4.2.0` stable, `cosmokit` `1.10.0`, `schemastery` `3.20.0`), add `0.3.0-rc.1` to the declared DSH range and `~4.2.0` to the Cordis peer range, and keep the manifest gate's accept/reject matrix in step. The host's removed `dsh-client-ui-rewind` package has no reference in this plugin.
 - 开发依赖树切换到 DSH `0.3.0-rc.1`（32 个 `@deepseek-ai/dsh-*` 包、Cordis `4.2.0` 稳定版、`cosmokit` `1.10.0`、`schemastery` `3.20.0`）；声明的 DSH 范围加入 `0.3.0-rc.1`、Cordis peer 加入 `~4.2.0`，清单门禁的接受/拒绝矩阵同步；宿主移除的 `dsh-client-ui-rewind` 在本插件中零引用。
 - Stop declaring the exact DSH prerelease `0.2.3-0` as supported while keeping the rest of its line: the declared range is now `>=0.2.2-rc.1 <0.2.3-0 || >0.2.3-0 <0.3.0-0 || 0.3.0-alpha.1`, and the manifest gate's accept/reject matrix follows the declaration.
