@@ -122,10 +122,25 @@ and `clippy`, and every workflow's `rustup toolchain install` must name the same
 `DSH_OPS_SUITE_TIMEOUT_MS` is set in CI (300 s on every platform). A deadline is a
 failure, never retried. Suites run in a bounded worker pool (host available parallelism by default);
 set `DSH_OPS_TEST_JOBS=1` for serial diagnosis or a positive integer for an explicit concurrency cap.
-Each suite keeps its own process, temporary home and deadline. Output is printed as a completed
-suite block with elapsed time, followed by the ten slowest suites. Only `niubash-consumer` runs
-exclusively after the pool because prepack rebuilds shared `lib/`. Other Niubash suites copy the
-frozen source into their own temporary homes and can run concurrently.
+Each suite keeps its own process, temporary home and deadline. The runner picks a fixed, per-checkout
+temporary root outside the repository — from the ambient TEMP through the account's own temporary
+directories, never the checkout itself — and gives each suite a private pair of sibling directories
+below that root: one as `DSH_HOME`, one as TEMP/TMP. A fixture root inside the checkout would otherwise
+resolve the checkout's own `node_modules` by walking up the tree and inherit an ACL that refuses the
+harness's owner claim, so the same suite answered differently depending on the caller's TEMP. Output is printed as a completed suite
+block with elapsed time, followed by the ten slowest suites. Three suites run exclusively after the
+pool: `niubash-consumer` because prepack rebuilds shared `lib/`, `permissions` because its real
+PowerShell ACL work, host boot and PTC launches fit the 120-second deadline alone but exceed it
+alongside a dozen CPU-bound suites, and `niubash-faces-consistency` because one `winuxcmd` spawn per
+declared face fits alone but exceeded its unchanged deadline during a 16-worker run. The runner also
+pre-warms the legacy MSYS fixture for `permissions` before that suite's deadline starts: one cold
+staging pass costs 12–34 s on a loaded host against the suite's own 10-second command budget, and that
+setup is fixture work rather than the behaviour under test. The suite still calls production
+`confinedBash` and still asserts the prepared runtime lives below its `DSH_HOME`. The deadlines
+themselves are unchanged. Other Niubash suites copy the frozen source into their own temporary homes,
+and the suites that execute the staged Niubash tree (`niubash-faces-consistency`,
+`niubash-security-host`) get a private copy of it below their own home, so a shared staged tree is
+never executed or written concurrently.
 
 ## The required check and the ruleset
 

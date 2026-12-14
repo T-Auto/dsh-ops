@@ -455,9 +455,19 @@ On Windows, `DSH_OPS_TEST_BASH` points at a verified pinned `bash.exe` (the gate
 `DSH_OPS_TEST_NIUBASH` at the staged `niu.exe`. CI sets `DSH_OPS_SUITE_TIMEOUT_MS` (300 s on every
 platform); `DSH_HOME` must be a temp directory. `DSH_OPS_TEST_JOBS` overrides the bounded worker
 pool size (default: host available parallelism; `1`: serial). Each completed suite prints one output
-block and its duration; the ten slowest suites follow. Only `niubash-consumer` runs exclusively after
-the pool: prepack rebuilds shared `lib/`. Other Niubash suites prepare private copies under their own
-homes instead of changing shared source inodes.
+block and its duration; the ten slowest suites follow. The runner places every suite under a fixed,
+per-checkout temporary root outside the repository and gives it a private pair of sibling directories
+below that root: one as `DSH_HOME`, one as TEMP/TMP; an in-checkout TEMP therefore cannot move
+fixtures into the checkout. Three suites run exclusively after the pool: `niubash-consumer` because
+prepack rebuilds shared `lib/`, `permissions` because its real PowerShell/ACL, host and PTC work fits
+its 120-second deadline only when it is not competing with the pool, and `niubash-faces-consistency`
+because its one-spawn-per-face probe exceeds its unchanged deadline under pool load. The runner
+pre-warms the legacy MSYS fixture for `permissions` outside that suite's deadline (a cold staging pass
+costs 12–34 s on a loaded host, above the suite's own 10-second command budget); the suite still runs
+production `confinedBash` and still asserts the prepared runtime lives below its `DSH_HOME`. Other Niubash
+suites prepare private copies under their own homes instead of changing shared source inodes, and the
+suites that execute the staged payload (`niubash-faces-consistency`, `niubash-security-host`) receive a
+private copy of the staged tree so no shared payload is executed concurrently.
 
 ## 7. Do not
 

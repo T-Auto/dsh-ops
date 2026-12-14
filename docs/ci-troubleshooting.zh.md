@@ -329,7 +329,7 @@ DSH_HOME=$(mktemp -d) node scripts/verify-gate.mjs --skip-install   # 完整门�
 node scripts/apply-ruleset.mjs                            # admin：规则集 dry run（永不在 CI 跑）
 ```
 
-Windows 上 `DSH_OPS_TEST_BASH` 指向校验过的固定 `bash.exe`（门禁会 provision），`DSH_OPS_TEST_NIUBASH` 指向 staged 的 `niu.exe`。CI 会设 `DSH_OPS_SUITE_TIMEOUT_MS`（各平台均为 300 s）；`DSH_HOME` 必须是临时目录。`DSH_OPS_TEST_JOBS` 可覆盖有界工作池的并发数（默认宿主可用并行度，`1` 为串行）。每套完成后整块打印输出与耗时，末尾列出最慢的十套；仅 `niubash-consumer` 因 prepack 重建共享 `lib/` 而在并行池结束后独占运行；其他 Niubash 套件在各自临时 home 中准备独立副本，不再修改共享源 inode，可安全并行。
+Windows 上 `DSH_OPS_TEST_BASH` 指向校验过的固定 `bash.exe`（门禁会 provision），`DSH_OPS_TEST_NIUBASH` 指向 staged 的 `niu.exe`。CI 会设 `DSH_OPS_SUITE_TIMEOUT_MS`（各平台均为 300 s）；`DSH_HOME` 必须是临时目录。`DSH_OPS_TEST_JOBS` 可覆盖有界工作池的并发数（默认宿主可用并行度，`1` 为串行）。每套完成后整块打印输出与耗时，末尾列出最慢的十套。运行器在仓库外选一个固定的、按检出区分的临时根，并在其下为每套件建一对并列目录：一个作 `DSH_HOME`，一个作 TEMP/TMP；TEMP 即使指向仓库内也不会把夹具根移进检出区。并行池结束后有三套独占运行：`niubash-consumer` 因 prepack 重建共享 `lib/`；`permissions` 因真实 PowerShell/ACL、宿主装配与 PTC 启动在独占时能落在 120 秒期限内，与十几个 CPU 密集套件并行时则超出；`niubash-faces-consistency` 因逐个 face 启动 `winuxcmd` 的探测在并行池负载下超出未改的期限。运行器还在该套件期限开始前预热 legacy MSYS 夹具——高负载下冷准备一次需 12–34 秒，超过套件自身 10 秒的命令预算，而这段准备属于夹具工作、不是被测行为；套件仍走生产 `confinedBash`，并仍断言准备运行时位于其 `DSH_HOME` 之下。期限本身均未改。其他 Niubash 套件在各自临时 home 中准备独立副本，不再修改共享源 inode；真正执行 staged 载荷的 `niubash-faces-consistency` 与 `niubash-security-host` 还会在自己的 home 下拿到载荷私有副本，共享 staged 树不会被并发执行或写入。
 
 ## 7. 不要做
 
