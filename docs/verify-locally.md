@@ -10,6 +10,10 @@ exists:
 - **A skip is never a pass.** `test/run.mjs` already counts skips apart from passes,
   but a host that silently skips a suite still exits 0. This script knows which suites
   may skip on this platform, names any other one, and fails on it.
+- **A registered exclusion is neither a skip nor a pass.** Two alpha.3 dialect suites are
+  outside the supported host surface, so the release gate does not execute them. They stay
+  on disk with their assertions, the runner reports them as skipped and never as passed, and
+  the gate fails if one is deleted, renamed or executed. See [the rc.1 gate criterion](TASK-0143-rc.1发布门禁口径.md).
 - **The artifact, not just the build.** `npm pack` honours `files`, so a package that silently drops
   `runtime/` installs fine and only fails inside the user's profile. The gate therefore packs,
   unpacks and runs the closure check against the unpacked package.
@@ -58,7 +62,7 @@ fork); see [CONTRIBUTING.md](CONTRIBUTING.md#one-ci-run-per-pull-request). A han
 | Bash fixture | `node bin/dsh-ops.mjs bash-runtime install` (Windows) | Repair path for a missing or incomplete payload; `DSH_OPS_TEST_BASH` can name a verified offline copy |
 | platform payloads | `npm run build:bash-ipc` (Windows) | The Windows IPC proxies |
 | manifest | `npm run validate:manifest` | The declaration layers agree; asserts a floor of `59` (currently `62`) |
-| suites | `DSH_HOME=<temp> DSH_OPS_REQUIRE_RUNTIME=1 npm run verify` | Every suite on this host. `DSH_OPS_REQUIRE_RUNTIME=1` turns a runtime-absence skip into a failure, and `DSH_HOME` must be a temporary directory or `test/lib/harness.mjs` refuses to run |
+| suites | `DSH_HOME=<temp> DSH_OPS_REQUIRE_RUNTIME=1 npm run verify` | Every suite on this host except the two registered exclusions below (they are counted as skipped, never passed). `DSH_OPS_REQUIRE_RUNTIME=1` turns a runtime-absence skip into a failure, and `DSH_HOME` must be a temporary directory or `test/lib/harness.mjs` refuses to run |
 | closure | `node bin/native-runtime.mjs check --platform <target>` | The staged runtime is complete and its receipt matches the worker byte for byte |
 
 ## The tools trial (separate, not part of the gate)
@@ -86,6 +90,12 @@ On Windows the three suites above skip by platform, and `test/run.mjs` cannot te
 apart from a missing runtime, so the script keeps its protection there through the skip set
 instead: anything skipped outside that list fails. The suites that would betray a worker that was
 never built (`permissions`, `ptc`) are not in the list.
+
+The release gate also excludes `alpha3-tools-compat` and `alpha3-publication-compat` from
+execution: they pin the pre-0.3 host dialect, which is outside the supported host surface, so
+they are counted as skipped and never as passed, while their files still count toward the suite
+inventory. `npm test` and `npm run verify` do not exclude them, so a local `npm run verify` still
+runs both. See [the rc.1 gate criterion](TASK-0143-rc.1发布门禁口径.md).
 
 **A note on what "green" cost.** `5bf33d4` was red on Linux and macOS in `test/bin.test.mjs`
 (2 of 19 checks) because the ladder's worker stand-in was a non-executable text file and the
