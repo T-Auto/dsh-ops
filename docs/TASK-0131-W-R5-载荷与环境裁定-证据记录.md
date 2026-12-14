@@ -273,6 +273,8 @@ test/wsl-prepare-merge.test.mjs   | 66 ++++++++++++++++++++++++++++-------------
 | `node test/run.mjs wizard-parse` | 0 | `all 7 checks passed` |
 | `node test/run.mjs settings-client` | 0 | `all 3 checks passed` |
 | `node test/run.mjs settings-runtime` | 0 | `all 14 checks passed` |
+| `node test/run.mjs tools-contract-compat` | 0 | `all 4 checks passed` |
+| `node scripts/validate-manifest.mjs` | 0 | `all 105 checks passed` |
 
 ### 5.3 边界
 
