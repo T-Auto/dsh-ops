@@ -83,7 +83,7 @@ dsh plugin --profile dsh-tui add dsh-ops
 
 #### 更新方法
 
-宿主支持 DSH **0.2.2-rc.1 及之后的 0.2.2 版本**，并已适配 **0.2.3-alpha.2**（不含 alpha.1 或 0.2.3 正式版）。适配包含 Cordis 4.2 root 访问以及 PTC scoped-repl 输出语法；详见双语宿主集成说明。
+宿主兼容面是精确双版本 **`0.3.0-alpha.1 || 0.3.0-rc.1`**（`engines.dsh` 与 DSH peer 同步）：所有 0.2.x、其它 0.3.0 预发行、0.3.0 正式版及之后版本均拒绝，也不承诺未来适配。rc.1 宿主冒烟四项与 Windows Job breakaway 定向实测见双语宿主集成说明。
 组件图标导出、profile 刷新及配置/schema 检查见
 [宿主兼容范围与展示元数据](docs/使用指南.md#宿主兼容范围与展示元数据)。
 
