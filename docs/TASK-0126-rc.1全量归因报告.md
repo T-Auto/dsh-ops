@@ -20,7 +20,7 @@
 | 8 | **alpha.1 的 A–J 组在 rc.1 原样复现**：A 27 套 0.2 读法、B 6 套 `agents: []`、C 3 套 session/event 缺 `seq`、D 2 套 alpha.3 方言、E 1 套 G-02 导入；F 2 套真实回归、G 5 套行为断言、H 1 套并发超时（`permissions`）、I 2 套双方言期望/环境（`settings-wizard`、`wsl-prepare-merge`）全部保留，首错不变。 | §4.3、§5.1 |
 | 9 | **6 个“转绿”不能算 rc.1 修复**：4 套是 16 worker 时序（`bash-ipc`、`bash-ipc-cache`、`file-operations`、`niubash-security-host`），`preset-registration` 是 **TEMP 位置差异**（0124 的 TEMP 在工作树内，模块解析走进仓库 `node_modules`；本轮 TEMP 在仓库外），`niubash-consumer` 在干净载荷上单套复跑通过、0124 的 `awk` 失败本轮无法复现，需受控复测后才能解除 D-04。 | §5.2 |
 | 10 | **修复波次按依赖顺序拆分**：W-R1（声明矩阵测试同步，P0，先做）→ W-R2（A/B/C 组 36 套读面与夹具，P0）→ W-R3（F/G 组真实回归与行为断言，P0）→ W-R4（G-02，P1）/ W-R5（载荷与环境裁定，P1）/ W-R6（测试隔离，P1）→ W-R7（alpha.3 取舍，P2）/ W-R8（事实底座与 rc.1 冒烟，P2）；发布门禁（Rust、worker 证据前提、TUI skip）为最后一道 P0。 | §6 |
-| 11 | **隔离与干净**：全部测试在 `temp\TASK-0126` 的 HOME/USERPROFILE/TEMP/TMP/DSH_HOME/npm 缓存下执行；未写 `C:\Users\Nicholas023`；仓库内只改 `package.json`、`package-lock.json`、`scripts/validate-manifest.mjs`、`docs/CHANGELOG.md`，外加本报告；未改 `test/**`、未改超时、未 push、未合并。 | §3.1、§7 |
+| 11 | **隔离与干净**：全部测试在 `temp\TASK-0126` 的 HOME/USERPROFILE/TEMP/TMP/DSH_HOME/npm 缓存下执行；未写 `C:\Users\operator`；仓库内只改 `package.json`、`package-lock.json`、`scripts/validate-manifest.mjs`、`docs/CHANGELOG.md`，外加本报告；未改 `test/**`、未改超时、未 push、未合并。 | §3.1、§7 |
 
 ## 1. 任务、基线与输入
 
@@ -143,14 +143,14 @@ node -e "import('@deepseek-ai/dsh-app-boot')…"     → getDshRuntimeVersion() 
 | OS / CPU | Windows 10 家庭中文版 `10.0.19045`，16 逻辑核（`test/run.mjs` 默认 16 worker） |
 | Node / npm | `v24.22.3` / `11.19.1`（使用 `D:\nodejs\node-v24.22.3-win-x64`，满足 `engines.node`） |
 | DSH 依赖树 | `@deepseek-ai/dsh-*@0.3.0-rc.1`、`@deepseek-ai/cordis@4.2.0`；`npm ci --ignore-scripts` 157 包 |
-| 隔离变量 | `HOME`/`USERPROFILE` = `temp\TASK-0126\home`；`TEMP`/`TMP` = `temp\TASK-0126\tmp`；`npm_config_cache` = `temp\TASK-0126\npm-cache`；每个套件另由 `test/run.mjs` 在 `TEMP` 下创建独立 `DSH_HOME`；未使用 `C:\Users\Nicholas023` |
+| 隔离变量 | `HOME`/`USERPROFILE` = `temp\TASK-0126\home`；`TEMP`/`TMP` = `temp\TASK-0126\tmp`；`npm_config_cache` = `temp\TASK-0126\npm-cache`；每个套件另由 `test/run.mjs` 在 `TEMP` 下创建独立 `DSH_HOME`；未使用 `C:\Users\operator` |
 | 固定 Bash | `D:\dsh-workstation\data\dsh-ops\shells\bash\2.56.0.2\bin\bash.exe`，SHA-256 `6CC575E9112EFE6253B6A6999C12AA0240CB3F511AEDA3480AE026EDC0DC5280`；通过 `DSH_OPS_TEST_BASH` 交给 runner，由 `pinnedBashExecutable` 校验 pin |
 | Bash IPC | 本轮 `node bin/build-bash-ipc.mjs` 现场构建（VS 2022 BuildTools 17.14.44 + vcvars64）：`opsipc.dll` 126,976 字节、`opsnt.dll` 146,944 字节；`runtime/win32-x64/bash-ipc/provenance.json` 记录源文件与 MSYS 哈希（`msysSha256=2a89b7c3…`） |
 | Niubash 载荷 | `runtime/win32-x64/niubash`（159 文件、112,859,468 字节；`verifyNiubashTree` 通过；归档 `D:\dsh-workstation\data\artifacts\niubash\v1.5.0\niubash-v1.5.0-win-x64.tar.gz`、`archiveSha256=da28cdc4…349b87`）。全量运行同时设置 `DSH_OPS_NIUBASH_ARCHIVE` 与 `DSH_OPS_TEST_NIUBASH`，否则两套 Niubash 会 skip |
 | 原生 worker | 复用同源码重建产物：`native\target\release\dsh-ops-worker.exe` 与 `runtime\win32-x64\dsh-ops-worker.exe`，4,183,552 字节，SHA-256 `1096C5FE14DE4F57FC4F3AE6387A0C0FEE6811147B3006ED23E2F58F56CF06DA`；`git diff --quiet 0d668cec HEAD -- native` 与 `3152ea4f HEAD -- native` 均退出 0；`node bin/native-runtime.mjs check --staged` 通过收据校验 |
 | Rust | 不可用（与 0124 §9.2 相同）：`cargo`/`rustc` 不可执行，`cargo test`、`npm run build:ptc`、`node scripts/verify-gate.mjs` 未运行 |
 | 符号链接 | 不可用（与 0124 §9.1 相同：创建目录符号链接报 `EPERM`）：`settings-wizard` 的符号链接检查仍为环境阻塞 |
-| ACL | 只对 gitignored 的任务 scratch（`temp\TASK-0126`）授予一次 `DESKTOP-BA60D6A\Nicholas023:(OI)(CI)F`，使 `ownWindowsFixture()` 的 `icacls /setowner` 退出 0；该授权不进入交付，也不触碰用户目录 |
+| ACL | 只对 gitignored 的任务 scratch（`temp\TASK-0126`）授予一次 `WORKSTATION\operator:(OI)(CI)F`，使 `ownWindowsFixture()` 的 `icacls /setowner` 退出 0；该授权不进入交付，也不触碰用户目录 |
 | 日志 | `D:\dsh-workstation\data\workstation\temp\TASK-0126\logs-*.log`、`single-*.log`、`per-suite-rc1.{json,csv}`（均不入库） |
 
 ### 3.2 命令、退出码与关键输出

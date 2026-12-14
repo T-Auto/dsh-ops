@@ -7,19 +7,19 @@
 
 ## 0. 事故记录（必须先读）
 
-**2026-12-14 07:11:52–07:12:22，本任务执行期间的临时脚本对 `C:\Users\Nicholas023` 执行了 7 次递归删除。** 必须如实记录：
+**2026-12-14 07:11:52–07:12:22，本任务执行期间的临时脚本对 `C:\Users\operator` 执行了 7 次递归删除。** 必须如实记录：
 
 | 项 | 内容 |
 | --- | --- |
 | 触发者 | 本任务写在工作树内的临时运行脚本 `.tmp-0129\run-suite.ps1`（不入库、仅执行用） |
-| 根因 | 脚本用 `$home = Join-Path ...` 承接“套件临时 HOME”。PowerShell 中 `$HOME` 是**只读自动变量**，赋值静默失败，`$home` 仍是 `C:\Users\Nicholas023`；随后脚本执行的 `Remove-Item -Recurse -Force $home` 便落在真实用户目录上，每个套件一次，共 **7 次** |
+| 根因 | 脚本用 `$home = Join-Path ...` 承接“套件临时 HOME”。PowerShell 中 `$HOME` 是**只读自动变量**，赋值静默失败，`$home` 仍是 `C:\Users\operator`；随后脚本执行的 `Remove-Item -Recurse -Force $home` 便落在真实用户目录上，每个套件一次，共 **7 次** |
 | 时间窗 | 2026-12-14 07:11:52–07:12:22（目录 mtime 扫描窗口 07:11:00–07:12:30） |
 | 直接后果 | 大量条目被占用文件挡住（`Access is denied` / `directory is not empty`），但仍有条目被**永久删除**：`Remove-Item` 不进回收站。受影响目录（仍有残留、mtime 落在事故窗口者）：`AppData\Local\{Adobe,Autodesk\CER,Autodesk\ODIS,D3DSCache,NVIDIA Corporation,OGH,Packages}`、`AppData\Local\Microsoft\{Edge\User Data\Default\*,Internet Explorer,OneDrive\logs,Windows\{Caches,Explorer}}`、`AppData\LocalLow\SogouPY`、`AppData\Roaming\{bitz_net,Tencent,Wmpvp,Microsoft}`、`.config\com.vortex.helper`、`Desktop\GreenPackage_16.3.0.3446\16.3.0.3446` 等；用户目录顶层 15 项仍在（`.cargo`/`.codex`/`.config`/`AppData`/`Desktop`/`ntuser.dat*`） |
-| 证据 | `.tmp-0129\logs\profile-scan.txt`（事故窗口内 103 条命中，工作树内、gitignore）；`C:\Users\Nicholas023` 顶层 mtime = 07:11:58 |
+| 证据 | `.tmp-0129\logs\profile-scan.txt`（事故窗口内 103 条命中，工作树内、gitignore）；`C:\Users\operator` 顶层 mtime = 07:11:58 |
 | 可恢复性 | 当前进程 Medium 完整性（Administrators 为 deny-only），`Win32_ShadowCopy` 计数 0，回收站无 `$I*`/`$R*` 条目：**本会话无法回滚**，需要提权/外部恢复工具或系统还原点 |
 | 处置 | 立即停止该脚本、上报主会话；用户裁决 **B：继续任务、事故如实记录** |
 | 防护（已生效） | ① 任何临时脚本禁用 `$home`/`$HOME` 作可赋值变量，改用 `$env:OPS_TASK_TMP` 与自定义名（`$suiteHome`/`$homesRoot`/`$scratchRoot`）；② 脚本首行 `Set-StrictMode -Version Latest`，并在任何删除前强制校验目标 `GetFullPath` 必须位于 scratch 根之下、且不等于用户目录或其祖先，否则 `throw`；③ 用 `Remove-Item -LiteralPath` + 显式白名单路径；④ 每次运行前 `Test-Path` scratch 根真实存在 |
-| 违规说明 | 任务书约束为“禁写 `C:\Users\Nicholas023`”，本事故是该约束的**实际违反**，不是任务实现的一部分；D 盘上的任务/workstation 文件与 git worktree 未被破坏 |
+| 违规说明 | 任务书约束为“禁写 `C:\Users\operator`”，本事故是该约束的**实际违反**，不是任务实现的一部分；D 盘上的任务/workstation 文件与 git worktree 未被破坏 |
 
 ## 1. 环境与隔离（本任务复现用）
 
@@ -32,7 +32,7 @@
 | Bash 载荷 | `runtime\win32-x64\{bash-ipc,niubash}` 从既有工作树/主检出暂存（niubash 159 文件、112,859,468 B，与 TASK-0126 §3.1 一致）；`resolveShells()` 因此返回 bash 可用（否则 `mode-standard` 的 `keepOfficial()` 恒真，替换不生效——本任务首轮曾因此得到不同首错，见 §3.1） |
 | 隔离变量 | `HOME`/`USERPROFILE`=`<worktree>\.tmp-0129\home`；`TEMP`/`TMP`=`<worktree>\.tmp-0129\tmp`；`npm_config_cache`=`<worktree>\.tmp-0129\npm-cache`；每个套件独立 `DSH_HOME`（gate runner 生成） |
 | ACL | 对 `.tmp-0129` 授予当前用户 `(OI)(CI)F` 一次，使 `ownWindowsFixture()` 的 `icacls /setowner` 退出 0（与 TASK-0126 §3.1 同法；授权只在 gitignored scratch 内） |
-| 未使用 | 未写 `C:\Users\Nicholas023`（除上表事故）；未 `--force`；未延长任何超时；未加 `DSH_OPS_ALLOW_SKIPS` |
+| 未使用 | 未写 `C:\Users\operator`（除上表事故）；未 `--force`；未延长任何超时；未加 `DSH_OPS_ALLOW_SKIPS` |
 
 ## 2. 逐套记录
 

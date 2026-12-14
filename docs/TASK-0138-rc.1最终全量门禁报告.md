@@ -58,7 +58,7 @@
 | --- | --- |
 | 用户目录写入目标 | **无**：上表所有可写目标均在 D 盘任务根；套件临时根由运行器选择 `D:\…\TASK-0138\tmp\dsh-ops-test-8ce8ae29`（日志可复核），未回退到 `%LOCALAPPDATA%\Temp` |
 | 仓库内产物 | `node_modules/`、`lib/`、`runtime/`、`native/target/`、`dist/` 均被 `.gitignore` 覆盖；`git status` 仅含本任务 `docs/TASK-0138-*` |
-| **需披露的越界探针** | 11:46 左右做符号链接能力探针时，一次未加载 `env.ps1` 的 pwsh 使用了环境默认 `%TEMP%`，在 `C:\Users\NICHOL~1\AppData\Local\Temp\symlink-probe` 创建并**立即删除**该探针目录（EPERM 后 `rmSync` 清理）；除该一次性探针外，门禁、套件与构建全程未对 `C:\Users\Nicholas023` 写入/删除。此后所有命令均先加载 `env.ps1`。 |
+| **需披露的越界探针** | 11:46 左右做符号链接能力探针时，一次未加载 `env.ps1` 的 pwsh 使用了环境默认 `%TEMP%`，在 `C:\Users\NICHOL~1\AppData\Local\Temp\symlink-probe` 创建并**立即删除**该探针目录（EPERM 后 `rmSync` 清理）；除该一次性探针外，门禁、套件与构建全程未对 `C:\Users\operator` 写入/删除。此后所有命令均先加载 `env.ps1`。 |
 
 工具链 provenance：`cargo 1.97.1 (c980f4866 2026-06-30)`、`rustc 1.97.1 (8bab26f4f 2026-07-14)`，与 `native/rust-toolchain.toml` 的 `channel = "1.97.1"` 一致；工具链目录复制自 TASK-0135 的任务专属 rustup/cargo（同一 manifest 安装产物），本轮未重新下载。
 

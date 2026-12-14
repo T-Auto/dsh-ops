@@ -87,8 +87,8 @@ dsh-ops settings-wizard-ui: all 5 checks passed
 ```text
   FAIL a symlinked directory cannot carry the write outside the DSH home
        Error: EPERM: operation not permitted, symlink
-       'C:\Users\Nicholas023\AppData\Local\Temp\dsh-ops-test-home-Qbllvc\wizard-symlink-PsgaNi\outside'
-       -> 'C:\Users\Nicholas023\AppData\Local\Temp\dsh-ops-test-home-Qbllvc\wizard-symlink-PsgaNi\home\nested'
+       'C:\Users\operator\AppData\Local\Temp\dsh-ops-test-home-Qbllvc\wizard-symlink-PsgaNi\outside'
+       -> 'C:\Users\operator\AppData\Local\Temp\dsh-ops-test-home-Qbllvc\wizard-symlink-PsgaNi\home\nested'
            at Object.symlinkSync (node:fs:1937:11)
            at file:///D:/dsh-workstation/data/workstation/worktrees/TASK-0109/test/settings-wizard.test.mjs:212:6
            at withTempDir (file:///D:/dsh-workstation/data/workstation/worktrees/TASK-0109/test/lib/harness.mjs:116:18)

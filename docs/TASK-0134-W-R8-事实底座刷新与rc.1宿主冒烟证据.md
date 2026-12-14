@@ -6,7 +6,7 @@ TASK-0134 · 2026-12-14 · 基线 `main @ 9c7e31fd04f4573d30f5305d5bf028a4a023e3
 本文只记录本任务实际执行过的命令、退出码与关键输出。任务脚本、profile、宿主安装、
 浏览器 user-data-dir 与证据文件都在 `D:\dsh-workstation\data\workstation\temp\TASK-0134`
 的隔离目录内；没有读写生产 `DSH_HOME`、生产 profile，也没有把证据写入
-`C:\Users\Nicholas023`。
+`C:\Users\operator`。
 
 ## 0. 结论摘要
 

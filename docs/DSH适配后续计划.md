@@ -131,7 +131,7 @@
 | 固定 Bash/MSYS | 校验过的 pin 或已 stage 载荷 | `node bin/dsh-ops.mjs provision-shells --bash`（或 `--pin <file>`）退出 0；`npm run build:bash-ipc` 退出 0 |
 | Niubash | v1.5.0 冻结归档，版本与摘要固定 | `npm run stage:niubash -- --archive <绝对路径> --offline` 退出 0 |
 | 符号链接能力 | 测试进程可创建目录符号链接 | 否则 `settings-wizard` 属环境失败（G-04） |
-| 隔离变量 | 见 §4.5 | 任务专属目录；不写 `C:\Users\Nicholas023` |
+| 隔离变量 | 见 §4.5 | 任务专属目录；不写 `C:\Users\operator` |
 
 #### 2.3.2 0.3.0-alpha.1 全量
 
@@ -215,7 +215,7 @@
 | 顶层结构 | `packages/`（16,626 条目）、`apps/`、`docs/`、`snapshots/`、`scripts/`、`vendor/`、`native/`、`.agents/` 等 |
 | 源码目录（对照与历史） | `D:\DSH-Files-v2\02-DSH开发\历代dsh源码`；含同名 rc.1 zip（与主输入 **SHA-256 相同**，可互为校验）与 `deepseek-harness-dsh-v0.3.0-alpha.1.zip`（72,794,936 字节，29,739 条目）等历史版本 |
 | 解包位置 | 只解到任务专属临时目录（如 `D:\dsh-workstation\data\workstation\temp\<任务号>\rc1-src`）；目录名含非 ASCII 时优先用 `Expand-Archive` 或 .NET `ZipFile`（仓库 AGENTS.md 已记录本地 `tar` 在非 ASCII 文件名上的已知问题） |
-| 读法边界 | 对 zip 只读；不改源码目录；不写 `C:\Users\Nicholas023`；不在仓库内放解包产物 |
+| 读法边界 | 对 zip 只读；不改源码目录；不写 `C:\Users\operator`；不在仓库内放解包产物 |
 
 ### 3.1 第一步：差异扫描
 
@@ -408,7 +408,7 @@
 
 红线：
 
-- **禁止写入 `C:\Users\Nicholas023`**；禁止递归清理任何目录（`Remove-Item -Recurse` 只在任务专属 scratch 内、且路径已核对）。
+- **禁止写入 `C:\Users\operator`**；禁止递归清理任何目录（`Remove-Item -Recurse` 只在任务专属 scratch 内、且路径已核对）。
 - 只改本任务 worktree 内的文件；不改其他 worktree、任务书、台账或 `D:\dsh-workstation` 之外的目录。
 - 证据与日志放任务临时目录（`.tmp-*` 与 `D:\dsh-workstation\data\workstation\temp\<任务号>` 均不入库）。
 - 需要 `WRITE_OWNER` 的夹具（`test/lib/harness.mjs` 的 `ownWindowsFixture`）只对任务本地 scratch 授权，授权记录写进证据。

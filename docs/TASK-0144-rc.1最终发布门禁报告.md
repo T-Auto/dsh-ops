@@ -67,7 +67,7 @@ icacls D:\dsh-t-0144 /grant "$($env:USERNAME):(OI)(CI)F" /T /C /Q   # exit 0（S
 
 | 守卫项 | 结果 |
 | --- | --- |
-| 环境变量校验 | `scripts\env.ps1` 对 `HOME`、`USERPROFILE`、`TEMP`、`TMP`、`TMPDIR`、`DSH_HOME`、`CARGO_HOME`、`RUSTUP_HOME`、`npm_config_cache` 逐个断言：**必须**位于 `D:\dsh-t-0144` 之下且不得位于 `C:\Users\Nicholas023`，否则抛错；实测值全部通过（`logs\env-check.log`） |
+| 环境变量校验 | `scripts\env.ps1` 对 `HOME`、`USERPROFILE`、`TEMP`、`TMP`、`TMPDIR`、`DSH_HOME`、`CARGO_HOME`、`RUSTUP_HOME`、`npm_config_cache` 逐个断言：**必须**位于 `D:\dsh-t-0144` 之下且不得位于 `C:\Users\operator`，否则抛错；实测值全部通过（`logs\env-check.log`） |
 | 递归删除 | 本任务**未执行任何递归删除**（临时根、缓存、工具链、pack 目录均保留供验收） |
 | 仓库内产物 | `node_modules/`、`lib/`、`runtime/`、`native/target/`、`dist/` 均为 `.gitignore` 覆盖的构建产物；`git status` 不含它们 |
 

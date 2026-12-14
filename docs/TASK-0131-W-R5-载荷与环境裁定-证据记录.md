@@ -20,10 +20,10 @@ TASK-0131 · W-R5 · 2026-12-14 · 基线 `main @ 9c7e31fd04f4573d30f5305d5bf028
 | 项 | 值 |
 | --- | --- |
 | 工作树 | `D:\dsh-workstation\data\workstation\worktrees\TASK-0131` |
-| 主机 | `desktop-ba60d6a`，Windows 10 家庭中文版 `10.0.19045`；账户 `desktop-ba60d6a\nicholas023` |
+| 主机 | `WORKSTATION`，Windows 10 家庭中文版 `10.0.19045`；账户 `WORKSTATION\operator` |
 | Node / npm | `D:\nodejs\node-v24.22.3-win-x64\node.exe`（`v24.22.3`，满足 `engines.node`）/ npm `11.19.1` |
 | 隔离变量 | `HOME`/`USERPROFILE` = `D:\dsh-workstation\data\workstation\temp\TASK-0131\home`；`TEMP`/`TMP` = 同目录 `tmp`（D:）；`npm_config_cache` = 同目录 `npm-cache`；`DSH_HOME` = 同目录 `dsh-home`；每个套件的独立 `DSH_HOME` 由 `test/run.mjs` 在 `TEMP` 下再建 |
-| C: 对照 | 另用 `C:\Users\Nicholas023\AppData\Local\Temp\TASK-0131-c\{home,tmp,dsh-home}` 复跑 D-08，证明盘符无关 |
+| C: 对照 | 另用 `C:\Users\operator\AppData\Local\Temp\TASK-0131-c\{home,tmp,dsh-home}` 复跑 D-08，证明盘符无关 |
 | 依赖 | `npm ci --ignore-scripts` exit 0（157 包）；`npm run typecheck` exit 0；`npm run build` exit 0 |
 | 冻结归档 | `D:\dsh-workstation\data\artifacts\niubash\v1.5.0\niubash-v1.5.0-win-x64.tar.gz`，32,931,587 字节，SHA-256 `da28cdc4e2e87f777ee0eae71386276f9c6a0ed135c1e2baad943acd8d349b87`（与 `src/cli/niubash-payload-manifest.json` 的 `archiveSha256`/`archiveBytes` 相同） |
 | 证据日志 | 任务 scratch（不在仓库内）：`D:\dsh-workstation\data\workstation\temp\TASK-0131\logs\` |
@@ -179,7 +179,7 @@ run_stderr=""
 
 | 探针 | 命令 | 结果 |
 | --- | --- | --- |
-| 账户 | `whoami` | `desktop-ba60d6a\nicholas023` |
+| 账户 | `whoami` | `WORKSTATION\operator` |
 | 令牌特权 | `whoami /priv` | 仅 `SeShutdownPrivilege`、`SeChangeNotifyPrivilege`、`SeUndockPrivilege`、`SeIncreaseWorkingSetPrivilege`、`SeTimeZonePrivilege`；**无 `SeCreateSymbolicLinkPrivilege`** |
 | 组 / 完整性 | `whoami /groups` | `BUILTIN\Administrators` = `Group used for deny only`；`Mandatory Label\Medium Mandatory Level`（`S-1-16-8192`） |
 | Developer Mode | `reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /v AllowDevelopmentWithoutDevLicense` | `ERROR: The system was unable to find the specified registry key or value.`，exit 1（值不存在） |

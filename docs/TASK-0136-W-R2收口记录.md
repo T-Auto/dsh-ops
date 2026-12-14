@@ -163,7 +163,7 @@ shipped-row + 真实 `AgentLoop` 组合里，替换控制器对 root 的 `toolEx
 | rc.1 依赖树 | `@deepseek-ai/dsh-*@0.3.0-rc.1`、`@deepseek-ai/cordis@4.2.0`（`node_modules` 由基线依赖树复制，`package.json`/`package-lock.json` 未改） |
 | 0.2 方言 scratch | `temp\TASK-0136\dialect-02b`：`git archive HEAD` 源码 + `75386492^` 的 `package.json`/`package-lock.json`（`dsh-*@0.2.3-alpha.2`），`node_modules` 复用 TASK-0128 的 0.2 scratch 树，`lib/` 为同源码 `npm run build` 产物 |
 | 隔离变量 | `TEMP`/`TMP` = `temp\TASK-0136\tmp`；`USERPROFILE`/`HOME` = `temp\TASK-0136\home`；每个套件由 `test/run.mjs` 在 `TEMP` 下建独立 `DSH_HOME`；未写用户目录 |
-| ACL | 仅对 gitignored 的 `temp\TASK-0136` 授予一次 `DESKTOP-BA60D6A\Nicholas023:(OI)(CI)F`，使 `ownWindowsFixture()` 的 `icacls /setowner` 退出 0 |
+| ACL | 仅对 gitignored 的 `temp\TASK-0136` 授予一次 `WORKSTATION\operator:(OI)(CI)F`，使 `ownWindowsFixture()` 的 `icacls /setowner` 退出 0 |
 | 原生 worker | 复用基线同源码产物 `native\target\release\dsh-ops-worker.exe`（4,183,552 字节，SHA-256 `1096C5FE14DE4F57FC4F3AE6387A0C0FEE6811147B3006ED23E2F58F56CF06DA`）；`node bin/native-runtime.mjs check --staged` 通过 |
 | staged runtime | `runtime\win32-x64\{dsh-ops-worker.exe,provenance.json}`（`ptc.test.mjs` 的 installed-runtime 检查需要） |
 | Rust | 不可用（与 TASK-0126 §3.1 相同）：未运行 `cargo test`/`verify-gate` |

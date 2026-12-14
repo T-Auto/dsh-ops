@@ -44,7 +44,7 @@ replacement assembly 只在它拿到匹配的 step carrier 时撤掉 `tool:<offi
 
 ### 已知事实
 
-- 历史报告只记录 `replacements-admission|TIMEOUT（runner FAIL 1）|120s，官方工具与 replacements 并存，替换行为回归`，见 [`TASK-0089-环境CI红灯诊断报告.md:9-20`](../TASK-0089-环境CI红灯诊断报告.md#L9-L20)。
+- 历史报告只记录 `replacements-admission|TIMEOUT（runner FAIL 1）|120s，官方工具与 replacements 并存，替换行为回归`（原内部记录已移除）。
 - 测试 runner 最后调用 `report('replacements-admission')`，见 [`test/replacements-admission.test.mjs:260`](../test/replacements-admission.test.mjs#L260)；测试文件本身没有 120 秒常量。
 - `waitFor` 用于 scope/linkage 和 unload 等异步条件；静态代码无法确定其实际等待的是哪个宿主事件，也无法证明某次 timeout 是断言错误、注册 lease 未结算还是 scope 事件未到达。
 

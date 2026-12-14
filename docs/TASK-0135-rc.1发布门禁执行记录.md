@@ -55,7 +55,7 @@
 
 ## 3. Rust 1.97.1 隔离工具链的配置与 provenance
 
-本机没有可用的 Rust：`cargo`/`rustc` 不在 PATH，`C:\Users\<用户>\.cargo\bin` 为空；`D:\_RESCUE_20261212\cargo\bin` 下的同名 exe 全部是 12,839,424 字节的 rustup-init 替身（`rustc --version` 退出 1），不可用。
+本机没有可用的 Rust：`cargo`/`rustc` 不在 PATH，`C:\Users\<用户>\.cargo\bin` 为空；`D:\LOCAL_BACKUP\cargo\bin` 下的同名 exe 全部是 12,839,424 字节的 rustup-init 替身（`rustc --version` 退出 1），不可用。
 
 | 步骤 | 命令 / 事实 | 结果 |
 | --- | --- | --- |
