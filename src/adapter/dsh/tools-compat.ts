@@ -50,6 +50,7 @@ export interface ToolsServiceCompat {
   getAll?(scope?: object): readonly ToolDefinition[]
   registered?(name: string, scope?: object): ToolDefinition | undefined
   readonly registrations?: { getAll?(scope?: object): readonly ToolDefinition[] }
+  selectBaseRoot?(scope?: object): SelectedToolRootLike | undefined
   selectRoot?(scope?: object): SelectedToolRootLike | undefined
   /** Present on the public 0.3 registry service; used to tell it from a bare root. */
   setHosts?(registry: ToolInclusionRegistry): () => void
@@ -331,6 +332,10 @@ export function getTools(ctx: unknown): ToolsServiceCompat | undefined {
 /** Resolve the selected root registry without throwing when none is mounted. */
 export function safeSelectRoot(tools: unknown, scope?: object): SelectedToolRootLike | undefined {
   const candidate = asCompat(tools)
+  if (typeof candidate?.selectBaseRoot === 'function') {
+    try { return candidate.selectBaseRoot(scope) }
+    catch { return undefined }
+  }
   if (typeof candidate?.selectRoot !== 'function') return undefined
   try { return candidate.selectRoot(scope) }
   catch { return undefined }

@@ -282,7 +282,7 @@ await test('replacement assembly uses only the legacy toolSet for its exact scop
     // restriction, so the same readiness is "the official left this agent's entries".
     await waitFor(() => legacy
       ? tools.get('read', agent) !== undefined && tools.get('read', agent) !== officialRead
-      : toolDefinitions(tools, agent).every(definition => definition.name !== 'read'),
+      : tools.executable('read', agent) === undefined,
     { what: legacy ? 'the replacement shadow of read' : 'the replacement restriction of read' })
     const modelSelection = { provider: 'fixture', model: 'scripted' }
     const signal = new AbortController().signal

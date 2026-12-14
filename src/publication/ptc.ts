@@ -662,6 +662,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     })
     ctx.on('agent/disposed', async ({ agent }) => { retired.add(agent); await detach(agent) })
     ownership = await ownPtcScopes(ctx, refresh, gate.allows)
+    ownership.refresh()
     while (early.length) {
       const agent = early.shift()!
       if (retired.has(agent)) continue
@@ -781,7 +782,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       try { ownership?.dispose() } catch (error) { errors.push(error) }
       if (errors.length) throw new AggregateError(errors, 'PTC lifecycle cleanup failed')
     }, 'dsh-ops: PTC lifecycle')
-    ownership.refresh()
     await Promise.all((ctx.get('agents')?.list() ?? []).map(attach))
   })
   return {

@@ -61,7 +61,7 @@ function assertReplacementShape(tools, agent, description) {
     assert.equal(tools.get('read', agent)?.description, description)
     return
   }
-  assert.equal(lookupOf(tools, 'read', agent), undefined, 'the registry controller restricts the official name')
+  assert.equal(tools.get('read', agent), undefined, 'the registry controller hides the official name from admission')
   assert.ok(lookupOf(tools, counterpart, agent), 'the replacement counterpart stays published')
 }
 

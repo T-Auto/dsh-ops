@@ -9,6 +9,7 @@ import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { isPresentationProbe } from '../lib/presentation.js'
 import { assert, test, report, wait, withTempDir } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
+import { isRegistryHost } from './lib/tools-service.mjs'
 
 const discovery = legacyComponent(discoveryModule)
 
@@ -31,6 +32,14 @@ await test('a host-attributed tools/change probes only the named scope, while a 
     prompt.assemble = context => {
       if (isPresentationProbe(context)) probes.set(context.scope, (probes.get(context.scope) ?? 0) + 1)
       return assemble(context)
+    }
+    const tools = ctx.get('tools')
+    if (isRegistryHost(tools) && typeof tools.getAll === 'function') {
+      const getAll = tools.getAll.bind(tools)
+      tools.getAll = scope => {
+        if (scope !== undefined) probes.set(scope, (probes.get(scope) ?? 0) + 1)
+        return getAll(scope)
+      }
     }
 
     const makeAgent = id => ({ id, session: { id, mode: 'danger-full-access', header: { cwd: dir } } })

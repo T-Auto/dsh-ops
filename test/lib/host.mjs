@@ -154,6 +154,17 @@ export function registryDefinitions(ctx, scope) {
   // registrations under `registrations` instead of the removed projections.
   if (typeof tools?.definitions === 'function') return tools.definitions(scope)
   if (typeof tools?.registered === 'function' && typeof tools?.registrations?.getAll === 'function') {
+    if (scope !== undefined && typeof tools?.names === 'function') {
+      const known = tools.names(scope)?.known
+      if (known) {
+        const defs = []
+        for (const name of known) {
+          const def = tools.registered(name, scope)
+          if (def !== undefined) defs.push(def)
+        }
+        return defs
+      }
+    }
     return tools.registrations.getAll(scope)
   }
   if (typeof tools?.schemas === 'function') return tools.schemas(scope)

@@ -164,7 +164,7 @@ function queueFor(ctx: Context): Queue {
         level = 0; refusals = 0; reported = 0; warnings = 0; lastWarning = -Infinity
         if (stopped && queues.get(root) === queue) queues.delete(root)
       }
-    } finally { busy = false }
+    } finally { busy = false; if (pending.size && !timer) arm() }
   }
   const queue: Queue = { pending, retain(owner) {
     if (rootOwned || owners.has(owner.fiber)) return

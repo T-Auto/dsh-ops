@@ -80,7 +80,8 @@ function posixCacheLocation(key: string, create: boolean): Location | undefined 
 }
 function currentTools(ctx: StorageHost, scope: unknown, tool: string): string[] {
   const scopeObj = scope && typeof scope === 'object' ? scope : undefined
-  const tools = ctx.get('tools'), visible = new Set(visibleNames(tools, scopeObj))
+  const tools = ctx.get('tools')
+  const visible = tools === undefined ? new Set<string>() : new Set(visibleNames(tools, scopeObj))
   return CAPABILITIES.filter(item => item.rawName === tool
     || (visible.has(publicToolName(item.rawName)) && toolLookup(tools, publicToolName(item.rawName), scopeObj)))
     .map(item => item.rawName)

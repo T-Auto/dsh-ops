@@ -25,14 +25,18 @@ await test('clean full-plugin pack consumer uses production prepare for repeated
     assert.equal(artifacts.length, 1, packed.stdout)
     const artifact = path.join(root, artifacts[0])
     checkNiubashTarball(artifact)
+    const semverPack = npm(['pack', '--pack-destination', root], { cwd: path.join(PACKAGE_ROOT, 'node_modules/semver') })
+    assert.equal(semverPack.status, 0, semverPack.stderr)
+    const semverArtifact = path.join(root, semverPack.stdout.trim().split(/\r?\n/u).pop())
+    assert.equal(fs.existsSync(semverArtifact), true, `missing packed semver at ${semverArtifact}`)
     const consumer = path.join(root, 'consumer')
     fs.mkdirSync(consumer)
     fs.writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'ops-clean-consumer', private: true, version: '1.0.0' }))
     const pnpm = process.env.DSH_OPS_TEST_PNPM_CLI
     const install = pnpm ? spawnSync(process.execPath, [pnpm, 'add', '--offline', '--ignore-scripts',
-      '--store-dir', path.join(root, 'store'), '--package-import-method=hardlink', artifact], {
+      '--store-dir', path.join(root, 'store'), '--package-import-method=hardlink', semverArtifact, artifact], {
       cwd: consumer, env: process.env, encoding: 'utf8', windowsHide: true, timeout: 120000,
-    }) : npm(['install', '--ignore-scripts', '--offline', '--no-audit', '--no-fund', '--package-lock=false', artifact], { cwd: consumer })
+    }) : npm(['install', '--ignore-scripts', '--offline', '--no-audit', '--no-fund', '--package-lock=false', semverArtifact, artifact], { cwd: consumer })
     assert.equal(install.status, 0, `${install.error ?? ''}\n${install.stderr}`)
     // pnpm's public package entry is a link into its physical virtual store. The
     // verifier receives the real package root, never a relaxed no-link policy.
