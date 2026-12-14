@@ -91,7 +91,14 @@ export async function fixture(run) {
         finally { prepared.dispose() }
         const message = createToolResultMessage({ callId, content: result.content, isError: result.isError })
         const event = commit && owner.session.append ? owner.session.append('tool/result', { turn: 1, step: sequence, message }, { surfaceOp: 'append' }) : undefined
-        ctx.emit('session/event', owner.session, { type: 'step/end' })
+        // Commit the step boundary to the session log instead of publishing a
+        // hand-built `session/event`: DSH 0.3's session-state listener folds every
+        // published event by its `seq`, so an event that was never committed (or
+        // carries no `seq`) fails the listener chain. A real append gives the
+        // event its contiguous sequence and time and reaches the same observers.
+        // A foreign-host fallback session has no log to commit to; it has no step
+        // boundary to announce either.
+        if (typeof owner.session.append === 'function') owner.session.append('step/end', { turn: 1, step: sequence })
         assert.equal(result.isError, false, text(result))
         return { ...result, message, assistant, event }
       }

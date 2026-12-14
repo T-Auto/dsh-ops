@@ -20,13 +20,14 @@ import { publicToolName } from '../lib/policy.js'
 import { resolvePtcConfig } from '../lib/config.js'
 import { sdkDefinition, requestedApis } from '../lib/ptc/sdk.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
+import { executableOf, isRegistryHost, lookupOf, schemasOf } from './lib/tools-service.mjs'
 const ptc = legacyComponent(ptcModule)
 requireWorker('ptc-sdk')
 let serial = 0
 const tick = () => new Promise(resolve => setImmediate(resolve))
 async function visible(ctx, agent) {
   const captured = await prepareStep(ctx, agent)
-  try { return ctx.get('tools').schemas(agent, captured.toolSet).map(tool => tool.name).filter(name => name.startsWith('ops_')).sort() }
+  try { return schemasOf(ctx.get('tools'), agent, captured.toolSet).map(tool => tool.name).filter(name => name.startsWith('ops_')).sort() }
   finally { captured.dispose() }
 }
 async function setup(root, { native = false, config = {}, real = false, catalog = false } = {}) {
@@ -52,7 +53,7 @@ async function setup(root, { native = false, config = {}, real = false, catalog 
     await value.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { value.lift = selectExecutor(inner, mode) } })
     agents.push(value)
     await ctx.serial('agent/created', { agent: value })
-    await waitFor(() => ctx.tools.get(catalog ? 'ops_discover_tool' : 'ops_load_sdk', value) !== undefined, { what: 'the PTC row has attached stable scoped definitions' })
+    await waitFor(() => lookupOf(ctx.tools, catalog ? 'ops_discover_tool' : 'ops_load_sdk', value) !== undefined, { what: 'the PTC row has attached stable scoped definitions' })
     return value
   }
   return { ctx, component, agent, mountFile }
@@ -61,7 +62,7 @@ const step = (ctx, agent) => ctx.serial('session/event', agent.session, { type: 
 async function assembleFor(ctx, agent) { const captured = await prepareStep(ctx, agent); try { return captured.assembly } finally { captured.dispose() } }
 async function direct(ctx, agent, name, args) {
   const captured = await prepareStep(ctx, agent)
-  try { return await ctx.get('tools').executable(name, agent, captured.toolSet).execute(args, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }) }
+  try { return await executableOf(ctx.get('tools'), name, agent, captured.toolSet).execute(args, { agent, toolSet: captured.toolSet, signal: new AbortController().signal }) }
   finally { captured.dispose() }
 }
 async function code(ctx, agent, body) {
@@ -136,16 +137,16 @@ await test('Native/PTC child scopes preserve projections and same-layer file row
       const parent = await agent(), child = await agent('native', parent), nativePeer = await agent('native'), independent = await agent()
       assert.deepEqual((await visible(ctx, parent)), ['ops_inspect_local_file', 'ops_load_sdk', 'ops_read_files'])
       for (const scope of [child, nativePeer]) { await waitFor(async () => (await visible(ctx, scope)).includes('ops_grep'), { timeoutMs: 5000, what: 'configured Native advanced tools' }); assert.equal((await visible(ctx, scope)).includes('ops_load_sdk'), false) }
-      assert.equal(ctx.get('tools').get('ops_result', child).parameters.properties.action.enum.includes('put'), true)
-      const previousNative = ctx.get('tools').get('ops_stat', child)
+      assert.equal(lookupOf(ctx.get('tools'), 'ops_result', child).parameters.properties.action.enum.includes('put'), true)
+      const previousNative = lookupOf(ctx.get('tools'), 'ops_stat', child)
       const scopedFile = await mountFile(parent.ctx)
-      await waitFor(async () => (await visible(ctx, parent)).length === 3 && ctx.get('tools').get('ops_stat', child) !== previousNative, { timeoutMs: 5000, what: 'own-layer handoff' })
+      await waitFor(async () => (await visible(ctx, parent)).length === 3 && lookupOf(ctx.get('tools'), 'ops_stat', child) !== previousNative, { timeoutMs: 5000, what: 'own-layer handoff' })
       await step(ctx, parent) // A real provider call begins after this public reconciliation boundary.
       const loaded = await direct(ctx, parent, 'ops_load_sdk', { tools: ['grep'] }); assert.equal(loaded.status, 'completed', JSON.stringify(loaded))
       await step(ctx, parent); assert.ok((await visible(ctx, parent)).includes('ops_grep'))
       assert.equal((await visible(ctx, independent)).includes('ops_grep'), false)
       assert.equal((await visible(ctx, child)).includes('ops_load_sdk'), false)
-      const retained = ctx.get('tools').get('ops_grep', parent)
+      const retained = lookupOf(ctx.get('tools'), 'ops_grep', parent)
       parent.lift(); await parent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { parent.lift = selectExecutor(inner, 'native') } })
       const assembled = await assembleFor(ctx, parent)
       assert.equal(assembled.tools.some(tool => tool.name === 'ops_load_sdk'), false)
@@ -161,7 +162,7 @@ await test('allowed pools, always-loaded selections, pending cancellation and re
     try {
       const owner = await agent(), sibling = await agent(), child = await agent('ptc', owner)
       assert.ok((await visible(ctx, owner)).includes('ops_stat'))
-      const retained = ctx.get('tools').get('ops_load_sdk', owner)
+      const retained = lookupOf(ctx.get('tools'), 'ops_load_sdk', owner)
       assert.equal((await retained.execute({ tools: ['grep'] }, { agent: sibling, signal: new AbortController().signal })).error.code, 'POLICY_DENIED')
       assert.equal((await direct(ctx, owner, 'ops_load_sdk', { tools: ['grep', 'batch'] })).error.code, 'INVALID_ARGUMENT')
       await step(ctx, owner); assert.equal((await visible(ctx, owner)).includes('ops_grep'), false)
@@ -202,7 +203,7 @@ await test('nearer overlapping PTC rows own their scopes without duplicate regis
     const { ctx, agent } = await setup(root)
     try {
       const parent = await agent(), child = await agent('ptc', parent), sibling = await agent()
-      const former = ctx.get('tools').get('ops_load_sdk', parent)
+      const former = lookupOf(ctx.get('tools'), 'ops_load_sdk', parent)
       let events = 0; ctx.on('tools/change', () => { if (++events > 2000) throw new Error('publication event loop') })
       const scoped = await parent.ctx.plugin({ name: 'nearer-ptc-row', apply(inner) { ptc.apply(inner, { binaryPath: WORKER, required: true, allowedTools: ['grep'], alwaysLoaded: ['stat'] }) } })
       await waitFor(async () => (await visible(ctx, parent)).includes('ops_stat') && (await visible(ctx, child)).includes('ops_stat'), { timeoutMs: 5000, what: 'nearer PTC row' }).catch(async error => { throw new Error(String(error) + ' parent=' + (await visible(ctx, parent)) + ' child=' + (await visible(ctx, child)) + ' events=' + events) })
@@ -242,7 +243,7 @@ await test('nested foreign ancestor masks cannot borrow an unrelated OPS attribu
     const {ctx,agent}=await setup(root,{native:true})
     try {
       const parent=await agent(),child=await agent('native',parent),unrelated=await agent()
-      await waitFor(()=>ctx.get('tools').get('ops_read_files',child)!==undefined)
+      await waitFor(()=>lookupOf(ctx.get('tools'),'ops_read_files',child)!==undefined)
       const captured = await prepareStep(ctx, child)
       let parentTools, unrelatedTools
       await parent.ctx.plugin({inject:['tools','systemPrompt'],apply(inner){parentTools=inner.tools}})
@@ -254,11 +255,11 @@ await test('nested foreign ancestor masks cannot borrow an unrelated OPS attribu
         mask=parentTools.restrict({deny:['ops_read_files']})
       })
       const remove=withToolChange([unrelated],()=>unrelatedTools.register({name:'nested_trigger',description:'fixture',parameters:{type:'object'},output:{schema:{type:'object'},render:()=>[]},execute:async()=>({})}))
-      await waitFor(()=>ctx.get('tools').get('ops_read_files',child)===undefined,{timeoutMs:5000,what:'nested foreign restriction'})
+      await waitFor(()=>lookupOf(ctx.get('tools'),'ops_read_files',child)===undefined,{timeoutMs:5000,what:'nested foreign restriction'})
       const stale = await executeCall(ctx, { name: 'ops_read_files', arguments: { files: [{ path: 'never-read' }] }, agent: child, toolSet: captured.toolSet })
       assert.equal(stale.isError, true, JSON.stringify(stale)); captured.dispose()
       mask();remove()
-      await waitFor(()=>ctx.get('tools').get('ops_read_files',child)!==undefined)
+      await waitFor(()=>lookupOf(ctx.get('tools'),'ops_read_files',child)!==undefined)
     } finally {await shutdown(ctx)}
   })
 })
@@ -337,7 +338,13 @@ await test('registry and prompt notifications never spend an admission probe wit
       } })
       for (let i = 0; i < 4; i++) await tick()
       console.log(`  after a prompt change and a registration: probes=${probes.get(owner) ?? 0}`)
-      assert.equal(probes.get(owner) ?? 0, 1, 'only the explicit resolve above probes; background registry/prompt notifications do not assemble')
+      // A 0.2 host answers presentation through the async probe, so the one
+      // explicit resolve above pays one probe; the 0.3 registry answers it
+      // synchronously (`selectRoot`), so no background or foreground assembly may
+      // spend a probe at all. Both say the same thing: notifications alone never
+      // derive a presentation.
+      const explicitProbes = isRegistryHost(ctx.get('tools')) ? 0 : 1
+      assert.equal(probes.get(owner) ?? 0, explicitProbes, 'only the explicit resolve may probe; background registry/prompt notifications do not assemble')
     } finally { await shutdown(ctx) }
   })
 })
@@ -374,7 +381,7 @@ await test('ops-ptc publishes only the JSON directory and tool info, then admits
       // is registered from the Native runtime definition, not from the PTC projection contract,
       // so the registry entry is the oracle: answering from the projection would describe a
       // tool the model never mounts.
-      const mounted = ctx.get('tools').get(publicToolName('stat'), owner)
+      const mounted = lookupOf(ctx.get('tools'), publicToolName('stat'), owner)
       assert.ok(mounted, 'the stat tool is mounted in this scope')
       assert.equal(receipt.info.data?.description, mounted.description)
       assert.equal(receipt.selected.status, 'completed', JSON.stringify(receipt.selected))

@@ -15,6 +15,7 @@
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
+import { countSchemaReads, definitionsOf, schemasOf } from './lib/tools-service.mjs'
 import { applyComponent } from '../lib/index.js'
 import { visibleNames } from '../lib/surface.js'
 
@@ -35,32 +36,30 @@ const tool = name => ({
 })
 
 await test('a name-only read does not project schemas', () => withRegistry(async ({ tools, key, calls }) => {
-  calls.count = 0
+  calls.reset()
   const names = visibleNames(tools, key)
-  assert.equal(calls.count, 0, 'reading visible names must not deep-copy schemas; the tooling sections pay this per assembly')
+  assert.equal(calls.calls(), 0, 'reading visible names must not deep-copy schemas; the tooling sections pay this per assembly')
   assert.deepEqual(names, ['alpha', 'beta'], 'the names come back in view order')
 }))
 
 await test('a name-only read matches the schemas() projection for every scope shape', () => withRegistry(async ({ tools, key }) => {
   for (const scope of [key, undefined]) {
-    const projected = tools.schemas(scope).map(schema => schema.name)
+    const projected = schemasOf(tools, scope).map(schema => schema.name)
     assert.deepEqual(visibleNames(tools, scope), projected, `names must match the projection for ${scope === undefined ? 'the global layer' : 'a scoped key'}`)
   }
 }))
 
 await test('the name-only reader uses the public definitions contract', () => withRegistry(async ({ tools, key }) => {
-  const projected = tools.schemas(key).map(schema => schema.name)
-  const publicReader = { definitions: scope => tools.definitions(scope) }
+  const projected = schemasOf(tools, key).map(schema => schema.name)
+  const publicReader = { definitions: scope => definitionsOf(tools, scope) }
   assert.deepEqual(visibleNames(publicReader, key), projected)
 }))
 
-await test('a tooling section renders from view names, not a projection', () => withRegistry(async ({ ctx, tools, key }) => {
+await test('a tooling section renders from view names, not a projection', () => withRegistry(async ({ ctx, tools, key, calls }) => {
   // The shell/file tooling sections run on every assembly. Reading them through the
   // projection deep-copies every schema to keep a handful of owned names; a revert to
   // `schemas()` makes `projected` non-zero here.
-  let projected = 0
-  const original = tools.schemas
-  tools.schemas = function (...args) { ++projected; return original.apply(this, args) }
+  calls.reset()
   const dispose = ctx.systemPrompt.section({
     name: 'tooling:shell', order: 100, interpolate: false,
     text: context => visibleNames(tools, context.scope).filter(name => name === 'alpha').join(', ') || '(none)'
@@ -68,25 +67,22 @@ await test('a tooling section renders from view names, not a projection', () => 
   try {
     const first = await ctx.systemPrompt.assemble({ scope: key })
     const second = await ctx.systemPrompt.assemble({ scope: key })
-    assert.equal(projected, 0, 'a name-only section must not project schemas, at any assembly')
+    assert.equal(calls.calls(), 0, 'a name-only section must not project schemas, at any assembly')
     assert.ok(first.sections.some(each => each.name === 'tooling:shell' && each.text.includes('alpha')), 'the section names the owned tool')
     assert.ok(second.sections.some(each => each.name === 'tooling:shell' && each.text.includes('alpha')), 'and keeps naming it on the next assembly')
-  } finally { dispose(); tools.schemas = original }
+  } finally { dispose() }
 }))
 
 
-await test('the host-shell denial gate restricts without projecting schemas', () => withRegistry(async ({ ctx }) => {
+await test('the host-shell denial gate restricts without projecting schemas', () => withRegistry(async ({ ctx, tools, calls }) => {
   // `installHostShellDenial` names the host's shell tools to deny them for each agent.
   // It shares the name-only read, so it must not deep-copy either: a revert to `schemas()`
   // makes `projected` non-zero here while the restriction itself keeps working either way.
-  ctx.get('tools').register({
+  tools.register({
     name: 'bash', description: 'foreign host shell fixture', parameters: { type: 'object', properties: {} },
     output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({ content: 'ok' }),
   })
-  let projected = 0
-  const tools = ctx.get('tools')
-  const original = tools.schemas
-  tools.schemas = function (...args) { ++projected; return original.apply(this, args) }
+  calls.reset()
   let fiber
   try {
     fiber = await applyComponent(ctx, { shellPolicy: 'deny-host-shell', publishBashTool: false }, 'shell')
@@ -96,10 +92,9 @@ await test('the host-shell denial gate restricts without projecting schemas', ()
     // The wait itself must read through the view: `scopedToolNames` projects, and the
     // wait's own projection would be indistinguishable from the gate's.
     await waitFor(() => !visibleNames(tools, target).includes('bash'), { timeoutMs: 5000, what: 'bash denied' })
-    assert.equal(projected, 0, 'denying the host shell must not project schemas; the gate runs per agent')
-    assert.ok(original.call(tools).map(schema => schema.name).includes('bash'), 'the host layer keeps the tool; only the scope is denied')
+    assert.equal(calls.calls(), 0, 'denying the host shell must not project schemas; the gate runs per agent')
+    assert.ok(definitionsOf(tools).map(definition => definition.name).includes('bash'), 'the host layer keeps the tool; only the scope is denied')
   } finally {
-    tools.schemas = original
     await fiber?.dispose()
   }
 }))
@@ -116,10 +111,11 @@ async function withRegistry (body) {
     tools.register(tool('beta'))
     const key = { id: 'names-' + Math.random() }
     createScope(ctx, key)
-    const original = tools.schemas
-    const calls = { count: 0 }
-    tools.schemas = function (...args) { ++calls.count; return original.apply(this, args) }
-    try { await body({ ctx, tools, key, calls }) } finally { tools.schemas = original }
+    // The dialect's schema-projection read: `schemas()` before 0.3, the unscoped
+    // registration walk after it. A missing projection is never silently counted
+    // as "projected nothing".
+    const calls = countSchemaReads(tools)
+    try { await body({ ctx, tools, key, calls }) } finally { calls.restore() }
   } finally { await shutdown(ctx) }
 }
 

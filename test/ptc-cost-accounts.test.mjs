@@ -33,6 +33,7 @@ import { requireWorker } from './lib/boundary.mjs'
 import { bootEntryGroup, enterPtc } from './lib/ptc-entry.mjs'
 import { prepareStep } from './lib/executor.mjs'
 import { assert, report, test, withTempDir } from './lib/harness.mjs'
+import { lookupOf } from './lib/tools-service.mjs'
 
 requireWorker('ptc-cost-accounts')
 
@@ -69,7 +70,7 @@ const sdkNamesOf = text => {
 function officialFacts(ctx, agent) {
   const tools = ctx.get('tools')
   const items = OFFICIAL.map(name => {
-    const definition = typeof tools.get === 'function' ? tools.get(name, agent) : undefined
+    const definition = lookupOf(tools, name, agent)
     if (definition === undefined || !definition.parameters) return { name, present: false }
     const schema = JSON.stringify({ name: definition.name, description: definition.description, parameters: definition.parameters })
     return { name, present: true, schemaBytes: bytes(schema) }
