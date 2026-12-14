@@ -16,6 +16,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import { nativeProviders, registerNativeProviderAtScope } from '../lib/publication/providers.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { countDefinitionReads } from './lib/tools-service.mjs'
 
 const tool = name => ({
   name,
@@ -44,13 +45,17 @@ await test('one provider scan rebuilds the scope view exactly once', () => withT
     await ctx.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent).ctx } })
     publish(ctx, agent, 50)
 
-    const tools = ctx.get('tools'), real = tools.view.bind(tools)
-    let views = 0
-    tools.view = scope => { views += 1; return real(scope) }
-
-    const found = nativeProviders(ctx, agent)
-    assert.equal(found.length, 50, 'all 50 providers resolve to their own definitions')
-    assert.equal(views, 1, `one scan must read the view once, read ${views}`)
+    // The scope view is one enumeration read on either host dialect: the legacy
+    // `tools.definitions()` and the 0.3 `registrations.getAll()`. Counting the
+    // dialect's reader keeps "one scan costs one view" a real assertion instead of
+    // patching a method the host no longer has.
+    const reads = countDefinitionReads(ctx.get('tools'))
+    let found
+    try {
+      found = nativeProviders(ctx, agent)
+      assert.equal(found.length, 50, 'all 50 providers resolve to their own definitions')
+      assert.equal(reads.calls(), 1, `one scan must read the view once, read ${reads.calls()}`)
+    } finally { reads.restore() }
   } finally { await shutdown(ctx) }
 }))
 

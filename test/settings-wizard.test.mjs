@@ -37,7 +37,17 @@ await test('wizard RPCs accept zero, one and one argument without a caller signa
 
 await test('registry failures stop the wizard before a model call', () => withTempDir('wizard-registry', async root => {
   const llm = model([])
-  for (const [registry, status] of [[{}, 'unavailable'], [{ getAll() { throw new Error('offline') } }, 'failed']]) {
+  // A missing reader is "unavailable"; a reader that is present but throws is a
+  // failed enumeration. Both dialects must make that distinction: legacy
+  // definitions(), the alpha.3 registered view, and the 0.3 public root view.
+  const registries = [
+    [{}, 'unavailable'],
+    [{ getAll() { throw new Error('offline') } }, 'failed'],
+    [{ definitions() { throw new Error('offline') } }, 'failed'],
+    [{ registered() {}, registrations: { getAll() { throw new Error('offline') } } }, 'failed'],
+    [{ setHosts() {}, registered() {}, getAll() { throw new Error('offline') } }, 'failed'],
+  ]
+  for (const [registry, status] of registries) {
     const wizard = host(root, { llm: () => llm, tools: () => registry })
     const result = await wizard.run({ provider: 'prov', model: 'model-a' })
     assert.equal(result.status, status)

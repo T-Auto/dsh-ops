@@ -5,10 +5,11 @@ import vm from 'node:vm'
 import { createRequire } from 'node:module'
 import { JSDOM } from 'jsdom'
 import * as Cordis from '@deepseek-ai/cordis'
-import * as slots from '@deepseek-ai/dsh-client-ui-slots'
+import { loadRenderer } from './lib/client-renderer.mjs'
 import Registry from '@deepseek-ai/dsh-typert-registry'
 import Gateway from '@deepseek-ai/dsh-api-gateway'
 import { RuntimeActions } from '../lib/settings/runtime-actions.js'
+import { SETTINGS_CSS } from '../lib/client/styles.js'
 import { ownerPeer } from './lib/peer.mjs'
 import { RUNTIME_DESCRIPTORS } from '../lib/settings/runtime-contract.js'
 import { bundleClient } from '../scripts/lib/build/client.mjs'
@@ -36,21 +37,21 @@ const clientEntry = (name, variant) => {
   const file = typeof exported === 'string' ? exported : (variant && exported[variant]) || exported.default
   return path.join(PACKAGE_ROOT, 'node_modules', name, file)
 }
-// The Host answers this module name itself (it is not a package on disk); the stub
-// only has to exist so the shipped bundle resolves, because this suite never renders.
+// The Host supplies this Client entry at runtime; the stub only has to exist so the
+// shipped bundle resolves, because this suite never renders. The bundle requests the
+// package's `./client` subpath while `dsh.client.inject` keeps the bare package name.
 const primitives = { Switch: () => null }
 const external = name => name === '@deepseek-ai/cordis' ? Cordis
-  : name === '@deepseek-ai/dsh-client-ui-slots' ? slots
-    : name === '@deepseek-ai/dsh-client-ui-primitives' ? primitives
-      : require(name)
+  : name === '@deepseek-ai/dsh-client-ui-primitives/client' ? primitives
+    : require(name)
 
 await test('shipped browser entry stays lazy and binds the one row page plus one detail section to the real host registry', async () => {
   const definition = capture(path.join(PACKAGE_ROOT, 'lib/client.js')), imports = []
   assert.equal(definition.id, 'dsh-ops'); assert.equal(typeof definition.factory, 'function')
   assert.deepEqual(imports, [])
   const plugin = definition.factory(name => { imports.push(name); return external(name) })
-  assert.deepEqual([...new Set(imports)].sort(), ['@deepseek-ai/dsh-client-ui-primitives', 'react', 'react/jsx-runtime'])
-  const Renderer = capture(clientEntry('@deepseek-ai/dsh-client-ui-renderer')).factory(external)
+  assert.deepEqual([...new Set(imports)].sort(), ['@deepseek-ai/dsh-client-ui-primitives/client', 'react', 'react/jsx-runtime'])
+  const Renderer = loadRenderer(capture, clientEntry, external)
   const ctx = new Cordis.Context(); ctx.logger.level = 0
   let dictionaries, disposed = false, calls = 0, markStarted
   const started = new Promise(resolve => { markStarted = resolve })
@@ -58,8 +59,16 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
     await ctx.plugin(Renderer.SlotRegistry)
     // rc.5 loads the gateway only once `remoteAccess` is present: the Host's own
     // policy hook is what admits or refuses every non-owner Remote call. This
-    // fixture drives owner-level calls, so the hook always allows.
-    ctx.provide('remoteAccess', { decide: () => ({ kind: 'allow' }) })
+    // fixture drives owner-level calls, so the hook always allows; `whenAccess`
+    // installs every gated effect immediately and yields its disposers.
+    ctx.provide('remoteAccess', {
+      decide: () => ({ kind: 'allow' }),
+      whenAccess(_action, callback) {
+        const result = callback()
+        const stops = typeof result === 'function' ? [result] : [...result]
+        return () => { for (const stop of stops.reverse()) stop() }
+      },
+    })
     await ctx.plugin(Registry); await ctx.plugin(Gateway, {})
     // rc.5 splits the gateway client into node and browser conditionals; the
     // browser build is the one a Client row loads, whichever file name carries it.
@@ -109,26 +118,36 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
     assert.deepEqual(ctx.get('slots').entries('plugins.detail.section').map(value => value.options.id),
       ['dsh-ops.diagnostics', 'dsh-ops.wizard'])
     assert.deepEqual(ctx.get('slots').entries('plugins.detail.section').map(value => value.options.order), [50, 60])
-    assert.equal(document.querySelectorAll('style[data-dsh-ops-settings]').length, 1)
+    // The page chrome is the module's own metadata now: the Host's renderer
+    // installs `meta().stylesheets` with the record and removes it when the
+    // record goes away, so the entry must never write a style element itself.
+    assert.deepEqual(Object.keys(definition.meta().stylesheets), ['src/client/styles.ts'])
+    assert.equal(definition.meta().stylesheets['src/client/styles.ts'].text(), SETTINGS_CSS)
+    assert.match(SETTINGS_CSS, /\.ops-settings\s*\{/u)
+    assert.equal(document.querySelectorAll('style').length, 0)
     await fiber.dispose()
     assert.equal(ctx.get('slots').entries('plugins.row.config').length, 0)
     assert.equal(ctx.get('slots').entries('plugins.detail.section').length, 0)
-    assert.equal(document.querySelectorAll('style[data-dsh-ops-settings]').length, 0)
+    assert.equal(document.querySelectorAll('style').length, 0)
     assert.equal(disposed, true)
   } finally { await shutdown(ctx) }
 })
 
-await test('browser bundler rejects Node externals and dynamic imports before writing an entry', () => withTempDir('browser-build-boundaries', root => {
+await test('browser bundler rejects Node externals and dynamic imports before writing an entry', () => withTempDir('browser-build-boundaries', async root => {
   const directory = path.join(root, 'lib/client'); fs.mkdirSync(directory, { recursive: true })
   for (const source of ["import fs from 'node:fs'; export const value=fs", "export async function value(name) { return import(name) }"]) {
     fs.writeFileSync(path.join(directory, 'index.js'), source)
-    assert.throws(() => bundleClient(root), /Unsupported browser external|Dynamic browser import/)
+    await assert.rejects(bundleClient(root), /Unsupported browser external|Dynamic browser import/)
     assert.equal(fs.existsSync(path.join(root, 'lib/client.js')), false)
   }
   fs.writeFileSync(path.join(directory, 'index.js'), "import { answer } from './answer.js'; export const value=answer")
   fs.writeFileSync(path.join(directory, 'answer.js'), 'export const answer=42')
-  bundleClient(root)
-  const loaded = capture(path.join(root, 'lib/client.js')).factory(() => { throw new Error('unexpected external') })
+  await bundleClient(root)
+  const definition = capture(path.join(root, 'lib/client.js'))
+  // A bundle without a styles module publishes no stylesheet at all; it must not
+  // invent an empty one, which the renderer would install as a blank node.
+  assert.equal(definition.meta, undefined)
+  const loaded = definition.factory(() => { throw new Error('unexpected external') })
   assert.equal(loaded.value, 42)
 }))
 
@@ -142,6 +161,8 @@ await test('browser package declares its client facet and the bundle keeps the s
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'))
   // The row pages bind the host's native Switch, so the module must be declared.
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives'))
+  // The declaration names the bare package; only the bundle's runtime request uses ./client.
+  assert.ok(!pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives/client'))
   // The bundle inserts one row named like the package, so the browser half mounts
   // there and no carrier bundle is needed.
   assert.match(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8'), /- id: dsh-ops\s+name: dsh-ops\s/)

@@ -3,7 +3,7 @@ import type { Agent, Context, Fiber, ToolActivationContext, ToolDefinition, Tool
 import { loadUserMessage } from '../adapter/dsh/host.js'
 import { resolvePtcConfig } from '../config.js'
 import { acquirePtcFile, acquireSharedFile, isSharedFileApi } from './scope-owner.js'
-import type { PublicationLease } from './registrar.js'
+import { publishedDefinition, type PublicationLease } from './registrar.js'
 import type { FileToolName } from '../capabilities/registry.js'
 import { capability } from '../capabilities/registry.js'
 import { publicToolName } from '../policy.js'
@@ -36,8 +36,8 @@ import { activationIsPtc, inspectPresentation, isPresentationProbe } from './pre
 import { visibleNames } from './surface.js'
 import { publicationRegistration, publicationReady } from './reentry.js'
 import { retired as retiredLegacyRow } from '../settings/legacy.js'
-import { withToolChange } from './changes.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
+import { emitToolChange, withToolChange } from './changes.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
 export { resolvePtcConfig } from '../config.js'
 export const name = 'dsh-ops-ptc'
 
@@ -69,6 +69,19 @@ export interface PtcServability {
   servable(agent: Agent): ReadonlySet<ApiName> | undefined
   /** The publisher's own per-activation presentation predicate. */
   isPtc(activation: ToolActivationContext): Promise<boolean>
+  /**
+   * The pool definitions this row declared for one agent, before conditional
+   * admission.
+   *
+   * The 0.3 registry publishes an unselected pool API only through a conditional
+   * inclusion, so both `tools.registered()` and a captured `ToolStep` hide it
+   * until the model selects it. A host that dispatches a declared definition
+   * while ignoring `when` (#934 shape) still reaches the projection's own
+   * deferred-selection answer, and this read names exactly those definitions.
+   * @param agent - the agent whose declarations are read.
+   * @returns the declared definitions, empty until the row attached for that agent.
+   */
+  declared(agent: Agent): readonly ToolDefinition[]
 }
 
 interface Entry {
@@ -122,11 +135,12 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
   // before the publisher owns the agent is "unknown", which keeps official tools.
   let servable: ((agent: Agent) => ReadonlySet<ApiName> | undefined) | undefined
   let presentation: ((activation: ToolActivationContext) => Promise<boolean>) | undefined
+  let declared: ((agent: Agent) => readonly ToolDefinition[]) | undefined
   let file: string
   try { file = resolveWorker(config) } catch (error) {
     if (config.required) throw error
     root.logger.warn(`dsh-ops: ${String(error)}`)
-    return { servable: () => undefined, isPtc: async () => false }
+    return { servable: () => undefined, isPtc: async () => false, declared: () => [] }
   }
   mountWorkspacePreparation(root)
   root.inject(['tools', 'systemPrompt', 'sandboxPolicy', 'subprocess'], async ctx => {
@@ -250,6 +264,10 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       return names
     }
     presentation = activation => activationIsPtc(prompt, activation, tools)
+    declared = (agent: Agent): readonly ToolDefinition[] => {
+      const entry = entries.get(agent)
+      return entry === undefined ? [] : [...entry.definitions.values()]
+    }
     // One latch for the program-shape trigger. It observes the root run_code program,
     // which is the only place the whole step is visible.
     // What this scope publishes decides which guidance text is truthful, and the answer
@@ -362,9 +380,13 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         if (item.kind === 'host') {
           // A host tool owns its own description. Report the live definition when
           // the scope publishes it; otherwise echo the catalog line and say so.
-          const live = tools.get(item.executor, entry.agent)?.description
+          const live = toolLookup(tools, item.executor, entry.agent)?.description
           return { status: 'completed', id: item.id, name: item.name, description: live ?? item.description, executor: item.executor }
         }
+        // A published-but-unselected pool API is conditional: the host's registration
+        // view hides it until its `when` admits the step, while the caller here is
+        // asking what the executor *would* bind. The registrar keeps that exact
+        // definition, so both dialects answer with the same live description.
         const name = publicToolName(item.executor)
         const executor = entry.definitions.get(name)
         if (!executor) return failure('EXECUTOR_UNAVAILABLE', 'The trusted OPS executor is not mounted.')
@@ -373,8 +395,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         // definition map, so answering from entry.definitions alone would describe a
         // tool the model never sees. Fall back to the projection definition for
         // non-file tools and for scopes whose lease is not acquired yet.
-        const published = tools.get(name, entry.agent)?.description
-        return { status: 'completed', id: item.id, name: item.name, description: published ?? executor.description, executor: item.executor }
+        const published = toolLookup(tools, name, entry.agent) ?? publishedDefinition(ctx, entry.agent, name)
+        return { status: 'completed', id: item.id, name: item.name, description: published?.description ?? executor.description, executor: item.executor }
       }
       if (api === 'load_sdk') {
         // Validate against the configured pool, then split permission refusals from
@@ -627,9 +649,29 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         ctx.logger.warn(`dsh-ops: background PTC attachment failed: ${category}`)
       })
     }
-    ownership = await ownPtcScopes(ctx, refresh, gate.allows)
-    ctx.on('agent/created', async ({ agent }) => { await attach(agent) })
+    // Listen from the start: the ownership join below awaits, and an Agent created
+    // inside that window used to be lost — the event had no subscriber yet and the
+    // row's own scan only walks `agents.list()`, which a host that announces agents
+    // through `agent/created` alone (a fresh composition, a test fixture) never
+    // fills. Such an Agent kept an empty first round for the whole step, which is
+    // exactly the "PTC publication never becomes visible" timeout.
+    const early: Agent[] = []
+    ctx.on('agent/created', async ({ agent }) => {
+      if (ownership === undefined) { early.push(agent); return }
+      await attach(agent)
+    })
     ctx.on('agent/disposed', async ({ agent }) => { retired.add(agent); await detach(agent) })
+    ownership = await ownPtcScopes(ctx, refresh, gate.allows)
+    ownership.refresh()
+    while (early.length) {
+      const agent = early.shift()!
+      if (retired.has(agent)) continue
+      await attach(agent).catch(error => {
+        const category = error instanceof Error && error.message === 'Conflicting shared file runtime configuration'
+          ? 'shared file configuration conflict' : 'publication initialization failed'
+        ctx.logger.warn(`dsh-ops: background PTC attachment failed: ${category}`)
+      })
+    }
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       const result = await next()
       const stepOrSet = executionToolStep(context)
@@ -682,7 +724,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           entry.surface?.refresh()
           // The host surfaces also have to learn that the directory changed, or a
           // provider that cached the tool list keeps the pre-step surface.
-          if (added) withToolChange([agent], () => ctx.emit('tools/change'))
+          if (added) withToolChange([agent], () => emitToolChange(ctx))
         } else if (event.type === 'sandbox/mode') {
           entry.pending.clear(); entry.pendingIndex.clear(); entry.calls.cancel('Sandbox authority changed')
           for (const [id] of entry.indexDisposers) {
@@ -690,7 +732,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             if (!item || !permitted(agent, item.executor as ApiName)) { entry.indexDisposers.get(id)?.(); entry.indexDisposers.delete(id); entry.selectedIndex.delete(id) }
           }
           rotateFiles(entry)
-          withToolChange([agent], () => ctx.emit('tools/change'))
+          withToolChange([agent], () => emitToolChange(ctx))
         }
       }
     })
@@ -740,11 +782,11 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       try { ownership?.dispose() } catch (error) { errors.push(error) }
       if (errors.length) throw new AggregateError(errors, 'PTC lifecycle cleanup failed')
     }, 'dsh-ops: PTC lifecycle')
-    ownership.refresh()
     await Promise.all((ctx.get('agents')?.list() ?? []).map(attach))
   })
   return {
     servable: (agent: Agent) => servable?.(agent),
     isPtc: (activation: ToolActivationContext) => presentation ? presentation(activation) : Promise.resolve(false),
+    declared: (agent: Agent) => declared?.(agent) ?? [],
   }
 }

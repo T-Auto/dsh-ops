@@ -1,19 +1,19 @@
 /** Real host loop without worker or network: every model request is captured. */
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import Sessions from '@deepseek-ai/dsh-session'
+import { sessionPlugins } from './sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { nativeTools as NativeTools } from './executor-packages.mjs'
 import Loop from '@deepseek-ai/dsh-agent-loop'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { assert } from './harness.mjs'
 let serial = 0
 export async function promptHost() {
   const ctx = new Context(); ctx.logger.level = 0
-  for (const plugin of [Agents, Sessions, Projections, Prompt, Tools]) await ctx.plugin(plugin, {})
-  await ctx.plugin(NativeExecutor)
+  for (const plugin of [Agents, ...sessionPlugins, Projections, Prompt, Tools]) await ctx.plugin(plugin, {})
+  await ctx.plugin(NativeTools)
   const requests = [], errors = [], events = [], scripts = new Map()
   await ctx.plugin(inner => {
     inner.provide('llm', { async prepareCall(config) { return { config, adapterDefaults: {}, stream: async function* (request) {
@@ -28,7 +28,8 @@ export async function promptHost() {
     inner.on('agent/error', ({ error }) => errors.push(error))
     inner.on('session/event', (session, event) => events.push({ session, event }))
   })
-  await ctx.plugin(Loop, { agents: [] })
+  // DSH 0.3 removed the loop-owned `agents` config; agents come from `ctx.agents`.
+  await ctx.plugin(Loop, {})
   const agent = async parentAgent => (await handle(parentAgent)).agent
   const handle = parentAgent => ctx.get('agents').create({ sessionId: `prompt-loop-${++serial}`, parentAgent,
     agentOptions: { provider: 'fixture', model: 'capture' } })

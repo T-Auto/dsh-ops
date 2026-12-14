@@ -16,9 +16,12 @@
  * The official read/glob/grep schemas are mounted for real (the same host
  * plugins the budget suite mounts), because SDK names are only meaningful
  * against them; without the official provider the comparison is marked
- * unmeasurable instead of passing quietly. Every record carries the scripted/0
- * marker from the V1 environment: no real model request leaves the fixture,
- * and bytes are not tokens.
+ * unmeasurable instead of passing quietly. The mount is read from the host
+ * root registration scope before PTC entry: the shipped row replaces the
+ * official file tools by masking them in the agent scope (#961), so the
+ * masked agent view says "replaced", never "absent". Every record carries the
+ * scripted/0 marker from the V1 environment: no real model request leaves the
+ * fixture, and bytes are not tokens.
  *
  * @module dsh-ops/test/ptc-cost-accounts
  */
@@ -33,6 +36,7 @@ import { requireWorker } from './lib/boundary.mjs'
 import { bootEntryGroup, enterPtc } from './lib/ptc-entry.mjs'
 import { prepareStep } from './lib/executor.mjs'
 import { assert, report, test, withTempDir } from './lib/harness.mjs'
+import { lookupOf } from './lib/tools-service.mjs'
 
 requireWorker('ptc-cost-accounts')
 
@@ -65,11 +69,19 @@ const sdkNamesOf = text => {
   return [...new Set(names)].sort()
 }
 
-/** The official schemas as facts: present with byte sizes, or honestly absent. */
-function officialFacts(ctx, agent) {
+/**
+ * The official schemas as facts: present with byte sizes, or honestly absent.
+ *
+ * Read from the host root registration scope, which is the scope the host plugins
+ * are mounted in (the same read the replacement controller uses to find the
+ * official source). Reading the scenario agent instead would report the shipped
+ * row's PTC mask (#961) — a replaced name is still a mounted provider, and only a
+ * missing registration may become the unmeasurable marker.
+ */
+function officialFacts(ctx) {
   const tools = ctx.get('tools')
   const items = OFFICIAL.map(name => {
-    const definition = typeof tools.get === 'function' ? tools.get(name, agent) : undefined
+    const definition = lookupOf(tools, name, undefined)
     if (definition === undefined || !definition.parameters) return { name, present: false }
     const schema = JSON.stringify({ name: definition.name, description: definition.description, parameters: definition.parameters })
     return { name, present: true, schemaBytes: bytes(schema) }
@@ -130,12 +142,14 @@ async function runScenario(root, { hostPlugins = [] } = {}) {
   // stops injecting its own.
   const group = await bootEntryGroup(root, { hostPlugins, switches: { batchingGuidance: true, bash: false } })
   try {
+    // Scenario input, recorded before PTC entry can mask the replaced names; a
+    // boot that produced no host is reported by enterPtc below, not read here.
+    const official = group.booted === false ? undefined : officialFacts(group.host.ctx)
     const routing = await enterPtc(group)
     if (routing.status !== 'entered') return { invalid: routing }
     const ctx = group.host.ctx
     const agent = await group.host.agent()
     fs.writeFileSync(path.join(root, LEDGER_NOTE), 'four-account fixture line\n')
-    const official = officialFacts(ctx, agent)
     const snapshot = async stage => {
       const step = await prepareStep(ctx, agent)
       try {

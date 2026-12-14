@@ -22,12 +22,13 @@ import { BATCHING_GUIDANCE_ID, BATCHING_NOTICE_ID } from '../lib/ptc/batching-gu
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 
 requireWorker('prompt-user-teaching')
 let sequence = 0
 
-const names = (ctx, agent) => ctx.get('tools').definitions(agent, agent.prepared?.toolSet).map(tool => tool.name).sort()
+const names = (ctx, agent) => definitionsOf(ctx.get('tools'), agent, agent.prepared?.toolSet).map(tool => tool.name).sort()
 
 async function scoped(parent, key, parentKey) {
   let result

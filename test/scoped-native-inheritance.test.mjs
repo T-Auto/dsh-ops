@@ -5,6 +5,7 @@ import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { assert, test, report, TEST_HOME } from './lib/harness.mjs'
+import { definitionsOf, executableOf } from './lib/tools-service.mjs'
 
 await test('Native child executes an inherited grep without exposing the parent PTC loader', async () => {
   const { ctx } = await bootHost()
@@ -41,14 +42,14 @@ await test('Native child executes an inherited grep without exposing the parent 
     const step = await prepareStep(ctx, child); steps.push(step)
     const result = await executeCall(ctx, { agent: child, toolSet: step.toolSet,
       name: grep, arguments: {}, callId: 'inherited-grep' })
-    const names = ctx.get('tools').definitions(child, step.toolSet).map(def => def.name)
+    const names = definitionsOf(ctx.get('tools'), child, step.toolSet).map(def => def.name)
     assert.deepEqual({ value: result.value, loaderVisible: names.includes(loader) },
       { value: { source: 'ancestor-native-grep' }, loaderVisible: false },
       'inactive PTC entries must not shadow the inherited Native provider')
 
     await parent.ctx.plugin({ inject: ['tools'], apply(inner) { inner.tools.restrict({ deny: [grep] }) } })
     const denied = await prepareStep(ctx, child); steps.push(denied)
-    assert.equal(ctx.get('tools').executable(grep, child, denied.toolSet), undefined,
+    assert.equal(executableOf(ctx.get('tools'), grep, child, denied.toolSet), undefined,
       'restoring Native inheritance must still honor ancestor deny')
   } finally {
     for (const step of steps) step.dispose()

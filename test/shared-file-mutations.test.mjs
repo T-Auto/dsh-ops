@@ -14,6 +14,7 @@ import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 import { requireWorker, WORKER } from './lib/boundary.mjs'
 requireWorker('shared-file-mutations')
 const mutations = ['write_file', 'edit_file', 'replace', 'copy', 'move', 'remove']
@@ -39,7 +40,7 @@ await test('Native and real run_code preserve mutation effects, CAS and read-onl
       await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { executor = selectExecutor(inner, presentation) } })
       if (presentation === 'native') await ctx.serial('agent/created', { agent })
       const step = await prepareStep(ctx, agent); steps.push(step)
-      for (const api of mutations) assert.equal(tools.definitions(agent).filter(def => def.name === publicToolName(api)).length, 1)
+      for (const api of mutations) assert.equal(definitionsOf(tools, agent).filter(def => def.name === publicToolName(api)).length, 1)
       const call = async (api, args) => {
         const result = await executeCall(ctx, { agent, toolSet: step.toolSet, name: presentation === 'native' ? publicToolName(api) : 'run_code', callId: `${presentation}-${api}`,
           arguments: presentation === 'native' ? args : { description: api, code: `return await tools.${publicToolName(api)}(${JSON.stringify(args)});` } })

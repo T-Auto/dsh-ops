@@ -4,19 +4,21 @@
 
 ## 启用
 
-在 dsh-TUI profile 中启用已有的 `dsh-ops/tui` bundle 行并重启；默认关闭。使用实验性 `tuiPanels` API v1，需要包含「按导出子组件入口最近的包清单准入」修复的 TUI 构建。只识别外层包清单的旧构建不能保证正确的组件身份。
-
-修改已有行，不要添加重复行：
+在已有 `dsh-ops` 行中设置 `tui.enabled: true` 并重启 dsh-TUI。侧栏默认关闭且静默。若配置中还保留已停用的 `dsh-ops/tui` 独立行，请移除该行。
 
 ```yaml
-id: dsh-ops-tui
-name: dsh-ops/tui
-disabled: false
+id: dsh-ops
+name: dsh-ops
 config:
-  maxSessions: 32
-  maxActive: 128
-  recentLimit: 8
+  tui:
+    enabled: true
 ```
+
+开启后可在宿主日志中搜索 `tuiPanels API v1`。
+
+- **Waiting** 表示服务缺失或已撤回。请启用兼容的 dsh-TUI 版本，或关闭 `tui.enabled`。服务到达后侧栏会自动注册。
+- **Registration declined** 表示服务拒绝注册，**failed** 表示注册出错。请检查服务版本和面板准入策略，使用按导出子组件最近包清单准入的版本并重启。
+- **Registered** 表示注册成功。每次状态变化只提示一次。服务撤回时会停止观测并释放面板。
 
 添加 OPS 标签，不强制打开或抢焦点。不新增 TUI/React 运行时依赖，使用宿主提供的 React 与 UI 原语。没有 `tuiPanels` 时只有该可选行等待；API v1 注册被拒绝时不启动观测。原 OPS 操作权限不变；UI 子组件拥有独立清单，不要求工具契约、不申请权限、不注册命令，也不拦截决策事件。
 
@@ -75,6 +77,16 @@ DSH_OPS_TUI_ROOT=/path/to/dsh-TUI DSH_OPS_REQUIRE_TUI=1 node test/run.mjs tui-ho
 ```
 
 可选宿主用例从同一个 TUI 检出或构建包解析 React/Cordis/渲染依赖，在任何 TUI 导入前隔离 HOME/USERPROFILE/DSH_HOME，验证真实 Loader 准入、OPS 导出子路径、inline/fullscreen 的 28/38 列面板、会话切换、聚焦态导航/确认、尺寸变化与新结算后的本地重分页和卸载。工具事件是合成数据，不等于 Windows 原生执行、OS 沙箱或真实 PTY 手工验收。未设置路径时明确记为跳过；`DSH_OPS_REQUIRE_TUI=1` 使缺少路径成为失败。加上 `DSH_OPS_TUI_BUILT=1` 可在已编译的检出中使用 `lib/types`。测试目标必须能解析自身测试/peer 依赖；peer 由 DSH 启动器供应的生产 profile 不是独立测试根，不要为此向现用 profile 安装测试依赖。
+
+### 外部 dsh-TUI 实机验收 — 待验证
+
+本次修改尚无真实 dsh-TUI profile 或交互式宿主验证结果。单元测试使用合成服务和会话事件；可选 `tui-host` 若未设置 `DSH_OPS_TUI_ROOT` 会跳过，不能替代以下清单。请在真实宿主上记录 dsh-TUI 构建版本/修订、profile 和测试日期，并逐项验证、留存结果：
+
+- 使用目标 dsh-TUI 实际构建和 profile，启用现有 `dsh-ops` 行及 `tui.enabled: true`；确认支持 `tuiPanels` API v1 服务，以及导出子组件的准入行为。
+- 在宿主服务尚未就绪时启动 OPS：确认等待诊断只出现一次。服务就绪后确认 OPS 标签只注册一次，等待状态更新为已注册，重复服务通知不会造成重复面板或重复日志。
+- 撤回并恢复服务：确认服务缺失期间面板和观测器均清理；恢复后只注册一个面板。卸载并重新加载 OPS 行，确认没有残留面板、徽标、事件观测器或重复注册。
+- 在真实聚焦面板中验证 `f`、`n`/PageDown、`p`/PageUp 和 `a`；确认 Esc、宿主左右切换、聊天输入和带修饰键快捷键仍由宿主处理。触发并确认一条提醒，检查徽标/计数正确且面板不抢焦点、不自行打开。
+- 确认现有 OPS 工具在侧栏等待、拒绝注册、服务撤回及卸载时仍可用且行为不变；侧栏不额外调用工具、不改变权限。
 
 ### 真实源码 worker 联调
 

@@ -16,6 +16,7 @@ import { resolveShells } from '../lib/shells.js'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 
 await test('resident settings exist only on enhanced presets, default on, and have no global gate', () => {
@@ -53,7 +54,7 @@ requireWorker('resident-switch')
 // platform gate with that same resolver instead of assuming a payload.
 const BASH_PUBLISHED = process.platform === 'win32' && resolveShells({}).bash.available
 let sequence = 0
-const names = (ctx, agent) => ctx.get('tools').definitions(agent, agent.prepared?.toolSet).map(tool => tool.name).sort()
+const names = (ctx, agent) => definitionsOf(ctx.get('tools'), agent, agent.prepared?.toolSet).map(tool => tool.name).sort()
 const call = (ctx, agent, raw, args) => executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name: publicToolName(raw), arguments: args,
   callId: 'resident-' + ++sequence, signal: new AbortController().signal })
 async function step(ctx, agent) {

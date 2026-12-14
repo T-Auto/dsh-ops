@@ -15,6 +15,35 @@ import { workerEnvelope } from '../lib/execution/protocol.js'
  * digest check and the Windows fallback stay exactly as strict as before.
  */
 const unc = '\\\\wsl.localhost\\Ubuntu'
+/** The deny roots the fixture hands the envelope, in envelope order. */
+const denyRoots = ['C:\\Users\\pc\\.ssh', 'D:\\private\\creds']
+
+/**
+ * The /mnt/<drive> spelling a real Windows path receives. The temporary root may
+ * live on any drive (a task TEMP on D: puts `dir` there), so neither the drive
+ * letter nor the order of the roots may be hard-coded in an expectation.
+ */
+function mountedPath(file) {
+  const root = path.win32.parse(file).root
+  const literal = /^([A-Za-z]):\\$/u.exec(root)?.[1]
+  if (literal === undefined) throw new Error(`the WSL fixture needs a drive-letter temporary root, got ${root}`)
+  return path.posix.join(`/mnt/${literal.toLowerCase()}`, path.win32.relative(root, file).replaceAll('\\', '/'))
+}
+
+/**
+ * The drive roots the host passes, in the order the request data introduces them:
+ * the payload first, then the deny roots, deduplicated. This is the product's
+ * documented rule in `tryWslRead`, not a property of the temporary directory.
+ */
+function expectedDriveRoots(...files) {
+  const roots = files.map(file => path.win32.parse(file).root).filter(root => /^[A-Za-z]:\\$/u.test(root))
+  return [...new Set(roots.map(root => root.toUpperCase()))]
+}
+
+/** The preparation script's stdout: one mapping line per drive root, then the payload digest. */
+function preparedOutput(roots, payloadLinux, digest) {
+  return [...roots.map(root => `${root}\t/mnt/${root[0].toLowerCase()}`), `${digest}  ${payloadLinux}`].join('\n') + '\n'
+}
 
 /** Stage a fake installed package with receipt-verified workers for both targets. */
 function stagePackage(dir) {
@@ -52,9 +81,9 @@ function fakeSubprocess(answers) {
   }
 }
 
-async function attemptWith(dir, subprocess, digests, windowsWorker, payloadLinux, extraArgs = {}) {
+async function attemptWith(dir, subprocess, digests, windowsWorker, extraArgs = {}) {
   const envelope = workerEnvelope('file', { tool: 'glob', args: { path: `${unc}\\project\\*.txt` },
-    root: `${unc}\\project`, deny_roots: ['C:\\Users\\pc\\.ssh', 'D:\\private\\creds'], ...extraArgs })
+    root: `${unc}\\project`, deny_roots: denyRoots, ...extraArgs })
   return tryWslRead(subprocess, windowsWorker, envelope, 'C:\\', new AbortController().signal, () => true, undefined,
     { platform: 'win32', packageRoot: dir, env: { DSH_OPS_WSL_READS: '1', SystemRoot: 'C:\\Windows' } })
 }
@@ -67,17 +96,15 @@ await test('WSL read preparation is one fixed positional-parameter shell call pl
   await withTempDir('wsl-prepare-merge', async (dir) => {
     const digests = stagePackage(dir)
     const windowsWorker = path.join(dir, 'runtime', 'win32-x64', 'dsh-ops-worker.exe')
-    const payloadLinux = path.posix.join('/mnt/c', path.win32.relative('C:\\', path.join(dir, 'runtime', 'linux-x64', 'dsh-ops-worker')).replaceAll('\\', '/'))
-    const mergedOutput = [
-      'C:\\\t/mnt/c',
-      'D:\\\t/mnt/d',
-      `${digests['linux-x64']}  ${payloadLinux}`,
-    ].join('\n') + '\n'
+    const payload = path.join(dir, 'runtime', 'linux-x64', 'dsh-ops-worker')
+    const payloadLinux = mountedPath(payload)
+    const roots = expectedDriveRoots(payload, ...denyRoots)
+    const mergedOutput = preparedOutput(roots, payloadLinux, digests['linux-x64'])
     const subprocess = fakeSubprocess({
       prepare: () => ({ stdout: mergedOutput }),
       worker: { stdout: JSON.stringify({ status: 'completed', pageComplete: true, items: ['/project/a.txt'] }) },
     })
-    const attempt = await attemptWith(dir, subprocess, digests, windowsWorker, payloadLinux)
+    const attempt = await attemptWith(dir, subprocess, digests, windowsWorker)
     assert.equal(attempt.handled, true, JSON.stringify(attempt))
     assert.deepEqual(attempt.value.items, [`${unc}\\project\\a.txt`])
     // #576: exactly one preparation call and one worker delegation.
@@ -89,12 +116,13 @@ await test('WSL read preparation is one fixed positional-parameter shell call pl
     const script = prepare.argv[6]
     // The script is fixed text: it names its tools and interpolates nothing.
     assert.ok(script.includes('wslpath') && script.includes('sha256sum'), script)
-    assert.ok(!script.includes('C:'), script)
+    for (const root of roots) assert.ok(!script.includes(root.slice(0, 2)), script)
     assert.ok(!script.includes(dir), script)
     // Data travels as positional arguments behind the $0 placeholder, in the
-    // order drive roots first and the payload path last.
+    // order drive roots first and the payload path last. The temporary root's own
+    // drive leads (it is the payload's drive); the deny roots follow in envelope order.
     assert.equal(prepare.argv[7], 'dsh-ops')
-    assert.deepEqual(prepare.argv.slice(8), ['C:\\', 'D:\\', path.join(dir, 'runtime', 'linux-x64', 'dsh-ops-worker')])
+    assert.deepEqual(prepare.argv.slice(8), [...roots, payload])
     // The delegation runs the receipt-verified Linux worker with mapped roots.
     assert.equal(subprocess.calls[1].argv[4], payloadLinux)
     const delegated = JSON.parse(subprocess.calls[1].stdio.stdin.data)
@@ -111,17 +139,14 @@ await test('a mismatched payload digest still falls back to the Windows worker (
   await withTempDir('wsl-prepare-digest', async (dir) => {
     const digests = stagePackage(dir)
     const windowsWorker = path.join(dir, 'runtime', 'win32-x64', 'dsh-ops-worker.exe')
-    const payloadLinux = path.posix.join('/mnt/c', path.win32.relative('C:\\', path.join(dir, 'runtime', 'linux-x64', 'dsh-ops-worker')).replaceAll('\\', '/'))
-    const mergedOutput = [
-      'C:\\\t/mnt/c',
-      'D:\\\t/mnt/d',
-      `${'0'.repeat(64)}  ${payloadLinux}`,
-    ].join('\n') + '\n'
+    const payload = path.join(dir, 'runtime', 'linux-x64', 'dsh-ops-worker')
+    const payloadLinux = mountedPath(payload)
+    const mergedOutput = preparedOutput(expectedDriveRoots(payload, ...denyRoots), payloadLinux, '0'.repeat(64))
     const subprocess = fakeSubprocess({
       prepare: () => ({ stdout: mergedOutput }),
       worker: { stdout: '{}' },
     })
-    const attempt = await attemptWith(dir, subprocess, digests, windowsWorker, payloadLinux)
+    const attempt = await attemptWith(dir, subprocess, digests, windowsWorker)
     assert.equal(attempt.handled, false)
     assert.equal(subprocess.calls.length, 1, 'a digest mismatch must not start a worker delegation')
   })
@@ -135,12 +160,11 @@ await test('a failing preparation script still falls back to the Windows worker 
   await withTempDir('wsl-prepare-fail', async (dir) => {
     const digests = stagePackage(dir)
     const windowsWorker = path.join(dir, 'runtime', 'win32-x64', 'dsh-ops-worker.exe')
-    const payloadLinux = path.posix.join('/mnt/c', path.win32.relative('C:\\', path.join(dir, 'runtime', 'linux-x64', 'dsh-ops-worker')).replaceAll('\\', '/'))
     const subprocess = fakeSubprocess({
       prepare: () => ({ exitCode: 9, stdout: '' }),
       worker: { stdout: '{}' },
     })
-    const attempt = await attemptWith(dir, subprocess, digests, windowsWorker, payloadLinux)
+    const attempt = await attemptWith(dir, subprocess, digests, windowsWorker)
     assert.equal(attempt.handled, false)
     assert.equal(subprocess.calls.length, 1)
   })

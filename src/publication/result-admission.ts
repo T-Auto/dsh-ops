@@ -3,6 +3,12 @@ import type { Context, ToolRunContext, ToolExecution } from '../adapter/dsh/type
 import { inspectPresentation } from './presentation.js'
 import { rootOf } from '../adapter/dsh/root.js'
 import { executionToolStep } from '../adapter/dsh/tools-compat.js'
+// 0.2 passes the token directly; 0.3 wraps it with the inherited host.
+function parentToken(parent: symbol | { readonly token: symbol } | undefined): symbol | undefined {
+  const token = typeof parent === 'symbol' ? parent : parent?.token
+  return typeof token === 'symbol' ? token : undefined
+}
+
 interface AdmissionOwner { refs: number; active: Map<symbol, ToolExecution>; revision(): number; bump(): void }
 const owners = new WeakMap<object, AdmissionOwner>()
 export function acquireResultAdmission(ctx: Context): { authorize(exec: ToolRunContext): Promise<(() => boolean) | undefined>; dispose(): void } {
@@ -29,7 +35,8 @@ export function acquireResultAdmission(ctx: Context): { authorize(exec: ToolRunC
   let disposed = false
   return {
     async authorize(exec) {
-      const parent = exec.parent && owned.active.get(exec.parent)
+      const token = parentToken(exec.parent)
+      const parent = token && owned.active.get(token)
       const execStep = executionToolStep(exec)
       const parentStep = parent ? executionToolStep(parent) : undefined
       if (disposed || !parent || parent.agent !== exec.agent || parentStep !== execStep
@@ -40,7 +47,7 @@ export function acquireResultAdmission(ctx: Context): { authorize(exec: ToolRunC
       // Carry the same grant through later asynchronous preflight. A successful
       // probe is not a permanent authorization to touch result storage.
       const current = () => !disposed && revision === owned.revision() && owned.active.get(parent.token) === parent
-        && parent.token === exec.parent && parent.agent === exec.agent && parentStep === execStep
+        && parent.token === parentToken(exec.parent) && parent.agent === exec.agent && parentStep === execStep
         && parent.rootCallId === exec.rootCallId && !parent.signal.aborted && !exec.signal.aborted
       let assembly: Awaited<ReturnType<typeof inspectPresentation>>
       try { assembly = await inspectPresentation(prompt, exec.agent, exec.signal, undefined, ctx.get('tools')) }

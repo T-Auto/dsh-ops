@@ -24,6 +24,7 @@ import { profileFixture } from './lib/settings-profile.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, wait, waitFor, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 
 requireWorker('settings-disclosure-e2e')
@@ -32,7 +33,7 @@ let sequence = 0
 // The integration diagnostics row (ops_status, #753) and the Windows Bash tool
 // are published beside the PTC tier and have their own suites; this enumeration
 // is the PTC disclosure surface.
-const names = (ctx, agent) => ctx.get('tools').definitions(agent, agent.prepared?.toolSet).map(tool => tool.name)
+const names = (ctx, agent) => definitionsOf(ctx.get('tools'), agent, agent.prepared?.toolSet).map(tool => tool.name)
   .filter(name => name !== 'ops_status' && name !== BASH_TOOL).sort()
 const opsNames = (ctx, agent) => names(ctx, agent).filter(name => name.startsWith('ops_'))
 

@@ -56,7 +56,7 @@ if (process.platform === 'win32') await test('native operations prepare only ses
       assert.equal((await call('grep', {pattern:'needle',path:root})).status, 'completed')
       const large = await call('inspect_local_file', {path:'large.txt'})
       assert.equal(large.status,'completed'); assert.ok(large.reference?.refId, JSON.stringify(large.storageError))
-      assert.equal(sandbox.prepares, 1); assert.equal(sandbox.confines, 0)
+      assert.equal(sandbox.prepares, 4); assert.equal(sandbox.confines, 0)
       const page = await ptcCall(ctx, WORKER, 'result', {action:'page', id:large.reference.refId}, {agent}, undefined, {denyCredentialReads:false})
       assert.equal(page.error, undefined, JSON.stringify(page.error)); assert.ok(page.items.length)
       assert.equal(sandbox.confines,1)
@@ -105,6 +105,53 @@ if (process.platform === 'win32') await test('legacy host retains its normal con
       const policy = {mode:'workspace-write', workspaceRoot:root, sessionId:session.id}
       const storage = await resultStorage(ctx,session,undefined,WORKER,'glob',policy,[],false)
       assert.ok(storage); assert.equal(sandbox.confines,1)
+      await ctx.plugin(inner => inner.provide('sandboxPolicy', {resolve:()=>policy}))
+      const call = args => ptcCall(ctx, WORKER, 'result', args, {agent:{session}}, undefined, {denyCredentialReads:false})
+      const items = [{value:'session snapshot'}]
+      const stored = await call({action:'put', items})
+      assert.match(stored.id, /^ref:\/\//)
+      assert.deepEqual((await call({action:'page', id:stored.id})).items, items)
+      const dir = path.join(storage.root, `s-${createHash('sha256').update(session.id).digest('hex')}`)
+      const blob = path.join(dir, stored.id.split('/').at(-1) + '.json')
+      assert.ok(fs.existsSync(blob))
+      await expireResultSession(ctx, session)
+      assert.equal(fs.existsSync(blob), false)
+      assert.equal(sandbox.prepares, 0)
+    } finally { await shutdown(ctx) }
+  })
+})
+if (process.platform === 'win32') await test('a 0.3-style host exposes spillStore but no cache preparation; restricted confinement still owns put, page and purge', async () => {
+  await withTempDir('cache-v030', async root => {
+    const {ctx} = await bootHost(), session = {id:'cache-v030',header:{cwd:root}}, agent = {session}
+    let spills = 0
+    try {
+      await ctx.plugin(Subprocess); await ctx.plugin(CacheSandbox)
+      const sandbox = ctx.get('sandbox')
+      // DSH 0.3.0-alpha.1 ships no prepareResultStorage. Its spillStore is a text
+      // sink with no paging or purge authority, so the cache is still granted only
+      // through the provider's ordinary confine() call.
+      sandbox.prepareResultStorage = undefined
+      const policy = {mode:'workspace-write',workspaceRoot:root,sessionId:session.id}
+      await ctx.plugin(inner => inner.provide('sandboxPolicy', {resolve:()=>policy}))
+      await ctx.plugin(inner => inner.provide('spillStore', {saveText:async () => { spills++ }}))
+      await ctx.plugin(inner => mountResultLifecycle(inner))
+      // 0.3 declares confine(argv: readonly string[]); never mutate the provider's argv.
+      const normal = sandbox.confine.bind(sandbox)
+      sandbox.confine = async (...args) => Object.freeze(await normal(...args))
+      const storage = await resultStorage(ctx,session,undefined,WORKER,'glob',policy,[],false)
+      assert.ok(storage); assert.equal(sandbox.prepares,0); assert.equal(sandbox.confines,1)
+      const call = args => ptcCall(ctx,WORKER,'result',args,{agent},undefined,{denyCredentialReads:false})
+      const items = [{value:'0.3 host'}]
+      const stored = await call({action:'put',items})
+      assert.match(stored.id,/^ref:\/\//)
+      assert.deepEqual((await call({action:'page',id:stored.id})).items,items)
+      const dir = path.join(storage.root, `s-${createHash('sha256').update(session.id).digest('hex')}`)
+      const blob = path.join(dir, stored.id.split('/').at(-1) + '.json')
+      assert.ok(fs.existsSync(blob))
+      await expireResultSession(ctx,session)
+      assert.equal(fs.existsSync(blob),false)
+      assert.equal(spills,0)
+      assert.equal(sandbox.prepares,0)
     } finally { await shutdown(ctx) }
   })
 })
@@ -147,12 +194,61 @@ if (process.platform === 'win32') await test('full-access hosts with cache-only 
       assert.ok(large.reference?.refId,JSON.stringify(large.storageError))
       const page = await ptcCall(ctx,WORKER,'result',{action:'page',id:large.reference.refId},{agent},undefined,{denyCredentialReads:false})
       assert.equal(page.error,undefined); assert.ok(page.items.length)
-      assert.equal(sandbox.prepares,1); assert.equal(sandbox.confines,0)
+      assert.equal(sandbox.prepares,2); assert.equal(sandbox.confines,0)
       const cap=[...sandbox.tempCapabilities.values()][0]
       const cache=path.join(cap.dir,`s-${createHash('sha256').update(session.id).digest('hex')}`)
       await expireResultSession(ctx,session)
       assert.equal(sandbox.confines,0)
       assert.equal(fs.readdirSync(cache).filter(name=>name.endsWith('.json')).length,0)
+    } finally { await shutdown(ctx) }
+  })
+})
+await test('spill alone and refused or changed grants cannot authorize a cached location', async () => {
+  await withTempDir('cache-grants', async root => {
+    const session = {id:'cache-grants', header:{cwd:root}}
+    const policy = {mode:'danger-full-access', workspaceRoot:root, sessionId:session.id}
+    const warnings = []
+    let sandbox, spills = 0, spawns = 0
+    // The minimal tools stub must speak the registry dialect this host runs on:
+    // the 0.3 reader is `registered`/`registrations.getAll` (the removed
+    // `definitions()`/`schemas()` pair is only kept for legacy hosts). The cache
+    // grant decision under test never needs a tool, so the stub publishes none.
+    const tools = { schemas: () => [], registered: () => undefined, registrations: { getAll: () => [] } }
+    const services = {
+      tools, spillStore:{saveText:async () => { spills++ }}, sandboxPolicy:{resolve:()=>policy},
+      subprocess:{spawn(){ spawns++; throw new Error('unexpected purge') }},
+    }
+    const ctx = {logger:{warn:message=>warnings.push(message)}, get:name=>name === 'sandbox' ? sandbox : services[name]}
+    const storage = () => resultStorage(ctx,session,undefined,WORKER,'result',policy,[],false)
+    assert.equal(await storage(), undefined)
+    const grant = sid => ({enforcement:'partial',argv:['runner','--temp',root,'--temp-write-sid',sid,'--',WORKER]})
+    sandbox = {prepareResultStorage:async()=>grant('S-1-4-101-202-1')}
+    assert.equal((await storage()).root, root)
+    sandbox.prepareResultStorage = async()=>{ throw new Error('refused') }
+    assert.equal(await storage(), undefined)
+    sandbox.prepareResultStorage = async()=>grant('S-1-4-101-203-1')
+    assert.equal(await storage(), undefined)
+    assert.equal(warnings.filter(message=>message.includes('cache unavailable')).length, 3)
+    await expireResultSession(ctx, session)
+    assert.equal(spawns, 0)
+    assert.ok(warnings.some(message=>message.includes('cache-grant-changed')))
+    assert.equal(spills, 0)
+  })
+})
+await test('worker refuses a blocked session directory without issuing a reference', async () => {
+  await withTempDir('cache-write-error', async root => {
+    const {ctx} = await bootHost(), session = {id:'cache-write-error',header:{cwd:root}}
+    try {
+      await ctx.plugin(Subprocess); await ctx.plugin(CacheSandbox)
+      const policy = {mode:'danger-full-access',workspaceRoot:root,sessionId:session.id}
+      await ctx.plugin(inner=>inner.provide('sandboxPolicy',{resolve:()=>policy}))
+      const storage = await resultStorage(ctx,session,undefined,WORKER,'result',policy,[],false)
+      const blocker = path.join(storage.root, `s-${createHash('sha256').update(session.id).digest('hex')}`)
+      fs.writeFileSync(blocker, 'occupied', {flag:'wx'})
+      const put = await ptcCall(ctx,WORKER,'result',{action:'put',items:[{n:1}]},{agent:{session}},undefined,{denyCredentialReads:false})
+      assert.ok(put.error?.code); assert.notEqual(put.status,'completed')
+      assert.equal(put.id,undefined); assert.equal(put.reference,undefined)
+      assert.equal(fs.readFileSync(blocker,'utf8'),'occupied')
     } finally { await shutdown(ctx) }
   })
 })

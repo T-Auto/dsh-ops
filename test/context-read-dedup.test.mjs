@@ -6,6 +6,7 @@ import { NativeFileTools } from '../lib/projections/native/runtime.js'
 import { WORKER } from './lib/boundary.mjs'
 import { requireWorker } from './lib/boundary.mjs'
 import { fixture, READ, text, full, elided } from './lib/context-read.mjs'
+import { lookupOf } from './lib/tools-service.mjs'
 requireWorker('context-read-dedup')
 
 await test('only exact prior Native body in a completed ordinary provider request permits a compact repeat', () => fixture(async ({ agent, adapter, request, read, policyReads }) => {
@@ -103,13 +104,28 @@ await test('nested transport dispatch uses a real registry parent token and keep
   const first = await read()
   await request()
   let nested
+  const tools = ctx.get('tools')
+  // DSH 0.3's pipeline takes the registry source as a second argument: the
+  // registry resolves a nested program call through its registered definitions
+  // and the admitting model step. A legacy host resolves the call from its own
+  // one-argument pipeline, so only the registry dialect supplies the source.
+  const registrySource = () => ({
+    get: (name, scope, toolStep) => {
+      const definition = tools.registered(name, scope)
+      return definition !== undefined && (toolStep?.declares?.(definition) ?? true) ? definition : undefined
+    },
+  })
   await ctx.plugin({ inject: ['tools'], apply: inner => inner.tools.register({
     name: 'fixture_transport', description: 'Nested canonical dispatch fixture', parameters: { type: 'object', properties: {} },
-    output: { schema: ctx.get('tools').get(READ, agent).output.schema, render: () => [] },
+    output: { schema: lookupOf(tools, READ, agent).output.schema, render: () => [] },
     execute: async (_args, exec) => {
-      const pipeline = new ToolExecutionPipeline(ctx)
-      const prepared = await pipeline.prepare({ agent, callId: 'nested-read', rootCallId: exec.rootCallId, parent: exec.token,
-        toolSet: exec.toolSet, name: READ, arguments: { path: file }, signal: exec.signal })
+      const registry = typeof tools.registered === 'function'
+      const pipeline = new ToolExecutionPipeline(ctx, registry ? registrySource() : undefined)
+      // The carrier field is `toolStep` on the 0.3 registry and `toolSet` before
+      // it; the nested dispatch passes the field the enclosing execution carried.
+      const prepared = await pipeline.prepare({ agent, callId: 'nested-read', rootCallId: exec.rootCallId,
+        parent: registry ? { token: exec.token, host: exec.host } : exec.token,
+        toolSet: exec.toolSet, toolStep: exec.toolStep, name: READ, arguments: { path: file }, signal: exec.signal })
       const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
       nested = await pipeline.complete(prepared.exec, outcome)
       return nested.value
@@ -142,7 +158,7 @@ await test('missing content generation, separate owners and agent disposal canno
   full(await read({ owner: mint('other-session') }))
   full(await read({ owner: { id: 'old-host', session: { id: 'old-host', header: agent.session.header } } }))
   await ctx.serial('agent/disposed', { agent })
-  assert.equal(ctx.get('tools').get(READ, agent), undefined)
+  assert.equal(lookupOf(ctx.get('tools'), READ, agent), undefined)
   full(await read({ owner: { id: agent.id, session: agent.session } }))
 }))
 
@@ -168,7 +184,7 @@ await test('failed or superseded ordinary requests cannot restore stale provider
 await test('component disposal removes hooks and stale definitions cannot elide', () => fixture(async ({ ctx, agent, fiber, request, read }) => {
   await read()
   await request()
-  const old = ctx.get('tools').get(READ, agent)
+  const old = lookupOf(ctx.get('tools'), READ, agent)
   const last = await read()
   elided(last)
   await fiber.dispose()
@@ -239,7 +255,7 @@ await test('short, hex, clipped and denied reads preserve the full authoritative
   assert.ok(clipped.value.data.items.some(item => item.truncatedInLine) || text(clipped).includes('TruncatedBy: output-budget'))
   await request()
   const clippedRepeat = await read()
-  assert.equal(text(clippedRepeat), text({ content: ctx.get('tools').get(READ, agent).output.render({ path: file }, clippedRepeat.value) }),
+  assert.equal(text(clippedRepeat), text({ content: lookupOf(ctx.get('tools'), READ, agent).output.render({ path: file }, clippedRepeat.value) }),
     'a fresh stored reference must keep its own full authoritative rendering')
   assert.doesNotMatch(text(clippedRepeat), /Unchanged file range/)
   fs.unlinkSync(file)
