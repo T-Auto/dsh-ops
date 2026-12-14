@@ -206,6 +206,60 @@ export function maskedNames(tools: unknown, scope?: object): ReadonlySet<string>
 }
 
 /**
+ * Definitions this plugin has withdrawn from its conditional registrations,
+ * keyed by the host tools service.
+ *
+ * A captured `ToolStep` is an admission snapshot: it keeps declaring the entries
+ * the host admitted when it was captured, even after this plugin's own
+ * conditional registration — an external provider, a mode row — is disposed. The
+ * host publishes no reader for "what a step still declares but registration no
+ * longer offers", and re-reading the live registry on every resolve is the second
+ * admission read the lazy-notification contract forbids (#1103). The withdrawal
+ * is the controller's own event, so it is recorded where it happens
+ * ({@link registerConditional}'s disposer) and lifted where the exact definition
+ * returns: a re-registration clears its own record, and
+ * {@link buildToolStepSnapshot} clears every definition a freshly minted snapshot
+ * declares. The record holds the withdrawn definition itself, not its name, so it
+ * invalidates exactly the snapshots that declared that instance: another scope's
+ * registration, or a later instance under the same name, still projects.
+ */
+const withdrawnByService = new WeakMap<object, WeakMap<ToolDefinition, true>>()
+
+/** The withdrawal record of one host tools service, or undefined when nothing was withdrawn. */
+function withdrawnDefinitions(tools: unknown): WeakMap<ToolDefinition, true> | undefined {
+  const key = canonicalService(tools)
+  return key === undefined ? undefined : withdrawnByService.get(key)
+}
+
+/**
+ * Record one conditional definition as withdrawn from the host.
+ * @param tools - the host tools service.
+ * @param definition - the exact definition the host no longer offers.
+ * @returns {void}
+ */
+function noteWithdrawn(tools: unknown, definition: ToolDefinition): void {
+  const key = canonicalService(tools)
+  if (key === undefined) return
+  let withdrawn = withdrawnByService.get(key)
+  if (withdrawn === undefined) {
+    withdrawn = new WeakMap()
+    withdrawnByService.set(key, withdrawn)
+  }
+  withdrawn.set(definition, true)
+}
+
+/**
+ * Lift the record of one definition the host offers again, so a live admission is
+ * never filtered.
+ * @param tools - the host tools service.
+ * @param definition - the definition a conditional registration or a fresh snapshot declares.
+ * @returns {void}
+ */
+function clearWithdrawn(tools: unknown, definition: ToolDefinition): void {
+  withdrawnDefinitions(tools)?.delete(definition)
+}
+
+/**
  * Conditional definitions this bridge registered that `scope` can reach.
  *
  * A gated include does not appear in the host's definition enumeration, yet the
@@ -325,10 +379,12 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
     // the projection can never replace the admission the host actually declared.
     const legacyView = (stepOrSet as LegacyViewStep).view
     if (typeof legacyView === 'function' && typeof step.declares !== 'function') return [...legacyView.call(stepOrSet, scope).values()]
-    /** Drop what this plugin's controller decided to hide for this scope. */
+    /** Drop what this plugin's controller decided to hide or withdraw for this scope. */
     const project = (definitions: readonly ToolDefinition[]): readonly ToolDefinition[] => {
       const hidden = maskedNames(candidate, scope)
-      return hidden.size === 0 ? definitions : definitions.filter(definition => !hidden.has(definition.name))
+      const withdrawn = withdrawnDefinitions(candidate)
+      if (hidden.size === 0 && withdrawn === undefined) return definitions
+      return definitions.filter(definition => !hidden.has(definition.name) && withdrawn?.has(definition) !== true)
     }
     const root = safeSelectRoot(candidate, scope)
     if (typeof root?.bindings === 'function') {
@@ -345,10 +401,11 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
       // registry here to "confirm" each entry cost one extra registry query per
       // resolve — on a host with a gated inclusion that is a second admission
       // notification, which the discovery guidance assembly must not produce (#1103
-      // lazy-notification contract). The one thing the snapshot cannot see is a mask
-      // this plugin materialized *after* the capture, and that decision is recorded
-      // locally by its controller (see {@link noteMaskedNames}), so the projection
-      // follows it without asking the host again.
+      // lazy-notification contract). The two things the snapshot cannot see are a mask
+      // this plugin materialized *after* the capture and a conditional registration it
+      // disposed after the capture; both are decisions recorded locally by their
+      // controller (see {@link noteMaskedNames} and {@link withdrawnByService}), so
+      // the projection follows them without asking the host again.
       return project(step.declarations)
     }
   }
@@ -463,6 +520,11 @@ export function registerConditional(tools: unknown, def: ToolDefinition, options
       // fixture could no longer prove it was registered.
       const service = candidate as object
       noteConditional(service, def)
+      // Registering the instance again revokes the withdrawal record a previous
+      // dispose left behind: the host offers exactly this definition once more, so
+      // a projection holding it must show it (the registrar re-publishes one
+      // definition after withdrawing it for a `tools/change`).
+      clearWithdrawn(service, def)
       const undo = candidate.include({
         get: name => name === def.name ? def : undefined,
         // `scope === undefined` is the unscoped query: the registry asks it while
@@ -474,6 +536,10 @@ export function registerConditional(tools: unknown, def: ToolDefinition, options
       return () => {
         undo()
         forgetConditional(service, def)
+        // The snapshot a captured step holds can outlive this registration: record
+        // the exact withdrawn instance so the step projection stops declaring it,
+        // without asking the host for a second admission read.
+        noteWithdrawn(service, def)
       }
     }
     // No synchronous equivalent exists: register unconditionally and keep the
@@ -493,6 +559,12 @@ export function buildToolStepSnapshot(tools: unknown, scope?: object): ToolStepL
   try {
     const declarations = candidate.getAll(scope)
     if (!Array.isArray(declarations)) return undefined
+    // A freshly minted snapshot is captured from the live registry: everything it
+    // declares is offered again, so a withdrawal recorded for those exact instances
+    // is stale. Clearing here keeps the minted admission from being filtered by a
+    // record that only the snapshots captured before it still need.
+    const withdrawn = withdrawnDefinitions(candidate)
+    if (withdrawn !== undefined) for (const definition of declarations) withdrawn.delete(definition)
     const byName = new Map(declarations.map(definition => [definition.name, definition]))
     return {
       agent: scope,
