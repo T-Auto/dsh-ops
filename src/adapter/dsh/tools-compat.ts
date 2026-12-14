@@ -310,10 +310,18 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
     // the projection can never replace the admission the host actually declared.
     const legacyView = (stepOrSet as LegacyViewStep).view
     if (typeof legacyView === 'function' && typeof step.declares !== 'function') return [...legacyView.call(stepOrSet, scope).values()]
+    /** Drop what this plugin's controller decided to hide for this scope. */
+    const project = (definitions: readonly ToolDefinition[]): readonly ToolDefinition[] => {
+      const hidden = maskedNames(candidate, scope)
+      return hidden.size === 0 ? definitions : definitions.filter(definition => !hidden.has(definition.name))
+    }
     const root = safeSelectRoot(candidate, scope)
     if (typeof root?.bindings === 'function') {
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return []
-      return root.bindings(scope, stepOrSet)
+      // A PTC root binds the scope's registrations for its programs, so its binding
+      // list carries the inherited native officials too: the mask this plugin
+      // recorded must project through it exactly as it does through declarations.
+      return project(root.bindings(scope, stepOrSet))
     }
     if (Array.isArray(step.declarations)) {
       // A ToolStep is the host's own admission snapshot: the host renders a step's
@@ -326,8 +334,7 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
       // this plugin materialized *after* the capture, and that decision is recorded
       // locally by its controller (see {@link noteMaskedNames}), so the projection
       // follows it without asking the host again.
-      const hidden = maskedNames(candidate, scope)
-      return hidden.size === 0 ? step.declarations : step.declarations.filter(definition => !hidden.has(definition.name))
+      return project(step.declarations)
     }
   }
   return registeredDefinitionsWithConditional(candidate, scope)

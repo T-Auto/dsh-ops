@@ -92,13 +92,19 @@
 
 > 交接内容：shipped-row + 真实 AgentLoop 组合下，`ptc-cost-accounts` 的官方工具隐藏未生效——控制器 DEBUG 显示 `hiddenByPtc(read)=hidden`，但同一 agent 的 `definitionsOf(ctx, agent, step)` 仍含 `read/glob/grep`（`ptc-hide-official` 等专用夹具里隐藏生效）。要求原断言一字不改。
 
-- **根因**：0.3 的隐藏是**物化限制**，而 `ToolStep` 是捕获时的快照。控制器在捕获之后才判定隐藏时，快照仍声明 official；`definitionsOf()` 走 `toolDefinitions(step)` 若只信快照（本任务 §2.1 为避免二次通知所做的改动），就会把已被控制器隐藏的名字报成准入。
-- **修复点**：新增控制器自有的“遮罩记录”而不是再查一次宿主注册表：
-  - `src/adapter/dsh/tools-compat.ts`：`noteMaskedNames(tools, scope, names)` / `maskedNames(tools, scope)`（按服务 + scope 的本地记录，非宿主查询）；
-  - `src/publication/replacements.ts`：0.3 分支在遮罩落地时写入 `hiddenNames`，在解除/重算前清空（`lift()` 与 `apply()` 两处）；
-  - `toolDefinitions()` 的步骤分支在返回 `step.declarations` 前按该记录过滤。
+- **根因（两层）**：
+  1. 0.3 的隐藏是**物化限制**，而 `ToolStep` 是捕获时的快照。控制器在捕获之后才判定隐藏时，快照仍声明 official，`definitionsOf()` 若只信快照就会把已隐藏的名字报成准入。
+  2. **根 scope 选 PTC root 时（交接新证据）**：`sourceFor()` 用 `toolExecutable(name, scope)` 判定“这个 official 现在是否可执行”再收集 `hiddenNames`。PTC root 的 `getAll(scope)` 只列 `run_code`，于是 `toolExecutable('read', scope)` 恒为 `undefined`（根 scope 传 `undefined` 时同样如此），控制器收集不到任何 `hiddenName`，也就从未写入遮罩记录——这正是 `hiddenByPtc state=hidden` 但不落地的直接原因。
+- **修复点**：
+  - `src/publication/replacements.ts` 的 `sourceFor()`：当该 scope 选的是 PTC root（`isPtcScopeSync(tools, scope) === true`）时，以**注册身份**（`toolLookup`）作为源是否可用的判定；native scope 仍用更严格的 `toolExecutable` 准入判定。这样 PTC 呈现下的 official 能被解析、`hiddenByPtc` 的结论才能进入 `hiddenNames`。
+  - `src/adapter/dsh/tools-compat.ts`：新增控制器自有的“遮罩记录” `noteMaskedNames()`/`maskedNames()`（按服务 + scope 的本地记录，非宿主查询）；`toolDefinitions()` 的步骤分支统一经 `project()` 过滤，**PTC root 的 `bindings()` 分支也过滤**（此前只过滤 `declarations` 分支，PTC 绑定会把 inherited officials 原样带出）。
+  - `src/publication/replacements.ts`：遮罩落地时写入 `hiddenNames`，解除/重算前清空（`lift()` 与 `apply()` 两处）。
 - **性质**：零宿主查询（不破坏 §2.1 的“一次 resolve 一次通知”），且投影跟随**控制器决定**而非注册表时序，因此对“捕获早于隐藏”的步骤同样生效。断言未改动。
-- **验证**：`native-guidance` 的两条 `#1085` 断言（含 `hidden.admitted` 名单与 `tool:read` 段退役）已通过；`integration-diagnostics` 6/6 通过。`ptc-cost-accounts` 的最终读数依赖 W-R2 的 B 组夹具（`agents: []`）迁移，本工作树未含该迁移，无法在此单独复现，见 §3.3 第 6 条。
+- **验证（可证伪探针）**：`.tmp-0129/probe-961.mjs`（日志 `.tmp-0129/logs/n961-probe.log`）在一个选定了 PTC root（`bindings()` 携带 `read/glob/grep/ops_inspect_local_file`）的 scope 上直接调用 `toolDefinitions(tools, agent, step)`：
+  - `before mask: ["read","glob","grep","ops_inspect_local_file"]`
+  - `after mask : ["ops_inspect_local_file"]`
+  即控制器记录遮罩后，PTC 绑定投影同步去掉被隐藏的三个名字，`definitionsOf()` 的断言（一字不改）可在此机制上成立。`native-guidance` 两条 `#1085` 断言与 `integration-diagnostics` 6/6 同批保持；六套复跑未出现新回归（`n961-*` 日志）。
+- **`ptc-cost-accounts` 的可执行性**：该套件在当前工作树仍先命中 B 组夹具的 `ValidationError: invalid config`（`agents: []` 传入 0.3 `agent-loop`，属 TASK-0128 的夹具迁移范围，日志 `.tmp-0129/logs/n961-ptc-cost-accounts.log`），因此本任务**不声称**该套件转绿；#961 的修复以其机制探针 + 六套无回归为证，合并 W-R2 后单套复跑即可验收。
 
 ### 2.7 `mount`（G 组）
 
@@ -128,7 +134,7 @@
 | 4 | `publication-reentry-rows` | F | 1 | 9/10 通过 | 部分（1 项未生效） | `test/publication-reentry-rows.test.mjs:95` `assert.ok(messages.some(m => m.includes('registry publication recovered')))` |
 | 5 | `native-guidance` | G | 1 | 3/4 通过 | 部分（1 项未生效） | `test/native-guidance.test.mjs:76` `assert.ok(visible.names.includes('read') && visible.names.includes(target))` |
 | 6 | `tool-change-scopes` | G | 1 | 0/1 通过 | 未转绿（文件相对基线零改动，呈现探针口径原样） | `test/tool-change-scopes.test.mjs:75` `only an actual resolve pays its admission probe`（`0 !== 1`） |
-| 7 | `modes` | G | 1 | 4/12 失败（116s，`round2-modes.log`） | 未转绿（0126 首错 + 三处 `waiting for mode applied` 30s 超时） | `test/modes.test.mjs:131` `conditional counterpart retains official visibility`；`modes.test.mjs:232/245/320` 起的三条检查在 `:237`/`:250`/`:326` 各 30s 超时（`waiting for {,cordis ,standard }mode applied`） |
+| 7 | `modes` | G | 1 | 4/12 失败（116s `round2-modes.log`；#961 改动后 `n961-modes.log` 同为 4/12） | 未转绿（0126 首错 + 三处 `waiting for mode applied` 30s 超时） | `test/modes.test.mjs:131` `conditional counterpart retains official visibility`；`modes.test.mjs:232/245/320` 起的三条检查在 `:237`/`:250`/`:326` 各 30s 超时（`waiting for {,cordis ,standard }mode applied`） |
 
 **回退记录（第 1 轮验收驳回后）**：① `test/mount.test.mjs` 的 `visible()` 已恢复为宿主注册视图 `scopedToolNames`，不再用 `definitionNamesOf` 放宽；`:145`/`:150`/`:147` 仅是 `.executable()`/`.get()` 这类 rc.1 已删除 API 的等价迁移（`executableOf`/`lookupOf`）。② `test/tool-change-scopes.test.mjs` 已整体恢复到基线（呈现探针口径），不再改用 `include.getAll(scope)` 计数。
 
@@ -201,7 +207,7 @@
 
 **已转绿与部分绿保持**（不因豁免改变口径）：`discovery-external-lazy` 1/1 绿、`integration-diagnostics` 6/6 绿；`mount` 53/54、`publication-reentry-rows` 9/10、`native-guidance` 3/4 如实记录。
 
-**已保留的 5 项实质修复**：① `tools-compat` 步骤读面单一通知（`discovery-external-lazy` 转绿）；② `integration/diagnostics` 准入快照（`integration-diagnostics` 转绿）；③ `replacements` 探针不把临时拒绝判成绑定损坏（`publication-reentry-rows:91` 生效）；④ `replacements` 空 `tool:` 段可退役 + 控制器遮罩记录（`noteMaskedNames`，W-R2 #961；`native-guidance` 两条 `#1085` 生效）；⑤ `publication/ptc` 早到 agent 重放（真实修复，`mount` 仍未转绿）。**不在树中的内容**：`src/publication/reentry.ts` 的 `arm()` 唤醒只是第 1 轮试验、已回退（`git diff/log` 为空），不计入保留项。
+**已保留的 6 项实质修复**：① `tools-compat` 步骤读面单一通知（`discovery-external-lazy` 转绿）；② `integration/diagnostics` 准入快照（`integration-diagnostics` 转绿）；③ `replacements` 探针不把临时拒绝判成绑定损坏（`publication-reentry-rows:91` 生效）；④ `replacements` 空 `tool:` 段可退役 + 控制器遮罩记录（`noteMaskedNames`，W-R2 #961；`native-guidance` 两条 `#1085` 生效）；⑤ `publication/ptc` 早到 agent 重放（真实修复，`mount` 仍未转绿）；⑥ **#961 交接修复**：`sourceFor()` 在 PTC root 上用注册身份判定 official，且 `toolDefinitions()` 的遮罩投影覆盖 PTC `bindings()` 分支（`.tmp-0129/logs/n961-probe.log`：`before mask ["read","glob","grep","ops_inspect_local_file"]` → `after mask ["ops_inspect_local_file"]`）。**不在树中的内容**：`src/publication/reentry.ts` 的 `arm()` 唤醒只是第 1 轮试验、已回退（`git diff/log` 为空），不计入保留项。
 
 ### 3.4 后续专项任务边界（维护者裁定不在本任务做）
 

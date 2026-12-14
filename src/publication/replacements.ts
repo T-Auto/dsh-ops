@@ -167,8 +167,15 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         const source = toolLookup(tools, name, scope)
         if (!source || sources.has(source)) continue
         // The host has no public predicate reader for foreign conditional tools.
-        // Leave an official tool with its own unknown condition untouched.
-        return toolExecutable(tools, name, scope) === source ? source : undefined
+        // Leave an official tool with its own unknown condition untouched. A PTC root
+        // selected for this scope declares only its program entry, so its executable
+        // view answers "no" for every native official; reading admission through it
+        // made a hidden official unresolvable and left the replacement undecided
+        // (#961). On a PTC-presenting scope the registered identity is the honest
+        // source test; on a native scope admission stays the stricter one.
+        const ptcScope = isPtcScopeSync(tools, scope) === true
+        const callable = ptcScope ? source !== undefined : toolExecutable(tools, name, scope) === source
+        return callable ? source : undefined
       }
       return undefined
     }
