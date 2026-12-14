@@ -13,7 +13,7 @@
 | `session-lifecycle` | 3/3（有 worker 时） | **3/3** |
 | `ptc-sdk` | 12/12 | **12/12**（含“一次 resolve 一次通知/探针”断言） |
 | 断言数量 / 超时 | — | **不变**（`test/` 无 diff） |
-| 全量复跑 | — | 306 套：20 失败 / 7 skip；20 套失败**全部**在基线同命令下同样失败、首错相同 |
+| 全量复跑 | — | 306 套：20 失败 / 7 skip；20 套失败**全部**在基线上以相同首错复现（19 套同命令逐套复跑，`ptc` 单独复跑并复现同一 ENOENT；详见 §5.3） |
 
 唯一状态变化：`external-discovery` 由 FAIL（6/7）转为 PASS（7/7）。
 
@@ -139,21 +139,34 @@ node test/run.mjs            （全量）
 
 ### 5.3 全量失败与基线对照（证明零新回归）
 
-对全量中失败的 20 套，在**同一 worktree、同一构建方式、同一隔离 TEMP** 下暂时 stash 生产改动、
-重编译后逐套复跑：
+`full-after.log` 中 after=FAIL 的 20 套（`--- *.test.mjs exited 1` 共 20 处，含 `:1058 ptc.test.mjs`）
+分两组复现：
+
+- **19 套**：在**同一 worktree、同一构建方式、同一隔离 TEMP** 下 stash 生产改动、重编译后
+  同命令逐套复跑（`baseline-fail-subset.log`，`:1044` 为 `19 of 20 suite(s) failed`——那次
+  选择的 20 个套件名里另含对照项 `download-guard-mount`，它 after 未失败、基线 5/5 通过
+  `:169`，不属于 20 套）；19 套的每一条 `FAIL` 行与 after 日志逐字符相同。
+- **1 套 `ptc`**：单独做基线复跑（`git switch --detach 58f5ce95` 后重编译再
+  `node test/run.mjs ptc.test.mjs`，见 `baseline-ptc-prep.log`、`baseline-ptc.log:4-31`）：
+  与 after 同一位置同一错误 `ENOENT ... runtime\win32-x64`（`baseline-ptc.log:14,17`、
+  `test/ptc.test.mjs:429`），`1 of 1 suite(s) failed`（`:31`）。该目录是本 worktree 未 stage 的
+  gitignored 目录（`.gitignore:15`；`Test-Path runtime\win32-x64` 为 False），基线同样缺失，
+  和本单 diff 无关。
 
 | 结果 | 数量 |
 | --- | --- |
-| after=FAIL 且 baseline=FAIL，首错文本逐字符相同 | 20 / 20 |
+| after=FAIL 且 baseline 同命令复跑=FAIL，`FAIL` 行逐字符相同 | 19 / 20（`baseline-fail-subset.log`） |
+| after=FAIL 且 baseline 同样因缺失 gitignored `runtime/win32-x64` 而 ENOENT | 1 / 20：`ptc`（`baseline-ptc.log`） |
 | after 通过、baseline 失败（本单修复） | `external-discovery`（不在 20 套内，单独复跑：baseline 6/7 超时） |
 
-20 套为：`alpha3-publication-compat`、`alpha3-tools-compat`（TASK-0133 支持面外）、
-`modes`、`mount`、`native-guidance`、`publication-reentry-rows`、`tool-change-scopes`
-（TASK-0129 已书面豁免）、`settings-wizard`（TASK-0131 环境限制，符号链接权限）、
-`bash-ipc`、`bash-ipc-roots`、`bundle-startup`、`consumer-assembly`、`permissions`、
-`ptc-cost-accounts`、`pwsh-upgrade`、`release-scope`、`release-tar-modes`、`shell-slot`、
-`verify-gate`（本机未执行 `build:bash-ipc`/门禁打包前置的既有环境状态，与本次改动无关）。
-原始日志：`temp\TASK-0141\logs\{full-after,baseline-fail-subset,final-acceptance}.log`。
+20 套为：`alpha3-publication-compat`、`alpha3-tools-compat`（TASK-0133 支持面外）、`modes`、
+`mount`、`native-guidance`、`publication-reentry-rows`、`tool-change-scopes`（TASK-0129 已书面豁免）、
+`settings-wizard`（TASK-0131 环境限制，符号链接权限）、`bash-ipc`、`bash-ipc-roots`、
+`bundle-startup`、`consumer-assembly`、`permissions`、`ptc-cost-accounts`、`pwsh-upgrade`、
+`release-scope`、`release-tar-modes`、`shell-slot`、`verify-gate`（本机未执行
+`build:bash-ipc`/门禁打包前置的既有环境状态，与本次改动无关）、`ptc`（缺失 gitignored
+`runtime/win32-x64` 前置目录，见上）。
+原始日志：`temp\TASK-0141\logs\{full-after,baseline-fail-subset,baseline-ptc,final-acceptance}.log`。
 
 ### 5.4 交付边界自检
 
@@ -161,7 +174,7 @@ node test/run.mjs            （全量）
   `git diff HEAD -- test/` 为空（断言、期望、超时零改动）。
 - 未新增/删除任何断言，未延长任何超时，未改成“重新 `prepareStep` 再断言”的夹具语义。
 - 未合并、未 push；提交后 `git status` 干净。
-- 本任务范围外的问题（上述 19 套非本单根因、门禁环境配方、alpha.3 支持面裁定）不在本轮处理。
+- 本任务范围外的问题（上述 20 套非本单根因、门禁环境配方、alpha.3 支持面裁定）不在本轮处理。
 
 ## 6. 复现
 
