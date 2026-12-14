@@ -649,9 +649,28 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         ctx.logger.warn(`dsh-ops: background PTC attachment failed: ${category}`)
       })
     }
-    ownership = await ownPtcScopes(ctx, refresh, gate.allows)
-    ctx.on('agent/created', async ({ agent }) => { await attach(agent) })
+    // Listen from the start: the ownership join below awaits, and an Agent created
+    // inside that window used to be lost — the event had no subscriber yet and the
+    // row's own scan only walks `agents.list()`, which a host that announces agents
+    // through `agent/created` alone (a fresh composition, a test fixture) never
+    // fills. Such an Agent kept an empty first round for the whole step, which is
+    // exactly the "PTC publication never becomes visible" timeout.
+    const early: Agent[] = []
+    ctx.on('agent/created', async ({ agent }) => {
+      if (ownership === undefined) { early.push(agent); return }
+      await attach(agent)
+    })
     ctx.on('agent/disposed', async ({ agent }) => { retired.add(agent); await detach(agent) })
+    ownership = await ownPtcScopes(ctx, refresh, gate.allows)
+    while (early.length) {
+      const agent = early.shift()!
+      if (retired.has(agent)) continue
+      await attach(agent).catch(error => {
+        const category = error instanceof Error && error.message === 'Conflicting shared file runtime configuration'
+          ? 'shared file configuration conflict' : 'publication initialization failed'
+        ctx.logger.warn(`dsh-ops: background PTC attachment failed: ${category}`)
+      })
+    }
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       const result = await next()
       const stepOrSet = executionToolStep(context)

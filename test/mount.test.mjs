@@ -12,7 +12,7 @@ import { applyComponent } from '../lib/index.js'
 import * as ptc from '../lib/ptc/index.js'
 import { resolveWorker } from '../lib/ptc/runtime.js'
 import { PACKAGE_ROOT, assert, report, skipSuite, test, waitFor, withTempDir } from './lib/harness.mjs'
-import { definitionNamesOf, executableOf, lookupOf, schemasOf } from './lib/tools-service.mjs'
+import { executableOf, lookupOf, schemasOf } from './lib/tools-service.mjs'
 import { bootHost, callTool, mountPlugin, mountScopedToolPlugin, preExecute, publicToolNames,
   registryHasOwnRegister, registryNames, renderSections, scopedToolNames,
   shutdown } from './lib/host.mjs'
@@ -89,9 +89,7 @@ async function agent(ctx, id, mode = 'danger-full-access', parent) {
 }
 async function sections(ctx, currentAgent) { return renderSections(ctx, currentAgent) }
 async function visible(ctx, currentAgent, expected) {
-  // The registered view, on either dialect: a conditional publication is registered
-  // before it is admitted, and 0.2's definitions() listed exactly those.
-  await waitFor(() => expected.every(name => definitionNamesOf(ctx.get('tools'), currentAgent).includes(name)), { timeoutMs: 5000, what: expected.join(', ') })
+  await waitFor(() => expected.every(name => scopedToolNames(ctx, currentAgent).includes(name)), { timeoutMs: 5000, what: expected.join(', ') })
 }
 await test('file mount owns exactly the declared native tools and never overrides the registry', async () => {
   const { ctx } = await bootHost()
