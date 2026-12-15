@@ -7,6 +7,13 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Correct the Chinese component and usage docs for `batchingGuidance`: the one-time lesson and the
+  short corrective notices are `role: 'user'` messages whose source kinds are
+  `dsh-ops:batching-guidance` and `dsh-ops:batching-notice` respectively (no plugin envelope),
+  replacing the stale `source kind user` wording (#1063).
+- 修正 `batchingGuidance` 的中文组件参考与使用指南：教学与提醒都是以角色 `user`、无插件信封投递的用户消息，
+  来源种类分别是 `dsh-ops:batching-guidance` 与 `dsh-ops:batching-notice`，不再写作 `source kind user`（#1063）。
+
 ## [0.5.8] — [DSH 0.3 / OPS PTC](release-notes/v0.5.8.md)
 
 - Record the Windows local gate recipe: run from a short task root (about 40 characters or less) with only `TEMP`/`TMP` shortened, keep `USERPROFILE`, `DSH_HOME` and the npm cache inside that root, and prewarm `semver@7.8.6`'s packument before the isolated npm-pack consumer. The recipe removes the three environment failures (`niubash-preparation`, `niubash-workspace-mode`, `niubash-consumer`) with no source, assertion or deadline change; see [the recipe record](TASK-0142-门禁环境配方修复记录.md) and the Windows sections of [ci.md](ci.md) and [ci-troubleshooting.md](ci-troubleshooting.md).
