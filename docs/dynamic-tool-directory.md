@@ -100,6 +100,12 @@ published only while both `ops-ptc.dynamicTools` and the bundle-level `global.dy
 
 By default `inspect_local_file`, `stat`, `glob`, `grep`, `edit_file`, `write_file` and `result` are resident, subject to policy. Select the other ten via the directory. Use `alwaysLoaded` for extras or `disclosurePolicy: full` for all permitted bindings. Repeated output types share SDK aliases; wire schemas are unchanged. The directory omits resident bindings and their aliases. Set `residentTools: false` with discovery enabled for on-demand loading.
 
+With no `toolIndexFile`, the bundled directory controls OPS executors only. Other plugins and
+MCP servers keep their ordinary host bindings, including tools registered mid-session. These
+bindings can add schema tokens to each step and remain subject to all host restrictions.
+
+Setting `toolIndexFile` opts into a compact, catalog-only profile. The lock stays in place even
+if the configured file cannot be loaded. In this mode:
 
 - **Mechanism.** The host offers one restriction per scoped context: `tools.restrict({ deny })`.
   A step's inherited tools are intersected with every restriction in the scope chain, and
@@ -116,9 +122,7 @@ By default `inspect_local_file`, `stat`, `glob`, `grep`, `edit_file`, `write_fil
   selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach
   and re-checked against the pre-restriction registry on every render, so an entry whose tool
   unregistered stops being listed and selection refuses it instead of promising a schema the next
-  step cannot publish. This is why the preset locks by default — the directory is the only surface, and
-  writing the entry is how a plugin becomes reachable again. A plugin that never gets an entry is
-  invisible by design, not by accident.
+  step cannot publish.
 - **What it can lock.** Only inherited names are restrictable. `run_code` is registered in the
   agent's own layer, so it is exempt, and the lock never names it in `deny`.
 - **Failure degrades.** A host without a usable `restrict`/`view`, a refused filter or a failed

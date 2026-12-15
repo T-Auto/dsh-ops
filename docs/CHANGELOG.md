@@ -7,6 +7,10 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Keep inherited host bindings in `ops-ptc` without a custom catalog. Explicit `toolIndexFile` profiles retain the scope lock.
+- `ops-ptc` 未配置自定义目录时保留宿主工具绑定；显式配置 `toolIndexFile` 的预设继续启用作用域锁。
+- Respect scoped tool visibility and conditional registration on the DSH 0.3 registry (#1147).
+- 在 DSH 0.3 工具注册表上按作用域查询工具，并保留条件注册限制（#1147）。
 - Start `ops-ptc` with seven resident OPS tools and skills, share repeated output types, hide inherited official file tools and open catalog maintenance as an official PTC draft (#1220, #1206).
 - `ops-ptc` 默认常驻七项 OPS 工具并恢复技能，复用重复输出类型，隐藏继承的官方文件工具。工具目录维护改为打开官方 PTC 草稿（#1220、#1206）。
 
