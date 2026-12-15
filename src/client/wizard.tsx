@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RuntimeRemote } from '../settings/runtime-contract.js'
+import { LegacyWizard } from './legacy-wizard.js'
 import type { Translator } from './locales.js'
 
 export interface Workspace {
@@ -10,6 +11,7 @@ export interface Workspace {
 export function WizardCard({ api, t, workspace }: { api: RuntimeRemote; t: Translator; workspace: () => Workspace | undefined }) {
   const mounted = useRef(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const [legacy, setLegacy] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const run = async (): Promise<void> => {
@@ -44,5 +46,8 @@ export function WizardCard({ api, t, workspace }: { api: RuntimeRemote; t: Trans
         {busy ? t('wizardBusy') : t('wizardRun')}</button>
       {error && <p className="ops-field-error" role="status">{error}</p>}
     </div>
+    {legacy ? <LegacyWizard api={api} t={t} /> :
+      <button type="button" className="ops-small" disabled={busy} onClick={() => setLegacy(true)}>
+        {t('legacyWizardTitle')}</button>}
   </section>
 }

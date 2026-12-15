@@ -9,6 +9,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Start `ops-ptc` with seven resident OPS tools and skills, share repeated output types, hide inherited official file tools and open catalog maintenance as an official PTC draft (#1220, #1206).
 - `ops-ptc` 默认常驻七项 OPS 工具并恢复技能，复用重复输出类型，隐藏继承的官方文件工具。工具目录维护改为打开官方 PTC 草稿（#1220、#1206）。
+- Fix optional legacy wizard regeneration and live updates (#1212). Review changes before saving, preserve existing tools by default and verify a backup before explicit replacement. Active OPS PTC sessions refresh without a restart.
+- 修复可选旧版目录向导重新生成时覆盖旧条目、保存后当前会话不更新的问题（#1212）。保存前可核对差异，默认保留旧条目。明确选择替换时先备份并校验，保存后无需重启 OPS PTC 会话。
 
 ## [0.5.8] — [DSH 0.3 / OPS PTC](release-notes/v0.5.8.md)
 
