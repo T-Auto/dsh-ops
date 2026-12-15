@@ -5,19 +5,38 @@ import { RUNTIME_REMOTE } from '../settings/runtime-contract.js'
 import type { BashSource, RuntimeAction, RuntimeRemote } from '../settings/runtime-contract.js'
 import { en, zh } from './locales.js'
 import type { Translator } from './locales.js'
-
-/** The slice of the host's remote gateway this half needs. */
-interface RemoteHost {
-  readonly opsSettings?: RuntimeRemote
-  $mount(remote: typeof RUNTIME_REMOTE): Promise<unknown>
-}
 import { RowSettings } from './row-settings.js'
 import { DiagnosticsSection, hasStatus } from './detail.js'
 import { WizardCard } from './wizard.js'
 import type { PluginInstaller } from './detail.js'
 import type { SettingsProps } from './forms.js'
 import { ROW_ID } from './row-schema.js'
-import { SETTINGS_CSS } from './styles.js'
+
+/** The slice of the host's remote gateway this half needs. */
+interface RemoteHost {
+  readonly opsSettings?: RuntimeRemote
+  $mount(remote: typeof RUNTIME_REMOTE): Promise<unknown>
+}
+
+/**
+ * The Host's access gate, as published on the `remoteAccess` Client service.
+ *
+ * A local subset: this bundle only keeps effects installed while one endpoint
+ * is allowed, and the Host still enforces every Remote call of its own accord.
+ * A Host that publishes no such service has no per-call permission surface.
+ */
+interface RemoteAccessGate {
+  /**
+   * Keep the callback's effects installed while the peer may call `action`.
+   * @param action - a `pluginManager/*` endpoint of the Host's Remote map.
+   * @param callback - creates one disposer for the installed effects, or an iterable of them.
+   * @returns an idempotent disposer for the controller and its effects.
+   */
+  whenAccess(action: string, callback: () => (() => void) | Iterable<() => void>): () => void
+}
+
+/** The one plugin-manager endpoint the companion controls cannot work without. */
+const PLUGIN_LIST = 'pluginManager/listPlugins'
 export const name = 'dsh-ops-settings'
 export const inject = ['slots', 'locale', 'remote']
 export async function apply(ctx: Context): Promise<void> {
@@ -33,11 +52,13 @@ export async function apply(ctx: Context): Promise<void> {
   // Resolve the namespace once, here: `remote.opsSettings` is traced, so it may
   // only be read from this context. A render callback is not this context, and a
   // lazy read there is exactly what used to crash the status card.
-  // The client-side service key is `remote.<namespace>`; read it through the
-  // registry (`ctx.get`) because the dotted *property* is traced and throws
-  // outside this context. Package name is the documented alias.
-  const lookup = (): RuntimeRemote | undefined => (ctx.get('remote.opsSettings') as RuntimeRemote | undefined)
-    ?? (ctx.get('remote.dsh-ops') as RuntimeRemote | undefined)
+  // The client-side service key is `remote.<namespace>`, and the namespace is
+  // the one the mounted descriptors declare (`RUNTIME_DESCRIPTORS` entries carry
+  // `namespace: 'opsSettings'`), not the package name: `RUNTIME_REMOTE.package`
+  // is `dsh-ops`, which names the Remote contribution, never a service key. So
+  // `remote.opsSettings` is the only key that can answer, the gateway never
+  // builds `remote.dsh-ops`, and the former fallback was dead code — removed.
+  const lookup = (): RuntimeRemote | undefined => ctx.get('remote.opsSettings') as RuntimeRemote | undefined
   let mounted: RuntimeRemote | undefined
   try { mounted = lookup() } catch { mounted = undefined }
   // The components already treat a thrown call as a reported failure, so the
@@ -48,8 +69,9 @@ export async function apply(ctx: Context): Promise<void> {
   const miss = async (): Promise<never> => { throw new Error(reason) }
   const api: RuntimeRemote = mounted ?? { snapshot: miss, plan: miss, select: miss, execute: miss, applyDefaultPreset: miss,
     wizardModels: miss, wizardRun: miss, wizardRemember: miss }
-  // This namespace mounts separately from the gateway. Its lifetime only
-  // controls the companion controls, so the row and its draft can stay mounted.
+  // The companion installer is a second Remote namespace that mounts separately
+  // from the gateway. Its lifetime only controls the companion controls, so the
+  // row and its draft can stay mounted either way.
   let plugins: PluginInstaller | undefined
   const listeners = new Set<() => void>()
   const subscribe = (listener: () => void) => {
@@ -61,13 +83,33 @@ export async function apply(ctx: Context): Promise<void> {
     plugins = installer
     for (const listener of listeners) listener()
   }
-  void ctx.inject(['remote.pluginManager'], inner => {
-    const installer = inner.get('remote.pluginManager') as PluginInstaller
-    inner.effect(() => {
-      publish(installer)
-      return () => { if (plugins === installer) publish(undefined) }
-    }, 'dsh-ops: companion installer')
-  })
+  /**
+   * Subscribe the installer namespace, including its own unmount.
+   * @returns the disposer that withdraws the subscription and its published installer.
+   */
+  const mountInstaller = (): (() => void) => {
+    const fiber = ctx.inject(['remote.pluginManager'], inner => {
+      const installer = inner.get('remote.pluginManager') as PluginInstaller
+      inner.effect(() => {
+        publish(installer)
+        return () => { if (plugins === installer) publish(undefined) }
+      }, 'dsh-ops: companion installer')
+    })
+    return () => { void fiber.dispose() }
+  }
+  // A peer that may not read the Host's plugin list must not be asked to: the
+  // installer is subscribed only while `pluginManager/listPlugins` is allowed,
+  // so a withdrawn grant publishes nothing and the page sends no call at all.
+  // The install action is only reachable behind that read; the Host still
+  // enforces `pluginManager/installBundle` itself. A Host without an access gate
+  // has no per-call permission surface, so there the installer stays as it was.
+  const access = ctx.get('remoteAccess') as RemoteAccessGate | undefined
+  if (access === undefined) void mountInstaller()
+  else {
+    ctx.effect(() => access.whenAccess(PLUGIN_LIST, function* () {
+      yield mountInstaller()
+    }), 'dsh-ops: companion installer access gate')
+  }
   function Configuration(props: SettingsProps) {
     return <RowSettings {...props} plugins={useSyncExternalStore(subscribe, snapshot, snapshot)} api={api} />
   }
@@ -82,11 +124,9 @@ export async function apply(ctx: Context): Promise<void> {
       : props.subject.kind === 'row' ? props.subject.row.enabled : false
     return enabled ? <WizardCard t={props.t} api={api} /> : null
   }
-  ctx.effect(() => {
-    const style = document.createElement('style')
-    style.dataset.dshOpsSettings = 'true'; style.textContent = SETTINGS_CSS; document.head.append(style)
-    return () => style.remove()
-  }, 'dsh-ops: settings styles')
+  // The page's chrome travels as the bundle's own `meta().stylesheets` record:
+  // the Host's renderer installs it with the module record and removes it when
+  // the module is disabled or replaced, so nothing here may touch `document.head`.
   // One page for the one row the bundle inserts. The row carries the whole
   // configuration, so a saved row override still opens this page.
   ctx.slots.inject('plugins.row.config', function* () {

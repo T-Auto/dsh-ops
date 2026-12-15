@@ -14,7 +14,7 @@ import { safeDispose } from './teardown.js'
 import { retired as retiredLegacyRow } from './settings/legacy.js'
 import { publicationLeaseError, publicationLeaseState, publicationRegistration } from './publication/reentry.js'
 import { ownsPublication } from './publication/registrar.js'
-import { executionToolStep, getTools, toolDialect, toolDefinitions, toolExecutable, toolLookup, type ToolStepOrSet } from './adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, isAlpha3Tools, toolDefinitions, toolExecutable, toolLookup, type ToolStepOrSet } from './adapter/dsh/tools-compat.js'
 
 interface Entry { context: Context; lifts: (() => void)[]; cleanupError?: string; error?: string; reported?: string
   /** Set only when this scope's restrictions were registered and verified this pass. */
@@ -30,6 +30,8 @@ const message = (error: unknown): string => error instanceof Error ? error.messa
 export const name = 'dsh-ops-hide-official'
 /** The host's reserved PTC transport: the only tool a collapsed scope may call. */
 const RUN_CODE = 'run_code'
+/** Cordis FiberState.ACTIVE: the fiber can register effects again after a restart. */
+const ACTIVE: Context['fiber']['state'] = 2
 const blocked = (detail: string): string => `READINESS_BLOCKED (EXECUTOR_UNAVAILABLE): dsh-ops hide-official cannot verify selected replacements: ${detail}. Restore the selected OPS tools, remove the selection from replaceTools, or disable the dsh-ops-hide-official row.`
 
 export function apply(root: Context, raw?: unknown): void {
@@ -47,9 +49,8 @@ export function apply(root: Context, raw?: unknown): void {
     // 0.3 host type no longer declares `executable`, so probing it on the raw
     // host object is a compile error on the newer pinned types.
     const tools = getTools(ctx)!
-    const dialect = toolDialect(tools)
-    const requiredApis = dialect === 'v030' ? ['get', 'getAll', 'restrict', 'guard']
-      : dialect === 'alpha3' ? ['registered', 'restrict', 'guard'] : ['schemas', 'get', 'restrict', 'guard', 'executable']
+    const alpha3 = isAlpha3Tools(tools)
+    const requiredApis = alpha3 ? ['registered', 'restrict', 'guard'] as const : ['schemas', 'get', 'restrict', 'guard', 'executable'] as const
     const apiError = requiredApis.filter(api => typeof (tools as unknown as Record<string, unknown>)[api] !== 'function')
     const fail = (message: string): void => ctx.logger?.error?.(message)
     const clear = (entry: Entry): boolean => {
@@ -74,7 +75,8 @@ export function apply(root: Context, raw?: unknown): void {
       })
     }
     const maskable = (agent: object): Set<string> => {
-      if (dialect === 'legacy' && typeof tools.executable !== 'function') return new Set()
+      // Read through the adapter: a host without the executable reader fails the
+      // plan closed (no selected mask) instead of probing a missing member here.
       const owned = new Set(nativeProviders(ctx, agent).map(provider => provider.definition))
       return new Set(replaceTools.filter(tool => {
         const counterpart = toolExecutable(tools, OFFICIAL_REPLACEMENTS[tool], agent)
@@ -88,6 +90,10 @@ export function apply(root: Context, raw?: unknown): void {
       const names = visibleNames(tools, agent)
       // A conditional counterpart cannot justify an unconditional restriction.
       // Its official schema stays visible; the captured step decides dispatch.
+      // A host missing a required reader cannot verify readiness at all: report the
+      // API diagnostic first so the legacy reader's absence keeps its infrastructure
+      // meaning instead of surfacing as an unrelated blocked message.
+      if (apiError.length) return { deny: [], failure: blocked(`missing host API: ${apiError.join(', ')}`) }
       const masks = maskable(agent)
       const hidden = names.filter(name => masks.has(name))
       const ready = readiness(agent)
@@ -162,7 +168,11 @@ export function apply(root: Context, raw?: unknown): void {
                 continue
               }
             }
-            const masks = maskable(agent)
+            // A host missing a required reader cannot verify readiness at all: report the
+      // API diagnostic first so the legacy reader's absence keeps its infrastructure
+      // meaning instead of surfacing as an unrelated blocked message.
+      if (apiError.length) return { deny: [], failure: blocked(`missing host API: ${apiError.join(', ')}`) }
+      const masks = maskable(agent)
             const leaked = visibleNames(tools, agent).filter(name => masks.has(name))
             if (leaked.length) throw new Error(`host scoped restriction cannot hide own-scope tools: ${leaked.join(', ')}`)
             entry.masked = true
@@ -243,8 +253,16 @@ export function apply(root: Context, raw?: unknown): void {
       // A fail-open entry has no registered mask, so its official tools are meant
       // to stay visible; the leak check applies only to a verified mask.
       const masks = maskable(context.scope)
+      // A 0.3 model step is a frozen snapshot: a restriction installed after the
+      // capture cannot change it, so a name that still appears there while the live
+      // registration view no longer offers it is a stale step, repaired by the next
+      // one — not a host restriction that failed. Requiring both views to carry the
+      // name keeps the check on what it exists to catch: a mask the host accepted
+      // but did not apply. The legacy toolSet re-reads its view live, so both views
+      // agree there and the verdict is unchanged.
+      const live = new Set(visibleNames(tools, context.scope))
       const leaked = collapsed || entry?.masked !== true ? []
-        : toolDefinitions(tools, context.scope, stepOrSet).map(tool => tool.name).filter(name => masks.has(name))
+        : toolDefinitions(tools, context.scope, stepOrSet).map(tool => tool.name).filter(name => masks.has(name) && live.has(name))
       if (leaked.length) throw block(context.scope, `assembled surface still contains hidden official tools: ${leaked.join(', ')}`)
       return result
     })
@@ -256,6 +274,17 @@ export function apply(root: Context, raw?: unknown): void {
       try { clear(entry); entries.delete(agent) } finally { mutating = false }
       reconcile()
     })
+    // A Cordis restart keeps the fiber identity but re-registers its effects only
+    // after it returns to ACTIVE. Nothing else announces that a scope became
+    // writable again: the restriction cancelled during UNLOADING stays owed, and
+    // the failed-open scope would keep its official tools visible for good. The
+    // host publishes every lifecycle transition on `internal/status`, so the
+    // recovery needs no unrelated registry event.
+    ctx.on('internal/status', (fiber, oldState) => {
+      if (oldState === ACTIVE || fiber.state !== ACTIVE) return
+      if (![...entries.values()].some(entry => entry.context.fiber === fiber)) return
+      reconcile()
+    }, { global: true })
     ctx.on('tools/change', reconcile)
     ctx.effect(() => () => {
       stopped = true; mutating = true

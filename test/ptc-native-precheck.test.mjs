@@ -5,6 +5,7 @@ import { isPresentationProbe } from '../lib/publication/presentation.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep } from './lib/executor.mjs'
 import { assert, test, report, TEST_HOME } from './lib/harness.mjs'
+import { executableOf, isRegistryHost } from './lib/tools-service.mjs'
 async function setup() {
   const { ctx, tools, prompt } = await bootHost()
   ctx.provide('subprocess', { spawn() { throw new Error('mode admission never executes workers') } })
@@ -18,7 +19,7 @@ async function setup() {
   const assemble = prompt.assemble.bind(prompt)
   let probes = 0
   prompt.assemble = context => { if (isPresentationProbe(context)) probes++; return assemble(context) }
-  return { ctx, tools, prompt, agent, probes: () => probes }
+  return { ctx, tools, prompt, agent, probes: () => probes, registry: isRegistryHost(tools) }
 }
 await test('unattributed registry notifications do not assemble or replace stable definitions', async () => {
   const h = await setup()
@@ -34,17 +35,20 @@ await test('one shared public probe per resolve selects PTC and withdrawal does 
   const h = await setup()
   try {
     const native = await prepareStep(h.ctx, h.agent)
-    assert.equal(h.tools.executable('ops_result', h.agent, native.toolSet), undefined)
-    assert.equal(h.probes(), 1)
+    assert.equal(executableOf(h.tools, 'ops_result', h.agent, native.toolSet), undefined)
+    // The registry resolves the presentation synchronously (selectRoot), so a
+    // resolve assembles no probe at all; the legacy step resolves a conditional
+    // registration and assembles exactly one.
+    assert.equal(h.probes(), h.registry ? 0 : 1)
     native.dispose()
     const fiber = await h.agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     const next = await prepareStep(h.ctx, h.agent)
-    assert.ok(h.tools.executable('ops_result', h.agent, next.toolSet))
-    assert.equal(h.probes(), 2)
+    assert.ok(executableOf(h.tools, 'ops_result', h.agent, next.toolSet))
+    assert.equal(h.probes(), h.registry ? 0 : 2)
     next.dispose()
     await fiber.dispose()
     await assert.rejects(prepareStep(h.ctx, h.agent), error => {
-      assert.match(String(error.cause ?? error), /executor.*unavailable/i)
+      // 0.2 reports a missing ToolExecutor; 0.3 reports the unavailable root ToolRegistry.\n      assert.match(String(error.cause ?? error), h.registry ? /registry.*unavailable/i : /executor.*unavailable/i)
       return true
     })
   } finally { await shutdown(h.ctx) }

@@ -5,8 +5,10 @@ import { fixture } from './lib/discovery-admission.mjs'
 import { withToolChange } from '../lib/tool-changes.js'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { shutdown } from './lib/host.mjs'
+import { isRegistryHost } from './lib/tools-service.mjs'
 await test('attributed and unknown changes are lazy, repeated resolves do not reuse stale mode verdicts', () => withTempDir('memo', async root => {
   const { ctx, mint, names, probes } = await fixture(root)
+  const registry = isRegistryHost(ctx.get('tools'))
   try {
     const owner = await mint(), other = await mint()
     probes.clear()
@@ -15,7 +17,9 @@ await test('attributed and unknown changes are lazy, repeated resolves do not re
     assert.equal(probes.size, 0)
     for (let i = 1; i <= 3; i++) {
       assert.ok((await names(owner)).includes('ops_discover_tools'))
-      assert.equal(probes.get(owner), i, 'one mode probe shared across all candidates in each resolve')
+      // The registry memoises a synchronous answer, so it records no assembly
+      // probe; the legacy memo shares one probe per resolve.
+      assert.equal(probes.get(owner), registry ? undefined : i, 'the exact per-resolve probe count of this dialect')
       assert.equal(probes.get(other), undefined)
     }
   } finally { await shutdown(ctx) }

@@ -1,6 +1,7 @@
 /** Scoped replacement controller. Missing counterparts always leave official tools available. */
 import type { Agent, AssembleContext, Context, PromptPresentation, ToolActivationContext, ToolDefinition } from '../adapter/dsh/types.js'
 import type {} from '../adapter/dsh/types.js'
+import { executionToolStep } from '../adapter/dsh/tools-compat.js'
 import { onToolChange, withToolChange } from './changes.js'
 import { publicationError, publicationLeaseState, publicationOwnerLive, publicationRegistration } from './reentry.js'
 import { publicationAdmission, publishedDefinition } from './registrar.js'
@@ -10,7 +11,8 @@ import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import type { ApiName } from '../ptc/config.js'
 import type { PtcServability } from './ptc.js'
 import type { PublicationGate } from './types.js'
-import { getTools, usesToolSteps, isPtcScopeSync, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
+import { getTools, isAlpha3Tools, isPtcScopeSync, noteMaskedNames, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
+import { attachHostMask } from './host-mask.js'
 
 /** Bash preparation stages that no retry of the same call can repair; each lifts the official fallback (#962). */
 const UNRECOVERABLE_BASH_STAGES = new Set(['bash-runtime-missing', 'bash-ipc-mismatch', 'bash-lifecycle-lock-busy', 'bash-cache-unusable'])
@@ -37,7 +39,14 @@ export function unrecoverableCounterpartRuntime(value: unknown): boolean {
 }
 
 interface Shadow { source: ToolDefinition; definition: ToolDefinition; dispose(): void }
-interface Entry { shadows: Map<string, Shadow>; probe?: object; restrictDispose?: () => void; denyKey: string }
+interface Entry {
+  shadows: Map<string, Shadow>
+  probe?: object
+  restrictDispose?: () => void
+  denyKey: string
+  hostMask?: { dispose: () => void; leaseState: () => ReturnType<typeof publicationLeaseState> }
+  admittedCounterparts?: Set<string>
+}
 
 /** Product-independent mapping; publication and replacement remain separate choices. */
 export interface ReplacementPublication {
@@ -56,7 +65,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
   root.inject(['tools'], async ctx => {
     const tools = ctx.get('tools')
     if (!tools) return
-    const stepBased = usesToolSteps(tools)
+    const alpha3 = isAlpha3Tools(tools)
     const { scopeChainOf, bindScopeParent } = await loadScopes()
     const sources = new WeakSet<ToolDefinition>()
     const entries = new Map<Agent, Entry>()
@@ -99,10 +108,28 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     }
     // Disposed agents and agents with unlinked host scopes must not receive shadows.
     const inactive = new WeakSet<Agent>()
+    // Agents whose registry scope hook was verified once; the probe is not repeated.
+    const linkChecked = new WeakSet<Agent>()
     // Agents whose counterpart reported an unrecoverable runtime failure keep their official tools (#962).
     const broken = new WeakSet<Agent>()
     const counterparts = new Set(targets.values())
     let stopped = false, mutating = false
+    let materializing = 0
+    /**
+     * Run one of this controller's own registry writes.
+     *
+     * A registry host materializes the replacement condition as a scope
+     * restriction, so every decision this controller makes emits the
+     * `tools/change` it listens to. Re-deriving from such a self-caused event
+     * would evaluate the counterpart admission again and never settle for a
+     * condition that alternates. The listener below skips exactly the emission
+     * this window covers; a local change from another row (a shell row
+     * withdrawing its tool) still re-derives.
+     */
+    const materialize = <T>(action: () => T): T => {
+      materializing += 1
+      try { return action() } finally { materializing -= 1 }
+    }
     let scheduled: ReturnType<typeof setImmediate> | undefined
     const defer = (): void => {
       if (stopped || scheduled !== undefined) return
@@ -110,16 +137,23 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       scheduled.unref?.()
     }
     const lift = (agent: Agent, entry: Entry): void => {
-      withToolChange([agent], () => {
+      if (entry.shadows.size === 0 && entry.restrictDispose === undefined && entry.denyKey === '' && entry.hostMask === undefined) return
+      materialize(() => withToolChange([agent], () => {
+        noteMaskedNames(tools, agent, [])
         for (const shadow of entry.shadows.values()) shadow.dispose()
         entry.shadows.clear()
+        if (entry.hostMask) {
+          const mask = entry.hostMask
+          entry.hostMask = undefined
+          mask.dispose()
+        }
         if (entry.restrictDispose) {
           const dispose = entry.restrictDispose
           entry.restrictDispose = undefined
           entry.denyKey = ''
           dispose()
         }
-      })
+      }))
     }
     const warn = (agent: Agent, error: unknown): void => {
       ctx.logger.warn(`dsh-ops: ${mode} replacement publication failed for agent ${agent.id}: ${publicationError(error)}`)
@@ -142,19 +176,111 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       if (agent.ctx.fiber.uid === null) retire(agent)
     }
     /** Skip this controller's ancestor shadows and inspect the actual inherited official source. */
-    const sourceFor = (agent: Agent, name: string): ToolDefinition | undefined => {
+    const sourceFor = (agent: Agent, name: string, baseGet?: (target: string, scope?: object) => ToolDefinition | undefined): ToolDefinition | undefined => {
       for (const scope of [...scopeChainOf(agent).slice(1), undefined]) {
         const source = toolLookup(tools, name, scope)
         if (!source || sources.has(source)) continue
         // The host has no public predicate reader for foreign conditional tools.
-        // Leave an official tool with its own unknown condition untouched.
-        return toolExecutable(tools, name, scope) === source ? source : undefined
+        // Leave an official tool with its own unknown condition untouched. A PTC root
+        // selected for this scope declares only its program entry, so its executable
+        // view answers "no" for every native official; reading admission through it
+        // made a hidden official unresolvable and left the replacement undecided
+        // (#961). On a PTC-presenting scope the registered identity is the honest
+        // source test; on a native scope admission stays the stricter one.
+        const ptcScope = isPtcScopeSync(tools, scope) === true
+        const callable = ptcScope ? source !== undefined
+          : baseGet !== undefined ? baseGet(name, scope) === source
+          : toolExecutable(tools, name, scope) === source
+        return callable ? source : undefined
       }
       return undefined
     }
     const apply = (agent: Agent, entry: Entry): void => {
-      if (stepBased) {
-        withToolChange([agent], () => {
+      if (alpha3) {
+        const useHostMask = isPtcScopeSync(tools, agent) !== true && typeof getTools(agent.ctx)?.setHosts === 'function'
+        // A registry host has no shadow to inspect, so the same "did the scope hook
+        // actually land?" question is asked of the restriction itself: hide one
+        // inherited official, read it back through the registration view, and lift
+        // the probe again. A host whose scope binding is broken (the incident shape
+        // the legacy probe guards) still answers with the official, and hiding the
+        // rest of the surface would then be a silent lie.
+        if (!linkChecked.has(agent)) {
+          const probeName = [...targets.keys()].find(official => sourceFor(agent, official) !== undefined)
+          if (probeName !== undefined) {
+            let landed = false
+            let refused = false
+            let probeLift: (() => void) | undefined
+            try {
+              probeLift = materialize(() => getTools(agent.ctx)!.restrict!({ deny: [probeName] }))
+              landed = toolLookup(tools, probeName, agent) === undefined
+            } catch {
+              refused = true
+            } finally { try { materialize(() => probeLift?.()) } catch { /* the probe is best-effort */ } }
+            if (refused) {
+              if (!useHostMask) return
+            } else if (!landed) {
+              inactive.add(agent)
+              entries.delete(agent)
+              try { lift(agent, entry) } catch (error) { warn(agent, error) }
+              ctx.logger.warn(`dsh-ops: ${mode} replacement scope linkage unavailable; keeping official tools for this agent`)
+              return
+            }
+          }
+          if (!useHostMask || linkChecked.has(agent) || [...targets.keys()].some(official => sourceFor(agent, official) !== undefined)) {
+            linkChecked.add(agent)
+          }
+        }
+        if (useHostMask) {
+          if (entry.restrictDispose) {
+            const oldDispose = entry.restrictDispose
+            entry.restrictDispose = undefined
+            entry.denyKey = ''
+            materialize(() => oldDispose())
+            noteMaskedNames(tools, agent, [])
+          }
+          const admitted = new Set<string>()
+          for (const [official, counterpart] of targets) {
+            if (!isCurrent(agent, entry)) return
+            if (sourceFor(agent, official) !== undefined && toolExecutable(tools, counterpart, agent) !== undefined) {
+              admitted.add(counterpart)
+            }
+          }
+          entry.admittedCounterparts = admitted
+          if (admitted.size === 0) {
+            if (entry.hostMask) {
+              const mask = entry.hostMask
+              entry.hostMask = undefined
+              mask.dispose()
+            }
+            return
+          }
+          const maskState = entry.hostMask?.leaseState()
+          if (entry.hostMask && (maskState === 'settled' || maskState === 'pending')) return
+          if (entry.hostMask) {
+            entry.hostMask.dispose()
+            entry.hostMask = undefined
+          }
+          const mask = attachHostMask(agent, entry, (official, viewer, maskCtx) => {
+            const counterpart = targets.get(official)
+            if (counterpart === undefined) return false
+            if (!isCurrent(agent, entry) || keepOfficial() || broken.has(agent) || !gate.allows(agent)) return false
+            if (!entry.admittedCounterparts?.has(counterpart)) return false
+            const source = sourceFor(agent, official, maskCtx.baseGet)
+            if (!source) return false
+            const current = toolLookup(tools, official, viewer)
+            if (current !== undefined && current !== source) return false
+            return true
+          }, materialize)
+          if (mask && isCurrent(agent, entry)) entry.hostMask = mask
+          else mask?.dispose()
+          return
+        }
+        if (entry.hostMask) {
+          const mask = entry.hostMask
+          entry.hostMask = undefined
+          mask.dispose()
+        }
+        materialize(() => withToolChange([agent], () => {
           const hiddenNames: string[] = []
           for (const [official, counterpart] of targets) {
             if (!isCurrent(agent, entry)) return
@@ -183,6 +309,8 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             entry.denyKey = ''
             oldDispose()
           }
+          // Whatever the next decision is, the previous mask no longer applies.
+          noteMaskedNames(tools, agent, [])
           if (hiddenNames.length === 0 || !isCurrent(agent, entry)) return
           const dispose = publicationRegistration(agent.ctx, () => {
             if (!isCurrent(agent, entry)) return () => {}
@@ -195,7 +323,11 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           }
           entry.restrictDispose = dispose
           entry.denyKey = nextKey
-        })
+          // The mask is this controller's decision, and a step captured before it
+          // landed still declares the official: record it so every projection of the
+          // scope follows the decision without another registry read (#961).
+          noteMaskedNames(tools, agent, hiddenNames)
+        }))
         return
       }
       withToolChange([agent], () => {
@@ -276,7 +408,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         if (!gate.allows(agent)) return
         let entry = entries.get(agent)
         if (!entry) {
-          const probe = stepBased ? undefined : {}
+          const probe = alpha3 ? undefined : {}
           if (probe) bindScopeParent(probe, agent)
           entry = { shadows: new Map(), probe, restrictDispose: undefined, denyKey: '' }
           entries.set(agent, entry)
@@ -289,10 +421,26 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       if (mutating) { defer(); return }
       for (const agent of ctx.get('agents')?.list?.() ?? []) reconcileAgent(agent, scopes)
       for (const [agent, entry] of entries) {
+        // A registry controller masks through a scope restriction that depends on
+        // the OPS counterpart being published; publication lands asynchronously
+        // after the attachment pass, so every registry change must re-derive the
+        // mask for attached agents. (The legacy shadow registration needs no
+        // second look: it is installed before the counterpart exists.) A scope the
+        // gate no longer allows takes the lift branch instead: `reconcileAgent`
+        // declines it, and keeping its restriction would leave the official tools
+        // hidden after the switch was withdrawn. A gate that fails stays
+        // un-decided, so the entry survives for the next refresh.
         mutating = true
-        try { refresh(agent, () => {
-          if (!gate.allows(agent)) { entries.delete(agent); lift(agent, entry) }
-        }) } finally { mutating = false }
+        let allowed: boolean | undefined
+        try {
+          refresh(agent, () => {
+            allowed = gate.allows(agent)
+            if (allowed) return
+            entries.delete(agent)
+            lift(agent, entry)
+          })
+        } finally { mutating = false }
+        if (allowed === true && alpha3) reconcileAgent(agent, scopes)
       }
     }
     ctx.on('agent/created', ({ agent }) => { inactive.delete(agent); reconcileAgent(agent) })
@@ -308,7 +456,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       if (!unrecoverableCounterpartRuntime(value) || broken.has(exec.agent)) return decision
       broken.add(exec.agent)
       ctx.logger.warn(`dsh-ops: ${mode} replacement counterpart ${exec.name} reported an unrecoverable runtime failure; the official tools stay available for this agent`)
-      if (stepBased) reconcile([exec.agent])
+      if (alpha3) reconcile([exec.agent])
       return decision
     })
     /**
@@ -335,10 +483,25 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       }
       // Fail open: a lifted shadow (runtime failure) or a retired entry leaves the
       // official tool admitted, which is what the conditions below read.
-      if (broken.has(agent) || inactive.has(agent) || context.toolSet === undefined) return undefined
-      const admitted = new Set(visibleNames(tools, agent, context.toolSet))
-      // Only guidance that actually rendered can be a dead pointer.
-      const rendered = (name: string): boolean => Boolean(result.sections.find(section => section.name === 'tool:' + name)?.text.trim())
+      const step = executionToolStep(context)
+      if (broken.has(agent) || inactive.has(agent) || step === undefined) return undefined
+      // A declarations carrier is a model step: it is resolved for exactly one
+      // agent and admits only that agent's call, so a step owned by another agent
+      // or scope must not retire this scope's guidance with tools it never
+      // admitted. A declarations carrier without an owner cannot prove identity,
+      // so it retires nothing. The legacy ResolvedToolSet carries no declarations
+      // and re-checks the requesting scope itself: `view()` answers for nothing else.
+      if ('declarations' in step) {
+        const owner = 'agent' in step ? step.agent : undefined
+        if (owner === undefined || owner !== agent || owner !== context.scope) return undefined
+      }
+      const admitted = new Set(visibleNames(tools, agent, step))
+      // Only guidance the host actually published can be a dead pointer. A registry
+      // host renders the `tool:<name>` section from its live visibility, so hiding
+      // the name there empties the section instead of removing it: the model-facing
+      // sentence is already gone, and the section object must still be retired (and
+      // replaced by the note below) or the empty `tool:` row outlives the admission.
+      const rendered = (name: string): boolean => result.sections.some(section => section.name === 'tool:' + name)
       for (const [official, counterpart] of targets) {
         if (!Object.hasOwn(RAW_OFFICIAL_REPLACEMENTS, official)) continue
         if (!admitted.has(official) && admitted.has(counterpart) && rendered(official)) hidden.push(official)
@@ -399,10 +562,24 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     if (gate.watch) ctx.effect(() => gate.watch!(() => reconcile()), `dsh-ops: ${mode} replacement observer`)
     // A held step must lose a newly restricted fallback just as it loses an inherited official.
     // The host emits tools/change synchronously after changing its restriction layer.
-    onToolChange(ctx, scopes => {
+    onToolChange(ctx, (scopes, origin) => {
       if (stopped) return
+      // A registry host materializes the replacement condition as a scope restriction,
+      // so every decision this controller makes emits the change it listens to. That
+      // self-caused event proves nothing about the condition: re-deriving from it would
+      // evaluate the counterpart admission again and (for a condition that alternates)
+      // never settle. Only the host's own changes re-derive here; the row's switch
+      // arrives through `gate.watch` and the publication through its registration.
+      if (alpha3 && origin === 'local') {
+        // The `materialize()` window names the emissions this controller caused
+        // itself. Any other local change — a shell row withdrawing the counterpart
+        // it published, a row switch clearing a layer — is authority the mask
+        // depends on, so it re-derives like a host change does.
+        if (materializing === 0) reconcile(scopes)
+        return
+      }
       if (mutating) { defer(); return }
-      if (stepBased) { reconcile(scopes); return }
+      if (alpha3) { reconcile(scopes); return }
       mutating = true
       try {
         for (const [agent, entry] of entries) refresh(agent, () => {
@@ -446,3 +623,5 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     reconcile()
   })
 }
+
+

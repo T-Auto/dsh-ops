@@ -12,12 +12,13 @@ import { isNativePresentation, isPresentationProbe } from '../lib/presentation.j
 import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown, scopedToolNames, registryHasOwnRegister } from './lib/host.mjs'
 import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
+import { schemaNamesOf } from './lib/tools-service.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const Ptc = legacyComponent(PtcModule)
 const Discovery = legacyComponent(DiscoveryModule)
 const Hiding = legacyComponent(HidingModule)
 async function assembled(ctx, agent) { const captured = await prepareStep(ctx, agent); try { return captured.assembly } finally { captured.dispose() } }
-async function admitted(ctx, agent) { const captured = await prepareStep(ctx, agent); try { return ctx.tools.schemas(agent, captured.toolSet).map(tool => tool.name) } finally { captured.dispose() } }
+async function admitted(ctx, agent) { const captured = await prepareStep(ctx, agent); try { return schemaNamesOf(ctx.tools, agent, captured.toolSet) } finally { captured.dispose() } }
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 const tool = name => ({ name, description: name, parameters: { type: 'object' }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
 let sequence = 0

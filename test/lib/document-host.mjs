@@ -10,6 +10,7 @@ import { assert } from './harness.mjs'
 import { publicToolName } from '../../lib/policy.js'
 import { integration } from '../../lib/integration/index.js'
 import { prepareStep, executeCall, selectExecutor } from './executor.mjs'
+import { definitionNamesOf } from './tools-service.mjs'
 let serial = 0
 export async function documentHost(root, names, { real = false } = {}) {
   const { ctx } = await bootHost()
@@ -35,7 +36,7 @@ export async function documentStep(ctx, agent) {
   agent.prepared?.dispose()
   agent.prepared = await prepareStep(ctx, agent)
 }
-export const documentNames = (ctx, agent) => ctx.get('tools').definitions(agent, agent.prepared.toolSet).map(tool => tool.name)
+export const documentNames = (ctx, agent) => definitionNamesOf(ctx.get('tools'), agent, agent.prepared.toolSet)
 /** Successful paths use the captured admission through the official executor. */
 export async function documentCall(ctx, agent, name, args) {
   const assembly = agent.prepared.assembly

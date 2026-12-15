@@ -200,6 +200,22 @@ export function toolNameFacts(tools, agent, previousDeny = []) {
       }
       return facts
     }
+    // DSH 0.3 removed `view()`; its registry answers the same two facts through
+    // `names(scope)` (`known` is the pre-restriction set, `restrictable` the
+    // subset `restrict()` accepts), so the deny-list stability argument holds.
+    const registry = tools.names?.(agent)
+    if (registry !== undefined && typeof registry.restrictable?.has === 'function') {
+      const known = registry.known ?? registry.restrictable
+      const facts = {
+        names: new Set(known),
+        restrictable: new Set(registry.restrictable),
+      }
+      for (const name of previousDeny) {
+        facts.names.add(name)
+        facts.restrictable.add(name)
+      }
+      return facts
+    }
     // Older hosts expose only the visible map or the schema projection. It is
     // post-restriction, but unioning the names this bridge already hid keeps a
     // hide/unhide loop from forming in the fallback path too.

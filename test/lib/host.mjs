@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url'
 import { TOOL_PREFIX } from '../../lib/policy.js'
 import { PACKAGE_ROOT } from './harness.mjs'
 import { legacyComponent } from './legacy-component.mjs'
+import { nativeTools as NativeTools, ptcTools as PtcTools } from './executor-packages.mjs'
 
 /**
  * The directory service rc.5's `run_code` asks for, over a session's committed cwd.
@@ -56,8 +57,7 @@ export async function bootHost({ withTools = true, withSystemPrompt = true, keep
   if (withTools) {
     const ToolRuntime = (await import('@deepseek-ai/dsh-tools')).default
     await ctx.plugin(ToolRuntime, {})
-    const executor = await import(toolsMode === 'ptc'
-      ? '@deepseek-ai/dsh-tool-executor-ptc' : '@deepseek-ai/dsh-tool-executor-native')
+    const executor = toolsMode === 'ptc' ? PtcTools : NativeTools
     await ctx.plugin(executor, {})
   }
   // Each fixture supplies an explicit live-directory provider; missing-service tests opt out.
@@ -111,9 +111,8 @@ export async function mountPlugin({ ctx, config = {}, timeoutMs = 10_000, expect
  * @returns {string[]} the names, sorted.
  */
 export function publicToolNames(ctx) {
-  const schemas = ctx.get('tools')?.schemas?.() ?? []
-  return schemas
-    .map((schema) => schema.name)
+  return registryDefinitions(ctx)
+    .map((definition) => definition.name)
     .filter((name) => typeof name === 'string' && name.startsWith(TOOL_PREFIX))
     .sort()
 }
@@ -121,12 +120,56 @@ export function publicToolNames(ctx) {
 /**
  * Every registered tool name, sorted — the honest registry view, whatever
  * namespace a definition sits in.
+ *
+ * DSH 0.3 removed the `schemas()` projection and exposes the same answer as
+ * `getAll(scope)`. A service offering neither fails here rather than reading as
+ * an empty registry: an empty array would silently satisfy "not registered".
  * @param {Context} ctx - the host context.
  * @returns {string[]} the names, sorted.
  */
 export function registryNames(ctx) {
-  const schemas = ctx.get('tools')?.schemas?.() ?? []
-  return schemas.map((schema) => schema.name).sort()
+  return registryDefinitions(ctx).map((definition) => definition.name).sort()
+}
+
+/**
+ * The definitions a registry view exposes, on either host generation.
+ *
+ * `definitions()`/`schemas()` list the registrations a scope sees and apply that
+ * scope's restrictions. DSH 0.3 removed both and split the answer in two:
+ * `getAll(scope)` lists the *root* registry's entries — one program entry
+ * (`run_code`) under a PTC root — while `registrations.getAll(scope)` still
+ * lists every tool registered for the scope after restrictions. Fixtures that
+ * ask "what is registered here" mean the second, so prefer it and keep
+ * `getAll()` only as a host that exposes nothing else. A service offering none
+ * of the three fails here rather than reading as an empty registry: an empty
+ * array would silently satisfy "not registered".
+ * @param {Context} ctx - the host context.
+ * @param {unknown} [scope] - the viewing scope, or omitted for the unscoped view.
+ * @returns {readonly object[]} the definitions.
+ */
+export function registryDefinitions(ctx, scope) {
+  const tools = ctx.get('tools')
+  // Prefer the dialect the service really speaks: a fixture may install a legacy
+  // API substitute for a drift scenario, and DSH 0.3's registry keeps its
+  // registrations under `registrations` instead of the removed projections.
+  if (typeof tools?.definitions === 'function') return tools.definitions(scope)
+  if (typeof tools?.registered === 'function' && typeof tools?.registrations?.getAll === 'function') {
+    if (scope !== undefined && typeof tools?.names === 'function') {
+      const known = tools.names(scope)?.known
+      if (known) {
+        const defs = []
+        for (const name of known) {
+          const def = tools.registered(name, scope)
+          if (def !== undefined) defs.push(def)
+        }
+        return defs
+      }
+    }
+    return tools.registrations.getAll(scope)
+  }
+  if (typeof tools?.schemas === 'function') return tools.schemas(scope)
+  if (typeof tools?.getAll === 'function') return tools.getAll(scope)
+  throw new Error('The host tools service exposes no registry view (definitions/schemas/registrations/getAll)')
 }
 
 /**
@@ -149,8 +192,7 @@ export function registryHasOwnRegister(ctx) {
  * @returns {string[]} the names visible in that scope, sorted.
  */
 export function scopedToolNames(ctx, scopeKey) {
-  const schemas = ctx.get('tools')?.schemas?.(scopeKey) ?? []
-  return schemas.map((schema) => schema.name).sort()
+  return registryDefinitions(ctx, scopeKey).map((definition) => definition.name).sort()
 }
 
 /**
