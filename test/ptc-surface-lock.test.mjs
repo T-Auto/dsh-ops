@@ -2,7 +2,7 @@ import { bootHost } from './lib/host.mjs'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { assert, test, report } from './lib/harness.mjs'
 import { definitionsOf } from './lib/tools-service.mjs'
-import { hostToolKnown, mountSurfaceLock, LOCK_ALWAYS_VISIBLE, LOCK_OFFICIAL_TOOLS } from '../lib/ptc/surface-lock.js'
+import { hostToolKnown, mountSurfaceLock, LOCK_ALWAYS_VISIBLE } from '../lib/ptc/surface-lock.js'
 
 /** One inert definition: the surface lock filters names, never behaviour. */
 const tool = name => ({ name, description: name, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
@@ -34,13 +34,10 @@ await test('the lock hides every profile tool the keep list does not name', asyn
   await ctx.fiber.dispose()
 })
 
-await test('the official host tools and every ops_ name survive the lockdown', async () => {
-  const { ctx, agent, names } = await scopeFixture([...LOCK_OFFICIAL_TOOLS, 'webctl_tools', 'ops_status', 'ops_bash'])
+await test('the lock keeps skills and OPS tools but hides inherited official file tools', async () => {
+  const { ctx, agent, names } = await scopeFixture(['read', 'read_image', 'grep', 'glob', 'edit', 'write', 'skill', 'webctl_tools', 'ops_status', 'ops_bash'])
   const lock = mountSurfaceLock(agent, () => [], () => {})
-  // Replacing the host's file tools is a separate row's decision; the lock only hides
-  // other plugins, so a compact session keeps touching files while every plugin's
-  // schema stays out of the SDK.
-  assert.deepEqual(await names(), [...LOCK_OFFICIAL_TOOLS, 'ops_bash', 'ops_status'].sort())
+  assert.deepEqual(await names(), ['skill', 'ops_bash', 'ops_status'].sort())
   lock.dispose()
   await ctx.fiber.dispose()
 })
@@ -132,14 +129,14 @@ await test('registry names survive masking and track late registration and remov
   }
   const agent = { ctx: { get: () => tools } }
   const lock = mountSurfaceLock(agent, () => [], assert.fail)
-  assert.deepEqual(hidden, ['extra'])
+  assert.deepEqual(hidden, ['extra', 'read'])
   assert.equal(hostToolKnown(tools, agent, 'extra'), true)
   names.add('late')
   lock.refresh()
-  assert.deepEqual(hidden, ['extra', 'late'])
+  assert.deepEqual(hidden, ['extra', 'late', 'read'])
   names.delete('extra')
   lock.refresh()
-  assert.deepEqual(hidden, ['late'])
+  assert.deepEqual(hidden, ['late', 'read'])
   assert.equal(hostToolKnown(tools, agent, 'extra'), false)
   lock.dispose()
   assert.deepEqual(hidden, [])

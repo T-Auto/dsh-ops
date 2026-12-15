@@ -273,7 +273,8 @@ function directSteps(surface: GuidanceSurface): string[] {
     return [
       '## Step 3 - choose a tool',
       '',
-      'This scope has no loader. Use `ops_discover_tool` to search the index or select an exact',
+      'Call declared OPS tools directly. This scope has no loader.',
+      'For extra tools use `ops_discover_tool` to search the index or select an exact',
       'entry; `ops_tool_info` returns its original description. A selected tool mounts on the',
       'next model step, never in the current frozen SDK.',
     ]

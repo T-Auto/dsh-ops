@@ -136,7 +136,8 @@ export const RUNTIME_DESCRIPTORS: readonly InvocationDescriptor[] = Object.freez
   method('select', { wire: 'selection', codec: codec('BashSelection', parseSelection) }),
   method('execute', { wire: 'id', codec: codec('RuntimePlanId', planId) }, true),
   method('applyDefaultPreset'),
-  // The catalog wizard's three calls. Each one is a single explicit operator action:
+  method('wizardTarget'),
+  // Legacy calls retained for older clients:
   // listing routes is free, running spends the operator's quota, remembering writes
   // only this plugin's own memory file.
   method('wizardModels'), method('wizardRun', { wire: 'choice', codec: wizardChoice }),

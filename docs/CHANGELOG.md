@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Start `ops-ptc` with permitted OPS tools and skills, hide inherited official file tools and open catalog maintenance as an official PTC draft (#1220, #1206).
+- `ops-ptc` 首步提供获准的 OPS 工具和技能，隐藏继承的官方文件工具。工具目录维护改为打开官方 PTC 草稿（#1220、#1206）。
+
 ## [0.5.8] — [DSH 0.3 / OPS PTC](release-notes/v0.5.8.md)
 
 - Record the Windows local gate recipe: run from a short task root (about 40 characters or less) with only `TEMP`/`TMP` shortened, keep `USERPROFILE`, `DSH_HOME` and the npm cache inside that root, and prewarm `semver@7.8.6`'s packument before the isolated npm-pack consumer. The recipe removes the three environment failures (`niubash-preparation`, `niubash-workspace-mode`, `niubash-consumer`) with no source, assertion or deadline change; see [the recipe record](TASK-0142-门禁环境配方修复记录.md) and the Windows sections of [ci.md](ci.md) and [ci-troubleshooting.md](ci-troubleshooting.md).

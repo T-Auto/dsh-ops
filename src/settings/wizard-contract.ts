@@ -57,8 +57,12 @@ export interface WizardCatalog {
   problem?: string
 }
 
+export interface WizardTarget { file: string; configured: boolean; reservedIds: string[] }
+
 /** The wizard's slice of the `opsSettings` remote. */
 export interface WizardRemote {
+  /** Read the effective catalog destination without enumerating providers. */
+  wizardTarget(): Promise<RemoteResult<WizardTarget>>
   /** List the models a model call may target, and the row's catalog path. */
   wizardModels(): Promise<RemoteResult<WizardCatalog>>
   /** Ask one model to propose catalog entries and write the accepted ones. */

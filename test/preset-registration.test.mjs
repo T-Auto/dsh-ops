@@ -191,7 +191,8 @@ await test('a root registers the compact ops-ptc definition through the host pre
   for (const id of ['tool-bash', 'tool-fs', 'planning', 'compaction', 'tool-web']) {
     assert.ok(!ids.includes(id), `the JSON directory replaces ${id}`)
   }
-  assert.deepEqual(ids, ['agent-instructions', 'delegation', 'persona', 'time-context', 'tool-registry-ptc'])
+  assert.deepEqual(ids, ['agent-instructions', 'delegation', 'persona', 'skill-filesystem', 'time-context', 'tool-registry-ptc', 'tool-skill'])
+  assert.ok(definition.plugins.find(row => row.id === 'skill-filesystem').config.customSkillDirs.length > 0)
   const names = definition.plugins.map(plugin => plugin.name)
   assert.ok(names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'the PTC registry row is present')
   assert.equal(names.includes('@deepseek-ai/dsh-tool-document'), false, 'the alpha.3 document row is not part of the compact preset')
@@ -229,7 +230,7 @@ await test('the compact projection keeps the PTC row of either host dialect', as
   // projection must keep that id — keeping only the legacy executor id threw
   // "PTC executor is missing" on every alpha.3 activation (#1084).
   assert.deepEqual(compactPresetPlugins(definition).map(plugin => plugin.id).sort(),
-    ['agent-instructions', 'persona', 'time-context', 'tool-registry-ptc'])
+    ['agent-instructions', 'delegation', 'persona', 'skill-filesystem', 'time-context', 'tool-registry-ptc', 'tool-skill'])
   // 0.2.2 / alpha.2: adaptation renames the row to tool-executor-ptc first.
   await withTempDir('preset-legacy-compact', async dir => {
     const anchorDir = path.join(dir, 'node_modules', '@deepseek-ai', 'dsh-tool-executor-ptc')
@@ -239,7 +240,7 @@ await test('the compact projection keeps the PTC row of either host dialect', as
     fs.writeFileSync(anchor, '')
     const legacy = compactPresetPlugins(adaptPresetForHost(definition, undefined, [anchor]))
     assert.deepEqual(legacy.map(plugin => plugin.id).sort(),
-      ['agent-instructions', 'persona', 'time-context', 'tool-executor-ptc'])
+      ['agent-instructions', 'delegation', 'persona', 'skill-filesystem', 'time-context', 'tool-executor-ptc', 'tool-skill'])
   })
   // A fragment with neither dialect row is a named error, never a silently
   // empty preset that fails later inside the loader as an AggregateError.

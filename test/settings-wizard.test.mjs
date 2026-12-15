@@ -27,8 +27,19 @@ const host = (home, overrides = {}) => new WizardActions({
   ...overrides,
 })
 
-await test('wizard RPCs accept zero, one and one argument without a caller signal', () => {
-  for (const [name, wires] of Object.entries({ wizardModels: [], wizardRun: ['choice'], wizardRemember: ['choice'] })) {
+await test('maintenance reads only the active catalog destination and reserved IDs', () => withTempDir('draft', async root => {
+  const wizard = host(root, { config: () => ({}), llm: assert.fail, settings: assert.fail })
+  const target = wizard.maintenanceTarget()
+  assert.equal(target.file, 'ops-tools.user.json')
+  assert.equal(target.configured, false)
+  assert.ok(target.reservedIds.includes('stat'))
+  assert.equal(host(root).maintenanceTarget().configured, true)
+  assert.throws(() => host(root, { config: () => ({ 'ops-ptc': { toolIndexFile: '../outside.json' } }) }).maintenanceTarget(), /toolIndexFile/)
+  assert.deepEqual(fs.readdirSync(root), [])
+}))
+
+await test('wizard RPCs accept only declared arguments without a caller signal', () => {
+  for (const [name, wires] of Object.entries({ wizardTarget: [], wizardModels: [], wizardRun: ['choice'], wizardRemember: ['choice'] })) {
     const descriptor = RUNTIME_DESCRIPTORS.find(row => row.method === name)
     assert.deepEqual(descriptor.parameters.map(parameter => parameter.wire), wires)
     assert.equal(descriptor.cancellation, undefined)

@@ -3,8 +3,7 @@
  *
  * ops-ptc is the typed-directory mode: the shipped `apply()` in src/index.ts
  * composes it through applyResolvedMode, so its first provider round publishes
- * only `ops_discover_tool` and `ops_tool_info`; a selection mounts the exact
- * tool on the next model step, and this mode has no typed SDK loader at all.
+ * the permitted OPS APIs alongside discovery, without a separate SDK loader.
  * The legacy component rows (DSH_OPS_LEGACY_ROWS) are exercised by other
  * suites; this file deliberately boots the merged single row, which is what a
  * profile actually loads. Before this file existed, the mechanical
@@ -15,6 +14,8 @@
  * default (ops-ptc on, ptc off) rather than on a fixture that injects it.
  */
 import fs from 'node:fs'
+import { publicToolName } from '../lib/policy.js'
+import { loadToolIndex } from '../lib/ptc/tool-index.js'
 import path from 'node:path'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
 import { requireWorker } from './lib/boundary.mjs'
@@ -48,7 +49,7 @@ const declaredOps = assembly => [...new Set([...sdkText(assembly).matchAll(/^ {2
 const boot = (root, preset, switches) => bootLoop(root,
   { ptcMode: true, preset, row: entryRow(preset, switches === undefined ? {} : { switches }) })
 
-await test('the production assembly publishes only the typed directory in the first round', () => withTempDir('ops-ptc-first', async root => {
+await test('the production assembly publishes the full OPS baseline in the first round', () => withTempDir('ops-ptc-first', async root => {
   const host = await boot(root, 'ops-ptc')
   try {
     const agent = await host.agent()
@@ -57,22 +58,23 @@ await test('the production assembly publishes only the typed directory in the fi
     try {
       // Only run_code reaches the wire: every OPS API is a program binding.
       assert.deepEqual(step.assembly.tools.map(tool => tool.name), ['run_code'])
-      // Exactly the two discovery entries. No loader and no resident reader:
-      // those belong to the ptc row, not to the directory mode.
-      assert.deepEqual(declaredOps(step.assembly), ['ops_discover_tool', 'ops_tool_info'])
-      const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-      assert.equal(sdk.includes('ops_load_sdk'), false, 'the directory row has no typed loader')
-      assert.equal(sdk.includes('ops_inspect_local_file'), false, 'the directory first round has no resident reader')
+      const baseline = loadToolIndex().entries.map(entry => publicToolName(entry.executor))
+      assert.deepEqual(declaredOps(step.assembly), [...baseline, 'ops_discover_tool', 'ops_tool_info'].sort())
+      assert.doesNotMatch(JSON.stringify(step.assembly.sections), /- stat: Inspect file metadata/)
+      const sdk = sdkText(step.assembly)
+      assert.equal(sdk.includes('ops_load_sdk:'), false, 'the directory row has no typed loader')
+      assert.equal(sdk.includes('ops_inspect_local_file'), true)
     } finally { step.dispose() }
   } finally { await host.close() }
 }))
 
-await test('a discovery selection mounts exactly one tool on the next model step', () => withTempDir('ops-ptc-select', async root => {
+await test('a first-step OPS call keeps the request prefix stable', () => withTempDir('ops-ptc-select', async root => {
   fs.writeFileSync(path.join(root, 'note.txt'), 'fixture\n')
   const host = await boot(root, 'ops-ptc')
   try {
     const agent = await host.agent()
     await waitFor(() => lookupOf(host.ctx.get('tools'), 'ops_discover_tool', agent) !== undefined)
+    let prefix
     const run = await host.run(agent, [
       request => {
         assert.deepEqual(wireNames(request), ['run_code'])
@@ -80,15 +82,14 @@ await test('a discovery selection mounts exactly one tool on the next model step
         assert.match(text, /ops_discover_tool:/)
         assert.match(text, /ops_tool_info:/)
         assert.equal(/ops_load_sdk:/.test(text), false)
-        assert.equal(/ops_stat:/.test(text), false, 'nothing is mounted before a selection')
-        return [{ name: 'run_code', args: { description: 'Select one exact tool from the directory',
-          code: "const receipt = await tools.ops_discover_tool({ query: 'id:stat' })\nreturn receipt" } }]
+        assert.match(text, /ops_stat:/)
+        prefix = JSON.stringify(request.messages)
+        return [{ name: 'run_code', args: { description: 'Use the resident tool immediately',
+          code: "const outcome = await tools.ops_stat({ path: 'note.txt' })\nreturn { status: outcome.status }" } }]
       },
       request => {
-        // The selection is a next-step contract: the second request declares the
-        // mounted tool, while the first program never saw it as a binding.
-        assert.match(requestText(request), /ops_stat:/, 'the selected tool is declared next step')
-        assert.equal(/ops_load_sdk:/.test(requestText(request)), false)
+        assert.equal(JSON.stringify(request.messages.slice(0, JSON.parse(prefix).length)) === prefix, true)
+        assert.doesNotMatch(JSON.stringify(request.messages.slice(JSON.parse(prefix).length)), /ops_stat: \{/)
         return [{ name: 'run_code', args: { description: 'Use the mounted tool',
           code: "const outcome = await tools.ops_stat({ path: 'note.txt' })\nreturn { status: outcome.status }" } }]
       },
@@ -97,13 +98,7 @@ await test('a discovery selection mounts exactly one tool on the next model step
     const calls = run.results.filter(value => value.exec.name === 'run_code')
     assert.equal(calls.length, 2)
     assert.equal(calls[0].result.isError, false, JSON.stringify(calls[0].result))
-    // The projection wraps the outcome as { status, data }: the selection facts
-    // live under data, and the mount is a next-step change, never an execution.
-    const receipt = calls[0].result.value.result
-    assert.equal(receipt.status, 'completed', JSON.stringify(receipt))
-    assert.equal(receipt.data.id, 'stat', JSON.stringify(receipt))
-    assert.equal(receipt.data.tool, 'ops_stat', JSON.stringify(receipt))
-    assert.equal(receipt.data.nextTurn, true, 'the mount is announced as a next-step change')
+    assert.equal(calls[0].result.value.result.status, 'completed')
     assert.equal(calls[1].result.isError, false, JSON.stringify(calls[1].result))
     assert.equal(calls[1].result.value.result.status, 'completed', JSON.stringify(calls[1].result.value))
   } finally { await host.close() }

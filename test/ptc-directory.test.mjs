@@ -201,7 +201,7 @@ await test('disabled guidance, dynamic selection and unavailable worker publish 
   }
 }))
 await test('typed directory publishes only discovery and tool info, then mounts one exact selection next step', () => withTempDir('ptc-directory-catalog', async root => {
-  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true })
+  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, resident: false, allows: () => true, dynamic: true })
   try {
     const owner = await mint(), sibling = await mint()
     assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
@@ -249,7 +249,7 @@ await test('a validated user catalog entry is listed once, without paying for a 
     // takes the exact-selection branch and would never exercise the search path.
     { id: 'zz-probe', name: 'zz probe entry', description: 'zz-inject-probe description', executor: 'grep' },
   ] }))
-  const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/user-probe.json' }, { typedDiscovery: true, allows: () => true, dynamic: true })
+  const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/user-probe.json' }, { typedDiscovery: true, resident: false, allows: () => true, dynamic: true })
   try {
     const owner = await mint()
     const guidance = await text(ctx, owner)
@@ -274,7 +274,7 @@ await test('a validated user catalog entry is listed once, without paying for a 
 }))
 
 await test('the system-prompt directory follows the current sandbox authority', () => withTempDir('ptc-directory-authority', async root => {
-  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true })
+  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, resident: false, allows: () => true, dynamic: true })
   try {
     const owner = await mint()
     const writable = await text(ctx, owner)
@@ -296,7 +296,7 @@ await test('a corrupt user catalog degrades to the bundled directory instead of 
   fs.writeFileSync(path.join(catalogs, 'broken.json'), '{"version": 1, "tools": [')
   // D2: before the fallback the mount resolved but published nothing — the row
   // disappeared with no visible error, which is why degrading is the honest fix.
-  const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/broken.json' }, { typedDiscovery: true, allows: () => true, dynamic: true })
+  const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/broken.json' }, { typedDiscovery: true, resident: false, allows: () => true, dynamic: true })
   try {
     const owner = await mint()
     assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
@@ -308,20 +308,17 @@ await test('a corrupt user catalog degrades to the bundled directory instead of 
   } finally { await shutdown(ctx) }
 }))
 
-await test('typed discovery degrades to the ordinary tier when the row withholds loading', () => withTempDir('ptc-directory-no-loader', async root => {
-  // The directory tier publishes its two APIs, its prompt and the surface lock under
-  // one gate. Shipping the lock without them hid every profile tool behind a
-  // directory the model could never read.
-  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: false }, ['webctl_tools'])
+await test('the OPS baseline remains when the row withholds loading', () => withTempDir('ptc-directory-no-loader', async root => {
+  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: false }, ['webctl_tools', 'read'])
   try {
     const owner = await mint()
     const surface = await visible(ctx, owner)
     assert.equal(surface.includes('ops_discover_tool'), false, JSON.stringify(surface))
     assert.equal(surface.includes('ops_tool_info'), false)
-    // The ordinary tier, not a shell of one: exactly the resident API this row publishes.
-    assert.deepEqual(surface, ['ops_inspect_local_file'])
+    assert.equal(toolDefinitions(ctx.get('tools'), owner).some(tool => tool.name === 'read'), false)
+    assert.deepEqual(surface, loadToolIndex().entries.map(item => publicToolName(item.executor)).sort())
     assert.doesNotMatch(await text(ctx, owner), /### Available tools/u)
-    // No lock either: an unselected profile tool stays visible instead of vanishing
+    // An unselected profile tool stays visible instead of vanishing
     // with no directory line to select it by.
     const profile = toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
     assert.ok(profile.includes('webctl_tools'), JSON.stringify(profile))
@@ -338,7 +335,7 @@ await test('a host catalog entry is described but stays behind the lock until se
   try {
     const owner = await mint()
     const profile = () => toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
-    assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
+    assert.ok((await visible(ctx, owner)).includes('ops_stat'))
     // Described, not published: the directory line is how the model learns it exists,
     // and paying for its schema before the model asks is the cost the lock removes.
     assert.match(await text(ctx, owner), /- webctl: Web fetch and search — Fetch and search web pages/u)
@@ -363,7 +360,7 @@ await test('a tool registered after the lock installs never reaches the surface'
   // The deny list can only name what the registry shows when it is derived. A plugin or
   // MCP server that connects while the session is idle would therefore appear on its
   // own unless the lock re-derives on the host's registry change event.
-  const { ctx, mint, hostTools } = await setup(root, {}, { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
+  const { ctx, mint, hostTools } = await setup(root, {}, { typedDiscovery: true, resident: false, allows: () => true, dynamic: true }, ['webctl_tools'])
   try {
     const owner = await mint()
     assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
@@ -383,7 +380,7 @@ await test('a catalog entry for a tool that unregistered is refused, not mounted
     { id: 'webctl', name: 'Web fetch', description: 'Fetch web pages', kind: 'host', target: 'webctl_tools' },
   ] }))
   const { ctx, mint, hostTools, removeProfile } = await setup(root, { toolIndexFile: 'catalogs/gone-probe.json' },
-    { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
+    { typedDiscovery: true, resident: false, allows: () => true, dynamic: true }, ['webctl_tools'])
   try {
     const owner = await mint()
     assert.deepEqual(await visible(ctx, owner), ['ops_discover_tool', 'ops_tool_info'])
@@ -406,7 +403,7 @@ await test('two catalog ids may name one host target without fighting over the l
     { id: 'web-search', name: 'Web search', description: 'Search the web', kind: 'host', target: 'webctl_tools' },
   ] }))
   const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/shared-probe.json' },
-    { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
+    { typedDiscovery: true, resident: false, allows: () => true, dynamic: true }, ['webctl_tools'])
   try {
     const owner = await mint()
     const names = () => toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)

@@ -169,8 +169,11 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // a directory the model can never read.
     const catalog = gate.typedDiscovery === true && gate.dynamic !== false
     const full = plan.full
-    const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
-    const pool = new Set<ApiName>(catalog ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result'] : plan.pool)
+    // OPS PTC has a stable SDK baseline even when its optional directory is off.
+    // Explicit residentTools:false retains the directory-only contract.
+    const baseline = gate.typedDiscovery === true && gate.resident !== false
+    const pool = new Set<ApiName>(baseline || catalog ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result'] : plan.pool)
+    const resident = baseline ? pool : new Set<ApiName>(catalog ? [] : plan.firstRound)
     // A user catalog is untrusted disk input. Before this fallback existed, a
     // malformed, oversized or symlinked user catalog threw here: the host still
     // resolved the mount but published no tools at all, so the whole ops-ptc row
@@ -179,6 +182,9 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // per mount; only the user document can degrade — a broken package still throws.
     const toolIndex = catalog ? loadToolIndex({ userFile: config.toolIndexFile,
       onUserError: reason => ctx.logger.warn('dsh-ops: user tool catalog ignored (' + reason + '); using the bundled catalog') }) : undefined
+    // Keep bundled IDs reserved at parse time, but never advertise or re-mount
+    // a binding that is already resident, including a user alias for it.
+    const directoryEntries = toolIndex?.entries.filter(item => item.kind === 'host' || !resident.has(item.executor as ApiName))
     const owns = (agent: Agent): boolean => !stopped && gate.allows(agent) && Boolean(ownership?.owns(agent))
     // One predicate for "may this agent call it": the guidance surface and the tool
     // registration must never disagree about a read-only policy.
@@ -278,9 +284,10 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       const mode = ctx.get('sandboxPolicy')?.resolve({ session: agent.session })?.mode
       return {
         loader: plan.loader && !catalog,
-        resident: catalog
-          ? gate.dynamic !== false ? [publicToolName('discover_tool'), publicToolName('tool_info')] : []
-          : [...resident].filter(api => reachable(mode, api)).map(api => publicToolName(api)),
+        resident: [
+          ...[...resident].filter(api => reachable(mode, api)).map(api => publicToolName(api)),
+          ...(catalog ? [publicToolName('discover_tool'), publicToolName('tool_info')] : []),
+        ],
         loadable: catalog ? [] : allowedApis(agent).map(api => publicToolName(api)),
         sandbox: mode,
         outputMode: outputModeFromInstructions(ctx.get('ptcRuntime')?.executionInstructions ?? ''),
@@ -458,7 +465,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       if (stopped || retired.has(agent) || !agent.ctx || !owns(agent)) return Promise.resolve()
       const existing = entries.get(agent)
       if (existing) return existing.ready
-      const entry: Entry = { agent, ready: Promise.resolve(), calls: new InvocationLifetime(), selected: new Set(), pending: new Set(), pendingIndex: new Set(), selectedIndex: new Set(), indexDisposers: new Map(), index: toolIndex?.entries, definitions: new Map(), disposers: [], taught: gate.batching === true && hasCommittedBatchingLesson(agent), queuedGuidance: [], guidanceTurn: -1, files: new Map() }
+      const entry: Entry = { agent, ready: Promise.resolve(), calls: new InvocationLifetime(), selected: new Set(), pending: new Set(), pendingIndex: new Set(), selectedIndex: new Set(), indexDisposers: new Map(), index: directoryEntries, definitions: new Map(), disposers: [], taught: gate.batching === true && hasCommittedBatchingLesson(agent), queuedGuidance: [], guidanceTurn: -1, files: new Map() }
       entries.set(agent, entry); ownership?.track(agent)
       entry.ready = Promise.resolve().then(async () => {
         if (!owns(agent) || entries.get(agent) !== entry) return
@@ -599,21 +606,18 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         }
         if (!owns(agent) || entries.get(agent) !== entry) return
         rotateFiles(entry)
-        // The directory preset publishes one line per tool and expects selection to
-        // be the only way a schema reaches the model. The lock is what makes that
+        // Profile tools are separate from the OPS baseline. Selection must be
+        // the only way an optional schema reaches the model. The lock makes that
         // true for profile plugins too; without it every plugin's schema ships on
         // every step no matter what the directory says.
-        if (catalog) {
-          // The preset hides every inherited profile tool, not only the described
-          // ones: the directory is the surface, so a plugin with no catalog entry is
-          // invisible until its entry is written. The one log line is what makes that
-          // state diagnosable instead of a silent disappearance.
+        if (catalog || baseline) {
+          // Without a selector, leave unrelated profile tools visible.
           entry.surface = mountSurfaceLock(agent, () => [
             ...entry.definitions.keys(),
             ...(entry.index ?? []).filter(item => item.kind === 'host' && entry.selectedIndex.has(item.id))
               .map(item => item.executor),
           ], message => ctx.logger.warn(message), hidden => ctx.logger.info(
-            'dsh-ops: surface lock hides ' + hidden.length + ' profile tool(s): ' + hidden.join(', ')))
+            'dsh-ops: surface lock hides ' + hidden.length + ' profile tool(s): ' + hidden.join(', ')), catalog)
           entry.disposers.push(() => entry.surface?.dispose())
         }
         // The full tier is loader-less (#979 §2); the legacy tiers keep the loader gate.
@@ -768,7 +772,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         // an entry missing from the directory was refused by admission, not by origin.
         const directory = entry.index?.filter(item => indexable(agent, item))
           .map(item => `- ${item.id}: ${item.name} — ${item.description}`).join('\n') ?? ''
-        return 'Call tools only inside run_code using await tools.name(args). Use Promise.all for independent reads (at most 128 at once), catch failures per item, await dependent calls and writes in order, and return only needed summaries. Use tools.' + publicToolName('discover_tool') + ' to search the tool index or select an exact id; use tools.' + publicToolName('tool_info') + ' to read an indexed tool\'s original description. Search and info never mount or execute; a selected entry mounts an OPS executor, or reveals the named host tool, on the next model step. Check Outcome status before reading data.' + (directory ? '\n\n### Available tools\n' + directory : '')
+        return 'Call tools only inside run_code using await tools.name(args). Use Promise.all for independent reads (at most 128 at once), catch failures per item, await dependent calls and writes in order, and return only needed summaries. Call declared OPS bindings directly. For extra tools, use tools.' + publicToolName('discover_tool') + ' to search the tool index or select an exact id; use tools.' + publicToolName('tool_info') + ' to read an indexed tool\'s original description. Search and info never mount or execute; a selected entry mounts an OPS executor, or reveals the named host tool, on the next model step. Check Outcome status before reading data.' + (directory ? '\n\n### Available tools\n' + directory : '')
       }
       const guidance = 'OPS APIs return typed Outcome values. Inspect status before data; preserve partial coverage and continuation. Process results locally in run_code and expose only needed summaries with the active PTC runtime output API. References do not grant authority.'
       const directory = callable.has(publicToolName('load_sdk')) ? renderSdkDirectory(allowedApis(agent), callable) : ''

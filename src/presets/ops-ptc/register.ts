@@ -34,7 +34,7 @@ export const PRESET_ID = 'ops-ptc'
 
 /**
  * Keep the host capabilities the JSON directory cannot replace: agent identity,
- * instructions, time context, the PTC tool row, and the delegation group. That
+ * instructions, time context, skills, the PTC tool row, and the delegation group. That
  * host group provides subagent, subagent_fork, and subagent-control. Its workflow
  * plugins are already disabled upstream.
  *
@@ -43,14 +43,14 @@ export const PRESET_ID = 'ops-ptc'
  * a 0.2.2 / 0.2.3-alpha.2 host, so `PTC_TOOL_ROWS` accepts either id.
  *
  * Continue dropping the rows the JSON directory replaces: tool-bash, tool-fs,
- * tool-fs-search, tool-jobs, tool-schedule, skill-filesystem, tool-skill,
+ * tool-fs-search, tool-jobs, tool-schedule,
  * command-goal, tool-goal, planning, compaction, tool-ask-user, tool-todo,
  * tool-web, present, tool-document, tool-plugin-manager, and
  * tool-plugin-market.
  * Review this allowlist when the host adds or renames a tool group, since the
  * filter silently drops unlisted groups (#1139).
  */
-export const COMPACT_PLUGIN_KEEP: readonly string[] = ['persona', 'agent-instructions', 'time-context', 'delegation', 'tool-registry-ptc']
+export const COMPACT_PLUGIN_KEEP: readonly string[] = ['persona', 'agent-instructions', 'time-context', 'delegation', 'skill-filesystem', 'tool-skill', 'tool-registry-ptc']
 
 /** The profile entry whose volatile `selectedDefault` names the default preset. */
 export const REGISTRY_NAMESPACE = 'agent-preset-registry'
@@ -542,9 +542,6 @@ const DOCUMENT_PLUGIN = '@deepseek-ai/dsh-tool-document'
 /** The PTC tool row ids across host dialects: alpha.3 registry vs legacy executor. */
 const PTC_TOOL_ROWS: ReadonlySet<string> = new Set(['tool-registry-ptc', 'tool-executor-ptc'])
 
-/** Rows the compact ops-ptc preset keeps beside the PTC tool row (#1106). */
-const COMPACT_PRESET_ROWS: ReadonlySet<string> = new Set(['persona', 'agent-instructions', 'time-context'])
-
 /**
  * Adapt the registry-based `ops-ptc` preset plugin list when mounted on a legacy DSH
  * `0.2.2` / `0.2.3-alpha.2` host where `dsh-tool-registry-ptc` and
@@ -574,9 +571,7 @@ export function adaptPresetForHost(definition: PresetDefinition, hostEntryPath?:
 
 /**
  * Project a host preset definition onto the compact ops-ptc surface: agent
- * identity, instructions, time context and the PTC tool row, whichever id the
- * host dialect uses. The JSON directory is the whole tool surface, so every
- * other row is dropped (#1106).
+ * identity, instructions, skills, delegation and the host PTC tool row.
  * @param definition - a parsed fragment already adapted to the host dialect.
  * @returns the plugins the host registry should see.
  * @throws {Error} names the missing row when neither PTC dialect is present, so
@@ -586,7 +581,7 @@ export function compactPresetPlugins(definition: PresetDefinition): PresetPlugin
   // Keep the identity rows plus the PTC row of either dialect: the shipped
   // fragment declares `tool-registry-ptc` (#1084), while a legacy host is
   // adapted to `tool-executor-ptc` just before this projection runs.
-  const plugins = definition.plugins.filter(plugin => COMPACT_PRESET_ROWS.has(plugin.id ?? '') || PTC_TOOL_ROWS.has(plugin.id ?? ''))
+  const plugins = definition.plugins.filter(plugin => COMPACT_PLUGIN_KEEP.includes(plugin.id ?? '') || PTC_TOOL_ROWS.has(plugin.id ?? ''))
   if (!plugins.some(plugin => PTC_TOOL_ROWS.has(plugin.id ?? ''))) throw new Error('PTC tool row is missing')
   return plugins
 }
@@ -606,12 +601,7 @@ async function activate(ctx: Context, registry: PresetRegistry, slot: Slot, opti
   // Adapt the alpha.3 plugin list before projecting it: a 0.2.2 / 0.2.3-alpha.2
   // host has no tool-registry-ptc and owns PTC through tool-executor-ptc (#1084).
   const definition = adaptPresetForHost(parsed, options.hostEntry)
-  // The compact OPS PTC preset keeps agent identity, instructions, time context,
-  // the delegation group and the PTC tool row of either host dialect; the JSON
-  // directory is the whole tool surface, so every other row is dropped (#1106).
-  const keep = new Set(COMPACT_PLUGIN_KEEP)
-  const plugins = definition.plugins.filter(plugin => keep.has(plugin.id ?? '') || PTC_TOOL_ROWS.has(plugin.id ?? ''))
-  if (!plugins.some(plugin => PTC_TOOL_ROWS.has(plugin.id ?? ''))) throw new Error('PTC tool row is missing')
+  const plugins = compactPresetPlugins(definition)
   // A failed registration leaves the default preset exactly as it was: this row
   // never points new sessions at a preset it could not register.
   const release = await registry.register({ ...definition, plugins })

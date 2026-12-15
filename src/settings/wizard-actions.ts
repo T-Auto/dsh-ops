@@ -23,7 +23,7 @@ import { WIZARD_SYSTEM, wizardUserMessage } from './wizard-prompt.js'
 import { parseWizardAnswer } from './wizard-parse.js'
 import { catalogDocument, readCatalog, resolveCatalogTarget, writeCatalogAtomic } from './wizard-file.js'
 import { wizardKey } from './wizard-contract.js'
-import type { WizardCatalog, WizardChoice, WizardResult, WizardModel } from './wizard-contract.js'
+import type { WizardCatalog, WizardChoice, WizardResult, WizardModel, WizardTarget } from './wizard-contract.js'
 
 /** The model service this module needs; narrowed because the plugin cannot use the host types. */
 export interface WizardLlm {
@@ -97,6 +97,15 @@ export class WizardActions {
       const value = resolveModeConfig(effectiveMode(merged['ops-ptc'], merged.global, false), 'ops-ptc').toolIndexFile
       return value === undefined ? {} : { configured: value }
     } catch (error) { return { error: text(error) } }
+  }
+  /** Read-only handoff to an official PTC draft. No model or settings writes. */
+  maintenanceTarget(): WizardTarget {
+    const state = this.targetState()
+    if (state.error !== undefined) throw new Error(state.error)
+    const target = resolveCatalogTarget(state.configured ?? WIZARD_CATALOG_FILE, this.home())
+    if ('reason' in target) throw new Error(target.reason)
+    return { file: target.relative, configured: state.configured !== undefined,
+      reservedIds: loadToolIndex().entries.map(entry => entry.id) }
   }
   /** The configured catalog path, when the row names one and parses. */
   target(): string | undefined { return this.targetState().configured }
