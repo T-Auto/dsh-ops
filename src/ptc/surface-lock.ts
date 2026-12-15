@@ -1,7 +1,7 @@
 /**
  * Agent-scope surface lock.
  *
- * The compact preset exposes its OPS baseline, delegation, skills and selected
+ * The compact preset exposes its OPS baseline, delegation, skills, core tools and selected
  * host tools. Inherited file tools follow the same rule as any profile tool.
  *
  * Two properties matter for correctness:
@@ -55,6 +55,15 @@ const OFFICIAL_FILES = new Set(['read', 'read_image', 'grep', 'glob', 'write', '
  * how #1139 happened.
  */
 export const LOCK_ALWAYS_VISIBLE: readonly string[] = ['subagent', 'subagent_fork', 'subagent-control', 'skill']
+
+/**
+ * Official host tools mounted by the upstream core rows the compact preset keeps
+ * (#1209): goal, todo, present, and plan mode. The OPS JSON directory has no
+ * replacement for them, so the lock must not hide them after those rows mount.
+ */
+export const LOCK_CORE_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
+  'create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode',
+])
 
 /**
  * Mount a surface lock on one agent scope.
@@ -114,7 +123,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
     if (!restrictable) return notice('unavailable (missing tools.view and tools.names)')
-    const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...keep()])
+    const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
     const deny = [...restrictable]
       .filter(name => directory || OFFICIAL_FILES.has(name))

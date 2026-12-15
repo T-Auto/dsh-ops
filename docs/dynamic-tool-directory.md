@@ -116,7 +116,7 @@ if the configured file cannot be loaded. In this mode:
   plugin or MCP server that connects mid-session would otherwise stay visible until the next step.
   Each install logs the hidden names once, so a tool that disappears is diagnosable instead of
   silent.
-- **Exceptions.** OPS tools, skills, delegation and selected host targets stay visible. Inherited `read`, `write`, `edit`, `glob`, `grep` and `read_image` lose their default exemption. With discovery off, unrelated profile tools remain visible.
+- **Exceptions.** OPS tools, skills, delegation, `create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode` and selected host targets stay visible. Inherited `read`, `write`, `edit`, `glob`, `grep` and `read_image` lose their default exemption. With discovery off, unrelated profile tools remain visible.
 - **A third-party plugin needs a catalog entry.** Its tool is another plugin's registration, so it
   is neither `ops_` nor official: it stays hidden until an entry describes it and the model
   selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach
