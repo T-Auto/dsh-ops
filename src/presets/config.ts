@@ -5,6 +5,7 @@
  * compatibility keys older rows used, so one validator owns every accepted key
  * and a malformed row still fails loud and names the offending key.
  */
+import path from 'node:path'
 import { LEGACY_FASTCTX_KEYS, resolveConfig, type ResolvedConfig } from '../config.js'
 import { parsePtcConfig, type DisclosurePolicy, type PtcConfig } from '../ptc/config.js'
 import { editable, settingsConfig, type Field } from '../settings/schema.js'
@@ -15,6 +16,8 @@ import type { ModeId } from './types.js'
 export interface ModeConfig extends ResolvedConfig {
   allowedTools: PtcConfig['allowedTools']
   toolIndexFile: PtcConfig['toolIndexFile']
+  /** Instruction files the `ops-ptc` preset's `agent-instructions` row looks for; undefined keeps the host default. */
+  instructionFileCandidates: readonly string[] | undefined
   alwaysLoaded: PtcConfig['alwaysLoaded']
   /** Explicit first-round disclosure tier; the default 'on-demand' is the legacy path (#986). */
   disclosurePolicy: DisclosurePolicy
@@ -40,16 +43,45 @@ export const MODE_CONFIG_KEYS: readonly string[] = Object.freeze([
   'binaryPath', 'required', 'denyCredentialReads', 'promptPolicy', 'extraGuidance',
   'bashPath', 'publishBashTool', 'allowSystemShellFallback', 'configUpdateVersion',
   'spillRetentionDays', 'spillTotalBudgetMiB', 'spillSweepEnabled',
-  'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile',
+  'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'instructionFileCandidates',
   'bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools',
   'batchingGuidance', 'batchingTelemetry',
 ])
 
 const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile'])
+/** Keys that configure the `ops-ptc` preset declaration rather than this row's own surface. */
+const PRESET_KEYS = new Set(['instructionFileCandidates'])
 /** The mode rows that own a PTC publication surface, hence the disclosure policy. */
 export const PTC_POLICY_MODES: readonly ModeId[] = Object.freeze(['ptc', 'ops-ptc'])
 /** Boolean switches and gates, each supplying its own default below. */
 const SWITCH_KEYS = new Set(['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools', 'batchingGuidance', 'batchingTelemetry'])
+
+/**
+ * Validate the instruction file candidates the `ops-ptc` preset hands to its
+ * `agent-instructions` row.
+ *
+ * The list is joined against every directory above the workspace and the result
+ * is injected into the system prompt, so a value that escapes the directory
+ * (absolute, drive-lettered, `..`) would turn a preset key into an arbitrary
+ * file read. Undefined keeps the host's own candidates: only an explicit value
+ * changes them.
+ * @param value - the raw key value, when the row carries it.
+ * @returns the validated candidates, or undefined when the row leaves them to the host.
+ * @throws ConfigError naming the key when the value is not a list of relative names.
+ */
+function instructionFileCandidates(value: unknown): readonly string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) throw new Error('instructionFileCandidates must be an array of relative file names')
+  for (const entry of value) {
+    if (typeof entry !== 'string' || entry === '' || entry.trim() !== entry) {
+      throw new Error('instructionFileCandidates must contain non-empty relative file names')
+    }
+    if (path.isAbsolute(entry) || path.win32.isAbsolute(entry) || /^[A-Za-z]:/.test(entry) || entry.split(/[\\/]/).includes('..')) {
+      throw new Error('instructionFileCandidates must stay relative to the directory they are read from')
+    }
+  }
+  return Object.freeze([...value] as string[])
+}
 
 /**
  * Validate one mode row's config.
@@ -69,12 +101,17 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
     }
   }
   if (Object.hasOwn(raw, 'toolIndexFile') && mode !== undefined && mode !== 'ops-ptc') throw new Error('toolIndexFile applies to the ops-ptc row only')
+  // The candidates belong to the preset declaration this row registers, so a row
+  // that registers no preset must not accept them and silently do nothing.
+  if (Object.hasOwn(raw, 'instructionFileCandidates') && mode !== undefined && mode !== 'ops-ptc') {
+    throw new Error('instructionFileCandidates applies to the ops-ptc row only')
+  }
   // The disclosure policy names a PTC publication tier: a row without a PTC
   // surface must fail loud instead of silently carrying the key.
   if (Object.hasOwn(raw, 'disclosurePolicy') && mode !== undefined && !PTC_POLICY_MODES.includes(mode)) {
     throw new Error('disclosurePolicy applies to PTC rows only (ptc, ops-ptc)')
   }
-  const core = Object.fromEntries(Object.entries(raw).filter(([key]) => !PTC_KEYS.has(key) && !SWITCH_KEYS.has(key)))
+  const core = Object.fromEntries(Object.entries(raw).filter(([key]) => !PTC_KEYS.has(key) && !SWITCH_KEYS.has(key) && !PRESET_KEYS.has(key)))
   const ptc = Object.fromEntries(Object.entries(raw).filter(([key]) => PTC_KEYS.has(key)))
   const switches = Object.fromEntries(Object.entries(raw).filter(([key]) => SWITCH_KEYS.has(key)))
   for (const [key, value] of Object.entries(switches)) {
@@ -88,6 +125,7 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
   const api = parsePtcConfig(ptc)
   return { ...resolved, allowedTools: api.allowedTools, alwaysLoaded: api.alwaysLoaded,
     disclosurePolicy: api.disclosurePolicy ?? 'on-demand', toolIndexFile: api.toolIndexFile,
+    instructionFileCandidates: instructionFileCandidates(raw.instructionFileCandidates),
     bash, hidePwsh: sw('hidePwsh', true),
     hideOfficialTools: sw('hideOfficialTools', true), dynamicTools: sw('dynamicTools', true),
     residentTools: mode !== 'minimal' && sw('residentTools', true),

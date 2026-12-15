@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Accept `instructionFileCandidates` on the `ops-ptc` row: registration merges the list into that preset's `agent-instructions` row, so the shipped `presets/ops-ptc.patch.yml` fragment stays byte for byte upstream, `--check` is unaffected, and a profile's own instruction file candidates no longer fall back to the host defaults whenever the preset is selected (#1083).
+- `ops-ptc` 行接受 `instructionFileCandidates`：注册时把该列表合并进预设的 `agent-instructions` 行，随包片段 `presets/ops-ptc.patch.yml` 仍与上游逐字一致、`--check` 不受影响，profile 自己的指令文件候选不会再因为选中该预设而退回宿主默认（#1083）。
+
 - Start `ops-ptc` with seven resident OPS tools and skills, share repeated output types, hide inherited official file tools and open catalog maintenance as an official PTC draft (#1220, #1206).
 - `ops-ptc` 默认常驻七项 OPS 工具并恢复技能，复用重复输出类型，隐藏继承的官方文件工具。工具目录维护改为打开官方 PTC 草稿（#1220、#1206）。
 

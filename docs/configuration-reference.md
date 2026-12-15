@@ -1,4 +1,5 @@
-# Configuration reference
+
+| `instructionFileCandidates` | none (the host's own list) | `ops-ptc` only, YAML-only; which instruction files the preset's `agent-instructions` row looks for, in the workspace and in every directory above it. The list is merged into the preset declaration when it is registered, so the shipped `presets/ops-ptc.patch.yml` fragment stays byte for byte upstream and `--check` is unaffected. Omitted leaves the host's candidates; an explicit list replaces them. Each entry is a relative name that must stay inside the directory it is read from — absolute paths and `..` are rejected, because the resolved file is injected into the system prompt |# Configuration reference
 
 English | [中文](配置参考.md)
 
