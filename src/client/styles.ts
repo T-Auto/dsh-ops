@@ -5,6 +5,10 @@
  * instead of silently painting a colour that belongs to no theme. The page around
  * these elements is the Host's, so the 32px rhythm between detail sections and the
  * section title metrics come from it, not from here.
+ *
+ * This module is never imported by the bundle at runtime: the build reads the
+ * compiled text and publishes it as the module's `meta().stylesheets`, so the
+ * Host's renderer owns installation and removal.
  */
 export const SETTINGS_CSS = `
 .ops-settings { display:flex; flex-direction:column; gap:12px; min-width:0; color:var(--dsw-alias-label-primary); font:inherit; }

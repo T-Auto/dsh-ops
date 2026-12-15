@@ -6,7 +6,8 @@ import { renderNativeDirectory } from '../lib/discovery/prompt.js'
 import { searchCapabilities } from '../lib/discovery/candidates.js'
 import { capability } from '../lib/capabilities/registry.js'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
-import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
+import { prepareStep, executeCall, selectExecutor, admissionCarrier } from './lib/executor.mjs'
+import { executableOf, countSchemaReads } from './lib/tools-service.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 
 let sequence = 0
@@ -51,7 +52,7 @@ async function setup(dir, { allowed = ['acme_lookup'], disabled = [], builtins =
   const assemble = async agent => {
     agent.prepared?.dispose()
     agent.prepared = await prepareStep(ctx, agent)
-    const assembly = await prompt.assemble({ scope: agent, toolSet: agent.prepared.toolSet })
+    const assembly = await prompt.assemble({ scope: agent, ...admissionCarrier(tools, agent.prepared.toolSet) })
     return { assembly, text: assembly.sections.filter(section => section.name.startsWith('dsh-ops:discovery-tools')).map(section => section.text).join('\n') }
   }
   const provider = (target = ctx, options = {}) => registerNativeCapability(target, {
@@ -95,12 +96,12 @@ await test('actual assembly advertises eligible unloaded tools and real dispatch
     assert.match(first.text, /ops_discover_tools/, first.text)
     assert.match(tools.get(DISCOVER, owner).description, /next model step.*no tool action/)
     assert.doesNotMatch(first.text, /acme_lookup|inventory/)
-    assert.ok(!tools.executable('acme_lookup', owner, owner.prepared.toolSet))
+    assert.ok(!executableOf(tools, 'acme_lookup', owner, owner.prepared.toolSet))
     assert.equal(authorized, 0)
     const selection = await call(ctx, owner, DISCOVER, { query: 'inventory' })
     assert.deepEqual(selection.value.activated, ['acme_lookup'])
     assert.equal(authorized, 0, 'query cannot invoke an execution authorization callback')
-    assert.ok(!tools.executable('acme_lookup', owner, owner.prepared.toolSet), 'selection is not an immediate call')
+    assert.ok(!executableOf(tools, 'acme_lookup', owner, owner.prepared.toolSet), 'selection is not an immediate call')
     await step(ctx, owner)
     assert.equal((await call(ctx, owner, 'acme_lookup')).value.answer, 42)
     assert.equal(authorized, 1); assert.equal(executed, 1)
@@ -109,15 +110,13 @@ await test('actual assembly advertises eligible unloaded tools and real dispatch
     // this change exists to remove — so pin the absence instead of a wall-clock number. This
     // covers the whole assembly chain on purpose: a new section that projects schemas owes the
     // same argument, and the fix then is to narrow it to the discovery section, not to drop it.
-    let projected = 0
-    const schemasOf = tools.schemas
-    tools.schemas = function (...args) { ++projected; return schemasOf.apply(this, args) }
+    const projected = countSchemaReads(tools)
     try {
       assert.ok(!(await assemble(owner)).text.includes('Find on-demand tools'), 'loaded tool no longer needs loading')
-    } finally { tools.schemas = schemasOf }
-    assert.equal(projected, 0, 'assembling the discovery guidance must not project schemas')
+    } finally { projected.restore() }
+    assert.equal(projected.calls(), 0, 'assembling the discovery guidance must not project schemas')
     assert.ok((await assemble(other)).text.includes('Find on-demand tools'), 'other agent retains its own unselected directory')
-    assert.ok(!tools.executable('acme_lookup', other, other.prepared.toolSet))
+    assert.ok(!executableOf(tools, 'acme_lookup', other, other.prepared.toolSet))
     assert.equal((await assemble(owner)).assembly.sections.find(section => section.name === 'acme:own-guidance').text, 'Provider-owned usage {{literal}}')
     await row.dispose()
     assert.equal((await assemble(owner)).text, '')
@@ -201,7 +200,7 @@ await test('PTC-only presentation suppresses Native directory and loader without
     const executor = await owner.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     const current = await assemble(owner)
     assert.equal(current.text, '')
-    assert.ok(!tools.executable(DISCOVER, owner, owner.prepared.toolSet))
+    assert.ok(!executableOf(tools, DISCOVER, owner, owner.prepared.toolSet))
     assert.ok((await assemble(other)).text.includes('Find on-demand tools'))
     assert.ok(current.assembly.sections.find(section => section.name === 'tools:ptc-only').text)
     await executor.dispose()
@@ -226,7 +225,7 @@ await test('provider unload/reload withdraws catalog and stale calls, without re
     await provider()
     await assemble(owner)
     assert.ok((await assemble(owner)).text.includes('Find on-demand tools'))
-    assert.ok(!tools.executable('acme_lookup', owner, owner.prepared.toolSet), 'reload does not reuse an old selection token')
+    assert.ok(!executableOf(tools, 'acme_lookup', owner, owner.prepared.toolSet), 'reload does not reuse an old selection token')
     let changes = 0
     const stop = ctx.on('tools/change', () => { ++changes })
     for (let i = 0; i < 10; ++i) await assemble(owner)
@@ -248,7 +247,7 @@ await test('aborted lookup does not activate tools and unloading cancels a real 
     controller.abort()
     await call(ctx, owner, DISCOVER, { query: 'inventory' }, controller.signal)
     await step(ctx, owner)
-    assert.ok(!tools.executable('acme_lookup', owner, owner.prepared.toolSet))
+    assert.ok(!executableOf(tools, 'acme_lookup', owner, owner.prepared.toolSet))
     await call(ctx, owner, DISCOVER, { query: 'inventory' }); await step(ctx, owner)
     const running = call(ctx, owner, 'acme_lookup')
     await entered; remove()
@@ -267,7 +266,7 @@ await test('pending visibility withdrawal and component reload discard stale sel
     await call(ctx, owner, DISCOVER, { query: 'inventory' })
     visible = false
     await step(ctx, owner)
-    assert.ok(!tools.executable('acme_lookup', owner, owner.prepared.toolSet), 'visibility withdrawn before next-step commit')
+    assert.ok(!executableOf(tools, 'acme_lookup', owner, owner.prepared.toolSet), 'visibility withdrawn before next-step commit')
     assert.ok(!(await assemble(owner)).text.includes('acme_lookup'))
     visible = true
     await call(ctx, owner, DISCOVER, { query: 'inventory' }); await step(ctx, owner)
@@ -279,7 +278,7 @@ await test('pending visibility withdrawal and component reload discard stale sel
     await waitFor(() => tools.get(DISCOVER, owner))
     const rebuilt = await assemble(owner)
     assert.ok(rebuilt.text.includes('Find on-demand tools'))
-    assert.ok(!tools.executable('acme_lookup', owner, owner.prepared.toolSet), 'a new controller cannot inherit an old selection')
+    assert.ok(!executableOf(tools, 'acme_lookup', owner, owner.prepared.toolSet), 'a new controller cannot inherit an old selection')
     assert.equal(rebuilt.assembly.sections.filter(section => section.name.startsWith('dsh-ops:discovery-tools')).length, 1)
   } finally { await shutdown(ctx) }
 }))
@@ -331,7 +330,7 @@ await test('explicit visibility hooks expose only synchronous true in both direc
         }
         assert.equal(authorized, 0, label + ': search is not execution authorization')
         await step(ctx, owner)
-        assert.equal(Boolean(tools.executable('acme_lookup', owner, owner.prepared.toolSet)), visible, label + ': publication')
+        assert.equal(Boolean(executableOf(tools, 'acme_lookup', owner, owner.prepared.toolSet)), visible, label + ': publication')
         assert.equal(authorized, 0, label + ': selection is not execution authorization')
         if (visible) {
           assert.equal((await call(ctx, owner, 'acme_lookup')).value.answer, 42, label + ': dispatch')

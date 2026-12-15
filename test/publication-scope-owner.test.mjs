@@ -3,6 +3,7 @@ import { acquirePtcFile, acquireSharedFile } from '../lib/publication/scope-owne
 import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep } from './lib/executor.mjs'
+import { definitionsOf, executableOf, lookupOf } from './lib/tools-service.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 
 await test('file owner shares static contracts and leases without transferring old step authority', async () => {
@@ -19,17 +20,17 @@ await test('file owner shares static contracts and leases without transferring o
     first.grant(grant('first'))
     const old = await prepareStep(ctx, agent); steps.push(old)
     second.grant(grant('second'))
-    assert.equal(tools.definitions(agent).filter(def => def.name === name).length, 1)
+    assert.equal(definitionsOf(tools, agent).filter(def => def.name === name).length, 1)
     const ambiguous = await prepareStep(ctx, agent); steps.push(ambiguous)
-    assert.equal(tools.executable(name, agent, ambiguous.toolSet), undefined)
+    assert.equal(executableOf(tools, name, agent, ambiguous.toolSet), undefined)
     first.dispose()
-    assert.equal(tools.executable(name, agent, old.toolSet), undefined)
+    assert.equal(executableOf(tools, name, agent, old.toolSet), undefined)
     const fresh = await prepareStep(ctx, agent); steps.push(fresh)
-    const current = tools.executable(name, agent, fresh.toolSet)
+    const current = executableOf(tools, name, agent, fresh.toolSet)
     assert.ok(current, 'remaining lease must keep the owner registered')
     assert.deepEqual(await current.execute({}, { agent, toolSet: fresh.toolSet }), { source: 'second' })
     second.dispose()
-    assert.equal(tools.get(name, agent), undefined)
+    assert.equal(lookupOf(tools, name, agent), undefined)
   } finally { steps.forEach(step => step.dispose()); await shutdown(ctx) }
 })
 
@@ -43,14 +44,14 @@ await test('presentation predicate only narrows a captured consumer', async () =
     let visible = false
     lease.grant({ consumer: {}, agent, token: {}, entitled: true,
       present: () => visible, dispatch: async () => ({ source: 'fixed-consumer' }) })
-    const name = publicToolName('grep'), definition = tools.get(name, agent)
+    const name = publicToolName('grep'), definition = lookupOf(tools, name, agent)
     const hidden = await prepareStep(ctx, agent); steps.push(hidden)
-    assert.equal(tools.executable(name, agent, hidden.toolSet), undefined)
+    assert.equal(executableOf(tools, name, agent, hidden.toolSet), undefined)
     visible = true
     const shown = await prepareStep(ctx, agent); steps.push(shown)
-    assert.equal(tools.get(name, agent), definition, 'when must not mutate registration')
-    assert.equal(tools.executable(name, agent, hidden.toolSet), undefined, 'old hidden step must stay hidden')
-    assert.equal(tools.executable(name, agent, shown.toolSet), definition)
+    assert.equal(lookupOf(tools, name, agent), definition, 'when must not mutate registration')
+    assert.equal(executableOf(tools, name, agent, hidden.toolSet), undefined, 'old hidden step must stay hidden')
+    assert.equal(executableOf(tools, name, agent, shown.toolSet), definition)
     lease.dispose()
   } finally { steps.forEach(step => step.dispose()); await shutdown(ctx) }
 })
@@ -65,7 +66,7 @@ await test('asynchronous acquisition cannot revive a disposed source owner', asy
     await scope.dispose()
     await rejection
     await assert.rejects(acquireSharedFile(agent, 'stat', { workerPath: process.execPath }), /inactive context/)
-    assert.deepEqual(tools.definitions(agent), [], 'no source or registration survives disposed ownership')
+    assert.deepEqual(definitionsOf(tools, agent), [], 'no source or registration survives disposed ownership')
   } finally { await shutdown(ctx) }
 })
 report('publication-scope-owner')

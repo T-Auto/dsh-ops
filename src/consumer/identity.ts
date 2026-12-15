@@ -14,7 +14,10 @@ import type { Agent } from '../adapter/dsh/types.js'
 
 interface PresetRegistry { composedPreset(ctx: Context): string | undefined }
 interface SessionProjections { stateOf(session: unknown, key: string): unknown }
-interface AgentSession { header?: { agentPreset?: unknown } }
+interface SessionDataService {
+  getState(view: unknown, key: string): { value: unknown, meta: { error: boolean } } | undefined
+}
+interface AgentSession { readonlyView?(): unknown, header?: { agentPreset?: unknown } }
 
 
 /** Read an optional service by name without requiring its type package at load time. */
@@ -40,6 +43,15 @@ export function presetOf(ctx: Context, agent: Agent): string | undefined {
       if (typeof id === 'string' && id !== '') return id
     } catch { /* a collected generation is not a preset for this Agent */ }
   }
+  const data = service<SessionDataService>(ctx, 'sessionData')
+  try {
+    const session = agent.session as AgentSession | undefined
+    if (data && session?.readonlyView) {
+      const entry = data.getState(session.readonlyView(), 'agentPreset')
+      // A failed transition leaves only the previously accepted prefix.
+      if (entry && !entry.meta.error && typeof entry.value === 'string' && entry.value !== '') return entry.value
+    }
+  } catch { /* session data unavailable */ }
   const projections = service<SessionProjections>(ctx, 'sessionProjections')
   try {
     const state = projections?.stateOf?.(agent.session, 'agentPreset')

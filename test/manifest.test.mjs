@@ -51,6 +51,18 @@ await test('$schema is an absolute URI matching the pinned manifest version', ()
   assert.match(raw.$schema, /dsh-plugin-0\.15\.schema\.json$/)
 })
 
+await test('the manifest keeps contributions extension-only and leaves the platform list to the Host', () => {
+  // DSH 0.3 registers only its own contribution kinds; an `x-` key is an author
+  // extension with no reader in the running host, so no OPS behaviour may depend
+  // on one. A key without the prefix would claim a contract the host ignores.
+  assert.deepEqual(Object.keys(raw.contributes).filter((key) => !key.startsWith('x-')), [])
+  // `dsh.bundle.platforms` is omitted on purpose: `os` already admits exactly the
+  // three supported platforms, the field cannot express architecture, and a list
+  // naming every platform would change nothing. See the manifest boundary section
+  // of docs/host-integration.md before adding one.
+  assert.equal(Object.hasOwn(pkg.dsh.bundle, 'platforms'), false)
+})
+
 await test('declared file tools have routing and other namespaces name owned capabilities', () => {
   const namespaces = raw.contributes['x-tool-namespaces']
   // The policy as a deployment that resolved every rung renders it: a bundled

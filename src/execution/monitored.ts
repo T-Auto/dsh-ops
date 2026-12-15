@@ -11,7 +11,7 @@ interface JobHooks { updateProgress(text: string): void }
 interface Jobs {
   start(spec: { kind: string; label: string; owner: string; outputLimitBytes: number;
     run(job: JobHooks): { cancel(reason?: string): void; done: Promise<{ status: string; result?: string; detail?: string }> } }): string
-  wait(id: string, timeout: number, owner: string): Promise<unknown>
+  wait(id: string, timeoutMs: number, caller: string, signal?: AbortSignal): Promise<{ readonly status: string }>
   remove(id: string, owner: string): unknown
 }
 /** File APIs retain the same authority bridge; only batch participates in host jobs. */
@@ -43,7 +43,12 @@ export async function monitoredInvoke(ctx: Context, file: string, tool: ApiName,
     return work ?? invoke(ctx, file, tool, args, exec, controller.signal, config)
   }
   const value = await work
-  try { await jobs.wait(id, 1000, owner); jobs.remove(id, owner) }
+  // Registry cleanup has its own bound even when the batch signal was cancelled.
+  const timeoutMs = 1000
+  try {
+    const view = await jobs.wait(id, timeoutMs, owner)
+    if (view.status !== 'running' && view.status !== 'stopping') jobs.remove(id, owner)
+  }
   catch { /* Host teardown may already have collected the owned record. */ }
   return value
 }

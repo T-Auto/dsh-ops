@@ -6,7 +6,7 @@
  * lease; controllers must not cache it as a live layer, shadow or mask.
  */
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { SessionStore } from '@deepseek-ai/dsh-session'
+import { sessionPlugins, createSession } from './lib/sessions.mjs'
 import { mountSessionBash } from '../lib/session-shells.js'
 import { mountReplacements } from '../lib/publication/replacements.js'
 import * as hidingModule from '../lib/official-tool-hiding.js'
@@ -42,12 +42,12 @@ await test('a cancelled bash registration during a restart is retried into a liv
   let release
   const barrier = new Promise(resolve => { release = resolve })
   try {
-    await ctx.plugin(SessionStore)
+    for (const plugin of sessionPlugins) await ctx.plugin(plugin)
     await ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) {
       mountSessionBash(inner, { publishBashTool: true },
         { bash: { available: true, file: process.execPath, source: 'explicit' } }, { allows: () => true })
     } })
-    const session = ctx.get('sessions').create('lease-restart-bash', { meta: { cwd: TEST_HOME } })
+    const session = createSession(ctx, 'lease-restart-bash', { meta: { cwd: TEST_HOME } })
     session.mode = 'danger-full-access'
     const agent = { id: session.id, session }
     agent.ctx = createScope(ctx, agent).ctx

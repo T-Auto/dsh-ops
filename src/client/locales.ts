@@ -74,6 +74,7 @@ export const en = {
   summaryMissing: 'No usable Bash was resolved. Install the packaged payload below, or choose a Git Bash path on the row page.',
   summaryNoShell: 'No enabled mode publishes ops_bash; turn Bash on for the preset you use.',
   summaryNone: 'Waiting for the host runtime report.', pwsh7Plugin: 'dsh-win-pwsh7', pwsh7Present: 'Available', pwsh7Absent: 'Not installed', installPwsh7: 'Install dsh-win-pwsh7', pwsh7Installing: 'Installing… {seconds}s elapsed; the host runs the phases.',
+  pwsh7VersionUnavailable: 'Version unavailable',
   pwsh7Unknown: 'Plugin status unavailable',
   pwsh7Installed: 'Installed. Restart DSH and check again; reopening the configuration page turns the link on by detection.', pwsh7Failed: 'The installation did not complete:',
   pwsh7Hint: 'PowerShell 7 was not detected. dsh-win-pwsh7 is a separate plugin that points the pwsh tool at PowerShell 7; install it from the plugin market first.',
@@ -188,6 +189,7 @@ export const zh: Record<keyof typeof en, string> = {
   summaryMissing: '没有解析到可用的 Bash。可在下方安装随包载荷，或在配置页选择 Git Bash 路径。',
   summaryNoShell: '没有任何启用的模式发布 ops_bash；请在使用的预设里开启 Bash。',
   summaryNone: '正在等待宿主运行时报告。', pwsh7Plugin: 'dsh-win-pwsh7', pwsh7Present: '可用', pwsh7Absent: '未安装', installPwsh7: '安装 dsh-win-pwsh7', pwsh7Installing: '正在安装…已等待 {seconds} 秒；具体阶段由宿主执行。',
+  pwsh7VersionUnavailable: '版本不可得',
   pwsh7Unknown: '插件状态暂不可用',
   pwsh7Installed: '已安装。重启 DSH 后重新检测；重新打开配置页后联动会按检测自动开启。', pwsh7Failed: '安装未完成：',
   pwsh7Hint: '未检测到 PowerShell 7。dsh-win-pwsh7 是一个独立插件，安装后会把 pwsh 工具指向 PowerShell 7，需要先在插件市场安装它。',
@@ -225,7 +227,10 @@ export const zh: Record<keyof typeof en, string> = {
   wizardTargetUnset: '本行还没有配置 toolIndexFile。运行会写入 ops-tools.user.json 并把它配到本行，一次点击就得到一个能用的行。',
   wizardDiscarded: '有 {count} 条提议未通过目录语法被拒绝。',
 }
-declare module '@deepseek-ai/dsh-client-ui-slots' { interface LocaleNamespaceMap { dshOps: keyof typeof en } }
+// Same specifier as the TranslateNS import in `../adapter/dsh/types.js`: the
+// renderer and locale packages augment `@deepseek-ai/dsh-client-ui-slots/client`,
+// so the dictionary keys and the consuming type meet on one module.
+declare module '@deepseek-ai/dsh-client-ui-slots/client' { interface LocaleNamespaceMap { dshOps: keyof typeof en } }
 export type Translator = TranslateNS<'dshOps'>
 
 /** Every runtime action's headline, as a dictionary key rather than inline copy. */

@@ -10,6 +10,7 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
+import { executableOf } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 import * as ptcModule from '../lib/ptc/index.js'
@@ -38,12 +39,12 @@ async function fixture(root, run) {
     agent.ctx = createScope(ctx, agent).ctx
     await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     agents.push(agent); await ctx.serial('agent/created', { agent })
-    await waitFor(async () => { const step = await prepareStep(ctx, agent); try { return Boolean(ctx.get('tools').executable('ops_load_sdk', agent, step.toolSet)) } finally { step.dispose() } })
+    await waitFor(async () => { const step = await prepareStep(ctx, agent); try { return Boolean(executableOf(ctx.get('tools'), 'ops_load_sdk', agent, step.toolSet)) } finally { step.dispose() } })
     const step = await prepareStep(ctx, agent)
     try {
       const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
       for (const name of ['ops_inspect_local_file','ops_read_files','ops_edit_file','ops_replace']) {
-        assert.ok(ctx.get('tools').executable(name, agent, step.toolSet), name + ' must be admitted')
+        assert.ok(executableOf(ctx.get('tools'), name, agent, step.toolSet), name + ' must be admitted')
         assert.ok(sdk.includes(name), name)
       }
     } finally { step.dispose() }
