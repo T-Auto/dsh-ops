@@ -9,13 +9,14 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import * as ptcModule from '../lib/ptc/index.js'
 import { isPresentationProbe } from '../lib/presentation.js'
 import { assert, test, report, wait, waitFor, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const ptc = legacyComponent(ptcModule)
 requireWorker('ptc-departure')
 let sequence = 0
-const names = async (ctx, agent) => { const step = await prepareStep(ctx, agent); try { return ctx.get('tools').definitions(agent, step.toolSet).map(tool => tool.name).sort() } finally { step.dispose() } }
+const names = async (ctx, agent) => { const step = await prepareStep(ctx, agent); try { return definitionsOf(ctx.get('tools'), agent, step.toolSet).map(tool => tool.name).sort() } finally { step.dispose() } }
 // A stall must fail the check, not hang the suite: the timer is cleared so it cannot
 // outlive the race and keep the process alive past report().
 const bounded = async (work, ms) => { let timer; try { return await Promise.race([work, new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), ms) })]) } finally { clearTimeout(timer) } }

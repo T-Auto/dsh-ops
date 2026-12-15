@@ -3,7 +3,8 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import { integration, registerNativeCapability, diagnose } from 'dsh-ops/integration'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
-import { prepareStep, executeCall } from './lib/executor.mjs'
+import { prepareStep, executeCall, admissionCarrier } from './lib/executor.mjs'
+import { definitionNamesOf } from './lib/tools-service.mjs'
 async function setup(cwd, options = {}) {
   const { ctx } = await bootHost()
   const agents = []; ctx.provide('agents', { list: () => [...agents] })
@@ -18,7 +19,7 @@ async function setup(cwd, options = {}) {
     agent.prepared = await prepareStep(ctx, agent)
     return agent
   }
-  return { ctx, mint, names: agent => ctx.get('tools').definitions(agent, agent.prepared.toolSet).map(tool => tool.name) }
+  return { ctx, mint, names: agent => definitionNamesOf(ctx.get('tools'), agent, agent.prepared.toolSet) }
 }
 const call = (ctx, agent, name, args = {}) => executeCall(ctx, { agent, toolSet: agent.prepared.toolSet, name, arguments: args, callId: name, signal: new AbortController().signal })
 const commit = async (ctx, agent) => {
@@ -40,7 +41,7 @@ await test('pure external Native discovery needs no worker, file, shell, subproc
     const childOther = await mint('external-child-other', 'other-preset', a)
     const unrelated = await mint('external-other', 'other-preset')
     assert.deepEqual(names(unrelated), [])
-    const first = await ctx.get('systemPrompt').assemble({ scope: a, agent: a, toolSet: a.prepared.toolSet })
+    const first = await ctx.get('systemPrompt').assemble({ scope: a, agent: a, ...admissionCarrier(ctx.get('tools'), a.prepared.toolSet) })
     const selected = await call(ctx, a, 'ops_discover_tools', { query: 'select:acme_lookup' })
     assert.deepEqual(selected.value.activated, ['acme_lookup']); assert.equal(actions, 0)
     assert.equal(names(a).includes('acme_lookup'), false)

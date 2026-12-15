@@ -25,7 +25,11 @@ interface Subprocess {
 }
 export interface StorageHost {
   root?: object
-  get(name: 'sandbox'): { confine(argv: string[], policy: SandboxExecutionPolicy & { mode: 'read-only' | 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv>; prepareResultStorage?(argv: string[], policy: SandboxExecutionPolicy & { mode: 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv> } | undefined
+  get(name: 'sandbox'): {
+    confine(argv: readonly string[], policy: SandboxExecutionPolicy & { mode: 'read-only' | 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv>
+    /** Optional cache-only preparation offered by some providers; neither supported DSH host implements it. */
+    prepareResultStorage?(argv: string[], policy: SandboxExecutionPolicy & { mode: 'workspace-write' }, signal?: AbortSignal): Promise<ConfinedArgv>
+  } | undefined
   get(name: 'sandboxPolicy'): { resolve(input: { session: ResultSession }): SandboxExecutionPolicy } | undefined
   get(name: 'tools'): unknown
   get(name: 'subprocess'): Subprocess | undefined
@@ -76,10 +80,38 @@ function posixCacheLocation(key: string, create: boolean): Location | undefined 
 }
 function currentTools(ctx: StorageHost, scope: unknown, tool: string): string[] {
   const scopeObj = scope && typeof scope === 'object' ? scope : undefined
-  const tools = ctx.get('tools'), visible = new Set(visibleNames(tools, scopeObj))
+  const tools = ctx.get('tools')
+  const visible = tools === undefined ? new Set<string>() : new Set(visibleNames(tools, scopeObj))
   return CAPABILITIES.filter(item => item.rawName === tool
     || (visible.has(publicToolName(item.rawName)) && toolLookup(tools, publicToolName(item.rawName), scopeObj)))
     .map(item => item.rawName)
+}
+// Both supported host generations (0.2.3-alpha.2 and 0.3.0-alpha.1) expose session temp
+// grants through confine and implement no prepareResultStorage. spillStore.saveText returns
+// an opaque locator and cannot authorize worker paging or purge, so it is never a substitute.
+async function windowsGrant(ctx: StorageHost, file: string, policy: SandboxExecutionPolicy,
+  signal?: AbortSignal, admission?: () => boolean): Promise<ConfinedArgv | undefined> {
+  const sandbox = ctx.get('sandbox')
+  if (!sandbox || policy.mode === 'read-only' || (admission && !admission())) return undefined
+  const writable = { ...policy, mode: 'workspace-write' as const }
+  if (sandbox.prepareResultStorage !== undefined) {
+    if (typeof sandbox.prepareResultStorage !== 'function') return undefined
+    return sandbox.prepareResultStorage([file], writable, signal)
+  }
+  // Ordinary confinement also prepares workspace ACLs. Never request it for full access.
+  if (policy.mode !== 'workspace-write' || policy.additionalWritableRoots?.length || typeof sandbox.confine !== 'function') return undefined
+  await prepareWorkspace(writable)
+  if (admission && !admission()) return undefined
+  return sandbox.confine([file], writable, signal)
+}
+function grantedLocation(grant?: ConfinedArgv): Location | undefined {
+  if (!grant || !['full', 'partial'].includes(grant.enforcement) || !Array.isArray(grant.argv)) return undefined
+  return windowsCacheLocation(grant.argv)
+}
+function unavailable(ctx: StorageHost): undefined {
+  const host = ctx as StorageHost & { logger?: { warn?(message: string): void } }
+  host.logger?.warn?.('Session result cache unavailable under current host authority.')
+  return undefined
 }
 async function purge(ctx: StorageHost, session: ResultSession, file: string, storage: WorkerStorage,
   original: SandboxExecutionPolicy): Promise<void> {
@@ -91,16 +123,14 @@ async function purge(ctx: StorageHost, session: ResultSession, file: string, sto
   timer.unref?.()
   try {
     let argv = [file]
-    if (policy.mode !== 'danger-full-access') {
-      const sandbox = ctx.get('sandbox')
-      const confined = process.platform === 'win32' && sandbox?.prepareResultStorage
-        ? await sandbox.prepareResultStorage(argv, { ...policy, mode: 'workspace-write' }, controller.signal)
-        : await sandbox?.confine(argv, { ...policy, mode: 'workspace-write' }, controller.signal)
+    if (process.platform === 'win32') {
+      const grant = await windowsGrant(ctx, file, policy, controller.signal)
+      const location = grantedLocation(grant)
+      if (!grant || location?.root !== storage.root || location.windowsWriteSid !== storage.windowsWriteSid) throw new Error('Cleanup cache grant changed')
+      if (policy.mode !== 'danger-full-access') argv = grant.argv
+    } else if (policy.mode !== 'danger-full-access') {
+      const confined = await ctx.get('sandbox')?.confine(argv, { ...policy, mode: 'workspace-write' }, controller.signal)
       if (!confined || !['full', 'partial'].includes(confined.enforcement) || !confined.argv.length) throw new Error('Cleanup confinement unavailable')
-      if (process.platform === 'win32') {
-        const location = windowsCacheLocation(confined.argv)
-        if (location?.root !== storage.root || location?.windowsWriteSid !== storage.windowsWriteSid) throw new Error('Cleanup cache grant changed')
-      }
       argv = exposePosixCache(confined.argv, storage)
     }
     const latest = policyService?.resolve({ session })
@@ -124,28 +154,20 @@ export async function resultStorage(ctx: StorageHost, session: ResultSession, sc
   if (!cache) { cache = new Map(); locations.set(owner, cache) }
   let location = cache.get(key)
   if (process.platform === 'win32') {
-    if (!location && policy.mode !== 'read-only') {
-      if (policy.sessionId !== session.id) return undefined
-      // A cache-only host capability may prepare private temp storage in full access.
-      // Legacy confinement also changes workspace ACLs, so it is never a cache fallback there.
-      const cachePolicy = { ...policy, mode: 'workspace-write' as const }
-      if (!confined) {
-        const sandbox = ctx.get('sandbox')
-        if (!sandbox) return undefined
-        if (admission && !admission()) return undefined
-        if (sandbox.prepareResultStorage) confined = await sandbox.prepareResultStorage([file], cachePolicy, signal)
-        else {
-          // DSH 0.2.2 exposes session temp grants through confine(), not a cache-only API.
-          // Never narrow a full-access request merely to acquire cache storage.
-          if (policy.mode === 'danger-full-access' || (policy.additionalWritableRoots?.length ?? 0) > 0) return undefined
-          await prepareWorkspace(cachePolicy)
-          if (admission && !admission()) return undefined
-          confined = await sandbox.confine([file], cachePolicy, signal)
-        }
-        if (admission && !admission()) return undefined
+    if (policy.sessionId !== session.id) return unavailable(ctx)
+    if (policy.mode !== 'read-only') {
+      // A remembered location pins the expected grant but cannot renew it.
+      try {
+        if (confined === undefined) confined = await windowsGrant(ctx, file, policy, signal, admission)
+      } catch (error) {
+        signal?.throwIfAborted()
+        return unavailable(ctx)
       }
-      if (!['full', 'partial'].includes(confined.enforcement)) return undefined
-      location = windowsCacheLocation(confined.argv)
+      if (admission && !admission()) return undefined
+      const current = grantedLocation(confined)
+      location = cache.get(key)
+      if (!current || (location && (current.root !== location.root || current.windowsWriteSid !== location.windowsWriteSid))) return unavailable(ctx)
+      location = current
     }
   } else {
     if (admission && !admission()) return undefined
@@ -156,10 +178,6 @@ export async function resultStorage(ctx: StorageHost, session: ResultSession, sc
   }
   if (admission && !admission()) return undefined
   if (!location) return undefined
-  if (process.platform === 'win32' && confined && policy.mode !== 'read-only') {
-    const current = windowsCacheLocation(confined.argv)
-    if (current?.root !== location.root || current?.windowsWriteSid !== location.windowsWriteSid) throw new Error('Session cache grant changed')
-  }
   const known = cache.has(key)
   cache.set(key, location)
   const root = location.root

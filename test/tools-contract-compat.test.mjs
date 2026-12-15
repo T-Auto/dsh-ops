@@ -11,7 +11,7 @@
  */
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { getTools, toolDefinitions, toolExecutable, toolLookup } from '../lib/adapter/dsh/tools-compat.js'
+import { getTools, toolDefinitions, toolExecutable, toolLookup, toolNameView } from '../lib/adapter/dsh/tools-compat.js'
 import { diagnose } from '../lib/integration/diagnostics.js'
 import { assert, test, report } from './lib/harness.mjs'
 
@@ -93,11 +93,26 @@ await test('step-based hosts never read legacy resolve/executable on diagnostics
   assert.ok(diag.tools.includes('read'), 'step-based admission lists scoped registrations')
 })
 
-await test('a legacy host without executable fails callability closed instead of throwing', () => {
+await test('a legacy host without executable names the missing reader instead of reporting no callable tool', () => {
   const read = tool('read')
   const host = { definitions: () => [read], get: () => read, register() { return () => {} }, restrict() { return () => {} } }
-  assert.equal(toolExecutable(host, 'read', {}, undefined), undefined)
-  assert.equal(toolExecutable(host, 'read', {}), undefined)
+  // Fail closed, but say which reader is missing: an undefined answer would read
+  // as "this scope may not call anything" and hide a host contract gap.
+  assert.throws(() => toolExecutable(host, 'read', {}, undefined), /does not expose executable\(\)/)
+  assert.throws(() => toolExecutable(host, 'read', {}), /does not expose executable\(\)/)
+})
+
+await test('a published name view without restrictable names is missing, never an empty set', () => {
+  // `view()`/`names()` may exist while the member a caller needs does not. An
+  // empty set would read as "nothing is restrictable" and let a lock silently
+  // install an empty filter; the adapter must say the view is unavailable.
+  assert.equal(toolNameView({ view: () => ({}) }), undefined)
+  assert.equal(toolNameView({ names: () => ({}) }), undefined)
+  const known = new Set(['read'])
+  assert.deepEqual(toolNameView({ names: () => ({ known }) }), { known }, 'a known-only view stays readable')
+  assert.deepEqual(toolNameView({ view: () => ({ knownNames: known }) }), { known },
+    'a view that publishes only knownNames is read whole, with no fabricated restrictable set')
+  assert.deepEqual(toolNameView({ view: () => ({ restrictableNames: known }) }), { restrictable: known })
 })
 
 report('tools-contract-compat')

@@ -21,6 +21,7 @@ import { requireWorker } from './lib/boundary.mjs'
 import { bootLoop } from './lib/agent-loop.mjs'
 import { entryRow } from './lib/ptc-entry.mjs'
 import { prepareStep } from './lib/executor.mjs'
+import { lookupOf } from './lib/tools-service.mjs'
 
 requireWorker('ops-ptc-mode')
 
@@ -51,7 +52,7 @@ await test('the production assembly publishes only the typed directory in the fi
   const host = await boot(root, 'ops-ptc')
   try {
     const agent = await host.agent()
-    await waitFor(() => host.ctx.get('tools').get('ops_discover_tool', agent) !== undefined)
+    await waitFor(() => lookupOf(host.ctx.get('tools'), 'ops_discover_tool', agent) !== undefined)
     const step = await prepareStep(host.ctx, agent)
     try {
       // Only run_code reaches the wire: every OPS API is a program binding.
@@ -71,7 +72,7 @@ await test('a discovery selection mounts exactly one tool on the next model step
   const host = await boot(root, 'ops-ptc')
   try {
     const agent = await host.agent()
-    await waitFor(() => host.ctx.get('tools').get('ops_discover_tool', agent) !== undefined)
+    await waitFor(() => lookupOf(host.ctx.get('tools'), 'ops_discover_tool', agent) !== undefined)
     const run = await host.run(agent, [
       request => {
         assert.deepEqual(wireNames(request), ['run_code'])
@@ -118,7 +119,7 @@ await test('the shipped rows decide batching guidance: ops-ptc teaches the direc
       try {
         const agent = await host.agent()
         const anchor = preset === 'ops-ptc' ? 'ops_discover_tool' : 'ops_load_sdk'
-        await waitFor(() => host.ctx.get('tools').get(anchor, agent) !== undefined)
+        await waitFor(() => lookupOf(host.ctx.get('tools'), anchor, agent) !== undefined)
         let seen
         await host.run(agent, [request => { seen = request; return [] }])
         const lessons = seen.messages.filter(message => message.source?.kind === 'dsh-ops:batching-guidance')

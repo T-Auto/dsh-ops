@@ -1,11 +1,12 @@
 /** Unselected discovered tools must name the selector and its select: query (#764). */
 import { createScope } from '@deepseek-ai/dsh-scope'
-import SessionStore from '@deepseek-ai/dsh-session'
+import { sessionPlugins, createSession } from './lib/sessions.mjs'
 import { mountDiscovery } from '../lib/discovery/controller.js'
 import { registerNativeCapability } from '../lib/discovery/providers.js'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { executeCall } from './lib/executor.mjs'
+import { definitionsOf, lookupOf } from './lib/tools-service.mjs'
 
 const DISCOVER = 'ops_discover_tools'
 const definition = (name, execute = () => ({ status: 'completed', answer: 42 })) => ({
@@ -17,7 +18,7 @@ const soloView = definition => ({ view: () => new Map([[definition.name, definit
 
 async function setup() {
   const { ctx, tools } = await bootHost()
-  await ctx.plugin(SessionStore)
+  for (const plugin of sessionPlugins) await ctx.plugin(plugin)
   const agents = []
   ctx.provide('agents', { list: () => agents })
   // Publication-only worker fixture: never invoked; no Rust runtime is needed by this suite.
@@ -36,7 +37,7 @@ async function setup() {
   })
   const mint = async (mode = 'danger-full-access') => {
     const id = 'discovery-deferred-' + mode
-    const session = ctx.get('sessions').create(id, { meta: { cwd: process.cwd() } })
+    const session = createSession(ctx, id, { meta: { cwd: process.cwd() } })
     session.mode = mode
     const agent = { id, session }
     agent.ctx = createScope(ctx, agent).ctx
@@ -50,7 +51,7 @@ async function setup() {
 
 /** Dispatch the registered definition the way a host that ignores `when` does (#934 shape). */
 const dispatch = async (ctx, agent, name) => {
-  const definition = ctx.get('tools').get(name, agent) ?? ctx.get('tools').definitions(agent).find(def => def.name === name)
+  const definition = lookupOf(ctx.get('tools'), name, agent) ?? definitionsOf(ctx.get('tools'), agent).find(def => def.name === name)
   assert.ok(definition, name + ' must be registered for this scenario')
   return definition.execute({}, { agent, signal: new AbortController().signal, toolSet: soloView(definition) })
 }

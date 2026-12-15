@@ -3,6 +3,7 @@ import { outcomeSchema } from '../lib/projections/ptc/schema.js'
 import { acquire } from '../lib/publication/registrar.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall } from './lib/executor.mjs'
+import { countDefinitionReads, definitionsOf, executableOf, lookupOf } from './lib/tools-service.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 
 const name = 'registrar_fixture'
@@ -26,13 +27,10 @@ const call = (ctx, agent, step) => executeCall(ctx, { agent, name, toolSet: step
  * `ctx.get('tools')` call resolves a new one, so only the service behind it is a
  * stable place to count (#1050).
  */
-const countDefinitions = tools => {
-  const service = tools[Symbol.for('cordis.original')] ?? tools
-  const definitions = service.definitions
-  let calls = 0
-  service.definitions = function (...args) { ++calls; return definitions.apply(this, args) }
-  return { calls: () => calls, reset: () => { calls = 0 } }
-}
+// The dialect-aware counter wraps `definitions()` on 0.2 and the registry
+// enumeration it became on 0.3, so the cached-view assertions keep measuring
+// a real read instead of a method the newer host does not have.
+const countDefinitions = tools => countDefinitionReads(tools)
 /**
  * Live listeners, counted through cordis's public effect labels.
  *
@@ -43,7 +41,7 @@ const countDefinitions = tools => {
 const effectLabels = metas => metas.flatMap(meta => [meta.label, ...effectLabels(meta.children ?? [])])
 const liveEffects = (ctx, label) => effectLabels(ctx.fiber.getEffects()).filter(candidate => candidate === label).length
 /** How many definitions of one name a scope can see: a leaked publication adds one. */
-const definitionsNamed = (tools, view, tool) => tools.definitions(view).filter(candidate => candidate.name === tool).length
+const definitionsNamed = (tools, view, tool) => definitionsOf(tools, view).filter(candidate => candidate.name === tool).length
 
 await test('shared canonical generation merges consumers and isolates exact agents', async () => {
   const { ctx, tools } = await bootHost()
@@ -54,19 +52,19 @@ await test('shared canonical generation merges consumers and isolates exact agen
     const second = await acquire(ctx, undefined, name, canonical)
     first.grant(grant(a, 'a'))
     second.grant(grant(b, 'b'))
-    const definition = tools.get(name)
+    const definition = lookupOf(tools, name)
     const sa = await prepareStep(ctx, a), sb = await prepareStep(ctx, b); steps.push(sa, sb)
-    assert.equal(tools.definitions().filter(d => d.name === name).length, 1)
+    assert.equal(definitionsOf(tools).filter(d => d.name === name).length, 1)
     assert.deepEqual((await call(ctx, a, sa)).value, { source: 'a' })
     assert.deepEqual((await call(ctx, b, sb)).value, { source: 'b' })
     const repeated = await prepareStep(ctx, a); steps.push(repeated)
-    assert.equal(tools.get(name), definition, 'step selection must preserve owner identity')
+    assert.equal(lookupOf(tools, name), definition, 'step selection must preserve owner identity')
     const revokeAmbiguous = second.grant(grant(a, 'ambiguous'))
     const ambiguous = await prepareStep(ctx, a); steps.push(ambiguous)
-    assert.equal(tools.executable(name, a, ambiguous.toolSet), undefined)
+    assert.equal(executableOf(tools, name, a, ambiguous.toolSet), undefined)
     revokeAmbiguous()
     first.dispose(); second.dispose()
-    assert.equal(tools.get(name), undefined)
+    assert.equal(lookupOf(tools, name), undefined)
     assert.equal(Object.hasOwn(tools, 'register'), false)
   } finally { steps.forEach(s => s.dispose()); await shutdown(ctx) }
 })
@@ -80,10 +78,10 @@ await test('revocation and new token cannot empower an old captured handle', asy
     const old = grant(a, 'old')
     const revoke = lease.grant(old)
     const captured = await prepareStep(ctx, a); steps.push(captured)
-    const oldDefinition = tools.get(name)
+    const oldDefinition = lookupOf(tools, name)
     revoke()
     lease.grant({ ...grant(a, 'new'), consumer: old.consumer })
-    assert.equal(tools.executable(name, a, captured.toolSet), undefined)
+    assert.equal(executableOf(tools, name, a, captured.toolSet), undefined)
     assert.equal((await call(ctx, a, captured)).isError, true)
     const direct = await oldDefinition.execute({}, { agent: a, toolSet: captured.toolSet })
     assert.equal(direct.error.code, 'PUBLICATION_IDENTITY_MISMATCH')
@@ -104,7 +102,7 @@ await test('identity diagnostics reject missing context and unadmitted agents wi
     let calls = 0
     lease.grant(grant(a, 'a', { dispatch: async () => { ++calls; return {} } }))
     const step = await prepareStep(ctx, a); steps.push(step)
-    const definition = tools.get(name)
+    const definition = lookupOf(tools, name)
     for (const exec of [{ toolSet: step.toolSet }, { agent: a }, { agent: b, toolSet: step.toolSet }]) {
       const result = await definition.execute({}, exec)
       assert.equal(result.status, 'rejected')
@@ -126,7 +124,7 @@ await test('grant diagnostics distinguish missing or conflicting dispatch from i
     let calls = 0
     lease.grant(grant(a, 'a', { dispatch: async () => { ++calls; return {} } }))
     const check = async agent => {
-      const definition = tools.get(name)
+      const definition = lookupOf(tools, name)
       // Isolate the grant boundary: real step resolution excludes these agents.
       const toolSet = { view: () => new Map([[name, definition]]) }
       const result = await definition.execute({}, { agent, toolSet })
@@ -165,7 +163,7 @@ await test('no-entitled advisors answer in grant order; undefined or throwing on
     lease.grant(grant(a, 'silent', { entitled: false, deferred: silent }))
     lease.grant(grant(a, 'broken', { entitled: false, deferred: broken }))
     lease.grant(grant(a, 'guiding', { entitled: false, deferred: guiding }))
-    const definition = tools.get(name) ?? tools.definitions().find(candidate => candidate.name === name)
+    const definition = lookupOf(tools, name) ?? definitionsOf(tools).find(candidate => candidate.name === name)
     assert.ok(definition, 'a lease whose grants are all not-entitled still registers')
     const result = await definition.execute({}, { agent: a, toolSet: { view: () => new Map([[name, definition]]) } })
     assert.deepEqual(result, guidance, 'the third advisor must answer instead of the generic denial')
@@ -176,14 +174,14 @@ await test('no-entitled advisors answer in grant order; undefined or throwing on
     let later = 0
     ordered.grant(grant(a, 'answers-first', { entitled: false, deferred: () => firstOutcome }))
     ordered.grant(grant(a, 'never-asked', { entitled: false, deferred: () => { ++later; return guidance } }))
-    const second = tools.get(name + '-order')
+    const second = lookupOf(tools, name + '-order')
     assert.deepEqual(await second.execute({}, { agent: a, toolSet: { view: () => new Map([[name + '-order', second]]) } }), firstOutcome)
     assert.equal(later, 0, 'consultation stops at the first advisor that answers')
     // Control: no advisor able to help keeps the honest generic denial.
     const helpless = await acquire(ctx, undefined, name + '-silent', canonical)
     helpless.grant(grant(a, 'cannot-help', { entitled: false, deferred: () => undefined }))
     helpless.grant(grant(a, 'explodes', { entitled: false, deferred: () => { throw new Error('no guidance') } }))
-    const third = tools.get(name + '-silent')
+    const third = lookupOf(tools, name + '-silent')
     const denied = await third.execute({}, { agent: a, toolSet: { view: () => new Map([[name + '-silent', third]]) } })
     assert.equal(denied.status, 'rejected')
     assert.equal(denied.error.code, 'PUBLICATION_GRANT_UNAVAILABLE')
@@ -200,20 +198,20 @@ await test('late ancestor source withdraws fallback synchronously and unload sta
     lease.grant(grant(child, 'fallback'))
     const before = await prepareStep(ctx, child); steps.push(before)
     let changes = 0
-    const stop = ctx.on('tools/change', () => { ++changes; tools.definitions(child) }, { global: true })
+    const stop = ctx.on('tools/change', () => { ++changes; definitionsOf(tools, child) }, { global: true })
     const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
     const remove = parent.ctx.get('tools').register(source)
-    assert.equal(tools.get(name, child), source)
-    assert.equal(tools.executable(name, child, before.toolSet), undefined)
+    assert.equal(lookupOf(tools, name, child), source)
+    assert.equal(executableOf(tools, name, child, before.toolSet), undefined)
     const inherited = await prepareStep(ctx, child); steps.push(inherited)
     assert.deepEqual((await call(ctx, child, inherited)).value, { source: 'ancestor' })
     remove()
-    assert.equal(tools.get(name, child), undefined, 'source unload must not resurrect fallback')
+    assert.equal(lookupOf(tools, name, child), undefined, 'source unload must not resurrect fallback')
     assert.ok(changes >= 2)
     lease.dispose(); stop()
     const next = await acquire(child.ctx, child, name, canonical)
     next.grant(grant(child, 'new-lifecycle'))
-    assert.ok(tools.get(name, child))
+    assert.ok(lookupOf(tools, name, child))
     next.dispose()
   } finally { steps.forEach(s => s.dispose()); await shutdown(ctx) }
 })
@@ -263,12 +261,12 @@ await test('a change discards the cached view before it can hide a late ancestor
     const counted = countDefinitions(tools)
     lease = await acquire(child.ctx, child, name, canonical)
     lease.grant(grant(child, 'fallback'))
-    assert.ok(tools.get(name, child), 'the fallback registers first')
+    assert.ok(lookupOf(tools, name, child), 'the fallback registers first')
     counted.reset()
     const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
     remove = parent.ctx.get('tools').register(source)
     assert.ok(counted.calls() >= 1, 'a tool change must discard the cached view before refresh')
-    assert.equal(tools.get(name, child), source, 'the fallback retires synchronously, not on a later pass')
+    assert.equal(lookupOf(tools, name, child), source, 'the fallback retires synchronously, not on a later pass')
     assert.equal(definitionsNamed(tools, child, name), 1, 'the retired fallback is gone in the same turn')
   } finally {
     remove?.()
@@ -303,7 +301,7 @@ await test('a change that happens while nothing listens is visible to the next g
     const counted = countDefinitions(tools)
     lease = await acquire(child.ctx, child, name, canonical)
     lease.grant(grant(child, 'first'))
-    assert.ok(tools.get(name, child), 'the first generation publishes its own fallback')
+    assert.ok(lookupOf(tools, name, child), 'the first generation publishes its own fallback')
     lease.dispose()
     lease = undefined
     const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
@@ -313,7 +311,7 @@ await test('a change that happens while nothing listens is visible to the next g
     const reads = counted.calls()
     next.grant(grant(child, 'second'))
     assert.ok(reads >= 1, 'acquisition must recompute after a change no publication watched: ' + reads)
-    assert.equal(tools.get(name, child), source, 'a dead generation view cannot hide the new source')
+    assert.equal(lookupOf(tools, name, child), source, 'a dead generation view cannot hide the new source')
   } finally {
     next?.dispose()
     remove?.()
@@ -335,14 +333,14 @@ await test('sibling scopes keep separate views and neither retires the other', a
       leases.push(lease)
       lease.grant(grant(agent, label))
     }
-    const left = tools.get(name, a), right = tools.get(name, b)
+    const left = lookupOf(tools, name, a), right = lookupOf(tools, name, b)
     assert.ok(left, 'the first sibling registers')
     assert.ok(right, 'the second sibling registers')
     assert.notEqual(left, right, 'siblings own distinct definitions')
     counted.reset()
     ctx.emit('tools/change')
-    assert.equal(tools.get(name, a), left, 'the first sibling keeps its own view')
-    assert.equal(tools.get(name, b), right, 'the second sibling keeps its own view')
+    assert.equal(lookupOf(tools, name, a), left, 'the first sibling keeps its own view')
+    assert.equal(lookupOf(tools, name, b), right, 'the second sibling keeps its own view')
     assert.ok(counted.calls() >= 2, 'each distinct scope needs its own view: ' + counted.calls())
   } finally {
     for (const lease of leases) lease.dispose()
@@ -387,14 +385,14 @@ await test('a generation retired at acquisition still drops its view when it clo
     const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
     remove = parent.ctx.get('tools').register(source)
     retire = await acquire(child.ctx, child, name, canonical)
-    assert.equal(tools.get(name, child), source, 'the ancestor source wins at acquisition')
+    assert.equal(lookupOf(tools, name, child), source, 'the ancestor source wins at acquisition')
     retire.dispose()
     retire = undefined
     remove()
     remove = undefined
     next = await acquire(child.ctx, child, name, canonical)
     next.grant(grant(child, 'own'))
-    assert.ok(tools.get(name, child), 'a closed generation cannot answer from a pre-removal view')
+    assert.ok(lookupOf(tools, name, child), 'a closed generation cannot answer from a pre-removal view')
   } finally {
     next?.dispose(); remove?.(); retire?.dispose()
     await shutdown(ctx)
@@ -429,7 +427,7 @@ await test('a registration closed from its own notification is withdrawn, not ca
     const c = agentScope(ctx, 'postclose-c')
     next = await acquire(c.ctx, c, name, canonical)
     next.grant(grant(c, 'c'))
-    assert.ok(tools.get(name, c), 'a stale view must not suppress the next generation')
+    assert.ok(lookupOf(tools, name, c), 'a stale view must not suppress the next generation')
   } finally {
     stop?.(); remove?.(); next?.dispose(); second?.dispose(); first?.dispose()
     await shutdown(ctx)
@@ -447,12 +445,12 @@ await test('hidden ancestor is discovered without bypassing child or parent deny
     const lease = await acquire(child.ctx, child, name, canonical)
     lease.grant(grant(child, 'must-not-run'))
     const step = await prepareStep(ctx, child); steps.push(step)
-    assert.equal(tools.executable(name, child, step.toolSet), undefined)
-    assert.equal(tools.get(name, child), undefined)
+    assert.equal(executableOf(tools, name, child, step.toolSet), undefined)
+    assert.equal(lookupOf(tools, name, child), undefined)
     childDeny(); deny()
-    assert.equal(tools.get(name, child), source)
+    assert.equal(lookupOf(tools, name, child), source)
     remove()
-    assert.equal(tools.get(name, child), undefined)
+    assert.equal(lookupOf(tools, name, child), undefined)
     lease.dispose()
   } finally { steps.forEach(s => s.dispose()); await shutdown(ctx) }
 })
@@ -478,9 +476,9 @@ await test('entitlement snapshots prevent silent A to B transfer and expansion',
     const revoke = empty.grant(denied)
     const excluded = await prepareStep(ctx, a); steps.push(excluded)
     denied.entitled = true
-    assert.equal(tools.executable(name, a, excluded.toolSet), undefined)
+    assert.equal(executableOf(tools, name, a, excluded.toolSet), undefined)
     revoke(); empty.grant(denied)
-    assert.equal(tools.executable(name, a, excluded.toolSet), undefined)
+    assert.equal(executableOf(tools, name, a, excluded.toolSet), undefined)
     empty.dispose()
   } finally { steps.forEach(s => s.dispose()); await shutdown(ctx) }
 })
@@ -498,18 +496,18 @@ await test('failed refresh rolls back membership and throwing cancels do not sto
     const failed = grant(a, 'failed', { cancel: () => { ++canceled; throw new Error('failed cancel') } })
     assert.throws(() => lease.grant(failed), AggregateError)
     assert.equal(canceled, 1)
-    assert.equal(tools.get(name), undefined)
+    assert.equal(lookupOf(tools, name), undefined)
     fail = false
     // The same consumer is reusable only if failed insertion really rolled back.
     lease.grant({ ...failed, cancel: () => { ++canceled; throw new Error('cancel A') } })
     lease.grant(grant(a, 'second', { cancel: () => { ++canceled; throw new Error('cancel B') } }))
     assert.throws(() => lease.dispose(), AggregateError)
     assert.equal(canceled, 3)
-    assert.equal(tools.get(name), undefined)
+    assert.equal(lookupOf(tools, name), undefined)
     lease.dispose()
     const replacement = await acquire(ctx, undefined, name, canonical)
     replacement.grant(grant(a, 'replacement'))
-    assert.ok(tools.get(name), 'closed entry and its listener must not interfere')
+    assert.ok(lookupOf(tools, name), 'closed entry and its listener must not interfere')
     replacement.dispose()
   } finally { await shutdown(ctx) }
 })
@@ -524,7 +522,7 @@ await test('descendant leases retain their source owner, dispatch and ancestor r
     const second = await acquire(child.ctx, child, name, canonical)
     second.grant(grant(child, 'child', { dispatch: async () => { ++executions; return { source: 'child' } } }))
     const pa = await prepareStep(ctx, parent), ch = await prepareStep(ctx, child); steps.push(pa, ch)
-    assert.equal(tools.get(name, parent), tools.get(name, child), 'one inherited source definition')
+    assert.equal(lookupOf(tools, name, parent), lookupOf(tools, name, child), 'one inherited source definition')
     assert.deepEqual((await call(ctx, parent, pa)).value, { source: 'parent' })
     assert.deepEqual((await call(ctx, child, ch)).value, { source: 'child' })
     const deny = parent.ctx.get('tools').restrict({ deny: [name] })
@@ -536,7 +534,7 @@ await test('descendant leases retain their source owner, dispatch and ancestor r
     const fresh = await prepareStep(ctx, parent); steps.push(fresh)
     assert.deepEqual((await call(ctx, parent, fresh)).value, { source: 'parent' })
     const absent = await prepareStep(ctx, child); steps.push(absent)
-    assert.equal(tools.executable(name, child, absent.toolSet), undefined)
+    assert.equal(executableOf(tools, name, child, absent.toolSet), undefined)
     await assert.rejects(acquire(child.ctx, child, name, { ...canonical }), /Conflicting canonical/)
     first.dispose()
   } finally { steps.forEach(s => s.dispose()); await shutdown(ctx) }
@@ -561,8 +559,8 @@ await test('source context unload cancels all leases even after parent lease rel
     assert.deepEqual((await call(ctx, child, ch)).value, { source: 'child' })
     await source.dispose()
     assert.equal(canceled, 3, 'throwing cancel must not prevent remaining cancellation')
-    assert.equal(tools.get(name, parent), undefined)
-    assert.equal(tools.get(name, child), undefined)
+    assert.equal(lookupOf(tools, name, parent), undefined)
+    assert.equal(lookupOf(tools, name, child), undefined)
     assert.equal((await call(ctx, parent, pa)).isError, true)
     assert.equal((await call(ctx, child, ch)).isError, true)
     assert.throws(() => second.grant(grant(child, 'resurrection')), /disposed/)
@@ -663,7 +661,7 @@ await test('real membership change invalidates shared old steps without side eff
     const oldA = await prepareStep(ctx, a), oldB = await prepareStep(ctx, b); steps.push(oldA, oldB)
     revoke(); lease.grant(grant(a, 'new-a'))
     for (const [agent, step] of [[a, oldA], [b, oldB]]) {
-      assert.equal(tools.executable(name, agent, step.toolSet), undefined)
+      assert.equal(executableOf(tools, name, agent, step.toolSet), undefined)
       const result = await call(ctx, agent, step)
       assert.equal(result.isError, true)
       assert.equal(result.error.info.code, 'UNKNOWN_TOOL')

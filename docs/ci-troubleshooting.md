@@ -63,6 +63,8 @@ gh api repos/T-Auto/dsh-ops/actions/jobs/<job-id>/logs
 | `niu: line 1: … Permission denied` | §3.5.1 Niubash execution |
 | `Pinned Bash is unavailable` / `DSH_OPS_TEST_BASH` | §3.5.2 Bash payload |
 | `EPERM … .tgz.modes-…` rename | §3.5.4 EPERM renames |
+| `ENAMETOOLONG … \dsh-ops\shells\niubash-prepared\<64 hex>.stage-XXXXXX` | §6.1 short Windows temp root |
+| `npm error code ENOTCACHED … semver` in `niubash-consumer` | §6.1 npm metadata prewarm |
 | `no FSEvents event … within 30s` | §3.6 macOS |
 | `spawnSync … ETIMEDOUT` on Node 22.19 | §3.7 node floor |
 | `tools-trial: N tool(s) failed` / `tools-trial-report.md` | §3.8 tools trial |
@@ -455,9 +457,61 @@ On Windows, `DSH_OPS_TEST_BASH` points at a verified pinned `bash.exe` (the gate
 `DSH_OPS_TEST_NIUBASH` at the staged `niu.exe`. CI sets `DSH_OPS_SUITE_TIMEOUT_MS` (300 s on every
 platform); `DSH_HOME` must be a temp directory. `DSH_OPS_TEST_JOBS` overrides the bounded worker
 pool size (default: host available parallelism; `1`: serial). Each completed suite prints one output
-block and its duration; the ten slowest suites follow. Only `niubash-consumer` runs exclusively after
-the pool: prepack rebuilds shared `lib/`. Other Niubash suites prepare private copies under their own
-homes instead of changing shared source inodes.
+block and its duration; the ten slowest suites follow. The runner places every suite under a fixed,
+per-checkout temporary root outside the repository and gives it a private pair of sibling directories
+below that root: one as `DSH_HOME`, one as TEMP/TMP; an in-checkout TEMP therefore cannot move
+fixtures into the checkout. Three suites run exclusively after the pool: `niubash-consumer` because
+prepack rebuilds shared `lib/`, `permissions` because its real PowerShell/ACL, host and PTC work fits
+its 120-second deadline only when it is not competing with the pool, and `niubash-faces-consistency`
+because its one-spawn-per-face probe exceeds its unchanged deadline under pool load. The runner
+pre-warms the legacy MSYS fixture for `permissions` outside that suite's deadline (a cold staging pass
+costs 12–34 s on a loaded host, above the suite's own 10-second command budget); the suite still runs
+production `confinedBash` and still asserts the prepared runtime lives below its `DSH_HOME`. Other Niubash
+suites prepare private copies under their own homes instead of changing shared source inodes, and the
+suites that execute the staged payload (`niubash-faces-consistency`, `niubash-security-host`) receive a
+private copy of the staged tree so no shared payload is executed concurrently.
+
+### 6.1 Windows local gate: short temp root and npm metadata prewarm
+
+`niubash-preparation` and `niubash-workspace-mode` fail with
+`EXECUTOR_UNAVAILABLE: … ENAMETOOLONG: … \dsh-ops\shells\niubash-prepared\<64 hex>.stage-XXXXXX`
+when the suite's temporary root is too long: the prepared-version directory reaches Windows'
+248-character directory-path limit before any assertion runs, and the payload itself is fine. The
+runner tries the ambient TEMP first, so a long task root is the cause — TASK-0138 measured
+`D:\dsh-workstation\data\workstation\temp\TASK-0138\tmp` (54 characters, 250-character stage path)
+failing while `D:\dsh-t-0142\tmp` (17 characters, 213) passes. `niubash-consumer` instead fails with
+`npm error code ENOTCACHED … semver`, because its `npm install --offline` needs the `semver@7.8.6`
+packument and `npm ci` caches the tarball but not the packument.
+
+Run the three suites from a short task root (about 40 characters or less), keep `USERPROFILE`,
+`DSH_HOME` and the npm cache inside it, shorten only `TEMP`/`TMP`, and prewarm the metadata:
+
+```powershell
+$task = 'D:\dsh-t-0142'                          # example short task root, about 40 characters or less
+New-Item -ItemType Directory -Force "$task\tmp", "$task\logs", "$task\npm-cache", "$task\home", "$task\dsh-home" | Out-Null
+icacls $task /grant "$($env:USERNAME):(OI)(CI)F" /T /C /Q   # fixture ownership below a volume root
+
+$env:TEMP = "$task\tmp"; $env:TMP = "$task\tmp"; $env:TMPDIR = "$task\tmp"
+$env:USERPROFILE = "$task\home"; $env:DSH_HOME = "$task\dsh-home"
+$env:npm_config_cache = "$task\npm-cache"        # never the repository or the account cache
+$env:DSH_OPS_REQUIRE_RUNTIME = '1'; $env:DSH_OPS_SUITE_TIMEOUT_MS = '300000'
+$env:DSH_OPS_NIUBASH_ARCHIVE = "$(Get-Location)\dist\downloads\niubash-v1.5.0-win-x64.tar.gz"
+$env:DSH_OPS_TEST_NIUBASH = "$(Get-Location)\runtime\win32-x64\niubash\niu.exe"
+
+npm cache add semver@7.8.6 --registry=https://registry.npmjs.org
+
+node test/run.mjs niubash-preparation.test.mjs     # 18/18
+node test/run.mjs niubash-workspace-mode.test.mjs  # 1/1
+node test/run.mjs niubash-consumer.test.mjs        # 1/1, security-host 11/11
+```
+
+Never assign `HOME`/`$HOME`: the harness refuses a home it did not create, and an override has moved
+user data before. The runner's second output line names the fixed `temp root` it actually selected;
+if that is not the short directory, the fixture-ownership probe rejected it (the `icacls` grant
+above). `niubash-consumer` must run alone because its `npm pack` rebuilds shared `lib/`. The measured
+pass (18/18, 1/1 and 1/1 including security-host 11/11, all exit code 0) is recorded in
+[the recipe record](TASK-0142-门禁环境配方修复记录.md); these are environment failures, so do not
+extend a timeout or widen a skip list.
 
 ## 7. Do not
 

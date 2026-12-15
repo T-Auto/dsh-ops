@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
-import Sessions from '@deepseek-ai/dsh-session'
+import { sessionPlugins, createSession } from './sessions.mjs'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import * as discovery from '../../lib/components/discovery/index.js'
 import { definition } from '../../lib/file/contract.js'
@@ -13,12 +13,13 @@ import { publicToolName } from '../../lib/policy.js'
 import { DISCOVERY_TOOL_NAME } from '../../lib/capabilities/registry.js'
 import { assert, test, waitFor, withTempDir } from './harness.mjs'
 import { bootHost, registryHasOwnRegister, scopedToolNames, shutdown } from './host.mjs'
+import { definitionsOf, definitionNamesOf, lookupOf, schemasOf } from './tools-service.mjs'
 import { legacyComponent } from './legacy-component.mjs'
 
 const DISCOVER = publicToolName(DISCOVERY_TOOL_NAME)
 async function boot(config = {}) {
   const { ctx } = await bootHost()
-  await ctx.plugin(Sessions)
+  for (const plugin of sessionPlugins) await ctx.plugin(plugin)
   await ctx.plugin(Subprocess)
   await ctx.plugin(Sandbox, {})
   await ctx.plugin(inner => inner.provide('sandboxPolicy', {
@@ -29,7 +30,7 @@ async function boot(config = {}) {
   return { ctx, fiber }
 }
 async function mint(ctx, id, cwd, parent, mode = 'danger-full-access') {
-  const session = ctx.get('sessions').create(id, { meta: { cwd } })
+  const session = createSession(ctx, id, { meta: { cwd } })
   session.mode = mode
   const agent = { id, session }
   await (parent?.ctx ?? ctx).plugin({ inject: ['tools', 'systemPrompt'], apply(inner) {
@@ -39,8 +40,15 @@ async function mint(ctx, id, cwd, parent, mode = 'danger-full-access') {
   return agent
 }
 const assemble = async (ctx, agent) => { const step = await prepareStep(ctx, agent); try { return step.assembly } finally { step.dispose() } }
-const admittedNames = async (ctx, agent) => { const step = await prepareStep(ctx, agent); try { return ctx.get('tools').schemas(agent, step.toolSet).map(t => t.name) } finally { step.dispose() } }
-const nextStep = (_ctx, agent) => agent.session.append('step/end', { turn: 1, step: (agent.session.seq ?? 0) + 1 })
+const admittedNames = async (ctx, agent) => { const step = await prepareStep(ctx, agent); try { return definitionNamesOf(ctx.get('tools'), agent, step.toolSet) } finally { step.dispose() } }
+// The 0.3 Session exposes no `seq` progress counter; each fixture session keeps
+// its own step count so the appended `step/end` events stay well-formed.
+const stepCounts = new WeakMap()
+const nextStep = (_ctx, agent) => {
+  const step = (stepCounts.get(agent.session) ?? 0) + 1
+  stepCounts.set(agent.session, step)
+  return agent.session.append('step/end', { turn: 1, step })
+}
 const call = (ctx, agent, name, args = {}) => executeCall(ctx, { agent, name: publicToolName(name), arguments: args, callId: 'discovery-test', signal: new AbortController().signal })
 
 export async function discoveryMountChecks() {
@@ -52,7 +60,7 @@ export async function discoveryMountChecks() {
       const first = await assemble(ctx, agent)
       assert.deepEqual(first.tools.map(tool => tool.name), [DISCOVER])
       assert.equal(registryHasOwnRegister(ctx), false)
-      assert.deepEqual(ctx.get('tools').schemas(), [])
+      assert.deepEqual(schemasOf(ctx.get('tools')), [])
       const found = await call(ctx, agent, 'discover_tools', { query: 'select:ops_stat' })
       assert.equal(found.isError, false)
       assert.deepEqual(found.value.activated, [publicToolName('stat')])
@@ -128,7 +136,7 @@ export async function discoveryMountChecks() {
       const stale = ctx.get('tools').get(publicToolName('write_file'), writer)
       assert.ok(stale)
       writer.session.mode = 'read-only'
-      await ctx.serial('session/event', writer.session, { type: 'sandbox/mode', data: { mode: 'read-only' } })
+      writer.session.append('sandbox/mode', { mode: 'read-only' })
       await waitFor(async () => (await admittedNames(ctx, writer)).includes(DISCOVER))
       assert.equal((await admittedNames(ctx, writer)).includes(publicToolName('write_file')), false)
       const result = await stale.execute({ path: 'new.txt', content: 'blocked', expectedRevision: 'absent' }, { agent: writer, signal: new AbortController().signal })
@@ -179,7 +187,7 @@ export async function discoveryMountChecks() {
       selectExecutor(code.ctx, 'ptc')
       const assembly = await assemble(ctx, code)
       assert.deepEqual(assembly.tools.map(tool => tool.name), ['run_code'])
-      assert.equal(ctx.get('tools').get(publicToolName('stat'), code), adapter)
+      assert.equal(lookupOf(ctx.get('tools'), publicToolName('stat'), code), adapter)
       assert.equal((await admittedNames(ctx, code)).includes(DISCOVER), false)
       dispose()
     } finally { await shutdown(ctx) }
@@ -191,7 +199,7 @@ export async function discoveryMountChecks() {
       await call(ctx, agent, 'discover_tools', { query: 'select:ops_stat' })
       await nextStep(ctx, agent)
       ctx.provide('ptcRuntime', { language: 'typescript' })
-      const cached = ctx.get('tools').get(publicToolName('stat'), agent)
+      const cached = lookupOf(ctx.get('tools'), publicToolName('stat'), agent)
       const lift = selectExecutor(agent.ctx, 'ptc')
       const immediate = assemble(ctx, agent)
       const cachedCall = cached.execute({ path: '.' }, { agent, signal: new AbortController().signal })

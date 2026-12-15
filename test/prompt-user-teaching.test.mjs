@@ -22,12 +22,13 @@ import { BATCHING_GUIDANCE_ID, BATCHING_NOTICE_ID } from '../lib/ptc/batching-gu
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { definitionsOf } from './lib/tools-service.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
 
 requireWorker('prompt-user-teaching')
 let sequence = 0
 
-const names = (ctx, agent) => ctx.get('tools').definitions(agent, agent.prepared?.toolSet).map(tool => tool.name).sort()
+const names = (ctx, agent) => definitionsOf(ctx.get('tools'), agent, agent.prepared?.toolSet).map(tool => tool.name).sort()
 
 async function scoped(parent, key, parentKey) {
   let result
@@ -37,14 +38,18 @@ async function scoped(parent, key, parentKey) {
   return result
 }
 
-/** The same merged-row fixture resident-switch uses, restricted to the ops-ptc row. */
 async function setExecutor(agent, mode) {
+  agent.prepared?.dispose()
   agent.disposeExecutor?.()
   await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) {
     agent.disposeExecutor = selectExecutor(inner, mode)
   } })
+  // A captured step belongs to its original registry. After a switch the host
+  // prepares a new step before it dispatches any more calls.
+  if (agent.prepared) agent.prepared = await prepareStep(agent.ctx, agent)
 }
 
+/** The same merged-row fixture resident-switch uses, restricted to the ops-ptc row. */
 async function setup(cwd, { batchingGuidance = true, executor = 'ptc' } = {}) {
   const { ctx } = await bootHost({ withWorkingDirectory: true })
   await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem); await ctx.plugin(NodePtc)
@@ -149,8 +154,10 @@ await test('the lesson is spent only after its durable commit, survives reattach
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal((run.additionalContexts ?? []).length, 0, 'guidance never rides the tool result')
     await setExecutor(resumed, 'native')
+    assert.equal(resumed.prepared.toolSet.view(resumed).has('run_code'), false)
     assert.equal(noticesOf(await drivePreStep(resumed, 3)).length, 0, 'Native gets no queued notice')
     await setExecutor(resumed, 'ptc')
+    assert.equal(resumed.prepared.toolSet.view(resumed).has('run_code'), true)
     const noticeBatch = await drivePreStep(resumed, 3)
     const notice = noticesOf(noticeBatch)
     assert.equal(notice.length, 1, JSON.stringify(noticeBatch.decision.messages))

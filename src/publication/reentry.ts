@@ -1,11 +1,32 @@
 /** Registry writes share one refusal window across all rows in a host root. */
 import type { Context } from '../adapter/dsh/types.js'
 import { rootOf } from '../adapter/dsh/root.js'
+import { unwrapListenerFailure } from './changes.js'
 
 const REFUSAL = 'session append cannot reenter while another append is being published'
 const delays = [25, 100, 400, 1000] as const
 // Cordis FiberState.UNLOADING rejects effects even while uid is retained for restart.
 const UNLOADING: Context['fiber']['state'] = 5
+/**
+ * Whether one host error, or every member of an aggregate that wraps it, is the
+ * refusal rather than a permanent failure.
+ *
+ * Cordis 4.2.0-alpha.1 let a throwing `tools/change` listener's own error escape
+ * `emit()`. Later Cordis collects every listener failure and rethrows one
+ * {@link AggregateError} named after the event, keeping the originals in
+ * `.errors`; its message names the event, never the refusal. Reading only
+ * `message` therefore turned a deferred publication into a permanent one — the
+ * deferred write was rejected and `finish()` reported
+ * `AggregateError('Publication lifecycle cleanup failed')` (#1084 shape).
+ * An aggregate that also carries a different failure is not a refusal: retrying
+ * would hide that error, so those propagate unchanged.
+ * @param error - one thrown value from a `tools/change` dispatch.
+ * @returns whether the host refused the write for re-entry only.
+ */
+function refusalOnly(error: unknown): boolean {
+  if (error instanceof AggregateError && error.errors.length) return error.errors.every(refusalOnly)
+  return publicationError(error).includes(REFUSAL)
+}
 /**
  * Whether a publication owner can still apply effects.
  *
@@ -24,7 +45,7 @@ export function publicationError(error: unknown): string {
     return String(error)
   } catch { return '<unprintable publication error>' }
 }
-export function appendReentry(error: unknown): boolean { return publicationError(error).includes(REFUSAL) }
+export function appendReentry(error: unknown): boolean { return refusalOnly(error) }
 
 /** Admission outcome. Later withdrawal leaves the original readiness verdict intact. */
 export type PublicationLeaseState = 'pending' | 'settled' | 'cancelled' | 'failed'
@@ -96,9 +117,25 @@ function queueFor(ctx: Context): Queue {
               else cancel(work, 'Publication cancelled during registration')
             }
           }
-          if (!work.wanted && work.undo) { work.undo(); work.undo = undefined }
+          if (!work.wanted && work.undo) {
+            work.undo()
+            work.undo = undefined
+            // A settled registration whose owner unloaded is no longer installed.
+            // Keeping the earlier 'settled' verdict would let a controller cache it
+            // across a Cordis restart as a live shadow, mask or layer.
+            if (work.state === 'settled') {
+              work.state = 'cancelled'
+              work.reason = new Error('Publication registration was withdrawn by its owner')
+            }
+          }
           pending.delete(work)
-        } catch (error) {
+        } catch (thrown) {
+          // The host's own `register`/`restrict`/`include` emits `tools/change`, and
+          // a later Cordis reports every listener failure as one event-named
+          // AggregateError. Classify and rethrow the failure its author raised: the
+          // refusal message drives the retry, and a caller awaiting this registration
+          // must see the original error identity, not the bus wrapper.
+          const error = unwrapListenerFailure(thrown)
           if (!work.active() && !work.undo && inactiveEffect(error)) {
             cancel(work, 'Publication owner inactive during registration')
             pending.delete(work)
@@ -127,7 +164,7 @@ function queueFor(ctx: Context): Queue {
         level = 0; refusals = 0; reported = 0; warnings = 0; lastWarning = -Infinity
         if (stopped && queues.get(root) === queue) queues.delete(root)
       }
-    } finally { busy = false }
+    } finally { busy = false; if (pending.size && !timer) arm() }
   }
   const queue: Queue = { pending, retain(owner) {
     if (rootOwned || owners.has(owner.fiber)) return
