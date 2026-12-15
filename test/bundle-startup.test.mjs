@@ -232,7 +232,7 @@ await test('the shipped row hands ops-ptc personaSuffix and compaction overrides
       assert.equal(persona.config.prefix, 'You are a coding agent powered by the {{model}} model.')
       assert.equal(persona.config.suffix, '1. Batch reads.\n2. Prefer OPS.')
       const compaction = definitions[0].plugins.find(plugin => plugin.id === 'compaction')
-      assert.ok(compaction !== undefined && compaction.group === true, 'compaction group is opted in')
+      assert.ok(compaction !== undefined && compaction.group === true, 'compaction group stays mounted')
       const basic = compaction.config.find(child => child.id === 'compaction-basic')
       assert.deepEqual(basic.config, { thresholdRatio: 0.25, compactionRetries: 1 })
     } finally { await shutdown(ctx) }

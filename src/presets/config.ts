@@ -25,9 +25,9 @@ export interface ModeConfig extends ResolvedConfig {
   instructionFileCandidates: readonly string[] | undefined
   /** Optional persona suffix appended to the `ops-ptc` preset's `persona` row; undefined keeps upstream untouched. */
   personaSuffix: string | undefined
-  /** Optional `thresholdRatio` for `ops-ptc`'s `compaction-basic` row (opts in the upstream `compaction` group); undefined leaves compaction dropped. */
+  /** Optional `thresholdRatio` for `ops-ptc`'s `compaction-basic` row. */
   compactionThresholdRatio: number | undefined
-  /** Optional `compactionRetries` for `ops-ptc`'s `compaction-basic` row (opts in the upstream `compaction` group); undefined leaves compaction dropped. */
+  /** Optional `compactionRetries` for `ops-ptc`'s `compaction-basic` row. */
   compactionRetries: number | undefined
   alwaysLoaded: PtcConfig['alwaysLoaded']
   /** Explicit first-round disclosure tier; the default 'on-demand' is the legacy path (#986). */
