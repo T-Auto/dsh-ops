@@ -12,7 +12,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
-import { BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
+import { analyzeProgram, violationsOf, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
 
 /** The editable guidance file shipped at the package root, outside the build output. */
 const GUIDANCE_FILE = path.join(PACKAGE_ROOT, 'prompts', 'batching-guidance.md')
@@ -29,7 +29,7 @@ await test('the shipped guidance is English Markdown with its host-source identi
   assert.equal(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-notice')
   assert.notEqual(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-guidance')
   // A wording or format change is a product change and must bump the revision.
-  assert.equal(BATCHING_GUIDANCE_REVISION, '11')
+  assert.equal(BATCHING_GUIDANCE_REVISION, '12')
 })
 
 await test('the guidance loader returns exactly the shipped Markdown file', () => {
@@ -192,12 +192,17 @@ await test('the core rules require JSON-safe completions', () => {
 await test('the shipped lesson measures its declared trimmed size', () => {
   // The trim record in the PR declares this size; a wording edit must bump the
   // revision and this number together. The 84 B delivery prefix is counted separately.
-  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8930)
+  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8914)
 })
+
+const loaderExampleSurface = {
+  loader: true, resident: ['ops_inspect_local_file'],
+  loadable: ['ops_glob', 'ops_grep', 'ops_read_files', 'ops_stat'],
+}
 
 await test('a loader scope adapts output markers to its declared host contract', () => {
   const text = loadBatchingGuidance()
-  const rendered = renderBatchingGuidance(text, { loader: true, resident: [], loadable: [], outputMode: 'return' })
+  const rendered = renderBatchingGuidance(text, { ...loaderExampleSurface, outputMode: 'return' })
   assert.notEqual(rendered, text)
   assert.match(rendered, /return \(\{ loaded:/)
   assert.equal(renderBatchingGuidance('', { loader: false, resident: ['ops_glob'], loadable: [], outputMode: 'inspect' }), '')
@@ -246,7 +251,7 @@ await test('Node PTC per-call execution supports function-body top-level return'
 
 await test('shared output markers render only for known host contracts', () => {
   const text = loadBatchingGuidance()
-  const surface = { loader: true, resident: [], loadable: ['ops_grep', 'ops_read_files'] }
+  const surface = loaderExampleSurface
   const inspect = renderBatchingGuidance(text, { ...surface, outputMode: 'inspect' })
   const legacyReturn = renderBatchingGuidance(text, { ...surface, outputMode: 'return' })
   const legacyConsole = renderBatchingGuidance(text, { ...surface, outputMode: 'console' })
@@ -304,6 +309,27 @@ await test('a loader-less scope keeps the sandbox tier and drops the load step t
   assert.ok(rendered.includes('ops_glob'), 'the published surface is still listed')
 })
 
+await test('a narrow loader pool never demonstrates an unavailable reader or load argument', () => {
+  for (const resident of [[], ['ops_inspect_local_file']]) {
+    const lesson = renderBatchingGuidance(loadBatchingGuidance(), {
+      loader: true, resident, loadable: ['ops_stat'], sandbox: 'read-only',
+    })
+    const step = lesson.split(LOAD_SECTION_HEADING)[1].split('## ')[0]
+    assert.doesNotMatch(step, /"glob"|"read_files"/)
+    assert.match(step, /ops_stat/)
+    if (resident.length === 0) assert.doesNotMatch(step, /ops_inspect_local_file/)
+  }
+})
+
+await test('the exact-path example follows its own batching advice', () => {
+  const lesson = renderBatchingGuidance(loadBatchingGuidance(), {
+    loader: false, resident: ['ops_inspect_local_file'], loadable: [],
+  })
+  const example = lesson.match(/```ts\n(\/\/ plan: read the manifest head[\s\S]*?)```/u)?.[1]
+  assert.ok(example)
+  assert.deepEqual(violationsOf(analyzeProgram(example)), { plan: false, bypass: false, shape: false })
+})
+
 await test('trajectories use only the tools the current surface can reach', () => {
   const text = loadBatchingGuidance()
   const narrow = renderBatchingGuidance(text, {
@@ -311,13 +337,14 @@ await test('trajectories use only the tools the current surface can reach', () =
   })
   assert.deepEqual([...narrow.matchAll(/tools\.(ops_\w+)\(/gu)].map(match => match[1]), ['ops_inspect_local_file'])
   assert.match(narrow, /## Common mistakes/)
+  assert.doesNotMatch(narrow, /ops_(?:glob|grep|read_files|edit_file|stat)\b/)
 
   const readOnly = renderBatchingGuidance(text, {
     loader: true, resident: ['ops_inspect_local_file'],
     loadable: ['ops_glob', 'ops_grep', 'ops_read_files', 'ops_stat'], sandbox: 'read-only',
   })
   assert.match(readOnly, /## Trajectory 4 - paging/)
-  assert.doesNotMatch(readOnly, /tools\.ops_edit_file\(/)
+  assert.doesNotMatch(readOnly, /ops_edit_file/)
 
   const residentReads = renderBatchingGuidance(text, {
     loader: false, resident: ['ops_read_files'], loadable: [], sandbox: 'read-only',

@@ -158,7 +158,9 @@ external English Markdown file:
 - Everything rides the pre-step user batch and the tool schema is untouched, so the system prompt and its
   cache survive. The lesson is spent only once the host commits the delivered message; a batch that is rejected
   or cancelled commits nothing, so the next accepted batch still teaches it.
-- The text follows the published surface. While dynamic loading publishes `ops_load_sdk`, the load step is included. With `dynamicTools: false` the scope publishes no loader, so that step and
+- The text follows the published surface. While dynamic loading publishes `ops_load_sdk`, the load step is included.
+  Its runnable example requires a resident reader and a loader that offers all three requested tools.
+  Narrower scopes list their resident and loadable names instead. With `dynamicTools: false` the scope publishes no loader, so that step and
   its table row are replaced by a direct-call section that lists the APIs this scope actually publishes; a
   scope that publishes nothing says so and points at the official tools. When the only file API a loader-less
   scope publishes is `ops_inspect_local_file`, that section states its contract too: one file by exact path,

@@ -16,7 +16,7 @@ import { literalShellFileWork } from './shell-file-work.js'
 /** Identity of the guidance in the host message source. */
 export const BATCHING_GUIDANCE_ID = 'batching-guidance'
 /** Revision of the guidance text; bump it when the wording or the file format changes. */
-export const BATCHING_GUIDANCE_REVISION = '11'
+export const BATCHING_GUIDANCE_REVISION = '12'
 /**
  * Host source kind for guidance delivered as a user-role message.
  *
@@ -264,7 +264,11 @@ function exactPathNote(resident: readonly string[]): string[] {
     '```ts',
     '// plan: read the manifest head',
     'const head = await tools.ops_inspect_local_file({ path: "package.json", limit: 30 })',
-    '__DSH_OUTPUT__({ status: head.status, lines: head.data?.items?.length ?? 0 });',
+    'if (head.status === "completed" || head.status === "partial") {',
+    '  __DSH_OUTPUT__({ status: head.status, lines: head.data.items?.length ?? 0 });',
+    '} else {',
+    '  __DSH_OUTPUT__({ status: head.status, error: head.error?.code ?? null });',
+    '}',
     '```',
   ]
 }
@@ -468,6 +472,29 @@ function replaceLoaderLesson(text: string, surface: GuidanceSurface): string {
   return [...before, ...directSteps(surface), '', ...after].join('\n')
 }
 
+/** The reader runs in the loading program, before newly loaded tools exist. */
+function scopedLoaderLesson(text: string, surface: GuidanceSurface): string {
+  const required = ['ops_glob', 'ops_read_files', 'ops_stat']
+  if (surface.resident.includes('ops_inspect_local_file')
+    && required.every(name => surface.loadable.includes(name) && !surface.resident.includes(name))) return text
+  const lines = text.split('\n')
+  const start = anchorIndex(lines)
+  if (start < 0) return text
+  const available = surface.loadable.filter(name => !surface.resident.includes(name))
+  const steps = [
+    LOAD_SECTION_HEADING, '',
+    'Call bindings already present in the SDK directly.',
+    ...(surface.resident.length ? ['Resident bindings: ' + surface.resident.join(', ') + '.'] : []),
+    ...(available.length ? [
+      'For missing bindings, pass only the listed names without the ops_ prefix to ops_load_sdk.',
+      'Use the new bindings in the next program. Loadable bindings: ' + available.join(', ') + '.',
+    ] : ['No additional bindings are available to load in this scope.']),
+    '',
+  ]
+  const after = lines.slice(sectionEnd(lines, start)).filter(line => !line.startsWith(LOAD_TABLE_ROW_PREFIX))
+  return [...lines.slice(0, start), ...steps, ...after].join('\n')
+}
+
 /**
  * Keep complete trajectories whose tools are reachable. A dependent program is
  * removed as a unit so it never runs with a missing input or silently skips a call.
@@ -493,7 +520,7 @@ function filterTrajectories(text: string, surface: GuidanceSurface): string {
 export function renderBatchingGuidance(text: string, surface: GuidanceSurface): string {
   if (text === '') return text
   const withSandbox = surface.sandbox === undefined ? text : replaceSandboxLesson(text, surface.sandbox)
-  const withLoader = surface.loader ? withSandbox : replaceLoaderLesson(withSandbox, surface)
+  const withLoader = surface.loader ? scopedLoaderLesson(withSandbox, surface) : replaceLoaderLesson(withSandbox, surface)
   return renderOutputLesson(filterTrajectories(withLoader, surface), surface.outputMode)
 }
 
