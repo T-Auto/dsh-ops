@@ -16,11 +16,14 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
+import { assert, test, report, waitFor, withTempDir, TEST_HOME } from './lib/harness.mjs'
+import { apply } from '../lib/index.js'
+import { WizardActions } from '../lib/settings/wizard-actions.js'
 import { requireWorker } from './lib/boundary.mjs'
 import { bootLoop } from './lib/agent-loop.mjs'
 import { entryRow } from './lib/ptc-entry.mjs'
-import { prepareStep } from './lib/executor.mjs'
+import { prepareStep, selectExecutor } from './lib/executor.mjs'
+import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { lookupOf } from './lib/tools-service.mjs'
 
 requireWorker('ops-ptc-mode')
@@ -139,5 +142,59 @@ await test('the shipped rows decide batching guidance: ops-ptc teaches the direc
     })
   }
 })
+
+await test('a re-enabled production row uses a merged wizard catalog in the same running agent', () => withTempDir('ops-ptc-live', async root => {
+  const file = 'loop-catalog.json'
+  const row = enabled => entryRow('ops-ptc', { switches: { enabled, toolIndexFile: file } })
+  const tool = id => ({ id, name: id, description: 'Profile fixture', kind: 'host', target: id + '_fixture' })
+  fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: [tool('original')] }))
+  fs.writeFileSync(path.join(root, 'note.txt'), 'ready')
+  const profile = { inject: ['tools'], apply(inner) {
+    for (const name of ['original_fixture', 'live_fixture']) inner.tools.register({ name, description: name,
+      parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] },
+      execute: async () => ({ called: name }) })
+  } }
+  // Settings read the profile's public catalog. Only the agent selects the PTC root,
+  // whose getAll() intentionally contains just run_code.
+  const host = await bootLoop(root, { preset: 'ops-ptc', row: row(false), hostPlugins: [profile, NodePtc] })
+  try {
+    const agent = await host.agent()
+    await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
+    const discovery = () => lookupOf(host.ctx.get('tools'), 'ops_discover_tool', agent)
+    assert.equal(discovery(), undefined)
+    await host.ptcFiber.dispose()
+    const config = row(true)
+    await host.ctx.plugin({ name: 'ops-catalog-enabled', apply: inner => apply(inner, config) })
+    await waitFor(() => discovery() !== undefined)
+    const before = await prepareStep(host.ctx, agent)
+    const directory = step => step.assembly.sections.map(section => section.text).join('\n')
+    try {
+      assert.match(directory(before), /- original: /)
+      assert.doesNotMatch(directory(before), /- live: /)
+    } finally { before.dispose() }
+    let wizard
+    await host.ctx.plugin({ name: 'ops-catalog-operator', apply(inner) {
+      wizard = new WizardActions({ context: inner, config: () => config, llm: () => ({
+        listProviders: () => [{ id: 'fixture' }], listModels: async () => [{ id: 'model' }],
+        async *stream() { yield { type: 'text-delta', text: JSON.stringify({ tools: [tool('live')] }) } },
+      }) })
+    } })
+    const proposal = await wizard.run({ provider: 'fixture', model: 'model' })
+    assert.equal(proposal.status, 'preview', JSON.stringify(proposal))
+    const merged = await wizard.apply({ id: proposal.preview.id, mode: 'merge' })
+    assert.equal(merged.status, 'written', JSON.stringify(merged))
+    const run = await host.run(agent, [request => {
+      assert.match(requestText(request), /- original: /)
+      assert.match(requestText(request), /- live: /)
+      return [{ name: 'run_code', args: { description: 'Select the new tool and a native worker',
+        code: "inspect(await Promise.all(['live','stat'].map(id => tools.ops_discover_tool({ query: 'id:' + id }))))" } }]
+    }, () => [{ name: 'run_code', args: { description: 'Use the new tool and the native worker',
+      code: "const file = await tools.ops_stat({path:'note.txt'})\ninspect((await tools.live_fixture({})).called + '/' + file.data.bytes)" } }], () => []])
+    const calls = run.results.filter(result => result.exec.name === 'run_code')
+    assert.equal(calls.length, 2)
+    for (const call of calls) assert.equal(call.result.isError, false, JSON.stringify(call.result))
+    assert.deepEqual(calls[1].result.value.logs.map(line => line.trimEnd()), ['live_fixture/5'])
+  } finally { await host.close() }
+}))
 
 report('ops-ptc-mode')

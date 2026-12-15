@@ -8,6 +8,7 @@
  * @module dsh-ops/settings/wizard-contract
  */
 import type { RemoteResult } from '../adapter/dsh/types.js'
+import type { ProposedTool } from './wizard-parse.js'
 
 /** One selectable model: one option in the operator's dropdown. */
 export interface WizardModel {
@@ -26,9 +27,29 @@ export interface WizardChoice { provider: string; model: string }
 /** One proposed entry this package refused, and the parser's reason. */
 export interface WizardDiscard { id: string; reason: string }
 
+/** The browser may choose how to save, but cannot supply catalog contents or a path. */
+export interface WizardDecision { id: string; mode: 'merge' | 'replace' | 'cancel' }
+export interface WizardPreview {
+  id: string
+  added: ProposedTool[]
+  changed: { before: ProposedTool; after: ProposedTool }[]
+  omitted: ProposedTool[]
+}
+
+export function parseWizardDecision(value: unknown): WizardDecision {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a wizard decision')
+  const { id, mode } = value as Record<string, unknown>
+  if (Object.keys(value).some(key => key !== 'id' && key !== 'mode')
+    || typeof id !== 'string' || !/^[a-f0-9-]{36}$/u.test(id)
+    || (mode !== 'merge' && mode !== 'replace' && mode !== 'cancel')) throw new Error('Invalid wizard decision')
+  return { id, mode }
+}
+
 /** What one run did. */
 export interface WizardResult {
-  status: 'written' | 'unchanged' | 'failed' | 'unavailable'
+  status: 'written' | 'unchanged' | 'preview' | 'cancelled' | 'failed' | 'unavailable'
+  preview?: WizardPreview
+  backup?: string
   message: string
   /** The catalog document that was written, relative to the DSH home. */
   file?: string
@@ -52,7 +73,7 @@ export interface WizardCatalog {
    * Why this row cannot be written, when its own configuration does not parse.
    *
    * A broken `toolIndexFile` is not the same state as an unset one: the reader refuses
-   * the row either way, but only the unset case is fixed by one click.
+   * the row either way, but the wizard can configure an unset path when saving.
    */
   problem?: string
 }
@@ -61,8 +82,10 @@ export interface WizardCatalog {
 export interface WizardRemote {
   /** List the models a model call may target, and the row's catalog path. */
   wizardModels(): Promise<RemoteResult<WizardCatalog>>
-  /** Ask one model to propose catalog entries and write the accepted ones. */
+  /** Generate once. Changes to an existing catalog require a separate decision. */
   wizardRun(choice: WizardChoice): Promise<RemoteResult<WizardResult>>
+  /** Consume the current preview without another model request. */
+  wizardApply(decision: WizardDecision): Promise<RemoteResult<WizardResult>>
   /** Remember the chosen route without calling it. */
   wizardRemember(choice: WizardChoice): Promise<RemoteResult<WizardCatalog>>
 }

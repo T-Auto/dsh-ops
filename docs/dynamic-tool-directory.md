@@ -201,10 +201,19 @@ Hand-writing a version 2 catalog is the price of the lock: a profile plugin's to
 until an entry describes it. The card on the plugin detail page covers the mechanical part, and only
 that part.
 
-- **What it does.** One dropdown lists the routes the host offers (`provider · model`), one button
-  asks the chosen model for catalog entries, and the accepted entries are written to the row's
-  `toolIndexFile`. The call spends the operator's own provider credentials and quota; nothing runs
-  without the click.
+- **Generate and review.** Choose a model and click **Generate catalog** to spend quota on one model request.
+  The first run writes accepted entries. For changes to an existing catalog, review additions, proposed edits and entries
+  missing from the answer before saving. Cancel to leave the file alone. Saving uses no further model quota.
+  A preview expires after ten minutes. A new run, a file edit or a path change requires a fresh review.
+- **Keep existing tools.** The wizard matches IDs first, then matches by kind and target. The default merge only
+  appends additions and preserves custom names, descriptions, IDs and aliases. It rejects proposals that reassign
+  an ID, shadow a bundled ID or name a host target outside the offered list. To adopt the proposed list, check the
+  confirmation box and click **Back up and replace**. The wizard verifies a sibling `.bak-wizard-<UUID>` backup
+  before replacing the file. Invalid originals, failed backups and merges over 256 entries or 256 KiB leave it intact.
+- **When changes take effect.** Once verification and configuration succeed, active `ops-ptc` sessions using the
+  file refresh search and tool info immediately. The next step shows the new directory. Selections survive only
+  when ID, kind and target still match. The same permissions and next-step activation rule still apply.
+  The wizard reports configuration and refresh failures and retries those steps even for an identical answer.
 - **What it may write.** Only `{ id, name, description, kind, target | executor }`, rebuilt field by
   field from the answer. The grammar is the reader's: `isIndexedToolId`, `isCatalogText` and
   `isHostToolName` from `src/ptc/tool-index.ts`, so the wizard cannot accept a line the row would
@@ -213,8 +222,8 @@ that part.
 - **Where it writes.** `$DSH_HOME/<toolIndexFile>`, resolved and checked exactly like the reader's
   path (relative, no `..`, inside the home), then written atomically — temporary sibling, rename,
   and a read-back through `parseToolIndex`. A row with no `toolIndexFile` gets
-  `ops-tools.user.json` written and the row configured to read it, so one click leaves a working
-  row. A row whose configuration cannot be parsed refuses before any model call, because the reader
+  `ops-tools.user.json` configured when the catalog is saved.
+  A row whose configuration cannot be parsed refuses before any model call, because the reader
   would reject that row too.
 - **What it remembers.** The last route, in `$DSH_HOME/dsh-ops/wizard.json`. The dropdown
   preselects it; nothing else about the run is stored.
@@ -235,7 +244,7 @@ that part.
 
 ```console
 npm run build
-node test/run.mjs discovery-catalog
+node test/run.mjs discovery-catalog settings-wizard settings-runtime ptc-directory tool-index wizard-parse
 ```
 
 The suite uses real Cordis scopes, system-prompt assembly and tool dispatch, with no native worker

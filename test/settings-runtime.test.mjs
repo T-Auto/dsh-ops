@@ -246,4 +246,35 @@ await test('installer failures never report applied effects without successful s
     assert.equal(result.effectState, effect)
   }
 })
+await test('the installed wizard RPCs preview and merge through the owner gateway without a second model call', async () => {
+  const ctx = new Context(); ctx.logger.level = 0
+  const file = 'gateway-catalog.json', absolute = path.join(TEST_HOME, file)
+  const item = id => ({ id, name: id, description: 'Fixture', kind: 'host', target: id })
+  fs.writeFileSync(absolute, JSON.stringify({ version: 2, tools: [item('manual')] }))
+  const refreshed = []
+  let calls = 0
+  try {
+    ctx.provide('remoteAccess', { decide: () => ({ kind: 'allow' }) })
+    ctx.provide('llm', { listProviders: () => [{ id: 'p' }], listModels: async () => [{ id: 'm' }],
+      async *stream() { calls++; yield { type: 'text-delta', text: JSON.stringify({ tools: [item('fresh')] }) } } })
+    ctx.provide('tools', { definitions: () => [{ name: 'fresh' }] })
+    ctx.on('dsh-ops/catalog-saved', path => refreshed.push(path))
+    await ctx.plugin(Registry); await ctx.plugin(Subprocess, {}); await ctx.plugin(Gateway, {})
+    await ctx.plugin({ apply: inner => mountRuntimeSettings(inner, { config: () => ({ 'ops-ptc': { toolIndexFile: file } }) }) })
+    await new Promise(resolve => setImmediate(resolve))
+    const peer = ownerPeer(ctx, active())
+    const invoke = (method, args) => ctx.typertGateway.invoke({ namespace: 'opsSettings', method, args, peer })
+    const proposal = await invoke('wizardRun', { choice: { provider: 'p', model: 'm' } })
+    assert.equal(proposal.status, 'preview', JSON.stringify(proposal))
+    const decision = { id: proposal.preview.id, mode: 'merge' }
+    await assert.rejects(invoke('wizardApply', { decision: { ...decision, file: 'elsewhere' } }), /failed boundary validation/)
+    assert.deepEqual(refreshed, [])
+    const saved = await invoke('wizardApply', { decision })
+    assert.equal(saved.status, 'written', JSON.stringify(saved))
+    assert.equal(calls, 1)
+    assert.deepEqual(refreshed, [absolute])
+    assert.deepEqual(JSON.parse(fs.readFileSync(absolute)).tools, [item('manual'), item('fresh')])
+  } finally { await ctx.fiber.dispose() }
+})
+
 report('settings-runtime')

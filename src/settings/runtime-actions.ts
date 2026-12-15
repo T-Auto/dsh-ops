@@ -15,7 +15,7 @@ import { effectiveMode, resolveMergedConfig } from './merged.js'
 import type { UpgradeProcessResult } from '../shells/pwsh-upgrade.js'
 import { parseAction, parseSelection } from './runtime-contract.js'
 import type { WizardActions } from './wizard-actions.js'
-import type { WizardCatalog, WizardChoice, WizardResult } from './wizard-contract.js'
+import type { WizardCatalog, WizardChoice, WizardDecision, WizardResult } from './wizard-contract.js'
 import type { DefaultPresetResult, RuntimeAction, RuntimePlan, RuntimeResult, RuntimeSnapshot, RuntimeSelection, RuntimeSelectionRequest,
   BashResolutionView, BashSourceKind, ModeBashView } from './runtime-contract.js'
 
@@ -68,6 +68,11 @@ export class RuntimeActions {
     return this.options.wizard === undefined
       ? { status: 'unavailable', message: 'the catalog wizard is not mounted in this deployment' }
       : this.options.wizard.run(choice)
+  }
+  async wizardApply(decision: WizardDecision): Promise<WizardResult> {
+    return this.options.wizard === undefined
+      ? { status: 'unavailable', message: 'the catalog wizard is not mounted in this deployment' }
+      : this.options.wizard.apply(decision)
   }
   /**
    * Remember one route without calling it.

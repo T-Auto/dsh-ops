@@ -68,7 +68,7 @@ export async function apply(ctx: Context): Promise<void> {
     : ''
   const miss = async (): Promise<never> => { throw new Error(reason) }
   const api: RuntimeRemote = mounted ?? { snapshot: miss, plan: miss, select: miss, execute: miss, applyDefaultPreset: miss,
-    wizardModels: miss, wizardRun: miss, wizardRemember: miss }
+    wizardModels: miss, wizardRun: miss, wizardApply: miss, wizardRemember: miss }
   // The companion installer is a second Remote namespace that mounts separately
   // from the gateway. Its lifetime only controls the companion controls, so the
   // row and its draft can stay mounted either way.

@@ -102,7 +102,9 @@ await test('every wizard string the card needs exists in both dictionaries', asy
   // own keys are asserted literal so a rename shows up here rather than on the page.
   const { zh } = await import('../lib/client/locales.js')
   for (const key of ['wizardTitle', 'wizardHint', 'wizardModel', 'wizardNoModels', 'wizardRun', 'wizardBusy',
-    'wizardWritten', 'wizardUnchanged', 'wizardFailed', 'wizardTargetUnset', 'wizardDiscarded']) {
+    'wizardWritten', 'wizardUnchanged', 'wizardFailed', 'wizardTargetUnset', 'wizardDiscarded',
+    'wizardReview', 'wizardAdded', 'wizardChanged', 'wizardBefore', 'wizardAfter', 'wizardOmitted', 'wizardConfirm',
+    'wizardMerge', 'wizardKeep', 'wizardReplace', 'wizardCancel', 'wizardCancelled', 'wizardBackup', 'wizardRefusals']) {
     for (const [language, dictionary] of [['en', en], ['zh', zh]]) {
       const value = dictionary[key]
       assert.equal(typeof value, 'string', language + '.' + key + ' is missing')
@@ -140,4 +142,62 @@ await test('a failed run that also refused entries stays a failure, and a finish
   assert.equal(card.container.textContent.includes(t('wizardTargetUnset')), false, 'the row now names a catalog')
   await card.close()
 })
+await test('the preview defaults to retaining old entries and applies without another model request', async () => {
+  const old = { id: 'old', name: 'Manual', kind: 'host', target: 'old_tool', description: 'Custom' }
+  const preview = { id: 'one', added: [{ ...old, id: 'new', target: 'new_tool' }], omitted: [old], changed: [] }
+  const calls = []
+  const card = await mount({ wizardModels: async () => ok(catalog),
+    wizardRun: async () => { calls.push('run'); return ok({ status: 'preview', preview, message: 'review' }) },
+    wizardApply: async choice => { calls.push(choice); return ok({ status: 'written', file: 'test.json', kept: 2 }) } })
+  const click = node => act(async () => node.click())
+  await click(card.container.querySelector('button'))
+  assert.match(card.container.textContent, /old_tool/)
+  assert.match(card.container.textContent, /new_tool/)
+  assert.equal(card.container.querySelector('input[type=checkbox]').checked, false)
+  assert.deepEqual(calls, ['run'])
+  await click([...card.container.querySelectorAll('button')].find(button => button.textContent === t('wizardMerge')))
+  assert.deepEqual(calls, ['run', { id: 'one', mode: 'merge' }])
+  assert.match(card.container.textContent, /test.json/)
+  assert.equal(card.container.querySelector('input[type=checkbox]'), null)
+  await card.close()
+})
+
+await test('the card can cancel a preview, then deliberately back up and replace with one confirmed click', async () => {
+  const calls = []
+  const old = { id: 'old', name: 'Old', kind: 'host', target: 'old_tool', description: 'Custom' }
+  const api = { wizardModels: async () => ok({ ...catalog, selected: 'gone', models: catalog.models.slice(0, 1) }),
+    wizardRun: async choice => {
+      calls.push(choice)
+      return ok({ status: 'preview', preview: { id: 'draft', added: [], changed: [{ before: old, after: { ...old, id: 'renamed' } }], omitted: [] },
+        discarded: [{ id: 'blocked', reason: 'duplicate' }] })
+    },
+    wizardApply: async decision => { calls.push(decision); return ok(decision.mode === 'cancel' ? { status: 'cancelled' }
+      : { status: 'written', file: 'catalog.json', backup: 'catalog.bak' }) } }
+  const card = await mount(api)
+  const click = key => act(async () => [...card.container.querySelectorAll('button')].find(b => b.textContent === t(key)).click())
+  await click('wizardRun')
+  assert.match(card.container.textContent, /renamed/)
+  assert.match(card.container.textContent, /duplicate/)
+  await click('wizardCancel')
+  assert.match(card.container.textContent, /Cancelled/)
+  await click('wizardRun')
+  assert.equal(card.container.textContent.includes(t('wizardReplace')), false)
+  await act(async () => { card.container.querySelector('input[type=checkbox]').click() })
+  await click('wizardReplace')
+  assert.match(card.container.textContent, /catalog[.]bak/)
+  const route = { provider: 'prov', model: 'model-a' }
+  assert.deepEqual(calls, [route, { id: 'draft', mode: 'cancel' }, route, { id: 'draft', mode: 'replace' }])
+  await card.close()
+})
+
+await test('a single offered model with no memory can start a review', async () => {
+  const calls = []
+  const card = await mount({ wizardModels: async () => ok({ status: 'completed', models: catalog.models.slice(0, 1) }),
+    wizardRun: async choice => { calls.push(choice); return ok({ status: 'unchanged' }) } })
+  await act(async () => { card.container.querySelector('button').click() })
+  assert.deepEqual(calls, [{ provider: 'prov', model: 'model-a' }])
+  assert.equal(card.container.querySelector('[role=status]').textContent, t('wizardUnchanged'))
+  await card.close()
+})
+
 report('settings-wizard-ui')

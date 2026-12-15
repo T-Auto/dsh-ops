@@ -11,7 +11,9 @@ import { definition, PTC_SECTION } from '../projections/ptc/contract.js'
 import { requestedApis, sdkDefinition } from '../projections/ptc/loader.js'
 import { discoveryDefinition, requestedIndexQuery } from '../projections/ptc/discovery.js'
 import { toolInfoDefinition, requestedToolInfoId } from '../projections/ptc/tool-info.js'
-import { loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
+import path from 'node:path'
+import { dshHome } from '../paths.js'
+import { DEFAULT_CATALOG_FILE, loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
 import { hostToolKnown, mountSurfaceLock } from '../ptc/surface-lock.js'
 import type { SurfaceLock } from '../ptc/surface-lock.js'
 import type { IndexedTool } from '../ptc/tool-index.js'
@@ -177,7 +179,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // vanished with no visible error (measured: zero tools, empty guidance).
     // Degrading to the bundled catalog keeps PTC usable and records the cause once
     // per mount; only the user document can degrade — a broken package still throws.
-    const toolIndex = catalog ? loadToolIndex({ userFile: config.toolIndexFile,
+    let toolIndex = catalog ? loadToolIndex({ userFile: config.toolIndexFile,
       onUserError: reason => ctx.logger.warn('dsh-ops: user tool catalog ignored (' + reason + '); using the bundled catalog') }) : undefined
     const owns = (agent: Agent): boolean => !stopped && gate.allows(agent) && Boolean(ownership?.owns(agent))
     // One predicate for "may this agent call it": the guidance surface and the tool
@@ -235,8 +237,10 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       if (!executor) return
       entry.selected.add(item.executor as ApiName)
       entry.indexDisposers.set(item.id, () => {
-        entry.selected.delete(item.executor as ApiName)
         entry.selectedIndex.delete(item.id)
+        // An executor may also be selected through another surviving alias.
+        if (entry.index?.some(other => other.kind === 'executor' && other.executor === item.executor && entry.selectedIndex.has(other.id))) return
+        entry.selected.delete(item.executor as ApiName)
         rotateFiles(entry)
       })
       rotateFiles(entry)
@@ -440,6 +444,31 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         file.granted = { entitled, selected: selection, config }
       }
     }
+    // The settings service and the PTC row are sibling plugins on this Cordis root.
+    // Re-read through the mounting validator, never from an event-supplied document.
+    if (catalog) ctx.on('dsh-ops/catalog-saved', absolute => {
+      const userFile = config.toolIndexFile ?? DEFAULT_CATALOG_FILE
+      if (stopped || path.resolve(dshHome(), userFile) !== absolute) return
+      const next = loadToolIndex({ userFile })
+      const byId = new Map(next.entries.map(item => [item.id, item]))
+      const stable = new Set(toolIndex?.entries.filter(item => {
+        const current = byId.get(item.id)
+        return current?.kind === item.kind && current.executor === item.executor
+      }).map(item => item.id))
+      // Publish the snapshot to future and current agents before refreshing any
+      // restriction. A restriction change can synchronously trigger another lookup.
+      toolIndex = next
+      for (const entry of entries.values()) {
+        for (const id of entry.pendingIndex) if (!stable.has(id)) entry.pendingIndex.delete(id)
+        for (const id of entry.selectedIndex) if (!stable.has(id)) entry.selectedIndex.delete(id)
+        entry.index = next.entries
+      }
+      for (const entry of entries.values()) {
+        syncIndexTools(entry)
+        entry.surface?.refresh()
+      }
+      if (entries.size) withToolChange([...entries.keys()], () => emitToolChange(ctx))
+    })
     const clear = (entry: Entry): void => {
       const errors: unknown[] = []
       const attempt = (action: () => void) => { try { action() } catch (error) { errors.push(error) } }
