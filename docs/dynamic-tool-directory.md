@@ -115,12 +115,15 @@ holds the scope to it.
   Each install logs the hidden names once, so a tool that disappears is diagnosable instead of
   silent.
 - **Keep list, deny everything else.** Every restrictable name is hidden unless the row may show
-  it. Four kinds survive: any `ops_` name this package published, `LOCK_ALWAYS_VISIBLE`
+  it. Five kinds survive: any `ops_` name this package published, `LOCK_ALWAYS_VISIBLE`
   (`subagent`, `subagent_fork`, `subagent-control` — the compact preset deliberately keeps
   delegation, #1139), `LOCK_OFFICIAL_TOOLS` (the host's own file tools: `read`, `write`,
-  `edit`, `glob`, `grep`, `read_image`), and the host targets a selection has mounted.
-  Replacing official file tools is a separate row's decision; `ops-ptc` mounts no replacement
-  controller and keeps them as the host defines them.
+  `edit`, `glob`, `grep`, `read_image`), `LOCK_CORE_OFFICIAL_TOOLS` (the tools mounted by the
+  restored upstream core rows: `create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`,
+  `exit_plan_mode`, #1209), and the host targets a selection has mounted. Replacing official file
+  tools is a separate row's decision; `ops-ptc` mounts no replacement controller and keeps them as
+  the host defines them. The restored core official tools stay visible for the same reason: the
+  JSON directory has no equivalent entries for them.
 - **A third-party plugin needs a catalog entry.** Its tool is another plugin's registration, so it
   is neither `ops_` nor official: it stays hidden until an entry describes it and the model
   selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach

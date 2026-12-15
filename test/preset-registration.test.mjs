@@ -15,7 +15,7 @@ import { assert, PACKAGE_ROOT, report, test, waitFor, withTempDir } from './lib/
 import { componentProfile } from './lib/component-profile.mjs'
 import { shutdown } from './lib/host.mjs'
 import {
-  COMPACT_PLUGIN_KEEP,
+  COMPACT_PLUGIN_DROP,
   FRAGMENT_FILE,
   PRESET_ID,
   PRESET_PLUGIN,
@@ -174,8 +174,8 @@ await test('a root registers the compact ops-ptc definition through the host pre
   const fragment = await readOpsPtcDefinition({}, root)
   assert.ok(fragment, 'the shipped fragment contains the ops-ptc definition')
   const fragmentIds = new Set(fragment.plugins.map(plugin => plugin.id))
-  for (const id of COMPACT_PLUGIN_KEEP) {
-    assert.ok(fragmentIds.has(id), `compact plugin ${id} is missing from the upstream preset fragment`)
+  for (const id of COMPACT_PLUGIN_DROP) {
+    assert.ok(fragmentIds.has(id), `dropped row ${id} is missing from the upstream preset fragment`)
   }
 
   const delegation = definition.plugins.find(plugin => plugin.id === 'delegation')
@@ -187,11 +187,41 @@ await test('a root registers the compact ops-ptc definition through the host pre
     assert.ok(delegationIds.has(id), `the delegation group contains ${id}`)
   }
 
-  const ids = definition.plugins.map(plugin => plugin.id).sort()
-  for (const id of ['tool-bash', 'tool-fs', 'planning', 'compaction', 'tool-web']) {
-    assert.ok(!ids.includes(id), `the JSON directory replaces ${id}`)
+  // #1209: the compact preset restores upstream core rows the JSON directory
+  // cannot replace, including their nested groups.
+  const compaction = definition.plugins.find(plugin => plugin.id === 'compaction')
+  assert.ok(compaction, 'the compact preset keeps the upstream compaction group')
+  assert.equal(compaction.group, true, 'the loader mounts compaction as a group')
+  assert.ok(Array.isArray(compaction.config), 'compaction contains a nested plugin list')
+  assert.deepEqual(compaction.config.map(plugin => plugin.id),
+    ['compaction-basic', 'command-compact', 'tool-result-pruner'])
+  const planning = definition.plugins.find(plugin => plugin.id === 'planning')
+  assert.ok(planning, 'the compact preset keeps the upstream planning group')
+  assert.equal(planning.group, true, 'the loader mounts planning as a group')
+  assert.ok(Array.isArray(planning.config), 'planning contains a nested plugin list')
+  assert.deepEqual(planning.config.map(plugin => plugin.id), ['plan-mode'])
+  for (const [id, name] of [
+    ['command-goal', '@deepseek-ai/dsh-command-goal'],
+    ['tool-goal', '@deepseek-ai/dsh-tool-goal'],
+    ['tool-todo', '@deepseek-ai/dsh-tool-todo'],
+    ['present', '@deepseek-ai/dsh-tool-present'],
+  ]) {
+    const row = definition.plugins.find(plugin => plugin.id === id)
+    assert.equal(row?.name, name, `the compact preset keeps the upstream ${id} row`)
   }
-  assert.deepEqual(ids, ['agent-instructions', 'delegation', 'persona', 'time-context', 'tool-registry-ptc'])
+
+  const ids = definition.plugins.map(plugin => plugin.id).sort()
+  for (const id of COMPACT_PLUGIN_DROP) {
+    assert.ok(!ids.includes(id), `the compact preset drops ${id}`)
+  }
+  assert.deepEqual(ids, [
+    'agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
+    'planning', 'present', 'time-context', 'tool-goal', 'tool-registry-ptc', 'tool-todo',
+  ])
+  for (const id of fragmentIds) {
+    assert.ok(ids.includes(id) || COMPACT_PLUGIN_DROP.includes(id),
+      `fragment row ${id} is neither kept nor explicitly dropped`)
+  }
   const names = definition.plugins.map(plugin => plugin.name)
   assert.ok(names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'the PTC registry row is present')
   assert.equal(names.includes('@deepseek-ai/dsh-tool-document'), false, 'the alpha.3 document row is not part of the compact preset')
@@ -229,7 +259,8 @@ await test('the compact projection keeps the PTC row of either host dialect', as
   // projection must keep that id — keeping only the legacy executor id threw
   // "PTC executor is missing" on every alpha.3 activation (#1084).
   assert.deepEqual(compactPresetPlugins(definition).map(plugin => plugin.id).sort(),
-    ['agent-instructions', 'persona', 'time-context', 'tool-registry-ptc'])
+    ['agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
+      'planning', 'present', 'time-context', 'tool-goal', 'tool-registry-ptc', 'tool-todo'])
   // 0.2.2 / alpha.2: adaptation renames the row to tool-executor-ptc first.
   await withTempDir('preset-legacy-compact', async dir => {
     const anchorDir = path.join(dir, 'node_modules', '@deepseek-ai', 'dsh-tool-executor-ptc')
@@ -239,7 +270,8 @@ await test('the compact projection keeps the PTC row of either host dialect', as
     fs.writeFileSync(anchor, '')
     const legacy = compactPresetPlugins(adaptPresetForHost(definition, undefined, [anchor]))
     assert.deepEqual(legacy.map(plugin => plugin.id).sort(),
-      ['agent-instructions', 'persona', 'time-context', 'tool-executor-ptc'])
+      ['agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
+        'planning', 'present', 'time-context', 'tool-executor-ptc', 'tool-goal', 'tool-todo'])
   })
   // A fragment with neither dialect row is a named error, never a silently
   // empty preset that fails later inside the loader as an AggregateError.

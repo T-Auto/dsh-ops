@@ -59,11 +59,15 @@ a preview and explicit execution; configuration saves do not deploy binaries or 
 host PTC presentation only `run_code` is visible, and the first round exposes exactly two directory APIs as
 program bindings, `ops_discover_tool` and `ops_tool_info`; selecting an entry mounts that OPS executor on the
 next model step. The read-only `ops_status` diagnosis is mounted for every built-in mode and is not a
-directory entry. Registration keeps only five entries (`persona`, `agent-instructions`, `time-context`,
-`delegation`, and `tool-executor-ptc`). It keeps `delegation` because the `run_code` JSON directory has no
-equivalent for subagent delegation (#1139). The upstream `delegation` group's workflow plugins are disabled,
-while registration drops the entire upstream `compaction` group (including `compaction-basic`) and does not
-introduce `dsh-compress-codex`. It accepts the PTC policy keys, with `toolIndexFile` applying to this row only (the detail page's catalog wizard writes it);
+directory entry. Registration removes only the rows in `COMPACT_PLUGIN_DROP`: `tool-bash`, `tool-pwsh`,
+`tool-fs`, `tool-fs-search`, `tool-jobs`, `tool-schedule`, `skill-filesystem`, `tool-skill`, `tool-ask-user`,
+`tool-web`, `tool-document`, `tool-plugin-manager`, and `tool-plugin-market`; every other upstream row stays
+mounted. Besides the identity rows, `delegation`, and the PTC row, this retains the upstream `compaction` group
+(`compaction-basic`, `command-compact`, `tool-result-pruner`), `command-goal`, `tool-goal`, `planning`
+(`plan-mode`), `tool-todo`, and `present` (#1139, #1209). Those official services and tools are not replaced by
+the JSON directory, so their tools stay visible beside the two directory APIs. The upstream `delegation`
+group's workflow plugins are disabled, and no `dsh-compress-codex` is introduced. It accepts the PTC policy
+keys, with `toolIndexFile` applying to this row only (the detail page's catalog wizard writes it);
 the settings page exposes `dynamicTools` alone (the catalog wizard writes `toolIndexFile`), and `batchingGuidance` defaults to true here
 (unlike `ptc`). The plugin registers this preset at apply
 time through the host `agentPresets.register`, using the shipped `presets/ops-ptc.patch.yml` fragment parsed by

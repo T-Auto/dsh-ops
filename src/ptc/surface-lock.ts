@@ -8,13 +8,15 @@
  * on every step, which is exactly the cost the directory exists to remove.
  *
  * The lock therefore takes a keep list, not a deny list: every restrictable name is
- * hidden unless it is one the row may show. Four kinds survive — the APIs this
+ * hidden unless it is one the row may show. Five kinds survive — the APIs this
  * package published (any `ops_` name), the host tools the compact preset keeps for
- * itself (`LOCK_ALWAYS_VISIBLE`), the official tools the preset does not replace
- * (`LOCK_OFFICIAL_TOOLS`), and the host targets a selection has mounted. Everything
- * else is another plugin's tool, and hiding it is the point: the model reads one
- * directory line and selects what it needs. A third-party plugin therefore has no
- * surface at all until a catalog entry describes its tool, which is deliberate.
+ * itself (`LOCK_ALWAYS_VISIBLE`), the official file tools the preset does not
+ * replace (`LOCK_OFFICIAL_TOOLS`), the official tools mounted by the restored
+ * upstream core rows (`LOCK_CORE_OFFICIAL_TOOLS`, #1209), and the host targets a
+ * selection has mounted. Everything else is another plugin's tool, and hiding it
+ * is the point: the model reads one directory line and selects what it needs. A
+ * third-party plugin therefore has no surface at all until a catalog entry
+ * describes its tool, which is deliberate.
  *
  * Two properties matter for correctness:
  * - Only *inherited* names are restrictable. Tools registered in the agent's own
@@ -80,6 +82,15 @@ export const LOCK_ALWAYS_VISIBLE: readonly string[] = ['subagent', 'subagent_for
 export const LOCK_OFFICIAL_TOOLS: readonly string[] = Object.freeze(['edit', 'glob', 'grep', 'read', 'read_image', 'write'])
 
 /**
+ * Official host tools mounted by the upstream core rows the compact preset keeps
+ * (#1209): goal, todo, present, and plan mode. The OPS JSON directory has no
+ * replacement for them, so the lock must not hide them after those rows mount.
+ */
+export const LOCK_CORE_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
+  'create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode',
+])
+
+/**
  * Mount a surface lock on one agent scope.
  *
  * `keep` is re-read on every refresh, so a selection that commits at a step boundary
@@ -137,7 +148,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
     if (!restrictable) return notice('unavailable (missing tools.view and tools.names)')
-    const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_OFFICIAL_TOOLS, ...keep()])
+    const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_OFFICIAL_TOOLS, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
     const deny = [...restrictable]
       .filter(name => name !== RESERVED && !name.startsWith(TOOL_PREFIX) && !visible.has(name))
