@@ -45,6 +45,19 @@ export interface ToolIndex { entries: readonly IndexedTool[]; sourceCount: numbe
 export const MAX_FILE_BYTES = 256 * 1024
 export const DEFAULT_CATALOG_FILE = 'ops-tools.user.json'
 
+/** Compare catalog notifications across macOS /var aliases and Windows short paths.
+ * Resolve only the parent: the reader must still validate the final file itself.
+ */
+export function catalogEventPath(file: string): string {
+  const absolute = path.resolve(file)
+  try { return path.join(fs.realpathSync.native(path.dirname(absolute)), path.basename(absolute)) }
+  catch (error) {
+    // An unrelated row can point to a directory that has not been created yet.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return absolute
+    throw error
+  }
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /** A verified catalog save. Listeners reload only their own configured file. */

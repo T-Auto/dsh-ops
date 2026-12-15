@@ -543,4 +543,23 @@ await test('a default catalog becomes visible only after its settings binding su
   } finally { await shutdown(ctx) }
 }))
 
+await test('a wizard save through an aliased home refreshes the same physical catalog', () => withTempDir('catalog-alias', async root => {
+  const home = path.join(root, 'home'), alias = path.join(root, 'alias')
+  fs.mkdirSync(home)
+  fs.symlinkSync(home, alias, process.platform === 'win32' ? 'junction' : 'dir')
+  const file = 'tools.json', absolute = path.join(home, file)
+  const { ctx, mint } = await setup(root, { toolIndexFile: path.relative(TEST_HOME, path.join(alias, file)) },
+    { typedDiscovery: true, allows: () => true }, ['fresh_tools'])
+  try {
+    const agent = await mint()
+    const events = []
+    ctx.on('dsh-ops/catalog-saved', saved => events.push(saved))
+    const wizard = catalogWizard(ctx, file, [hostEntry('fresh')], { env: { DSH_HOME: alias } })
+    const result = await wizard.run(route)
+    assert.equal(result.status, 'written', JSON.stringify(result))
+    assert.deepEqual(events, [absolute])
+    assert.match(await text(ctx, agent), /- fresh: fresh/u)
+  } finally { await shutdown(ctx) }
+}))
+
 report('ptc-directory')

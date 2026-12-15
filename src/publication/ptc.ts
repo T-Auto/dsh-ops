@@ -13,7 +13,7 @@ import { discoveryDefinition, requestedIndexQuery } from '../projections/ptc/dis
 import { toolInfoDefinition, requestedToolInfoId } from '../projections/ptc/tool-info.js'
 import path from 'node:path'
 import { dshHome } from '../paths.js'
-import { DEFAULT_CATALOG_FILE, loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
+import { catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
 import { hostToolKnown, mountSurfaceLock } from '../ptc/surface-lock.js'
 import type { SurfaceLock } from '../ptc/surface-lock.js'
 import type { IndexedTool } from '../ptc/tool-index.js'
@@ -448,7 +448,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // Re-read through the mounting validator, never from an event-supplied document.
     if (catalog) ctx.on('dsh-ops/catalog-saved', absolute => {
       const userFile = config.toolIndexFile ?? DEFAULT_CATALOG_FILE
-      if (stopped || path.resolve(dshHome(), userFile) !== absolute) return
+      if (stopped || catalogEventPath(path.resolve(dshHome(), userFile)) !== absolute) return
       const next = loadToolIndex({ userFile })
       const byId = new Map(next.entries.map(item => [item.id, item]))
       const stable = new Set(toolIndex?.entries.filter(item => {

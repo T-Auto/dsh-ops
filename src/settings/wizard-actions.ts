@@ -14,7 +14,7 @@
 import path from 'node:path'
 import type { Context } from '../adapter/dsh/types.js'
 import { isMissingToolReader, toolCatalog } from '../adapter/dsh/tools-compat.js'
-import { CATALOG_EXECUTORS, DEFAULT_CATALOG_FILE, parseToolIndex } from '../ptc/tool-index.js'
+import { CATALOG_EXECUTORS, catalogEventPath, DEFAULT_CATALOG_FILE, parseToolIndex } from '../ptc/tool-index.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
 import { effectiveMode, resolveMergedConfig } from './merged.js'
@@ -344,7 +344,7 @@ export class WizardActions {
     const configError = await this.configureRow().catch((error: unknown) => text(error))
     const problems = [memoryError, configError].filter((value): value is string => value !== undefined)
     if (!configError) {
-      try { this.options.context.emit?.('dsh-ops/catalog-saved', absolute) }
+      try { this.options.context.emit?.('dsh-ops/catalog-saved', catalogEventPath(absolute)) }
       catch (error) { problems.push('the active directory could not be refreshed: ' + text(error)) }
     }
     const message = (changed ? 'wrote ' : 'kept ') + kept + ' entries in ' + file
