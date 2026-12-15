@@ -508,12 +508,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             // that governs the task instead of a tool result it can ignore.
             if (!entry.taught) {
               try {
-                // Render for the surface this step actually publishes. The renderer
-                // substitutes two sections only: the sandbox tier, and the load step
-                // when the loader is absent. A read-only policy or a narrow pool
-                // narrows the lists the scope composes; it never rewrites the shipped
-                // trajectories, so the file's own examples arrive verbatim (the
-                // deliberate limit recorded in docs/configuration-reference.md).
+                // Match the lesson and its examples to the published tools.
                 const rendered = renderBatchingGuidance(loadBatchingGuidance(), surfaceFor(agent))
                 if (rendered.length > 0) lesson = rendered
               } catch (error) {
