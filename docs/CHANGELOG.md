@@ -7,8 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-- Start `ops-ptc` with permitted OPS tools and skills, hide inherited official file tools and open catalog maintenance as an official PTC draft (#1220, #1206).
-- `ops-ptc` 首步提供获准的 OPS 工具和技能，隐藏继承的官方文件工具。工具目录维护改为打开官方 PTC 草稿（#1220、#1206）。
+- Start `ops-ptc` with seven resident OPS tools and skills, share repeated output types, hide inherited official file tools and open catalog maintenance as an official PTC draft (#1220, #1206).
+- `ops-ptc` 默认常驻七项 OPS 工具并恢复技能，复用重复输出类型，隐藏继承的官方文件工具。工具目录维护改为打开官方 PTC 草稿（#1220、#1206）。
 
 ## [0.5.8] — [DSH 0.3 / OPS PTC](release-notes/v0.5.8.md)
 

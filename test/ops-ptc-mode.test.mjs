@@ -49,8 +49,8 @@ const declaredOps = assembly => [...new Set([...sdkText(assembly).matchAll(/^ {2
 const boot = (root, preset, switches) => bootLoop(root,
   { ptcMode: true, preset, row: entryRow(preset, switches === undefined ? {} : { switches }) })
 
-await test('the production assembly publishes the full OPS baseline in the first round', () => withTempDir('ops-ptc-first', async root => {
-  const host = await boot(root, 'ops-ptc')
+for (const full of [false, true]) await test(`OPS first round full=${full}`, () => withTempDir('ops-ptc-first', async root => {
+  const host = await boot(root, 'ops-ptc', full ? { disclosurePolicy: 'full' } : {})
   try {
     const agent = await host.agent()
     await waitFor(() => lookupOf(host.ctx.get('tools'), 'ops_discover_tool', agent) !== undefined)
@@ -58,12 +58,14 @@ await test('the production assembly publishes the full OPS baseline in the first
     try {
       // Only run_code reaches the wire: every OPS API is a program binding.
       assert.deepEqual(step.assembly.tools.map(tool => tool.name), ['run_code'])
-      const baseline = loadToolIndex().entries.map(entry => publicToolName(entry.executor))
+      const baseline = (full ? loadToolIndex().entries.map(entry => entry.executor) : ['inspect_local_file', 'grep', 'glob', 'write_file', 'edit_file', 'stat', 'result']).map(publicToolName)
       assert.deepEqual(declaredOps(step.assembly), [...baseline, 'ops_discover_tool', 'ops_tool_info'].sort())
       assert.doesNotMatch(JSON.stringify(step.assembly.sections), /- stat: Inspect file metadata/)
       const sdk = sdkText(step.assembly)
       assert.equal(sdk.includes('ops_load_sdk:'), false, 'the directory row has no typed loader')
       assert.equal(sdk.includes('ops_inspect_local_file'), true)
+      assert.equal(JSON.stringify(step.assembly.sections).includes('- batch: Run a bounded tool batch'), !full)
+      assert.ok(Buffer.byteLength(sdk) < (full ? 50000 : 25000), `SDK grew to ${Buffer.byteLength(sdk)} bytes`)
     } finally { step.dispose() }
   } finally { await host.close() }
 }))

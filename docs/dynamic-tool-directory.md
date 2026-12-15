@@ -98,7 +98,7 @@ published only while both `ops-ptc.dynamicTools` and the bundle-level `global.dy
 
 ## Surface lock and resident tools
 
-By default the first step can use 17 OPS tools, subject to `allowedTools` and sandbox policy. The directory omits resident bindings and their aliases. Set `residentTools: false` with discovery enabled for on-demand loading.
+By default `inspect_local_file`, `stat`, `glob`, `grep`, `edit_file`, `write_file` and `result` are resident, subject to policy. Select the other ten via the directory. Use `alwaysLoaded` for extras or `disclosurePolicy: full` for all permitted bindings. Repeated output types share SDK aliases; wire schemas are unchanged. The directory omits resident bindings and their aliases. Set `residentTools: false` with discovery enabled for on-demand loading.
 
 
 - **Mechanism.** The host offers one restriction per scoped context: `tools.restrict({ deny })`.

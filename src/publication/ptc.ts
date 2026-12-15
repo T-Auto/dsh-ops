@@ -15,6 +15,7 @@ import { loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
 import { hostToolKnown, mountSurfaceLock } from '../ptc/surface-lock.js'
 import type { SurfaceLock } from '../ptc/surface-lock.js'
 import type { IndexedTool } from '../ptc/tool-index.js'
+import { compactOpsSdk } from '../projections/ptc/compact-sdk.js'
 import { renderSdkDirectory } from '../projections/ptc/directory.js'
 import type { ApiName } from '../ptc/config.js'
 import { PTC_RESIDENT_TOOLS } from '../ptc/config.js'
@@ -172,8 +173,15 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // OPS PTC has a stable SDK baseline even when its optional directory is off.
     // Explicit residentTools:false retains the directory-only contract.
     const baseline = gate.typedDiscovery === true && gate.resident !== false
-    const pool = new Set<ApiName>(baseline || catalog ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result'] : plan.pool)
-    const resident = baseline ? pool : new Set<ApiName>(catalog ? [] : plan.firstRound)
+    const extras = new Set<ApiName>(['grep', 'glob', 'edit_file', 'write_file', 'stat'])
+    const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
+    if (baseline) {
+      for (const api of [...PTC_RESIDENT_TOOLS, ...config.alwaysLoaded, 'result' as const]) resident.add(api)
+      for (const api of config.allowedTools) if (full || extras.has(api)) resident.add(api)
+    }
+    const pool = new Set<ApiName>(catalog
+      ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result', ...resident]
+      : baseline ? resident : plan.pool)
     // A user catalog is untrusted disk input. Before this fallback existed, a
     // malformed, oversized or symlinked user catalog threw here: the host still
     // resolved the mount but published no tools at all, so the whole ops-ptc row
@@ -698,8 +706,13 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       // Preserve its presentation and identity until an admitted step supplies the set.
       if (!stepOrSet) return result
       const text = renderGuidance(context.scope as Agent, stepOrSet)
-      if (result.sections.every(section => section.name !== name || section.text === text)) return result
-      return { ...result, sections: result.sections.map(section => section.name === name ? { ...section, text } : section) }
+      const compact = baseline && owns(context.scope as Agent)
+      const sections = result.sections.map(section => {
+        const nextText = section.name === name ? text
+          : compact && section.name === 'tools:sdk' ? compactOpsSdk(section.text) : section.text
+        return nextText === section.text ? section : { ...section, text: nextText }
+      })
+      return sections.every((section, i) => section === result.sections[i]) ? result : { ...result, sections }
     })
     ctx.on('session/event', (session, event) => {
       if ((event as { type: string }).type === 'agent-preset/selected') { refresh(); return }
@@ -719,6 +732,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             added = true
           }
           entry.pending.clear()
+          if (entry.pendingIndex.size) added = true
           for (const id of entry.pendingIndex) entry.selectedIndex.add(id)
           entry.pendingIndex.clear()
           syncIndexTools(entry)

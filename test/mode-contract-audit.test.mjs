@@ -98,7 +98,12 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
           assert.equal(query.status, 'rejected', 'resident tools are absent from the index')
           const value = await run("return { stat: await tools.ops_stat({path:'note.txt'}), load: typeof tools.ops_load_sdk }")
           assert.equal(value.stat.status, 'completed', JSON.stringify(value))
-          // The directory publishes no loader, so the loader binding never exists.
+          const pick = await run("return {picked:await tools.ops_discover_tool({query:'id:batch'}), early:typeof tools.ops_batch}")
+          assert.equal(pick.picked.status, 'completed')
+          assert.equal(pick.early, 'undefined')
+          await ctx.serial('session/event', agent.session, { type: 'step/end' })
+          assert.ok((await capture('selected')).admitted.includes('ops_batch'))
+          assert.equal(await run('return typeof tools.ops_batch'), 'function')
           assert.equal(value.load, 'undefined', 'the directory row publishes no loader binding')
         } else {
           const loaded = await run("return await tools.ops_load_sdk({tools:['glob','grep','read_files']});")
