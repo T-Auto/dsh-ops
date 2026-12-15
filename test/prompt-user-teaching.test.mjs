@@ -50,7 +50,7 @@ async function setExecutor(agent, mode) {
 }
 
 /** The same merged-row fixture resident-switch uses, restricted to the ops-ptc row. */
-async function setup(cwd, { batchingGuidance = true, executor = 'ptc' } = {}) {
+async function setup(cwd, { batchingGuidance = true, executor = 'ptc', allowedTools = ['stat'] } = {}) {
   const { ctx } = await bootHost({ withWorkingDirectory: true })
   await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem); await ctx.plugin(NodePtc)
   ctx.provide('sandboxPolicy', { resolve: ({ session } = {}) => ({ mode: session?.mode ?? 'danger-full-access', workspaceRoot: cwd, sessionId: session?.id }) })
@@ -62,7 +62,7 @@ async function setup(cwd, { batchingGuidance = true, executor = 'ptc' } = {}) {
   // left 'ptc' twice and dropped ops-ptc, so the fixture silently covered four
   // modes instead of five. Only the ptc row is enabled; ops-ptc is present and off.
   for (const id of MODE_IDS) config[id] = { enabled: id === 'ptc',
-    binaryPath: WORKER, required: true, ...(id === 'ptc' ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools: ['stat'] } : {}) }
+    binaryPath: WORKER, required: true, ...(id === 'ptc' ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools } : {}) }
   // The fixture must carry every built-in mode exactly once; a dropped mode is
   // invisible until something asks for it, which is how ops-ptc disappeared.
   assert.deepEqual(Object.keys(config).filter(key => MODE_IDS.includes(key)).sort(), [...MODE_IDS].sort())
@@ -169,6 +169,24 @@ await test('the lesson is spent only after its durable commit, survives reattach
     const good = await rootCall(ctx, resumed, 'user-teach-good')
     assert.equal(good.isError, false, JSON.stringify(good))
     assert.equal(guidanceOf(await drivePreStep(resumed, 3)).length, 0)
+  } finally { await shutdown(ctx) }
+}))
+
+await test('queued bypass advice respects the policy at delivery after a Native step', () => withTempDir('user-teach-policy', async cwd => {
+  const { ctx, agent } = await setup(cwd, { allowedTools: ['stat', 'edit_file'] })
+  try {
+    await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
+    await drivePreStep(agent, 1)
+    await rootCall(ctx, agent, 'user-teach-bypass', 'const r = await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn r.stdout.text')
+    await setExecutor(agent, 'native')
+    assert.equal(noticesOf(await drivePreStep(agent, 1)).length, 0)
+    agent.session.mode = 'read-only'
+    await setExecutor(agent, 'ptc')
+    const notices = noticesOf(await drivePreStep(agent, 1))
+    assert.equal(notices.length, 1)
+    assert.match(textsOf(notices), /ops_inspect_local_file/)
+    assert.doesNotMatch(textsOf(notices), /ops_edit_file/)
+    assert.equal(noticesOf(await drivePreStep(agent, 1)).length, 0)
   } finally { await shutdown(ctx) }
 }))
 
