@@ -197,11 +197,54 @@ The draft includes the configured `toolIndexFile`, reserved IDs and validation s
 
 Resident declarations increase first-step SDK size. Calling a resident tool does not change those declarations. Selecting additional tools or changing authority may update the SDK. Prefix reuse depends on how the provider serializes later system messages.
 
+## Optional legacy wizard
+
+Open **Legacy catalog wizard** to list models. Only **Generate catalog** calls a model. Live refresh below applies to wizard saves, not external edits. Resident tools and their aliases stay out of the directory for both existing and new agents.
+
+- **Generate and review.** Choose a model and click **Generate catalog** to spend quota on one model request.
+  The first run writes accepted entries. For changes to an existing catalog, review additions, proposed edits and entries
+  missing from the answer before saving. Cancel to leave the file alone. Saving uses no further model quota.
+  A preview expires after ten minutes. A new run, a file edit or a path change requires a fresh review.
+- **Keep existing tools.** The wizard matches IDs first, then matches by kind and target. The default merge only
+  appends additions and preserves custom names, descriptions, IDs and aliases. It rejects proposals that reassign
+  an ID, shadow a bundled ID or name a host target outside the offered list. To adopt the proposed list, check the
+  confirmation box and click **Back up and replace**. The wizard verifies a sibling `.bak-wizard-<UUID>` backup
+  before replacing the file. Invalid originals, failed backups and merges over 256 entries or 256 KiB leave it intact.
+- **When changes take effect.** Once verification and configuration succeed, active `ops-ptc` sessions using the
+  file refresh search and tool info immediately. The next step shows the new directory. Selections survive only
+  when ID, kind and target still match. The same permissions and next-step activation rule still apply.
+  The wizard reports configuration and refresh failures and retries those steps even for an identical answer.
+- **What it may write.** Only `{ id, name, description, kind, target | executor }`, rebuilt field by
+  field from the answer. The grammar is the reader's: `isIndexedToolId`, `isCatalogText` and
+  `isHostToolName` from `src/ptc/tool-index.ts`, so the wizard cannot accept a line the row would
+  then refuse as a whole document. Every refusal keeps its own reason in the card's report; an answer
+  with nothing usable writes nothing.
+- **Where it writes.** `$DSH_HOME/<toolIndexFile>`, resolved and checked exactly like the reader's
+  path (relative, no `..`, inside the home), then written atomically — temporary sibling, rename,
+  and a read-back through `parseToolIndex`. A row with no `toolIndexFile` gets
+  `ops-tools.user.json` configured when the catalog is saved.
+  A row whose configuration cannot be parsed refuses before any model call, because the reader
+  would reject that row too.
+- **What it remembers.** The last route, in `$DSH_HOME/dsh-ops/wizard.json`. The dropdown
+  preselects it; nothing else about the run is stored.
+- **What it refuses.** An id the bundled catalog already uses (the reader rejects a user document
+  that shadows one, so the entry joins the refusal ledger instead of being written), a second run
+  while one is in flight, a parent directory that resolves outside the home through a symlink, and
+  an existing catalog path that is not a regular file. Both follow-up writes are reported in the
+  result: a route that could not be remembered, or a row that still reads the bundled catalog,
+  turns the run into a reported failure even though the document was written. Residual risk, stated
+  rather than hidden: Node offers no `openat`-style write, so a process that swaps a directory for a
+  symlink between the containment check and the rename is not excluded outright. The write
+  re-resolves the directory immediately before the rename to narrow that window, and the trust
+  boundary is the operator's own DSH home — the reader makes the same assumption.
+- **What it never does.** Change the profile's default model, enable a row, or reshape an answer it
+  refused. Refusals are reported, not repaired.
+
 ## Focused verification
 
 ```console
 npm run build
-node test/run.mjs discovery-catalog
+node test/run.mjs discovery-catalog settings-wizard settings-runtime ptc-directory tool-index wizard-parse
 ```
 
 The suite uses real Cordis scopes, system-prompt assembly and tool dispatch, with no native worker

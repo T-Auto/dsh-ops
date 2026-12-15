@@ -23,7 +23,7 @@ PTC 行配置由统一配置入口验证：
 
 ## OPS PTC JSON 工具目录
 
-未设置 `toolIndexFile` 时，`ops-ptc` 直接继承宿主提供的工具，包括会话中途注册的插件工具。显式设置 `toolIndexFile` 后，才对继承工具启用目录锁。OPS 自身的首轮发现接口向 `run_code` 暴露 `ops_discover_tool` 与 `ops_tool_info` 这两个目录 API。旧 `ops-ptc` 的常驻工具和 `ops_load_sdk` 已移除；普通 `ptc` 保持类型化 SDK 不变。插件级 `ops_status` 诊断与其他内置模式一致照常挂载；它不属于目录条目，选中任何条目也不会挂载它。
+未设置 `toolIndexFile` 时，`ops-ptc` 直接继承宿主提供的工具，包括会话中途注册的插件工具。显式设置 `toolIndexFile` 后，才对继承工具启用目录锁。OPS 自身的首轮发现接口向 `run_code` 暴露 `ops_discover_tool` 与 `ops_tool_info` 这两个目录 API。默认常驻七项 OPS 工具并隐藏继承的官方文件工具，`ops_load_sdk` 由普通 `ptc` 提供；普通 `ptc` 保持类型化 SDK 不变。插件级 `ops_status` 诊断与其他内置模式一致照常挂载；它不属于目录条目，选中任何条目也不会挂载它。
 
 - `tools.ops_discover_tool({ query: "workspace search" })` 搜索目录，返回条目 ID、名称、极短说明及其挂载点：executor 条目是 Rust 执行器，v2 host 条目是宿主自己的工具名。
 - 用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择；step 提交后，下一模型步骤才出现映射的原生 OPS 工具，或点名的宿主工具。

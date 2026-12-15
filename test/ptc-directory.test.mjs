@@ -8,6 +8,7 @@ import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import { mountPtc } from '../lib/publication/ptc.js'
+import { WizardActions } from '../lib/settings/wizard-actions.js'
 import { publicToolName } from '../lib/policy.js'
 import { toolDefinitions, toolExecutable, toolLookup } from '../lib/adapter/dsh/tools-compat.js'
 import { renderSdkDirectory } from '../lib/projections/ptc/directory.js'
@@ -442,4 +443,145 @@ await test('tool info declares only the reachable success shape', () => {
   assert.equal('available' in data, false)
   assert.deepEqual(data.status.enum, ['completed'])
 })
+const hostEntry = id => ({ id, kind: 'host', target: id + '_tools', name: id, description: id + ' fixture' })
+function catalogWizard(ctx, file, proposed, options = {}) {
+  return new WizardActions({ context: ctx, config: () => ({ 'ops-ptc': { toolIndexFile: file } }),
+    llm: () => ({ listProviders: () => [{ id: 'p' }], listModels: async () => [{ id: 'm' }],
+      async *stream() { yield { type: 'text-delta', text: JSON.stringify({ tools: proposed }) } } }), ...options })
+}
+const route = { provider: 'p', model: 'm' }
+await test('the first wizard save refreshes the mounted directory without remounting or exposing a schema', () => withTempDir('ptc-directory-first', async root => {
+  const file = 'catalogs/initial.json'
+  const { ctx, mint } = await setup(root, { toolIndexFile: file }, { typedDiscovery: true, allows: () => true }, ['fresh_tools'])
+  try {
+    const a = await mint(), b = await mint()
+    const info = () => direct(ctx, a, publicToolName('tool_info'), { id: 'fresh' })
+    assert.equal((await info()).error.code, 'NOT_FOUND')
+    const alias = { id: 'local-info', executor: 'stat', name: 'File', description: 'Stat alias' }
+    const saved = await catalogWizard(ctx, file, [hostEntry('fresh'), alias]).run(route)
+    assert.equal(saved.status, 'written', JSON.stringify(saved))
+    assert.equal((await info()).data?.executor, 'fresh_tools', 'the existing agent sees the new index immediately')
+    for (const agent of [a, b, await mint()]) {
+      const directory = await text(ctx, agent)
+      assert.match(directory, /- fresh: fresh/u)
+      assert.doesNotMatch(directory, /- (stat|local-info): /u)
+      assert.equal((await direct(ctx, agent, publicToolName('tool_info'), { id: 'local-info' })).error.code, 'NOT_FOUND')
+      assert.ok(await callable(ctx, agent, 'stat'))
+    }
+    const picked = await direct(ctx, a, publicToolName('discover_tool'), { query: 'id:fresh' })
+    assert.equal(picked.data.tool, 'fresh_tools')
+    const exposed = agent => toolDefinitions(ctx.get('tools'), agent).some(tool => tool.name === 'fresh_tools')
+    assert.equal(exposed(a), false)
+    await step(ctx, a)
+    assert.equal(exposed(a), true)
+    assert.equal(exposed(b), false)
+    assert.deepEqual(await code(ctx, a, 'return await tools.fresh_tools({});'), {})
+  } finally { await shutdown(ctx) }
+}))
+
+await test('replacing the directory revokes removed selections and preserves stable aliases, pending tools and policy', () => withTempDir('ptc-directory-refresh', async root => {
+  const file = 'regenerate.json'
+  const alias = { id: 'probe-alias', executor: 'grep', name: 'Alias', description: 'Existing alias' }
+  const old = [hostEntry('old'), hostEntry('pending'), hostEntry('stay'), alias]
+  fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: old }))
+  const { ctx, mint } = await setup(root, { toolIndexFile: file, allowedTools: ['grep', 'stat', 'edit_file'] },
+    { typedDiscovery: true, resident: false, allows: () => true }, ['old_tools', 'pending_tools', 'stay_tools', 'new_tools'])
+  try {
+    const owner = await mint(), reader = await mint()
+    reader.session.mode = 'read-only'
+    await ctx.serial('session/event', reader.session, { type: 'sandbox/mode' })
+    const profile = () => toolDefinitions(ctx.get('tools'), owner).map(item => item.name)
+    const discover = query => direct(ctx, owner, publicToolName('discover_tool'), { query })
+    for (const id of ['old', 'stay', 'probe-alias', 'search']) assert.equal((await discover('id:' + id)).status, 'completed')
+    await step(ctx, owner)
+    assert.ok(profile().includes('old_tools'))
+    for (const id of ['pending', 'stat']) assert.equal((await discover('id:' + id)).status, 'completed')
+    const proposed = [hostEntry('new'), hostEntry('stay'), { ...alias, id: 'writer', executor: 'edit_file' }]
+    const wizard = catalogWizard(ctx, file, proposed)
+    const result = await wizard.run(route)
+    assert.equal(result.status, 'preview', JSON.stringify(result))
+    assert.doesNotMatch(await text(ctx, owner), /- new: /u)
+    const saved = await wizard.apply({ id: result.preview.id, mode: 'replace' })
+    assert.equal(saved.status, 'written', JSON.stringify(saved))
+    assert.equal(profile().includes('old_tools'), false)
+    assert.ok(profile().includes('stay_tools'))
+    assert.equal(profile().includes('pending_tools'), false)
+    assert.equal(profile().includes('new_tools'), false)
+    assert.equal((await direct(ctx, owner, publicToolName('tool_info'), { id: 'old' })).error.code, 'NOT_FOUND')
+    assert.ok((await discover('new_tools')).data.matches.some(item => item.id === 'new'))
+    assert.match(await text(ctx, owner), /- writer: /u)
+    assert.doesNotMatch(await text(ctx, reader), /- writer: |[-] old: /u)
+    assert.equal(await callable(ctx, owner, 'grep'), true, 'losing an alias keeps the other selection')
+    assert.equal(await callable(ctx, owner, 'stat'), false, 'a refresh is not a step boundary')
+    await step(ctx, owner)
+    assert.equal(await callable(ctx, owner, 'stat'), true)
+    assert.equal(profile().includes('pending_tools'), false)
+    assert.equal((await discover('id:new')).status, 'completed')
+    await step(ctx, owner)
+    assert.deepEqual(await code(ctx, owner, 'return await tools.new_tools({});'), {})
+    assert.doesNotMatch(await text(ctx, await mint()), /- old: |[-] pending: /u)
+  } finally { await shutdown(ctx) }
+}))
+
+await test('a different catalog, a failed reload and a reused ID never transfer a selection', () => withTempDir('ptc-directory-stale', async root => {
+  const file = 'guarded.json', absolute = path.join(TEST_HOME, file)
+  const save = item => fs.writeFileSync(absolute, JSON.stringify({ version: 2, tools: [item] }))
+  save(hostEntry('old'))
+  const { ctx, mint } = await setup(root, { toolIndexFile: file }, { typedDiscovery: true, allows: () => true }, ['old_tools', 'other_tools'])
+  try {
+    const a = await mint(), b = await mint()
+    const pick = agent => direct(ctx, agent, publicToolName('discover_tool'), { query: 'id:old' })
+    for (const agent of [a, b]) assert.equal((await pick(agent)).status, 'completed')
+    await step(ctx, a)
+    fs.writeFileSync(absolute, '{')
+    ctx.emit('dsh-ops/catalog-saved', path.join(TEST_HOME, 'another.json'))
+    assert.throws(() => ctx.emit('dsh-ops/catalog-saved', absolute))
+    assert.match(await text(ctx, a), /- old: old/u)
+    save({ ...hostEntry('other'), id: 'old' })
+    ctx.emit('dsh-ops/catalog-saved', absolute)
+    await step(ctx, b)
+    for (const agent of [a, b]) {
+      assert.match(await text(ctx, agent), /- old: other/u)
+      assert.ok(!toolDefinitions(ctx.get('tools'), agent).some(item => ['old_tools', 'other_tools'].includes(item.name)))
+    }
+  } finally { await shutdown(ctx) }
+}))
+
+await test('a default catalog becomes visible only after its settings binding succeeds', () => withTempDir('ptc-directory-default', async root => {
+  const { ctx, mint } = await setup(root, {}, { typedDiscovery: true, allows: () => true }, ['default_tools'])
+  try {
+    const agent = await mint()
+    let attempts = 0
+    const wizard = catalogWizard(ctx, undefined, [hostEntry('default')], { config: () => ({}),
+      settings: () => ({ async update() { if (++attempts === 1) throw new Error('unavailable') } }) })
+    assert.equal((await wizard.run(route)).status, 'failed')
+    assert.doesNotMatch(await text(ctx, agent), /- default: /u)
+    assert.equal((await wizard.run(route)).status, 'unchanged')
+    assert.equal(attempts, 2)
+    for (const current of [agent, await mint()]) {
+      assert.match(await text(ctx, current), /- default: /u)
+      assert.equal(await code(ctx, current, 'return typeof tools.default_tools;'), 'undefined')
+    }
+  } finally { await shutdown(ctx) }
+}))
+
+await test('a wizard save through an aliased home refreshes the same physical catalog', () => withTempDir('catalog-alias', async root => {
+  const home = path.join(root, 'home'), alias = path.join(root, 'alias')
+  fs.mkdirSync(home)
+  fs.symlinkSync(home, alias, process.platform === 'win32' ? 'junction' : 'dir')
+  const file = 'tools.json', absolute = path.join(home, file)
+  const { ctx, mint } = await setup(root, { toolIndexFile: path.relative(TEST_HOME, path.join(alias, file)) },
+    { typedDiscovery: true, allows: () => true }, ['fresh_tools'])
+  try {
+    const agent = await mint()
+    const events = []
+    ctx.on('dsh-ops/catalog-saved', saved => events.push(saved))
+    const wizard = catalogWizard(ctx, file, [hostEntry('fresh')], { env: { DSH_HOME: alias } })
+    const result = await wizard.run(route)
+    assert.equal(result.status, 'written', JSON.stringify(result))
+    assert.deepEqual(events, [absolute])
+    assert.match(await text(ctx, agent), /- fresh: fresh/u)
+  } finally { await shutdown(ctx) }
+}))
+
 report('ptc-directory')

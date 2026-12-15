@@ -11,10 +11,10 @@ const { createElement: h, act } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const target = { file: 'extra/tools.json', configured: true, reservedIds: ['stat', 'read'] }
 const ok = value => ({ ok: true, value })
-async function mount(wizardTarget, workspace, locale = en) {
+async function mount(wizardTarget, workspace, locale = en, extra = {}) {
   const container = document.createElement('div'); document.body.append(container)
   const root = createRoot(container)
-  const api = { wizardTarget }
+  const api = { wizardTarget, ...extra }
   await act(async () => { root.render(h(WizardCard, { api, workspace, t: key => locale[key] })) })
   const button = container.querySelector('button')
   return { container, button, click: () => act(async () => button.click()),
@@ -67,5 +67,20 @@ await test('a pending read blocks repeat clicks and cannot navigate after unmoun
   await card.close()
   await act(async () => { release(ok(target)) })
   assert.equal(opens, 0)
+})
+await test('only opening the legacy wizard enumerates models, without a provider call', async () => {
+  const calls = []
+  const card = await mount(async () => ok(target), () => ({ startSession: () => {} }), en, {
+    wizardModels: async () => { calls.push('list'); return ok({ models: [] }) },
+    wizardRun: async () => { calls.push('run') },
+    wizardApply: async () => { calls.push('apply') },
+  })
+  await card.click()
+  assert.deepEqual(calls, [])
+  const legacy = [...card.container.querySelectorAll('button')].find(button => button.textContent === en.legacyWizardTitle)
+  await act(async () => legacy.click())
+  assert.deepEqual(calls, ['list'])
+  assert.ok(card.container.querySelector('select'))
+  await card.close()
 })
 report('settings-wizard-ui')

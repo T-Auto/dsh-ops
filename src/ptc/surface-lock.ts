@@ -77,7 +77,7 @@ export const LOCK_CORE_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
  * @param report - receives the hidden names once per installed or replaced filter.
  * @returns the live lock; disposing it lifts the restriction.
  */
-export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, warn: LockWarn, report?: LockReport, directory = true): SurfaceLock {
+export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, warn: LockWarn, report?: LockReport, directory: () => boolean = () => true): SurfaceLock {
   let lift: (() => void) | undefined
   let installed: string | undefined
   let disposed = false
@@ -125,8 +125,9 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     if (!restrictable) return notice('unavailable (missing tools.view and tools.names)')
     const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
+    const catalogOnly = directory()
     const deny = [...restrictable]
-      .filter(name => directory || OFFICIAL_FILES.has(name))
+      .filter(name => catalogOnly || OFFICIAL_FILES.has(name))
       .filter(name => name !== RESERVED && !name.startsWith(TOOL_PREFIX) && !visible.has(name))
       .sort()
     const signature = deny.join('\u0000')

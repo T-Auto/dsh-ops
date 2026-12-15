@@ -1,6 +1,6 @@
 /** Shared strict descriptors for operator-only settings actions; no host value imports. */
 import type { InvocationDescriptor, RemoteResult, TypertCodec } from '../adapter/dsh/types.js'
-import { parseWizardChoice } from './wizard-contract.js'
+import { parseWizardChoice, parseWizardDecision } from './wizard-contract.js'
 import type { WizardRemote } from './wizard-contract.js'
 export const RUNTIME_ACTIONS = ['install-bash', 'remove-bash', 'upgrade-pwsh'] as const
 export type RuntimeAction = typeof RUNTIME_ACTIONS[number]
@@ -137,10 +137,11 @@ export const RUNTIME_DESCRIPTORS: readonly InvocationDescriptor[] = Object.freez
   method('execute', { wire: 'id', codec: codec('RuntimePlanId', planId) }, true),
   method('applyDefaultPreset'),
   method('wizardTarget'),
-  // Legacy calls retained for older clients:
+  // Only the optional legacy wizard uses the following actions:
   // listing routes is free, running spends the operator's quota, remembering writes
   // only this plugin's own memory file.
   method('wizardModels'), method('wizardRun', { wire: 'choice', codec: wizardChoice }),
+  method('wizardApply', { wire: 'decision', codec: codec('WizardDecision', parseWizardDecision) }),
   method('wizardRemember', { wire: 'choice', codec: wizardChoice }),
 ])
 export const RUNTIME_REMOTE = Object.freeze({ package: 'dsh-ops', descriptors: RUNTIME_DESCRIPTORS })

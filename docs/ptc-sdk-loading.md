@@ -23,7 +23,7 @@ Read Outcome status before data. A partial result retains coverage and a continu
 
 ## OPS PTC JSON tool directory
 
-With no `toolIndexFile`, `ops-ptc` inherits tools offered by the host, including late registrations. Setting `toolIndexFile` opts into the catalog lock for inherited plugins. For OPS discovery, `ops-ptc` exposes the two directory APIs `ops_discover_tool` and `ops_tool_info` in the first `run_code` round. The old `ops-ptc` resident tools and `ops_load_sdk` are removed; ordinary `ptc` keeps the typed SDK unchanged. The plugin-level `ops_status` diagnosis is mounted for every built-in mode, is not a directory entry, and is never mounted by a selection.
+With no `toolIndexFile`, `ops-ptc` inherits tools offered by the host, including late registrations. Setting `toolIndexFile` opts into the catalog lock for inherited plugins. For OPS discovery, `ops-ptc` exposes the two directory APIs `ops_discover_tool` and `ops_tool_info` in the first `run_code` round. Seven OPS bindings are resident by default. Inherited official file bindings stay hidden. Only ordinary `ptc` offers `ops_load_sdk`; ordinary `ptc` keeps the typed SDK unchanged. The plugin-level `ops_status` diagnosis is mounted for every built-in mode, is not a directory entry, and is never mounted by a selection.
 
 - `tools.ops_discover_tool({ query: "workspace search" })` searches the directory and returns each entry's ID, name, short description and its mount point: the Rust executor for an executor entry, or the host's own tool name for a version 2 host entry.
 - Select one entry with `{ query: "my-search" }` or `{ query: "id:my-search" }`; the mapped native OPS tool, or the named host tool, appears only after the step commits, on the next model step.
