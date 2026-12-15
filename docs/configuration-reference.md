@@ -1,5 +1,8 @@
 
 | `instructionFileCandidates` | none (the host's own list) | `ops-ptc` only, YAML-only; which instruction files the preset's `agent-instructions` row looks for, in the workspace and in every directory above it. The list is merged into the preset declaration when it is registered, so the shipped `presets/ops-ptc.patch.yml` fragment stays byte for byte upstream and `--check` is unaffected. Omitted leaves the host's candidates; an explicit list replaces them. Each entry is a relative name that must stay inside the directory it is read from — absolute paths and `..` are rejected, because the resolved file is injected into the system prompt |# Configuration reference
+| `personaSuffix` | none | `ops-ptc` only, YAML-only; text merged into the preset's `persona.config.suffix` at registration (`presets/ops-ptc.patch.yml` stays byte for byte upstream and `--check` is unaffected), keeping `prefix` and appending after any existing non-empty `suffix` separated by a blank line. Non-empty string capped at 8192 UTF-8 bytes and 120 lines; allows LF and TAB, rejects other control/format/line-separator characters. Host `dsh-persona` strictly interpolates `{{...}}` variables |
+| `compactionThresholdRatio` | none (compaction dropped) | `ops-ptc` only, YAML-only; number in `(0, 1]` merged as `thresholdRatio` into `compaction-basic.config`. Setting this or `compactionRetries` opts in the upstream `compaction` group (`compaction-basic`, `command-compact`, `tool-result-pruner`); omitted leaves `compaction` dropped. Upstream `compaction-basic` defaults `retainRatio` to `0.16` and requires `retainRatio < thresholdRatio` |
+| `compactionRetries` | none (compaction dropped) | `ops-ptc` only, YAML-only; non-negative integer merged as `compactionRetries` into `compaction-basic.config`. Opts in the upstream `compaction` group together with `compactionThresholdRatio`; omitted leaves `compaction` dropped |
 
 English | [中文](配置参考.md)
 
@@ -55,7 +58,7 @@ a preview and explicit execution; configuration saves do not deploy binaries or 
 
 ## OPS PTC mode (`ops-ptc`)
 
-`ops-ptc` exposes permitted OPS tools directly through `run_code`. The directory lists extra tools for the next step. Skills, delegation and `ops_status` remain available. The upstream compaction group is omitted. `toolIndexFile` applies only here. The settings page exposes `dynamicTools` alone, and `batchingGuidance` defaults to true here
+`ops-ptc` exposes permitted OPS tools directly through `run_code`. The directory lists extra tools for the next step. Skills, delegation and `ops_status` remain available. Compaction is enabled by explicit overrides. `toolIndexFile` applies only here. The settings page exposes `dynamicTools` alone, and `batchingGuidance` defaults to true here
 (unlike `ptc`). The plugin registers this preset at apply
 time through the host `agentPresets.register`, using the shipped `presets/ops-ptc.patch.yml` fragment parsed by
 the host's `loadOverlayPatches`; there is no matching preset row in the plugin manager, and disabling the

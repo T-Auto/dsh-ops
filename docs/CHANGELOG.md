@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Support YAML-only `personaSuffix`, `compactionThresholdRatio`, and `compactionRetries` on the `ops-ptc` row: registration merges `personaSuffix` into `persona.config.suffix` (bounded to 8192 bytes and 120 lines without control/format characters) and opts in the upstream `compaction` group with merged `compaction-basic.config` overrides only when configured, while keeping `presets/ops-ptc.patch.yml` byte for byte upstream (#1121).
+- `ops-ptc` 行新增仅 YAML 可配的 `personaSuffix`、`compactionThresholdRatio` 与 `compactionRetries`：注册时将 `personaSuffix`（限制 8192 字节 / 120 行且拒绝控制与格式字符）合并进 `persona.config.suffix`，并在配置压缩键时按需带入上游 `compaction` 组且合并进 `compaction-basic.config`；未配置保持原样，随包片段 `presets/ops-ptc.patch.yml` 仍与上游逐字一致（#1121）。
+
 - Accept `instructionFileCandidates` on the `ops-ptc` row: registration merges the list into that preset's `agent-instructions` row, so the shipped `presets/ops-ptc.patch.yml` fragment stays byte for byte upstream, `--check` is unaffected, and a profile's own instruction file candidates no longer fall back to the host defaults whenever the preset is selected (#1083).
 - `ops-ptc` 行接受 `instructionFileCandidates`：注册时把该列表合并进预设的 `agent-instructions` 行，随包片段 `presets/ops-ptc.patch.yml` 仍与上游逐字一致、`--check` 不受影响，profile 自己的指令文件候选不会再因为选中该预设而退回宿主默认（#1083）。
 
