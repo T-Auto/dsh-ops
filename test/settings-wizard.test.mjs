@@ -515,4 +515,47 @@ await test('preserve aliases and reserve bundled IDs, no false success without a
   assert.equal(actual(home)[2].target, 'web')
   assert.equal(llm.calls.length, 2)
 }))
+await test('whole plugin batches, manual sends, and changed definitions', () => withTempDir('batches', async home => {
+  const group = (pluginName, count) => Array.from({ length: count }, (_, i) => ({
+    pluginName, name: `action_${i}_${pluginName}`, description: `Read ${i}.`, parameters: { type: 'object' },
+  }))
+  const defs = [...group('alpha', 20), ...group('beta', 12), ...group('gamma', 25)]
+  const llm = model([]), sent = []
+  llm.stream = options => {
+    const items = JSON.parse(options.messages[0].content[0].text.split('\n').at(-1))
+    assert.equal(options.tools[0].parameters.properties.entries.maxItems, items.length)
+    assert.equal(items.some(item => 'fingerprint' in item), false)
+    sent.push(items.length)
+    return proposal(items.map(({ index }) => ({ ...label, index, description: 'Round ' + sent.length })))
+  }
+  const wizard = host(home, { llm: () => llm, tools: () => ({ definitions: () => defs }) })
+  const send = async count => {
+    const { revision, batchSize } = wizard.maintenanceTarget()
+    assert.equal(batchSize, count)
+    const answer = await wizard.maintain({ route, revision, draft: 'Describe tools' }, new AbortController().signal)
+    assert.equal(answer.saved, true, answer.problem)
+    assert.equal(answer.failed.length, 0)
+  }
+  assert.deepEqual(wizard.maintenanceTarget().sources.map(g => g.source), ['gamma', 'alpha'])
+  await send(45)
+  assert.deepEqual(sent, [45])
+  await send(12)
+  defs.push(...group('giant', 54))
+  await send(54)
+  assert.deepEqual(wizard.maintenanceTarget().pending, [])
+  const rows = actual(home), edited = rows.find(row => row.target === defs[0].name)
+  edited.name = 'Custom label'; const id = edited.id; seedWithMeta()
+  function seedWithMeta() {
+    const doc = JSON.parse(fs.readFileSync(catalogFile(home), 'utf8'))
+    fs.writeFileSync(catalogFile(home), JSON.stringify({ ...doc, tools: rows }))
+  }
+  defs[0].parameters = { type: 'object', required: ['query'] }
+  assert.equal(wizard.maintenanceTarget().updates, 1)
+  await send(1)
+  const updated = actual(home).find(row => row.id === id)
+  assert.equal(updated.name, 'Custom label')
+  assert.equal(updated.description, 'Round 4')
+  assert.deepEqual(wizard.maintenanceTarget().pending, [])
+  assert.deepEqual(sent, [45, 12, 54, 1])
+}))
 report('settings-wizard')

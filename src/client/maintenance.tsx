@@ -6,6 +6,17 @@ import type { Translator } from './locales.js'
 
 interface Props { api: RuntimeRemote; target: WizardTarget; t: Translator; close(): void }
 
+export function BatchSummary({ target, t }: Pick<Props, 'target' | 't'>) {
+  const total = target.pending?.length ?? 0, updated = target.updates ?? 0
+  const groups = target.sources ?? []
+  if (!total) return null
+  return <div>
+    <div>{t('catalogNew')} {total - updated} · {t('catalogUpdated')} {updated} · {t('catalogBatch')} {target.batchSize ?? total}</div>
+    <div>{groups.slice(0, 5).map(g => `${g.source}${g.inferred ? ' (' + t('catalogGuess') + ')' : ''} × ${g.count}`).join(' · ')}
+      {groups.length > 5 && ` … +${groups.length - 5}`}</div>
+  </div>
+}
+
 export function Maintenance({ api, target, t, close }: Props) {
   const [draft, setDraft] = useState(t('organizeDraft'))
   const [models, setModels] = useState<WizardModel[]>([])
@@ -13,7 +24,8 @@ export function Maintenance({ api, target, t, close }: Props) {
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<MaintenanceReport>()
   const [error, setError] = useState<string>()
-  const [revision, setRevision] = useState(target.revision)
+  const [current, setCurrent] = useState<WizardTarget | undefined>(target)
+  const revision = current?.revision
   const active = useRef<AbortController | null>(null)
   useEffect(() => {
     let stale = false
@@ -38,16 +50,17 @@ export function Maintenance({ api, target, t, close }: Props) {
       const answer = await api.maintain({ route, draft, revision, ...(retry ? { retry } : {}) }, controller.signal)
       if (!answer.ok) throw new Error(answer.error.message)
       setReport(answer.value)
-      setRevision(undefined)
+      setCurrent(undefined)
       const next = await api.wizardTarget()
       if (!next.ok) throw new Error(next.error.message)
-      setRevision(next.value.revision)
+      setCurrent(next.value)
     } catch (err) { setError(String(err)) }
     finally { active.current = null; setBusy(false) }
   }
   const disabled = busy || !revision || !key || !draft.trim()
   return <section className="ops-settings" aria-busy={busy}>
     <strong>{t('organizeTitle')}</strong>
+    {current && !report?.failed.length && <BatchSummary t={t} target={current} />}
     <div>{t('organizeNotice')}</div>
     <select aria-label={t('organizeModel')} className="ops-input" value={key} disabled={busy} onChange={e => setKey(e.currentTarget.value)}>
       {models.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}

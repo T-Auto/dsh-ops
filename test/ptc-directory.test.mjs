@@ -326,6 +326,38 @@ await test('the OPS baseline remains when the row withholds loading', () => with
   } finally { await shutdown(ctx) }
 }))
 
+await test('Team admission is independent of sibling host selections', () => withTempDir('team-admission', async root => {
+  const file = 'team-admission.json', names = ['team_task_list', 'ordinary_probe']
+  fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: names.map(name => ({
+    id: name, name, description: name, kind: 'host', target: name,
+  })) }))
+  const { ctx, mint } = await setup(root, { toolIndexFile: file }, { typedDiscovery: true, allows: () => true, dynamic: true }, names)
+  let enabled = false
+  ctx.provide('agentTeams', { isEnabled: () => enabled })
+  try {
+    const agent = await mint()
+    const select = name => direct(ctx, agent, publicToolName('discover_tool'), { query: 'id:' + name })
+    const [denied, allowed] = await Promise.all(names.map(select))
+    assert.match(denied.error?.message ?? '', /Team mode is off/, JSON.stringify(denied))
+    assert.equal(allowed.status, 'completed')
+    await step(ctx, agent)
+    assert.deepEqual(await code(ctx, agent, 'return [typeof tools.team_task_list, typeof tools.ordinary_probe]'), ['undefined', 'function'])
+    enabled = true
+    assert.equal((await select(names[0])).status, 'completed')
+    await step(ctx, agent)
+    assert.equal(await code(ctx, agent, 'return typeof tools.team_task_list'), 'function')
+    enabled = false
+    assert.match((await select(names[0])).error.message, /Team mode is off/)
+    const restore = agent.ctx.get('tools').restrict({ deny: ['ordinary_probe'] })
+    try {
+      const unavailable = await select(names[1])
+      assert.equal(unavailable.error?.code, 'EXECUTOR_UNAVAILABLE', JSON.stringify(unavailable))
+      assert.match(unavailable.error.message, /Re-selecting cannot enable it/)
+    } finally { restore() }
+    assert.equal(await code(ctx, agent, 'return typeof tools.ordinary_probe'), 'function')
+  } finally { await shutdown(ctx) }
+}))
+
 await test('one maintenance call produces a selectable PTC binding without invoking it', () => withTempDir('maintenance', async root => {
   const file = 'maintenance.json'
   const { ctx, mint } = await setup(root, { toolIndexFile: file }, { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])

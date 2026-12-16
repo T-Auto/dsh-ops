@@ -82,7 +82,7 @@ await test('only opening the legacy wizard enumerates models, without a provider
   assert.ok(card.container.querySelector('select'))
   await card.close()
 })
-await test('only a blank active OPS PTC session prompts, Later snoozes that inventory only', async () => {
+await test('only a blank active OPS PTC session prompts, skip applies to this session only', async () => {
   const { CatalogReminder } = await import('../lib/client/catalog-reminder.js')
   Object.defineProperty(document, 'hidden', { value: false })
   const dialog = window.HTMLDialogElement.prototype
@@ -91,7 +91,7 @@ await test('only a blank active OPS PTC session prompts, Later snoozes that inve
   const container = document.createElement('div')
   const root = createRoot(container)
   let reads = 0, tool = 'first'
-  const api = { wizardTarget: async () => { reads++; return ok({ ...target, revision: 'a'.repeat(64), pending: [tool] }) } }
+  const api = { wizardTarget: async () => { reads++; return ok({ ...target, revision: 'a'.repeat(64), pending: [tool], sources: [{ source: "Office", count: 1, inferred: false }] }) } }
   const render = async (id, preset, blank = true, mainView = 1) => {
     const row = { blank, retainedBy: { mainView }, projectionValues: { agentPreset: preset } }
     const list = { subscribe: () => () => {}, getSnapshot: () => ({ byId: { [id]: row } }) }
@@ -104,6 +104,12 @@ await test('only a blank active OPS PTC session prompts, Later snoozes that inve
   assert.equal(reads, 0)
   const shown = await render('d', 'ops-ptc')
   await act(async () => shown.querySelector('button').click())
+  assert.equal(await render('d', 'ptc'), null)
+  assert.equal(await render('d', 'ops-ptc'), null)
+  const next = await render('e', 'ops-ptc')
+  assert.match(next.textContent, /Office × 1/)
+  await act(async () => next.dispatchEvent(new Event('cancel')))
+  assert.equal(await render('e', 'ptc'), null)
   assert.equal(await render('e', 'ops-ptc'), null)
   tool = 'new'
   assert.ok(await render('f', 'ops-ptc'))

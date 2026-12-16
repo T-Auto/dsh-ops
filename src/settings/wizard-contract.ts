@@ -84,6 +84,9 @@ export interface WizardTarget {
   reservedIds: string[]
   /** Absent if this host cannot reliably check the current catalog. */
   pending?: string[]
+  sources?: { source: string; inferred: boolean; count: number }[]
+  batchSize?: number
+  updates?: number
   revision?: string
 }
 
