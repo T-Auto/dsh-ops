@@ -27,7 +27,8 @@ import {
   BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_GUIDANCE_SOURCE_KIND, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND,
   createProgramLatch, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance,
 } from '../ptc/batching-guidance.js'
-import type { GuidanceSurface } from '../ptc/batching-guidance.js'
+import type { GuidanceSurface, ProgramNotice } from '../ptc/batching-guidance.js'
+import { activeBatchingOwner } from '../ptc/batching-peers.js'
 import { InvocationLifetime, InvocationNotStarted } from '../lifecycle/invocations.js'
 import { monitoredInvoke } from '../execution/monitored.js'
 import { failure, resolveWorker } from '../execution/jobs.js'
@@ -101,10 +102,12 @@ interface Entry {
   taught: boolean
   /** Identity of the lesson message awaiting the host's durable commit. */
   lessonId?: string
-  /** Plain user-text guidance waiting for the next pre-step. */
-  queuedGuidance: string[]
+  /** Corrective notices waiting for the next pre-step. */
+  queuedGuidance: ProgramNotice[]
   /** Host turn the delivery window belongs to; stale notices are dropped. */
   guidanceTurn: number
+  /** Batching guidance owner reported by the latest non-probe prompt assembly. */
+  batchingOwner?: string
   files: Map<FileToolName | 'result', { lease: PublicationLease; revoke?: () => void; dispatch: ToolDefinition['execute']; granted?: { entitled: boolean; selected: boolean; config: object } }>
   index?: readonly IndexedTool[]
   pendingIndex: Set<string>
@@ -152,6 +155,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const entries = new Map<Agent, Entry>(), retired = new WeakSet<Agent>()
     let stopped = false
     let presentationRevision = 0
+    let reportedBatchingOwner: string | undefined
     ctx.on('system-prompt/change', () => { ++presentationRevision })
     let ownership: Awaited<ReturnType<typeof ownPtcScopes>> | undefined
     // D3 (#987, #979 §2): an explicit full tier carries the whole permitted
@@ -554,6 +558,17 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               }
             }
             if (lesson === undefined && queuedNotices.length === 0) return decision
+            // Keep the role and wording intact when dsh-ops delivers; yielding is
+            // decided from the prompt assembled for this step, not at activation.
+            if (entry.batchingOwner !== undefined) {
+              entry.lessonId = undefined
+              return decision
+            }
+            if (gate.telemetry === true) for (const notice of queuedNotices) {
+              const counts = shapeLatch.stats(agent)
+              ctx.logger.info('dsh-ops batching: turn=' + notice.turn + ' category=' + notice.category
+                + ' plan=' + counts.plan + ' bypass=' + counts.bypass + ' shape=' + counts.shape + ' total=' + counts.total)
+            }
             const createUserMessage = await loadUserMessage()
             if (stopped || entries.get(agent) !== entry) return decision
             const messages = [
@@ -567,7 +582,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
                 },
                 content: [{ type: 'text', text: lesson }],
               })]),
-              ...queuedNotices.map(text => createUserMessage({
+              ...queuedNotices.map(notice => createUserMessage({
                 source: {
                   kind: BATCHING_NOTICE_SOURCE_KIND,
                   contributor: BATCHING_NOTICE_ID,
@@ -575,7 +590,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
                   turn: payload.turn,
                   step: payload.step,
                 },
-                content: [{ type: 'text', text }],
+                content: [{ type: 'text', text: notice.text }],
               })),
             ]
             // Count the lesson as taught only once the host commits that exact
@@ -592,6 +607,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             if (decision.kind !== 'accept') return decision
             if (exec.agent !== agent || exec.name !== 'run_code' || exec.parent !== undefined) return decision
             if (exec.signal.aborted) return decision
+            // The other producer governs this step; observe nothing it did not ask to correct.
+            if (entry.batchingOwner !== undefined) return decision
             const code = (exec.arguments as { code?: unknown } | undefined)?.code
             try {
               // Queue the corrective notice for the next pre-step, where it is
@@ -599,13 +616,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               // content and contexts untouched.
               const notice = shapeLatch.observe(agent, code)
               if (notice !== undefined) {
-                entry.queuedGuidance.push(notice.text)
-                // Observation only: one line, no context, no new dependency.
-                if (gate.telemetry === true) {
-                  const counts = shapeLatch.stats(agent)
-                  ctx.logger.info('dsh-ops batching: turn=' + notice.turn + ' category=' + notice.category
-                    + ' plan=' + counts.plan + ' bypass=' + counts.bypass + ' shape=' + counts.shape + ' total=' + counts.total)
-                }
+                entry.queuedGuidance.push(notice)
               }
             } catch (error) {
               // A delivery failure is an optimisation loss, never a tool failure.
@@ -713,6 +724,19 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     }
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       const result = await next()
+      if (!isPresentationProbe(context)) {
+        const entry = entries.get(context.scope as Agent)
+        if (entry) {
+          const owner = activeBatchingOwner(result.sections)
+          entry.batchingOwner = owner?.plugin
+          if (owner !== undefined && gate.batching === true && reportedBatchingOwner !== owner.plugin) {
+            reportedBatchingOwner = owner.plugin
+            ctx.logger.warn('dsh-ops: batching guidance yields to ' + owner.plugin
+              + ', which is active for this session; dsh-ops injects no lesson or corrective notices while '
+              + owner.plugin + ' remains active.')
+          }
+        }
+      }
       const stepOrSet = executionToolStep(context)
       // Sections are evaluated before the public presentation waterfall. Shared
       // file names are callable in both executors, so they cannot select PTC text.

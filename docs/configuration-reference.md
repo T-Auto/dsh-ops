@@ -167,9 +167,20 @@ external English Markdown file:
   read-only policy constrain those lists, and loadable tools also pass the loader's per-agent ownership
   and runtime-availability checks.
 
+When `dsh-fast-mode` is active for the same agent, it wins. If the prompt assembled for the step contains a
+non-empty `fast-mode:execution-speed` section, `dsh-ops` delivers neither its lesson nor corrective notices,
+queues no new notice, and logs one warning naming `dsh-fast-mode`. The decision reads the actual assembled
+presentation for each step, so it follows the peer's per-session switch and plugin load order rather than a
+one-time check at activation. This guard protects against a second batching producer; it does not recommend
+enabling both plugins. Once the peer stops rendering its guidance, `dsh-ops` resumes at the next accepted step:
+it still teaches if its lesson was never committed, then resumes corrective notices normally. Guidance already
+committed while `dsh-ops` was delivering remains in session history. Whenever `dsh-ops` delivers, its role
+stays `user`.
+
 `batchingTelemetry` (same row, YAML-only, default `false`) emits one structured log line per delivered
 notice, for example `dsh-ops batching: turn=3 category=plan plan=1 bypass=0 shape=2 total=3`. It is
-observation only: no context, no message, no extra dependency.
+observation only: no context, no message, no extra dependency. Notices suppressed while another producer
+wins are not counted.
 
 The text file is `prompts/batching-guidance.md` (shipped with the package, English, editable). It is read
 once per path and cached in the process, so restart to apply edits; an unreadable file logs one warning and
