@@ -1,4 +1,12 @@
 /**
+ * OUTSIDE THE SUPPORTED HOST SURFACE (TASK-0133). DSH 0.2.3-alpha.3, and every
+ * pre-0.3.0 host, is not supported; the support claim is exactly 0.3.0-alpha.1
+ * and 0.3.0-rc.1. This suite is retained as a written registration with its
+ * assertions unchanged and is expected to fail because it pins the pre-0.3
+ * registered/callable contract. Do not delete it, skip it, or relax these
+ * assertions without a new maintainer scope decision; see
+ * docs/TASK-0133-alpha.3不支持面登记与复核证据.md.
+ *
  * End-to-end compatibility regression suite simulating DSH 0.2.3-alpha.3 `ToolsService`
  * (`registered`, `registrations.getAll`, `include` with cycle detection, `selectRoot`
  * for `PtcToolRegistry` vs `NativeToolRegistry`, `restrict({ deny })`, `toolStep`) and
@@ -21,6 +29,25 @@ import { publicToolName } from '../lib/policy.js'
 import { buildToolStepSnapshot } from '../lib/adapter/dsh/tools-compat.js'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
+
+const assembleEvent = 'system-prompt/assemble'
+const sections = (...names) => names.map(name => ({ name, text: name }))
+
+// The fixture's systemPrompt returns canned data. Exercise the registered listeners
+// with a distinct downstream result so returning the initial assembly cannot pass.
+async function checkAssembly(ctx, host, agent, names, expected = names) {
+  let scopeRead = false
+  const context = { get scope() { scopeRead = true; return agent }, agent, toolStep: buildToolStepSnapshot(host.tools, agent) }
+  let calls = 0
+  const result = await ctx.waterfall(assembleEvent, { sections: [] }, context, async () => {
+    ++calls
+    return { sections: sections(...names), tools: host.tools.registrations.getAll(agent) }
+  })
+  assert.equal(calls, 1)
+  assert.ok(scopeRead, 'the listener reads scope from the second argument')
+  assert.deepEqual(result.sections, sections(...expected))
+  return result
+}
 
 const makeTool = (name, value = { official: name }) => ({
   name,
@@ -282,6 +309,10 @@ await test('replacements hides glob/grep in alpha.3 on-demand PTC before ops_loa
     assert.equal(host.tools.registered(publicToolName('glob'), agent), undefined)
     assert.equal(host.tools.registered(publicToolName('inspect_local_file'), agent)?.name, publicToolName('inspect_local_file'))
 
+    await checkAssembly(ctx, host, agent,
+      ['before', 'tool:read', 'tools:ptc-only', 'tool:glob', 'middle', 'tool:grep', 'after'],
+      ['before', 'tools:ptc-only', 'middle', 'after'])
+
     // Keep official tools -> restriction lifts cleanly.
     keep = true
     ctx.emit('tools/change', { scope: agent })
@@ -312,7 +343,7 @@ await test('official-tool-hiding works on alpha.3 without tools.schemas() or too
     await ctx.plugin(legacyComponent({ apply: applyHideOfficial }), { replaceTools: ['read'] })
     await ctx.serial('agent/created', { agent })
     await waitFor(() => host.tools.registered('read', agent) === undefined, { timeoutMs: 3000, what: 'hide-official restricts read on alpha.3' })
-    const assembled = await ctx.waterfall('system-prompt/assemble', { tools: host.tools.registrations.getAll(agent), sections: [] }, { scope: agent, agent, toolStep: buildToolStepSnapshot(host.tools, agent) }, async () => ({ tools: host.tools.registrations.getAll(agent), sections: [] }))
+    const assembled = await checkAssembly(ctx, host, agent, ['before', 'provider', 'after'])
     assert.equal(assembled.tools.some(t => t.name === 'read'), false, 'assembled step omits hidden read')
     const denied = await ctx.serial('tools/pre-execute', { name: 'read', agent, toolStep: buildToolStepSnapshot(host.tools, agent) })
     assert.equal(denied.kind, 'deny')
@@ -359,6 +390,28 @@ await test('ptc, native, and discovery controllers publish via include() + whenS
 
     await ctx.serial('agent/created', { agent: ptcEntry.agent })
     await waitFor(() => Boolean(host.tools.registered(publicToolName('load_sdk'), ptcEntry.agent)), { timeoutMs: 4000, what: 'alpha.3 ptc load_sdk registration' })
+    // Check each callback independently: a pass-through from a sibling must not
+    // hide a missing listener or one that ignores the assembly context.
+    const listeners = ctx.events.dispatch('waterfall', [assembleEvent])
+    assert.equal(listeners.length, 3, 'PTC, native and discovery each register one listener')
+    const agent = nativeEntry.agent
+    const step = buildToolStepSnapshot(host.tools, agent)
+    const names = ['before', 'tools:ptc-only', 'after']
+    for (const listener of listeners) {
+      let read = false, calls = 0
+      const context = {
+        agent,
+        get scope() { read = true; return agent },
+        get toolStep() { read = true; return step },
+      }
+      const result = await listener({ sections: [] }, context, async () => {
+        ++calls
+        return { sections: sections(...names) }
+      })
+      assert.ok(read, 'listener consumes the second argument')
+      assert.equal(calls, 1)
+      assert.deepEqual(result.sections, sections(...names))
+    }
     const loaderDef = host.tools.registered(publicToolName('load_sdk'), ptcEntry.agent)
     const loadResult = await loaderDef.execute({ tools: ['grep'] }, { agent: ptcEntry.agent, toolStep: buildToolStepSnapshot(host.tools, ptcEntry.agent), signal: new AbortController().signal })
     assert.equal(loadResult.status, 'completed')
@@ -395,6 +448,71 @@ await test('publication on an unrecognizable tools service rejects with one name
     assert.equal(outcome instanceof AggregateError, false, 'the failure is not a lifecycle AggregateError')
     assert.match(outcome.message, /neither the alpha\.3 registry .* nor the legacy definition API/)
   } finally { await ctx.fiber.dispose() }
+})
+
+await test('Native replacement assembly rejects alpha.3 steps from another agent or scope', async () => {
+  const ctx = new Context(); ctx.logger.level = 0
+  const host = createAlpha3Host(ctx, { ptc: false })
+  ctx.provide('tools', host.tools)
+  const originalNames = ['before', 'tool:read', 'middle']
+  const presentation = () => ({ tools: [], sections: sections(...originalNames) })
+  ctx.provide('systemPrompt', { async assemble() { return presentation() } })
+  const { agent, dispose } = attachAgent(ctx, host, 'replacement-step-agent', 'standard')
+  const foreign = attachAgent(ctx, host, 'replacement-foreign-agent', 'standard')
+  const foreignAgent = foreign.agent
+  ctx.provide('agents', { list: () => [agent, foreignAgent] })
+  const counterpart = publicToolName('inspect_local_file')
+  const removeRead = host.tools.register(makeTool('read'))
+  const removeCounterpart = host.tools.register(makeTool(counterpart))
+  let replacementsFiber
+  const assemble = context => ctx.waterfall(assembleEvent, presentation(), context, async () => presentation())
+  try {
+    replacementsFiber = await ctx.plugin(inner => mountReplacements(inner, {
+      id: 'fixture', targets: new Map([['read', counterpart]]), gate: { allows: () => true }, keepOfficial: () => false,
+    }))
+    await new Promise(resolve => setImmediate(resolve))
+    await ctx.serial('agent/created', { agent })
+    await ctx.serial('agent/created', { agent: foreignAgent })
+    await waitFor(() => host.tools.registered('read', agent) === undefined,
+      { timeoutMs: 3000, what: 'alpha.3 Native replacement hides read in the target agent' })
+    await waitFor(() => host.tools.registered('read', foreignAgent) === undefined,
+      { timeoutMs: 3000, what: 'alpha.3 Native replacement hides read in the second agent' })
+
+    const step = buildToolStepSnapshot(host.tools, agent)
+    const foreignStep = buildToolStepSnapshot(host.tools, foreignAgent)
+    assert.ok(step && foreignStep)
+    assert.equal(step.agent, agent)
+    assert.equal(foreignStep.agent, foreignAgent)
+    for (const snapshot of [step, foreignStep]) {
+      assert.equal(snapshot.declarations.some(def => def.name === 'read'), false, 'the snapshot is a replacement step')
+      assert.equal(snapshot.declarations.some(def => def.name === counterpart), true, 'the snapshot admits the replacement')
+    }
+
+    const inspection = await assemble({ scope: agent })
+    assert.deepEqual(inspection.sections.map(section => section.name), originalNames,
+      'a registry inspection without a step keeps every host section')
+
+    const foreignOwner = await assemble({ scope: agent, toolStep: foreignStep })
+    assert.deepEqual(foreignOwner.sections.map(section => section.name), originalNames,
+      'a step owned by another agent cannot retire this scope\'s guidance')
+    assert.equal(foreignOwner.sections.find(section => section.name === 'tool:read').text, 'tool:read',
+      'the official sentence stays intact instead of falling back to the global registry')
+
+    const foreignScope = await assemble({ scope: foreignAgent, toolStep: step })
+    assert.deepEqual(foreignScope.sections.map(section => section.name), originalNames,
+      'a step resolved for another scope cannot retire this scope\'s guidance')
+
+    const matching = await assemble({ scope: agent, toolStep: step })
+    assert.deepEqual(matching.sections.map(section => section.name), [
+      'before', 'dsh-ops:replaced-official:fixture', 'middle',
+    ], 'the matching Native step retires its admitted replacement section in place')
+    assert.match(matching.sections[1].text, new RegExp(`^Official read is hidden in this scope; call ${counterpart} instead`),
+      'the note names the admitted counterpart, not a registry fallback')
+  } finally {
+    await replacementsFiber?.dispose()
+    removeCounterpart(); removeRead(); await dispose(); await foreign.dispose()
+    await ctx.fiber.dispose()
+  }
 })
 
 report('alpha3-publication-compat')

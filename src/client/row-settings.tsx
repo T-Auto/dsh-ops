@@ -13,6 +13,24 @@ import type { PluginInstaller } from './detail.js'
 import type { RuntimeRemote } from '../settings/runtime-contract.js'
 import { useRuntime } from './runtime.js'
 import { RowForm } from './row-form.js'
+import type { SwitchBinding } from './row-form.js'
+
+/** Compile-time check: the build fails when an asserted contract stops holding. */
+type Assert<T extends true> = T
+/** The Host's own props for the control this page forwards. */
+type HostSwitchProps = Parameters<typeof Switch>[0]
+/**
+ * R-09: the Host declares `title?: string | undefined` on purpose (its own
+ * `exactOptionalPropertyTypes` build forwards an optional title straight
+ * through). A page that renders the control must not be narrower than that, so
+ * an absent title stays expressible instead of being narrowed to a placeholder.
+ */
+type TitleAllowsUndefined = Assert<undefined extends HostSwitchProps['title'] ? true : false>
+/**
+ * The page's subset must accept the Host's component, so binding it here cannot
+ * silently drop a prop the page relies on.
+ */
+type HostSwitchSatisfiesBinding = Assert<typeof Switch extends SwitchBinding ? true : false>
 
 export function RowSettings(props: SettingsProps & { plugins?: PluginInstaller; api: RuntimeRemote }) {
   const { plugins, api, ...rest } = props

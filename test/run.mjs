@@ -18,8 +18,9 @@
  * @module dsh-ops/test/run
  */
 
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { runPool, runSuite, testJobs } from './lib/suite-runner.mjs'
+import { createRunRoot, removeRunRoot } from './lib/test-roots.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -53,8 +54,29 @@ function suites() {
 // Test homes stay isolated; only the explicitly acquired executable is shared read-only.
 const bashFixture = process.platform === 'win32'
   ? (await import('../lib/shells/pinned.js')).pinnedBashExecutable({ file: process.env.DSH_OPS_TEST_BASH, required: false }) : undefined
-const selected = suites()
+/**
+ * Registered exclusions from the release gate: the list and the maintainer decision
+ * live in `scripts/verify-gate.mjs`, and `docs/TASK-0143-rc.1发布门禁口径.md` records
+ * the basis. The gate passes the names in this variable; `npm test` and
+ * `npm run verify` leave it unset and still sweep every suite. An excluded suite is
+ * never executed, is reported as skipped, and is never counted as passed — the gate's
+ * discovery assertion still counts every test file on disk.
+ */
+const excludedSuites = new Set((process.env.DSH_OPS_EXCLUDE_SUITES ?? '')
+  .split(',').map((name) => name.trim()).filter(Boolean)
+  .map((name) => name.replace(/\.test\.mjs$/, '')))
+const suiteName = (suite) => path.basename(suite).replace(/\.test\.mjs$/, '')
+
+const requestedSuites = suites()
+const excluded = requestedSuites.filter((suite) => excludedSuites.has(suiteName(suite)))
+const selected = requestedSuites.filter((suite) => !excludedSuites.has(suiteName(suite)))
+const reportExcluded = () => {
+  for (const suite of excluded) {
+    console.log(`--- ${path.basename(suite)} skipped (registered exclusion: outside the supported host surface, TASK-0143)`)
+  }
+}
 if (selected.length === 0) {
+  reportExcluded()
   console.error('dsh-ops test: no suites matched')
   process.exit(1)
 }
@@ -108,15 +130,56 @@ selected.sort((a, b) => weight(a) - weight(b) || a.localeCompare(b))
 const EXCLUSIVE = new Set([
   // Only prepack rebuilds shared lib/; other Niubash suites copy into their own DSH_HOME.
   'niubash-consumer.test.mjs',
+  // The permission matrix drives real PowerShell ACL work, a DSH host and PTC
+  // launches. Alone it finishes well inside the deadline (measured ~60s); with a
+  // dozen CPU-bound suites in parallel the same work exceeded 120s. The deadline
+  // is not raised: the suite is isolated from the pool instead (W-R6).
+  'permissions.test.mjs',
+  // One winuxcmd spawn per declared face: measured ~18s alone, but process-start
+  // latency under the pool pushed it past its unchanged 120s deadline during the
+  // 16-worker full run. Isolated like permissions rather than given a longer deadline.
+  'niubash-faces-consistency.test.mjs',
 ])
+/**
+ * Suites that execute the staged Niubash payload itself rather than only reading
+ * it. They get a private copy below their suite home, because spawn-time state
+ * (the payload's `winuxcmd/dev` directory) lands next to the executable and two
+ * concurrent suites sharing one staged tree contaminate both (W-R6).
+ */
+const PRIVATE_PAYLOAD = new Set([
+  'niubash-faces-consistency.test.mjs',
+  'niubash-security-host.test.mjs',
+])
+// The gate hands the suites one verified staged payload. Copying it is the only
+// way to execute it without writing into the shared tree; no payload is downloaded.
+// The faces suite also probes the tree when no explicit fixture is set, so it
+// uses a copy of the packaged tree in that case instead of executing it in place.
+const stagedNiubash = process.env.DSH_OPS_TEST_NIUBASH
+const packagedNiubash = path.join(root, 'runtime', 'win32-x64', 'niubash', 'niu.exe')
+const payloadSource = label => {
+  const explicit = stagedNiubash !== undefined && stagedNiubash !== '' && existsSync(stagedNiubash)
+    ? path.dirname(path.resolve(stagedNiubash)) : undefined
+  if (label === 'niubash-security-host.test.mjs') return explicit
+  if (label === 'niubash-faces-consistency.test.mjs') {
+    return explicit ?? (existsSync(packagedNiubash) ? path.dirname(packagedNiubash) : undefined)
+  }
+  return undefined
+}
+const runRoots = createRunRoot({ packageRoot: root })
+process.once('exit', () => removeRunRoot(runRoots.run))
 const started = Date.now()
 const durations = []
-console.log(`dsh-ops test: ${selected.length} suites, ${jobs} worker(s); exclusive suites run afterwards`)
+const exclusiveNames = selected.filter(suite => EXCLUSIVE.has(path.basename(suite))).map(suite => path.basename(suite, '.test.mjs'))
+console.log(`dsh-ops test: ${selected.length} suites${excluded.length === 0 ? '' : `, ${excluded.length} registered exclusion(s)`}, ${jobs} worker(s); temp root ${runRoots.root}`)
+console.log(`dsh-ops test: exclusive suites run afterwards${exclusiveNames.length === 0 ? '' : `: ${exclusiveNames.join(', ')}`}`)
+reportExcluded()
 
 await runPool(selected, { jobs, exclusive: EXCLUSIVE, run: async suite => {
   const label = path.basename(suite)
-  const result = await runSuite(suite, { cwd: root,
+  const result = await runSuite(suite, { cwd: root, runRoot: runRoots.run,
     env: bashFixture ? { DSH_OPS_TEST_BASH: bashFixture } : {},
+    payloadSource: PRIVATE_PAYLOAD.has(label) ? payloadSource(label) : undefined,
+    warmLegacyBash: label === 'permissions.test.mjs' ? bashFixture : undefined,
     timeoutMs: SUITE_TIMEOUT_MS ?? (COLD_PAYLOAD_SUITES.has(label) ? 300_000 : 120_000) })
   const { status, timedOut, durationMs, output } = result
   durations.push({ label, durationMs })
@@ -147,10 +210,13 @@ for (const { label, durationMs } of durations.sort((a, b) => b.durationMs - a.du
 
 const seconds = Math.round((Date.now() - started) / 1000)
 const passed = selected.length - failed - skipped
-const skipNote = skipped === 0 ? '' : `, ${skipped} skipped`
+// Registered exclusions are reported as skipped: neither passed nor failed, and the
+// gate's discovery total (passed + skipped) still equals every test file on disk.
+const skippedTotal = skipped + excluded.length
+const skipNote = skippedTotal === 0 ? '' : `, ${skippedTotal} skipped`
 if (failed === 0) {
   console.log(`\ndsh-ops test: ${passed} suite(s) passed${skipNote} in ${seconds}s`)
   process.exit(0)
 }
-console.error(`\ndsh-ops test: ${failed} of ${selected.length} suite(s) failed${skipNote} in ${seconds}s`)
+console.error(`\ndsh-ops test: ${failed} of ${selected.length + excluded.length} suite(s) failed${skipNote} in ${seconds}s`)
 process.exit(1)

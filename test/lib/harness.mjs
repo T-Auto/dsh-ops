@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fixtureOwnerSid } from './fixture-owner.mjs'
+import { isInside } from './test-roots.mjs'
 
 /** The repository root, resolved from this file (`test/lib/`). */
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -29,11 +30,19 @@ export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.
 export const CPU_PROCESS_TIMEOUT_MS = 120_000
 
 const home = process.env.DSH_HOME ?? ''
-if (home === '' || !path.resolve(home).startsWith(path.resolve(tmpdir()))) {
+const resolvedHome = home === '' ? '' : path.resolve(home)
+// The runner declares the dedicated root it created for this suite; a suite started
+// by hand falls back to the platform temp directory, as before.
+const runnerRoot = process.env.DSH_OPS_TEST_ROOT ?? ''
+const allowedRoot = runnerRoot === '' ? tmpdir() : runnerRoot
+if (resolvedHome === '' || !isInside(allowedRoot, resolvedHome) || isInside(PACKAGE_ROOT, resolvedHome)
+  || (runnerRoot !== '' && isInside(PACKAGE_ROOT, runnerRoot))) {
   console.error(
-    'dsh-ops test: refusing to run with DSH_HOME pointing outside the temporary directory '
-    + `(${home === '' ? 'unset' : home}). Run the suites through \`node test/run.mjs\`, which `
-    + 'creates a throwaway DSH_HOME per file.',
+    'dsh-ops test: refusing to run with DSH_HOME outside the dedicated test root (or the temporary '
+    + `directory) or inside the checkout (${home === '' ? 'unset' : home}). A fixture root inside the `
+    + "checkout resolves packages from the checkout's own node_modules and inherits its ACL; the "
+    + "suite would answer a different question depending on the caller's TEMP. Run the suites through "
+    + '`node test/run.mjs`, which creates a throwaway DSH_HOME per file outside the checkout.',
   )
   process.exit(2)
 }

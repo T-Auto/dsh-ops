@@ -1,7 +1,13 @@
 import { bootHost } from './lib/host.mjs'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { assert, test, report } from './lib/harness.mjs'
-import { mountSurfaceLock, LOCK_ALWAYS_VISIBLE, LOCK_OFFICIAL_TOOLS } from '../lib/ptc/surface-lock.js'
+import { definitionsOf } from './lib/tools-service.mjs'
+import {
+  hostToolKnown,
+  mountSurfaceLock,
+  LOCK_ALWAYS_VISIBLE,
+  LOCK_CORE_OFFICIAL_TOOLS,
+} from '../lib/ptc/surface-lock.js'
 
 /** One inert definition: the surface lock filters names, never behaviour. */
 const tool = name => ({ name, description: name, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
@@ -13,7 +19,7 @@ async function scopeFixture(profileTools) {
   const base = createScope(ctx, { preset: 'fixture' }).ctx
   const agent = { id: 'lock-1', session: { id: 'lock-1', mode: 'danger-full-access', header: { cwd: process.cwd(), agentPreset: 'fixture' } } }
   await base.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent, { parent: scopeOf(base) }).ctx } })
-  return { ctx, agent, names: () => tools.definitions(agent).map(definition => definition.name).sort() }
+  return { ctx, agent, names: () => definitionsOf(tools, agent).map(definition => definition.name).sort() }
 }
 
 await test('the lock hides every profile tool the keep list does not name', async () => {
@@ -33,13 +39,10 @@ await test('the lock hides every profile tool the keep list does not name', asyn
   await ctx.fiber.dispose()
 })
 
-await test('the official host tools and every ops_ name survive the lockdown', async () => {
-  const { ctx, agent, names } = await scopeFixture([...LOCK_OFFICIAL_TOOLS, 'webctl_tools', 'ops_status', 'ops_bash'])
+await test('the lock keeps skills and OPS tools but hides inherited official file tools', async () => {
+  const { ctx, agent, names } = await scopeFixture(['read', 'read_image', 'grep', 'glob', 'edit', 'write', 'skill', 'webctl_tools', 'ops_status', 'ops_bash'])
   const lock = mountSurfaceLock(agent, () => [], () => {})
-  // Replacing the host's file tools is a separate row's decision; the lock only hides
-  // other plugins, so a compact session keeps touching files while every plugin's
-  // schema stays out of the SDK.
-  assert.deepEqual(await names(), [...LOCK_OFFICIAL_TOOLS, 'ops_bash', 'ops_status'].sort())
+  assert.deepEqual(await names(), ['skill', 'ops_bash', 'ops_status'].sort())
   lock.dispose()
   await ctx.fiber.dispose()
 })
@@ -70,6 +73,21 @@ await test('the delegation tools stay visible without being named by the keep li
   // #1139's contract: the compact preset keeps delegation, so a lockdown that only
   // targets plugins must not quietly take it away again.
   assert.deepEqual(await names(), [...LOCK_ALWAYS_VISIBLE].sort())
+  lock.dispose()
+  await ctx.fiber.dispose()
+})
+
+await test('the restored official goal, todo, present and plan-mode tools survive the lockdown', async () => {
+  const restored = ['create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode']
+  assert.deepEqual([...LOCK_CORE_OFFICIAL_TOOLS].sort(), [...restored].sort(),
+    'the lock allowlist covers every tool mounted by the restored upstream core rows (#1209)')
+  const { ctx, agent, names } = await scopeFixture([...restored, 'webctl_tools', 'codeidx_tools'])
+  const hidden = []
+  const lock = mountSurfaceLock(agent, () => [], () => {}, names => hidden.push([...names]))
+  // The JSON directory has no replacement for these official tools, so mounting
+  // their upstream rows is only useful if the lock keeps them visible (#1209).
+  assert.deepEqual(await names(), [...restored].sort())
+  assert.deepEqual(hidden, [['codeidx_tools', 'webctl_tools']], 'other profile tools stay hidden')
   lock.dispose()
   await ctx.fiber.dispose()
 })
@@ -120,5 +138,43 @@ await test('a refused restriction degrades to no lock and says so once', async (
   lock.refresh()
   assert.equal(warnings.length, 2, 'each attempt reports its own refusal')
   lock.dispose()
+})
+await test('registry names survive masking and track late registration and removal', () => {
+  const names = new Set(['read', 'run_code', 'extra'])
+  let hidden = []
+  const tools = {
+    names(scope) { assert.equal(scope, agent); return { known: names, restrictable: names } },
+    getAll: () => [{ name: 'run_code' }],
+    restrict({ deny }) { hidden = deny; return () => { hidden = [] } },
+  }
+  const agent = { ctx: { get: () => tools } }
+  const lock = mountSurfaceLock(agent, () => [], assert.fail)
+  assert.deepEqual(hidden, ['extra', 'read'])
+  assert.equal(hostToolKnown(tools, agent, 'extra'), true)
+  names.add('late')
+  lock.refresh()
+  assert.deepEqual(hidden, ['extra', 'late', 'read'])
+  names.delete('extra')
+  lock.refresh()
+  assert.deepEqual(hidden, ['late', 'read'])
+  assert.equal(hostToolKnown(tools, agent, 'extra'), false)
+  lock.dispose()
+  assert.deepEqual(hidden, [])
+})
+
+await test('missing name views, empty filters and failed cleanup are diagnosed', () => {
+  const warnings = []
+  const tools = { restrict: () => () => { throw new Error('cleanup') } }
+  const lock = mountSurfaceLock({ ctx: { get: () => tools } }, () => [], message => warnings.push(message))
+  lock.refresh()
+  tools.names = () => ({ restrictable: new Set() })
+  lock.refresh()
+  tools.names = () => ({ restrictable: new Set(['hidden']) })
+  lock.refresh()
+  lock.dispose()
+  assert.equal(warnings.length, 3)
+  assert.match(warnings[0], /missing tools.view and tools.names/)
+  assert.match(warnings[1], /no inherited tools/)
+  assert.match(warnings[2], /cleanup failed/)
 })
 report('ptc-surface-lock')

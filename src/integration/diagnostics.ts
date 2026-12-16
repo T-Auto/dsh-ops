@@ -18,7 +18,7 @@ import { publicationError } from '../publication/reentry.js'
 import { acquire } from '../publication/registrar.js'
 import type { PublicationLease } from '../publication/registrar.js'
 import { runtimeVersion, type RuntimeVersion } from '../adapter/dsh/runtime-version.js'
-import { getTools, isAlpha3Tools, toolDefinitions } from '../adapter/dsh/tools-compat.js'
+import { buildToolStepSnapshot, getTools, isAlpha3Tools, toolDefinitions } from '../adapter/dsh/tools-compat.js'
 import { loadScopes } from '../adapter/dsh/host.js'
 export interface Diagnostic extends RuntimeVersion {
   preset?: string
@@ -36,16 +36,28 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
   let admitted = new Map<string, import('../adapter/dsh/types.js').ToolDefinition>()
   const issue = (code: string, message: string) => { if (!issues.some(row => row.code === code)) issues.push({ code, message }) }
   try {
-    const tools = ctx.get('tools')!
+    const tools = getTools(ctx)
+    if (!tools) throw new Error('Host tools service is unavailable')
     if (isAlpha3Tools(tools)) {
-      admitted = new Map(toolDefinitions(tools, agent).map(definition => [definition.name, definition]))
+      // Admission on a registry host is the root's entry list for this scope — the
+      // exact set `ToolStep.capture()` hands a model step — not the registered view:
+      // a conditional registration (a replacement shadow, an unselected discovery
+      // capability) is registered while unadmitted, and reading the registered view
+      // here reported it as `active` in a scope that cannot call it.
+      const snapshot = buildToolStepSnapshot(tools, agent)
+      const definitions = snapshot === undefined ? toolDefinitions(tools, agent) : toolDefinitions(tools, agent, snapshot)
+      admitted = new Map(definitions.map(definition => [definition.name, definition]))
       names = [...admitted.keys()]
     } else {
       const signal = new AbortController().signal
       const modelSelection = agent.model?.current() ?? { provider: 'diagnostic', model: 'diagnostic' }
+      if (typeof tools.resolve !== 'function' || typeof tools.definitions !== 'function') {
+        throw new Error('Legacy tools admission API is unavailable')
+      }
       const toolSet = await tools.resolve({ agent, modelSelection, signal })
       try {
-        admitted = new Map(tools.definitions(agent, toolSet).map(definition => [definition.name, definition]))
+        const definitions = tools.definitions(agent, toolSet)
+        admitted = new Map(definitions.map(definition => [definition.name, definition]))
         names = [...admitted.keys()]
       } finally { toolSet.dispose() }
     }

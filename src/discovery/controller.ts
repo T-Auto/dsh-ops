@@ -293,7 +293,15 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
     ctx.on('agent/disposed', async ({ agent }) => { retired.add(agent); await detach(agent) })
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       const result = await next()
-      if (!isPresentationProbe(context) && result.sections.some(section => section.name === 'tools:ptc-only' && Boolean(section.text.trim()))) {
+      // The registry renders its PTC-only section only for a declared step, while
+      // this retirement check may ride on an assembly with no step at all. The
+      // synchronous root answer names the presentation on both dialects that have
+      // one; a legacy host without it keeps the section probe.
+      const ptcNow = isPtcScopeSync(tools, context.scope as Agent)
+      const ptcPresentation = ptcNow === undefined
+        ? result.sections.some(section => section.name === 'tools:ptc-only' && Boolean(section.text.trim()))
+        : ptcNow === true
+      if (!isPresentationProbe(context) && ptcPresentation) {
         const entry = entries.get(context.scope as Agent)
         if (entry) {
           entry.pending.clear(); entry.externalPending.clear()

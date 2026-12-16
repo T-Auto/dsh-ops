@@ -3,11 +3,11 @@ import { pathToFileURL } from 'node:url'
 import { basename, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import Sessions from '@deepseek-ai/dsh-session'
+import { sessionPlugins } from '../../test/lib/sessions.mjs'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Prompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { nativeTools as NativeTools } from '../../test/lib/executor-packages.mjs'
 import Loop from '@deepseek-ai/dsh-agent-loop'
 import Jobs from '@deepseek-ai/dsh-jobs-local'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -56,9 +56,9 @@ export async function boot({ root, worker, baselineSource, projection = 'candida
     : undefined
   const ctx = new Context(); ctx.logger.level = 0
   const queues = new Map(), requests = [], results = [], events = [], errors = []
-  for (const plugin of [Agents, Sessions, Projections, Prompt]) await ctx.plugin(plugin, {})
+  for (const plugin of [Agents, ...sessionPlugins, Projections, Prompt]) await ctx.plugin(plugin, {})
   await ctx.plugin(Tools, {})
-  await ctx.plugin(NativeExecutor, {})
+  await ctx.plugin(NativeTools, {})
   await ctx.plugin(Policy, { mode: 'workspace-write', workspaceRoot: root })
   ctx.provide('workingDirectory', { get: session => session.header.cwd ?? root, ensure: async agent => agent.session.header.cwd ?? root })
   if (withShell) await ctx.plugin(Jobs, {})
@@ -125,7 +125,8 @@ export async function boot({ root, worker, baselineSource, projection = 'candida
   // The real bundles always mount this: a tool's declared `timeoutMs` becomes a cooperative
   // deadline on `exec.signal`. Mounted after our listener, so our span still contains the timeout.
   if (toolTimeout) await mountTimeoutPolicy(ctx)
-  await ctx.plugin(Loop, { agents: [], maxParallelToolCalls: 3 })
+  // DSH 0.3 removed the loop-owned `agents` config; agents come from `ctx.agents`.
+  await ctx.plugin(Loop, { maxParallelToolCalls: 3 })
   async function agent(mode = 'workspace-write', parentAgent) {
     const { agent } = await ctx.get('agents').create({ sessionId: 'benchmark-' + ++identity, meta: { cwd: root }, parentAgent,
       agentOptions: { provider: 'fixture', model: 'scripted' } })

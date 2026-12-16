@@ -2,6 +2,7 @@ import { integration, registerNativeCapability, diagnose } from 'dsh-ops/integra
 import path from 'node:path'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
+import { definitionNamesOf } from './lib/tools-service.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
 import { executeCall, prepareStep } from './lib/executor.mjs'
 const dispatch = async (ctx, request) => {
@@ -46,7 +47,7 @@ function warningsFrom(ctx) {
   return warnings
 }
 /** How many live registrations of `ops_status` this agent's scope exposes. */
-const statusCount = (ctx, agent) => scopedToolNames(ctx, agent).filter(name => name === 'ops_status').length
+const statusCount = (ctx, agent) => definitionNamesOf(ctx.get('tools'), agent).filter(name => name === 'ops_status').length
 await test('ops_status survives two preset handoffs as one reused registration', () => withTempDir('diagnostics-handoff', async cwd => {
   const { ctx } = await bootHost()
   try {
@@ -186,7 +187,7 @@ await test('a descendant agent never retires the ancestor step that already hold
       assert.equal(served.value.preset, 'chain-one')
       assert.equal(statusCount(ctx, parent), 1, 'the ancestor keeps exactly one registration')
       assert.ok(statusCount(ctx, child) <= 1, 'a descendant scope inherits the registration instead of adding one')
-      assert.equal(scopedToolNames(ctx, child).filter(name => name === 'ops_status').length, 1)
+      assert.equal(statusCount(ctx, child), 1)
     } finally { step.dispose() }
   } finally { await shutdown(ctx) }
 }))

@@ -10,6 +10,8 @@ import { assert, report, test, tick } from './lib/harness.mjs'
 class Panels extends Service {
   constructor(ctx, { decline = false } = {}) { super(ctx, 'tuiPanels'); this.entries = new Map(); this.badges = new Map(); this.decline = decline }
   register(descriptor) {
+    this.attempts = (this.attempts ?? 0) + 1
+    if (this.decline === 'throw') throw new Error('registration failed')
     if (this.decline) return undefined
     this.entries.set(descriptor.id, descriptor)
     return () => { this.entries.delete(descriptor.id); this.badges.delete('test-owner:' + descriptor.id) }
@@ -23,12 +25,46 @@ class Panels extends Service {
   }
 }
 const newRoot = () => { const ctx = new Context(); ctx.logger.level = 0; return ctx }
+function sidebarLogs(ctx) {
+  const logs = []
+  ctx.logger.exporter({ levels: { default: 2 }, export({ type, args }) {
+    if (String(args[0]).includes('tuiPanels API v1')) logs.push(`${type} ${args[0]}`)
+  } })
+  return logs
+}
 const readPanel = (descriptor, sessionId = 'one', lang = 'en') => {
   let snapshot
   const React = { useState: value => [value, () => {}], useEffect() {}, useSyncExternalStore(_subscribe, get) { const value = get(); if ('total' in value) snapshot = value; return value }, createElement() { return null } }
   descriptor.component({ React, ui: { Box: () => null, Text: () => null }, host: { snapshot: () => ({ sessionId, lang }) }, width: 28, height: 16 })
   return snapshot
 }
+
+await test('sidebar reports transitions once and releases withdrawn services', async () => {
+  const ctx = newRoot(), logs = sidebarLogs(ctx)
+  try {
+    const fiber = ctx.plugin(sidebar, {})
+    await tick()
+    ctx.emit('internal/service', 'tuiPanels', undefined)
+    assert.equal(logs.length, 1)
+    assert.match(logs[0], /^warn .*Waiting.*dsh-TUI.*tui.enabled/)
+    for (const [decline, expected] of [[true, /warn .*declined/], ['throw', /warn .*failed/], [false, /info .*registered/]]) {
+      const provider = ctx.plugin(Panels, { decline })
+      await tick()
+      const panels = ctx.get('tuiPanels')
+      assert.equal(panels.attempts, 1)
+      assert.match(logs.at(-1), expected)
+      assert.equal(panels.entries.size, decline ? 0 : 1)
+      await provider.dispose(); await tick()
+      assert.equal(panels.entries.size, 0)
+      assert.match(logs.at(-1), /Waiting/)
+    }
+    assert.equal(logs.length, 7)
+    await fiber.dispose()
+    await ctx.plugin(Panels); await tick()
+    assert.equal(ctx.get('tuiPanels').entries.size, 0)
+    assert.equal(logs.length, 7)
+  } finally { await ctx.fiber.dispose() }
+})
 
 await test('optional injection stays pending without TUI and activates when the service appears', async () => {
   const ctx = newRoot()

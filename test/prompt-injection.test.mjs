@@ -1,6 +1,6 @@
 import { assert, test, report } from './lib/harness.mjs'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { Session } from '@deepseek-ai/dsh-session'
+import { replaySession } from './lib/sessions.mjs'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { registerSystemSection, registerStepTailProvider, PromptProviderError } from '../lib/prompt-injection/index.js'
 import { promptHost, tailMessages } from './lib/prompt-injection-host.mjs'
@@ -62,7 +62,7 @@ await test('real loop appends ordered attributed messages after accepted input, 
     const committed = h.events.filter(({ session, event }) => session === a.session && event.type === 'user/message').map(({ event }) => event)
     assert.equal(committed.length, 4)
     const seed = h.events.filter(({ session }) => session === a.session).map(({ event }) => event)
-    const replay = Session.create(a.session.id, seed, a.session.header)
+    const replay = replaySession(h.ctx, a.session.header, seed)
     assert.deepEqual(replay.deriveMessages(), a.session.deriveMessages())
   } finally { await h.close() }
 })

@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
+import { RUNTIME_DESCRIPTORS } from '../lib/settings/runtime-contract.js'
 import { WizardActions } from '../lib/settings/wizard-actions.js'
 import { parseToolIndex } from '../lib/ptc/tool-index.js'
 
@@ -26,6 +27,46 @@ const host = (home, overrides = {}) => new WizardActions({
   ...overrides,
 })
 
+await test('maintenance reads only the active catalog destination and reserved IDs', () => withTempDir('draft', async root => {
+  const wizard = host(root, { config: () => ({}), llm: assert.fail, settings: assert.fail })
+  const target = wizard.maintenanceTarget()
+  assert.equal(target.file, 'ops-tools.user.json')
+  assert.equal(target.configured, false)
+  assert.ok(target.reservedIds.includes('stat'))
+  assert.equal(host(root).maintenanceTarget().configured, true)
+  assert.throws(() => host(root, { config: () => ({ 'ops-ptc': { toolIndexFile: '../outside.json' } }) }).maintenanceTarget(), /toolIndexFile/)
+  assert.deepEqual(fs.readdirSync(root), [])
+}))
+
+await test('wizard RPCs accept only declared arguments without a caller signal', () => {
+  for (const [name, wires] of Object.entries({ wizardTarget: [], wizardModels: [], wizardRun: ['choice'], wizardRemember: ['choice'] })) {
+    const descriptor = RUNTIME_DESCRIPTORS.find(row => row.method === name)
+    assert.deepEqual(descriptor.parameters.map(parameter => parameter.wire), wires)
+    assert.equal(descriptor.cancellation, undefined)
+  }
+})
+
+await test('registry failures stop the wizard before a model call', () => withTempDir('wizard-registry', async root => {
+  const llm = model([])
+  // A missing reader is "unavailable"; a reader that is present but throws is a
+  // failed enumeration. Both dialects must make that distinction: legacy
+  // definitions(), the alpha.3 registered view, and the 0.3 public root view.
+  const registries = [
+    [{}, 'unavailable'],
+    [{ getAll() { throw new Error('offline') } }, 'failed'],
+    [{ definitions() { throw new Error('offline') } }, 'failed'],
+    [{ registered() {}, registrations: { getAll() { throw new Error('offline') } } }, 'failed'],
+    [{ setHosts() {}, registered() {}, getAll() { throw new Error('offline') } }, 'failed'],
+  ]
+  for (const [registry, status] of registries) {
+    const wizard = host(root, { llm: () => llm, tools: () => registry })
+    const result = await wizard.run({ provider: 'prov', model: 'model-a' })
+    assert.equal(result.status, status)
+    assert.match(result.message, /registry/)
+  }
+  assert.equal(llm.calls.length, 0)
+}))
+
 await test('the dropdown lists every route the host offers and the row catalog path', () => withTempDir('wizard-routes', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
@@ -37,12 +78,18 @@ await test('the dropdown lists every route the host offers and the row catalog p
   assert.equal(listed.selected, undefined, 'nothing is remembered before the first run')
 }))
 
-await test('one run writes a validated catalog, reports its refusals and remembers the route', () => withTempDir('wizard-run', async root => {
+for (const version of ['legacy', 'alpha3', 'v030']) await test(`${version} enumerates the profile and writes a validated catalog`, () => withTempDir('wizard-run', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
   const llm = model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }])
   const store = settings()
-  const wizard = host(home, { llm: () => llm, tools: () => tools('webctl_tools', 'office_tools'), settings: () => store })
+  const { definitions } = tools('webctl_tools', 'office_tools')
+  const registry = {
+    legacy: { definitions },
+    alpha3: { registered() {}, registrations: { getAll: definitions }, getAll: () => [] },
+    v030: { setHosts() {}, registered() {}, getAll: definitions, get registrations() { throw new Error('private') } },
+  }[version]
+  const wizard = host(home, { llm: () => llm, tools: () => registry, settings: () => store })
   const result = await wizard.run({ provider: 'prov', model: 'model-a' })
   assert.equal(result.status, 'written', JSON.stringify(result))
   assert.equal(result.file, 'ops-tools.user.json')
@@ -261,4 +308,161 @@ await test('a route the host does not offer is refused before anything is stream
   assert.equal(asked.status, 'failed')
   assert.match(asked.message, /asked for tools/u)
 }))
+const route = { provider: 'prov', model: 'model-a' }
+const entry = (id, target = id) => ({ id, name: id, description: id + ' tool', kind: 'host', target })
+const proposals = items => model([{ type: 'text-delta', text: JSON.stringify({ tools: items }) }])
+const catalogFile = home => path.join(home, 'ops-tools.user.json')
+const actual = home => JSON.parse(fs.readFileSync(catalogFile(home), 'utf8')).tools
+const seed = (home, items) => fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 2, tools: items }))
+
+await test('regeneration previews 13 renamed targets, 6 additions and 7 omissions without replacing the 20 originals', () => withTempDir('wizard-merge', async home => {
+  const old = Array.from({ length: 20 }, (_, i) => entry('old_' + i))
+  const next = old.slice(0, 13).map((item, i) => entry('new.' + i, item.target))
+  const added = Array.from({ length: 6 }, (_, i) => entry('extra.' + i))
+  seed(home, old)
+  const llm = proposals([...next, ...added, entry('stat', 'old_1')])
+  const wizard = host(home, { llm: () => llm, tools: () => tools(...[...next, ...added].map(t => t.target)) })
+  const result = await wizard.run(route)
+  assert.deepEqual(actual(home), old, 'a generated subset must never replace the file on its own')
+  assert.equal(result.status, 'preview')
+  assert.deepEqual(result.preview.added, added)
+  assert.deepEqual(result.preview.omitted, old.slice(13))
+  assert.deepEqual(result.preview.changed.map(pair => pair.before), old.slice(0, 13))
+  assert.deepEqual(result.discarded.map(row => row.id), ['stat'])
+  const choice = { id: result.preview.id, mode: 'merge' }
+  const saved = await wizard.apply(choice)
+  assert.equal(saved.status, 'written', JSON.stringify(saved))
+  assert.equal(saved.kept, 26)
+  assert.deepEqual(actual(home), [...old, ...added])
+  assert.equal(llm.calls.length, 1)
+  assert.equal((await wizard.apply(choice)).status, 'failed', 'a preview can only be used once')
+}))
+
+await test('only an explicit replacement removes omitted aliases and backs up the exact previous bytes', () => withTempDir('wizard-replace', async home => {
+  const old = [entry('mine', 'web'), entry('alias', 'web'), entry('offline')]
+  seed(home, old)
+  const before = fs.readFileSync(catalogFile(home))
+  const llm = proposals([entry('renamed', 'web')])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('web') })
+  const pending = await wizard.run(route)
+  assert.equal((await wizard.apply({ id: pending.preview.id, mode: 'merge' })).status, 'unchanged')
+  assert.deepEqual(fs.readFileSync(catalogFile(home)), before)
+  const again = await wizard.run(route)
+  const saved = await wizard.apply({ id: again.preview.id, mode: 'replace' })
+  assert.equal(saved.status, 'written')
+  assert.deepEqual(actual(home), [entry('renamed', 'web')])
+  assert.deepEqual(fs.readFileSync(path.join(home, saved.backup)), before)
+  assert.equal(llm.calls.length, 2)
+}))
+
+await test('an identical retry repairs the row binding after settings failed', () => withTempDir('wizard-retry', async home => {
+  let attempts = 0
+  const wizard = host(home, { config: () => ({}), llm: () => proposals([entry('one')]), tools: () => tools('one'),
+    settings: () => ({ async update() { if (++attempts === 1) throw new Error('unavailable') } }) })
+  assert.equal((await wizard.run(route)).status, 'failed')
+  assert.equal((await wizard.run(route)).status, 'unchanged')
+  assert.equal(attempts, 2)
+}))
+
+await test('cancel, forged decisions, stale tabs, path changes and competing edits cannot overwrite operator data', () => withTempDir('wizard-stale', async home => {
+  const file = catalogFile(home), old = [entry('mine')]
+  seed(home, old)
+  const llm = proposals([entry('other')])
+  let toolIndexFile = path.basename(file)
+  const wizard = host(home, { llm: () => llm, tools: () => tools('other'), config: () => ({ 'ops-ptc': { toolIndexFile } }) })
+  const review = async () => (await wizard.run(route)).preview.id
+  const decide = (id, mode) => wizard.apply({ id, mode })
+  const id = await review()
+  const codec = RUNTIME_DESCRIPTORS.find(row => row.method === 'wizardApply').parameters[0].codec.create()
+  assert.throws(() => codec.parse({ id, mode: 'replace', tools: [] }))
+  assert.throws(() => codec.parse({ id, mode: 'overwrite' }))
+  assert.deepEqual(codec.parse({ id, mode: 'merge' }), { id, mode: 'merge' })
+  assert.equal((await decide(id, 'cancel')).status, 'cancelled')
+  assert.equal((await decide(id, 'replace')).status, 'failed')
+  const previous = await review(), current = await review()
+  assert.equal((await decide(previous, 'replace')).status, 'failed')
+  toolIndexFile = 'elsewhere.json'
+  assert.equal((await decide(current, 'merge')).status, 'failed')
+  assert.deepEqual(actual(home), old)
+  toolIndexFile = path.basename(file)
+  const stale = await review()
+  seed(home, [entry('edited')])
+  assert.equal((await decide(stale, 'replace')).status, 'failed')
+  assert.deepEqual(actual(home), [entry('edited')])
+  assert.deepEqual(fs.readdirSync(home), [toolIndexFile])
+}))
+
+await test('a rejected proposal cannot retarget a manual ID or introduce an unknown host', () => withTempDir('wizard-ids', async home => {
+  seed(home, [entry('mine')])
+  const llm = proposals([entry('mine', 'other'), entry('missing'), entry('real')])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('other', 'real') })
+  const result = await wizard.run(route)
+  assert.deepEqual(result.discarded.map(item => item.id), ['mine', 'missing'])
+  assert.deepEqual(result.preview.omitted, [entry('mine')])
+  assert.deepEqual(result.preview.added, [entry('real')])
+  assert.equal((await wizard.apply({ id: result.preview.id, mode: 'merge' })).kept, 2)
+  assert.deepEqual(actual(home), [entry('mine'), entry('real')])
+}))
+
+await test('v1 executor aliases survive a v2 merge, while invalid, shadowing or full catalogs fail closed', () => withTempDir('wizard-bounds', async home => {
+  const file = catalogFile(home)
+  const llm = proposals([entry('fresh')])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('fresh') })
+  const alias = { id: 'private', executor: 'grep', name: 'Local', description: 'My search' }
+  fs.writeFileSync(file, JSON.stringify({ version: 1, tools: [alias] }))
+  const first = await wizard.run(route)
+  assert.equal((await wizard.apply({ id: first.preview.id, mode: 'merge' })).status, 'written')
+  assert.deepEqual(actual(home), [alias, entry('fresh')])
+  assert.equal(JSON.parse(fs.readFileSync(file)).version, 2)
+  const full = Array.from({ length: 256 }, (_, i) => entry('keep.' + i))
+  for (const data of ['{', ' '.repeat(262145), JSON.stringify({ version: 2, tools: [entry('stat')] }),
+    JSON.stringify({ version: 2, tools: full }), JSON.stringify({ version: 2, tools: [alias], extra: 'x'.repeat(262000) })]) {
+    fs.writeFileSync(file, data)
+    assert.equal((await wizard.run(route)).status, 'failed')
+    assert.equal(fs.readFileSync(file, 'utf8'), data)
+  }
+}))
+
+await test('replacement cannot proceed when the private backup cannot be created', () => withTempDir('wizard-backup', async home => {
+  seed(home, [entry('old')])
+  const wizard = host(home, { llm: () => proposals([entry('new')]), tools: () => tools('new') })
+  const { preview } = await wizard.run(route)
+  const conflict = catalogFile(home) + '.bak-wizard-' + preview.id
+  fs.writeFileSync(conflict, 'occupied')
+  assert.equal((await wizard.apply({ id: preview.id, mode: 'replace' })).status, 'failed')
+  assert.equal(fs.readFileSync(conflict, 'utf8'), 'occupied')
+  assert.deepEqual(actual(home), [entry('old')])
+  assert.equal(fs.readdirSync(home).length, 2, 'the failed write cleaned its own temporary file')
+}))
+
+await test('a failed refresh is visible and an identical retry notifies the publisher again', () => withTempDir('wizard-notify', async home => {
+  let notifications = 0
+  const context = { get: () => undefined, emit(event, file) {
+    assert.equal(event, 'dsh-ops/catalog-saved')
+    assert.equal(file, catalogFile(home))
+    if (++notifications === 1) throw new Error('observer failed')
+  } }
+  const wizard = host(home, { context, llm: () => proposals([entry('fresh')]), tools: () => tools('fresh') })
+  const first = await wizard.run(route)
+  assert.equal(first.status, 'failed')
+  assert.match(first.message, /refresh/)
+  assert.deepEqual(actual(home), [entry('fresh')])
+  assert.equal((await wizard.run(route)).status, 'unchanged')
+  assert.equal(notifications, 2)
+}))
+
+await test('a ten-minute-old preview cannot authorize replacement or spend quota again', () => withTempDir('wizard-expired', async home => {
+  seed(home, [entry('mine')])
+  let now = 0
+  const llm = proposals([entry('other')])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('other'), now: () => now })
+  const { preview } = await wizard.run(route)
+  now += 600_000
+  const failed = await wizard.apply({ id: preview.id, mode: 'replace' })
+  assert.equal(failed.status, 'failed')
+  assert.equal(llm.calls.length, 1)
+  assert.deepEqual(actual(home), [entry('mine')])
+  assert.equal(fs.readdirSync(home).length, 1)
+}))
+
 report('settings-wizard')

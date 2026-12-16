@@ -42,7 +42,28 @@ export interface IndexedTool { id: string; name: string; description: string; ex
   /** Where the entry came from; the renderer validates user entries before it prints them. */
   source: IndexedToolSource }
 export interface ToolIndex { entries: readonly IndexedTool[]; sourceCount: number }
-const MAX_FILE_BYTES = 256 * 1024
+export const MAX_FILE_BYTES = 256 * 1024
+export const DEFAULT_CATALOG_FILE = 'ops-tools.user.json'
+
+/** Compare catalog notifications across macOS /var aliases and Windows short paths.
+ * Resolve only the parent: the reader must still validate the final file itself.
+ */
+export function catalogEventPath(file: string): string {
+  const absolute = path.resolve(file)
+  try { return path.join(fs.realpathSync.native(path.dirname(absolute)), path.basename(absolute)) }
+  catch (error) {
+    // An unrelated row can point to a directory that has not been created yet.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return absolute
+    throw error
+  }
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /** A verified catalog save. Listeners reload only their own configured file. */
+    'dsh-ops/catalog-saved'(absolute: string): void
+  }
+}
 const MAX_ENTRIES = 256
 const EXECUTORS = new Set<string>([...FILE_TOOLS, ...PTC_TOOLS])
 
@@ -158,20 +179,8 @@ export function parseToolIndex(value: unknown, label: string, origin: IndexedToo
   })
 }
 
-/**
- * Read one catalog document as JSON.
- *
- * JSON.parse reports a SyntaxError that names neither the file nor the catalog,
- * which made a malformed user catalog indistinguishable from a package bug. The
- * label is prepended here so every failure downstream can say which document it
- * came from.
- */
-function readJson(file: string, label: string): unknown {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')) }
-  catch (error) { throw new Error(label + ' is not valid JSON: ' + (error instanceof Error ? error.message : String(error))) }
-}
-
-function readIndex(file: string, label: string, origin: IndexedToolSource, root?: string): IndexedTool[] {
+/** Apply the same file and containment checks to reads for mounting and editing. */
+export function readIndexText(file: string, label: string, root?: string): string {
   const link = fs.lstatSync(file)
   if (link.isSymbolicLink()) throw new Error(label + ' must not be a symbolic link')
   if (!link.isFile() || link.size > MAX_FILE_BYTES) throw new Error(label + ' must be a regular JSON file no larger than 256 KiB')
@@ -180,7 +189,15 @@ function readIndex(file: string, label: string, origin: IndexedToolSource, root?
     const realRoot = fs.realpathSync.native(root)
     if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) throw new Error(label + ' must resolve within the DSH home')
   }
-  return parseToolIndex(readJson(file, label), label, origin)
+  return fs.readFileSync(file, 'utf8')
+}
+
+function readIndex(file: string, label: string, origin: IndexedToolSource, root?: string): IndexedTool[] {
+  const text = readIndexText(file, label, root)
+  let raw: unknown
+  try { raw = JSON.parse(text) }
+  catch (error) { throw new Error(label + ' is not valid JSON: ' + (error instanceof Error ? error.message : String(error))) }
+  return parseToolIndex(raw, label, origin)
 }
 
 /**

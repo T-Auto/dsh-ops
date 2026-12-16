@@ -1,4 +1,8 @@
 import { assertSupportedJsonSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
+import LocalJobs from '@deepseek-ai/dsh-jobs-local'
+import { createScope } from '@deepseek-ai/dsh-scope'
+import { bootHost, shutdown } from './lib/host.mjs'
+import { monitoredInvoke } from '../lib/execution/monitored.js'
 import { bashToolDefinition } from '../lib/shells.js'
 import { hostBashDefinition } from '../lib/shells/host-tool.js'
 import { startSessionBash } from '../lib/shells/session-execution.js'
@@ -38,7 +42,7 @@ function fixture({ mode = 'danger-full-access', jobs, approval, settle = true, e
 
 function jobRegistry({ promote = false, refuse = false } = {}) {
   let hooks, declaration, state = 'running', outcome, removed = false
-  const offsets = { stdout: 0, stderr: 0 }
+  const offsets = { stdout: 0, stderr: 0 }, waits = []
   return {
     start(spec) {
       if (refuse) throw new Error('owner job limit')
@@ -49,7 +53,9 @@ function jobRegistry({ promote = false, refuse = false } = {}) {
       hooks.done.then(value => { outcome = value; state = value.status })
       return 'bash-1'
     },
-    async wait(id, _timeout, owner) {
+    waits,
+    async wait(id, timeoutMs, owner, signal) {
+      waits.push([id, timeoutMs, owner, signal])
       assert.equal(id, 'bash-1'); assert.equal(owner, 'shell-host')
       if (promote && state === 'running') { await new Promise(resolve => setImmediate(resolve)); return { status: state } }
       await hooks.done
@@ -138,12 +144,95 @@ await test('escalation argument failures precede approval and execution', async 
   assert.equal(asks, 0); assert.equal(f.calls.length, 0)
 })
 
+await test('real LocalJobs returns stable live and settled JobView snapshots without Bash', async () => {
+  const { ctx } = await bootHost()
+  const agent = { id: 'shell-host', session: { id: 'shell-host', append() {} } }
+  const scope = createScope(ctx, agent)
+  agent.ctx = scope.ctx
+  const done = Promise.withResolvers()
+  let cancelled = false
+  try {
+    await ctx.plugin(inner => inner.provide('agents', { get: id => id === agent.id ? agent : undefined }))
+    await ctx.plugin(LocalJobs, {})
+    let jobs
+    await ctx.plugin(inner => { jobs = inner.get('jobs'); jobs.attachController('shell-host') })
+    const label = 'Wait for controlled completion'
+    const id = jobs.start({ kind: 'bash', label, owner: agent.id,
+      run: () => ({ done: done.promise, cancel() { cancelled = true; done.resolve({ status: 'killed' }) } }),
+    })
+    const live = await jobs.wait(id, 1, agent.id)
+    assert.equal(live.status, 'running')
+    assert.equal(live.finishedAt, undefined)
+    assert.equal(cancelled, false)
+    assert.equal(jobs.list(agent.id).find(job => job.id === id)?.status, 'running')
+    done.resolve({ status: 'completed' })
+    const settled = await jobs.wait(id, 1000, agent.id)
+    assert.equal(settled.status, 'completed')
+    for (const view of [live, settled]) {
+      assert.equal(view.id, id)
+      assert.equal(view.kind, 'bash')
+      assert.equal(view.label, label)
+      assert.equal(view.owner, agent.id)
+      assert.ok(Number.isFinite(view.startedAt))
+      assert.ok(Number.isFinite(view.output.total) && Number.isFinite(view.output.earliest))
+    }
+    assert.equal(settled.startedAt, live.startedAt)
+    assert.ok(settled.finishedAt >= live.startedAt)
+    assert.equal(live.status, 'running')
+    jobs.remove(id, agent.id)
+    assert.equal(jobs.list(agent.id).some(job => job.id === id), false)
+  } finally {
+    done.resolve({ status: 'completed' })
+    try { await scope.dispose() } finally { await shutdown(ctx) }
+  }
+})
+
+await test('batch cleanup waits as the session and only removes settled views', async () => {
+  for (const status of ['running', 'stopping', 'failed']) {
+    const waits = [], removals = []
+    const jobs = {
+      start(spec) { spec.run({ updateProgress() {} }); return 'ops-1' },
+      async wait(...args) { waits.push(args); return { id: 'ops-1', status } },
+      remove(...args) { removals.push(args) },
+    }
+    const ctx = { get: name => name === 'jobs' ? jobs : undefined }
+    const controller = new AbortController()
+    controller.abort(new Error('cancel batch before execution'))
+    const exec = { agent: { id: 'agent', session: { id: 'session' } }, signal: controller.signal }
+    await monitoredInvoke(ctx, '', 'batch', {}, exec, controller, {})
+    assert.deepEqual(waits, [['ops-1', 1000, 'session']])
+    assert.deepEqual(removals, status === 'failed' ? [['ops-1', 'session']] : [])
+  }
+})
+
+await test('cancelled foreground wait drains with the same timeout and no aborted signal', async () => {
+  const controller = new AbortController(), calls = []
+  const jobs = {
+    async wait(...args) {
+      calls.push(args)
+      if (calls.length === 1) { controller.abort(new Error('cancel wait')); throw controller.signal.reason }
+      return { status: 'killed' }
+    },
+    kill(...args) { calls.push(args) },
+    remove(...args) { calls.push(args) },
+  }
+  const exec = { agent: { id: 'shell-host' }, signal: controller.signal }
+  await assert.rejects(waitOnBashJob(jobs, { id: 'bash-1' }, exec, 37), /cancel wait/)
+  assert.equal(calls[0][3], controller.signal)
+  assert.deepEqual(calls, [
+    ['bash-1', 37, 'shell-host', controller.signal], ['bash-1', 'shell-host', 'tool call aborted'],
+    ['bash-1', 37, 'shell-host'], ['bash-1', 'shell-host'],
+  ])
+})
+
 await test('completed foreground jobs leave the registry with their result', async () => {
   const jobs = jobRegistry(), f = fixture({ jobs })
   assert.match(f.definition.description, /long-running processes and daemons with run_in_background; job_kill terminates the job's entire process tree/)
   const value = await f.definition.execute({ command: 'true', description: 'Run a foreground host job' }, f.exec)
   assert.equal(value.kind, 'foreground'); assert.equal(jobs.removed, true)
   assert.equal(jobs.outcome.detail, 'exit code: 0')
+  assert.deepEqual(jobs.waits, [['bash-1', 120000, 'shell-host', f.exec.signal]])
+  assert.equal(jobs.waits[0][3], f.exec.signal)
 })
 
 await test('the host projection carries the shared Bash parse contract with and without jobs', () => {
@@ -158,6 +247,8 @@ await test('timeout promotion returns the same job and consumes output exactly o
   const jobs = jobRegistry({ promote: true }), f = fixture({ jobs, settle: false })
   const value = await f.definition.execute({ command: 'true', description: 'Promote a long running command', timeoutMs: 1 }, f.exec)
   assert.equal(value.kind, 'promoted'); assert.equal(value.jobId, 'bash-1')
+  assert.deepEqual(jobs.waits, [['bash-1', 1, 'shell-host', f.exec.signal]])
+  assert.equal(jobs.removed, false)
   assert.equal(jobs.declaration.label, 'Promote a long running command')
   assert.equal(value.label, jobs.declaration.label)
   assert.deepEqual(validateJsonSchemaValue(f.definition.output.schema, value, 'value'), [])

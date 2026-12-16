@@ -16,7 +16,7 @@ import { literalShellFileWork } from './shell-file-work.js'
 /** Identity of the guidance in the host message source. */
 export const BATCHING_GUIDANCE_ID = 'batching-guidance'
 /** Revision of the guidance text; bump it when the wording or the file format changes. */
-export const BATCHING_GUIDANCE_REVISION = '10'
+export const BATCHING_GUIDANCE_REVISION = '12'
 /**
  * Host source kind for guidance delivered as a user-role message.
  *
@@ -260,6 +260,16 @@ function exactPathNote(resident: readonly string[]): string[] {
     'File work here has no listing and no search API: `ops_inspect_local_file` reads one',
     'file by its exact path and rejects directories, so call it with concrete file paths',
     'you already know.',
+    '',
+    '```ts',
+    '// plan: read the manifest head',
+    'const head = await tools.ops_inspect_local_file({ path: "package.json", limit: 30 })',
+    'if (head.status === "completed" || head.status === "partial") {',
+    '  __DSH_OUTPUT__({ status: head.status, lines: head.data.items?.length ?? 0 });',
+    '} else {',
+    '  __DSH_OUTPUT__({ status: head.status, error: head.error?.code ?? null });',
+    '}',
+    '```',
   ]
 }
 
@@ -273,7 +283,8 @@ function directSteps(surface: GuidanceSurface): string[] {
     return [
       '## Step 3 - choose a tool',
       '',
-      'This scope has no loader. Use `ops_discover_tool` to search the index or select an exact',
+      'Call declared OPS tools directly. This scope has no loader.',
+      'For extra tools use `ops_discover_tool` to search the index or select an exact',
       'entry; `ops_tool_info` returns its original description. A selected tool mounts on the',
       'next model step, never in the current frozen SDK.',
     ]
@@ -462,22 +473,56 @@ function replaceLoaderLesson(text: string, surface: GuidanceSurface): string {
   return [...before, ...directSteps(surface), '', ...after].join('\n')
 }
 
+/** The reader runs in the loading program, before newly loaded tools exist. */
+function scopedLoaderLesson(text: string, surface: GuidanceSurface): string {
+  const required = ['ops_glob', 'ops_read_files', 'ops_stat']
+  if (surface.resident.includes('ops_inspect_local_file')
+    && required.every(name => surface.loadable.includes(name) && !surface.resident.includes(name))) return text
+  const lines = text.split('\n')
+  const start = anchorIndex(lines)
+  if (start < 0) return text
+  const available = surface.loadable.filter(name => !surface.resident.includes(name))
+  const steps = [
+    LOAD_SECTION_HEADING, '',
+    'Call bindings already present in the SDK directly.',
+    ...(surface.resident.length ? ['Resident bindings: ' + surface.resident.join(', ') + '.'] : []),
+    ...(available.length ? [
+      'For missing bindings, pass only the listed names without the ops_ prefix to ops_load_sdk.',
+      'Use the new bindings in the next program. Loadable bindings: ' + available.join(', ') + '.',
+    ] : ['No additional bindings are available to load in this scope.']),
+    '',
+  ]
+  const after = lines.slice(sectionEnd(lines, start)).filter(line => !line.startsWith(LOAD_TABLE_ROW_PREFIX))
+  return [...lines.slice(0, start), ...steps, ...after].join('\n')
+}
+
 /**
- * Render the guidance for one published surface.
- *
- * A scope with the loader receives the shipped file unchanged unless the host
- * reports a sandbox mode, in which case only the active tier's rule is kept. A
- * loader-less scope additionally receives the same lesson with the load step
- * replaced: the prose that tells the model to load cannot be true there.
- * @param text - the loaded guidance file.
- * @param surface - what the scope publishes.
- * @returns the model-facing guidance text.
+ * Keep complete trajectories whose tools are reachable. A dependent program is
+ * removed as a unit so it never runs with a missing input or silently skips a call.
  */
+function filterTrajectories(text: string, surface: GuidanceSurface): string {
+  const tools = new Set(surface.resident)
+  if (surface.loader) for (const name of surface.loadable) tools.add(name)
+  const lines = text.split('\n')
+  const kept = lines.slice(0, nextHeading(lines, 0))
+  for (let start = kept.length; start < lines.length;) {
+    const end = sectionEnd(lines, start)
+    const section = lines.slice(start, end)
+    if (!lines[start]!.startsWith('## Trajectory ')
+      || [...section.join('\n').matchAll(DISPATCH)].every(call => tools.has(call[1] ?? call[2]!))) {
+      kept.push(...section)
+    }
+    start = end
+  }
+  return kept.join('\n')
+}
+
+/** Render the sandbox, loader and examples for the published tool surface. */
 export function renderBatchingGuidance(text: string, surface: GuidanceSurface): string {
   if (text === '') return text
   const withSandbox = surface.sandbox === undefined ? text : replaceSandboxLesson(text, surface.sandbox)
-  const withExecution = renderOutputLesson(withSandbox, surface.outputMode)
-  return surface.loader ? withExecution : replaceLoaderLesson(withExecution, surface)
+  const withLoader = surface.loader ? scopedLoaderLesson(withSandbox, surface) : replaceLoaderLesson(withSandbox, surface)
+  return renderOutputLesson(filterTrajectories(withLoader, surface), surface.outputMode)
 }
 
 function renderOutputLesson(text: string, outputMode: OutputMode): string {

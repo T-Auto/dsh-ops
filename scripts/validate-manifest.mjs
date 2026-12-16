@@ -585,12 +585,25 @@ check(
   typeof pkg.engines?.dsh === 'string' && pkg.engines.dsh === pkg.peerDependencies?.['@deepseek-ai/dsh'],
   'engines.dsh and the legacy DSH peer declare the same compatibility range',
 )
-// The declared range stops at alpha.2 in this slice: the alpha.3 registry bridge ships here,
-// but widening the declaration is #1123.
-for (const version of ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.2']) {
+check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches DSH 0.3.0-alpha.1')
+// The matrix is the declaration's boundary, read through the host's own evaluator
+// (`includePrerelease: true`). The declaration is an exact allowlist of the
+// tested hosts, `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`, not an open range:
+// every 0.2.x release and preview, every other 0.3.0 prerelease, the 0.3.0
+// release and all later versions stay outside it. Listing every boundary version
+// here keeps `engines.dsh` and this gate from drifting apart in either direction.
+for (const version of [
+  '0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7',
+  '0.3.0-rc.2', '0.3.0-rc.2+build.1',
+]) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
 }
-for (const version of ['0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0', '0.2.3-0', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.3.0']) {
+for (const version of [
+  '0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0',
+  '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.2.99-beta.2',
+  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0-rc.3', '0.3.0', '0.3.0+build.42',
+  '0.3.1', '0.4.0-0', '0.4.0', '1.0.0',
+]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }
 for (const component of [...COMPONENTS, 'background']) {

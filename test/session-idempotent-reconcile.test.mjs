@@ -9,7 +9,7 @@
  * re-asserts authority so a new turn never starts on stale bash state.
  */
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { SessionStore } from '@deepseek-ai/dsh-session'
+import { sessionPlugins, createSession } from './lib/sessions.mjs'
 import { mountSessionBash } from '../lib/session-shells.js'
 import { prepareStep } from './lib/executor.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
@@ -65,10 +65,10 @@ await test('two rows that both claim one agent converge without duplicate failur
   const gateA = { allows: () => true }
   const gateB = { allows: () => true }
   try {
-    await ctx.plugin(SessionStore)
+    for (const plugin of sessionPlugins) await ctx.plugin(plugin)
     const rowA = await mountRow(ctx, gateA, process.execPath)
     await mountRow(ctx, gateB, 'Z:\\row-b-bash.exe')
-    const session = ctx.get('sessions').create('contested', { meta: { cwd: TEST_HOME } })
+    const session = createSession(ctx, 'contested', { meta: { cwd: TEST_HOME } })
     session.mode = 'danger-full-access'
     const agent = mint(ctx, session)
     agents.push(agent)
@@ -96,9 +96,9 @@ await test('a lost name conflict is reported once and recovers at the turn bound
   ctx.logger.warn = message => { warnings.push(String(message)) }
   const gate = { allows: () => true }
   try {
-    await ctx.plugin(SessionStore)
+    for (const plugin of sessionPlugins) await ctx.plugin(plugin)
     const row = await mountRow(ctx, gate, process.execPath)
-    const session = ctx.get('sessions').create('conflict', { meta: { cwd: TEST_HOME } })
+    const session = createSession(ctx, 'conflict', { meta: { cwd: TEST_HOME } })
     session.mode = 'danger-full-access'
     const agent = mint(ctx, session)
     agents.push(agent)
@@ -133,9 +133,9 @@ await test('a turn boundary re-asserts bash authority without a mode event (#873
   const warnings = []
   ctx.logger.warn = message => { warnings.push(String(message)) }
   try {
-    await ctx.plugin(SessionStore)
+    for (const plugin of sessionPlugins) await ctx.plugin(plugin)
     await mountRow(ctx, { allows: () => true }, process.execPath)
-    const session = ctx.get('sessions').create('turn-boundary', { meta: { cwd: TEST_HOME } })
+    const session = createSession(ctx, 'turn-boundary', { meta: { cwd: TEST_HOME } })
     session.mode = 'danger-full-access'
     const agent = mint(ctx, session)
     agents.push(agent)
@@ -168,9 +168,9 @@ await test('creating several agents inside append windows defers every layer and
   const warnings = []
   ctx.logger.warn = message => { warnings.push(String(message)) }
   try {
-    await ctx.plugin(SessionStore)
+    for (const plugin of sessionPlugins) await ctx.plugin(plugin)
     const component = await mountRow(ctx, { allows: () => true }, process.execPath)
-    const session = ctx.get('sessions').create('burst', { meta: { cwd: TEST_HOME } })
+    const session = createSession(ctx, 'burst', { meta: { cwd: TEST_HOME } })
     session.mode = 'danger-full-access'
     const created = []
     let writes = 0

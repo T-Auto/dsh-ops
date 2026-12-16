@@ -14,6 +14,7 @@ import { evaluate, isJsExpr } from '@deepseek-ai/cordis-plugin-loader'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, waitFor, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 import { resolveWorker } from '../lib/ptc/runtime.js'
+import { schemaNamesOf } from './lib/tools-service.mjs'
 import { modeSectionName, publicToolName } from '../lib/policy.js'
 
 const { parse } = YAML
@@ -66,7 +67,7 @@ for (const mode of ['read-only', 'workspace-write', 'danger-full-access']) {
         // fixture's scopes only, exactly as `composedPreset(agent.ctx)` does.
         ctx.provide('agentPresets', { composedPreset: scoped => presets.get(scopeParentOf(scopeOf(scoped))) })
         await mountBundle(ctx)
-        const names = agent => ctx.get('tools').schemas(agent).map(tool => tool.name)
+        const names = agent => schemaNamesOf(ctx.get('tools'), agent)
         const admitted = async agent => { const step = await prepareStep(ctx, agent); try { return step.assembly.tools.map(tool => tool.name) } finally { step.dispose() } }
         // Model-facing guidance uses the same captured admission as its wire tools.
         const assembled = async agent => {
@@ -122,7 +123,25 @@ for (const mode of ['read-only', 'workspace-write', 'danger-full-access']) {
         // routing text; official file tools stay visible (the PTC row replaces none).
         const ptc = await mintAgent(ctx, presets, { id: `${mode}-ptc`, mode, root, preset: 'ptc', presentation: 'ptc' })
         await waitFor(() => names(ptc).includes('ops_load_sdk'), { what: `${mode} PTC publication` })
-        assert.equal(names(ptc).includes('read'), true, 'the PTC row replaces no official file tool')
+        // The legacy PTC row leaves the official file tools registered (its step
+        // excludes them behind the program entry). The registry's PTC root builds
+        // its SDK from every registration in the scope, so keeping the official
+        // names registered would also expose them as program bindings; the row
+        // keeps them out with a scope restriction instead. Both dialects state
+        // the same policy — the PTC row replaces no official file tool and
+        // publishes no native stand-in — through their own host contract.
+        if (typeof ctx.get('tools').resolve === 'function') {
+          assert.equal(names(ptc).includes('read'), true, 'the PTC row replaces no official file tool')
+        } else {
+          assert.equal(names(ptc).includes('read'), false, 'official file tools stay out of the PTC program surface')
+          assert.equal(names(ptc).includes('ops_inspect_local_file'), true, 'the PTC row publishes its reader as a program binding')
+          // The registered view lists the reader; the step admission is what the
+          // model may call as a native entry. Asserting the second half keeps the
+          // contract falsifiable: a reader wrongly admitted as a native entry
+          // fails here even though its registration is correct.
+          assert.equal((await admitted(ptc)).includes('ops_inspect_local_file'), false, 'a PTC binding is not a native entry')
+          assert.ok((await names(minimal)).includes('read'), 'the official tool stays registered for native rows')
+        }
         const ptcPrompt = await assembled(ptc)
         assert.deepEqual(ptcPrompt.tools.map(tool => tool.name), ['run_code'])
         assert.ok(ptcPrompt.sections.some(section => section.name === modeSectionName('mode-ptc') && String(section.text).length > 0), 'PTC routing section')
@@ -150,7 +169,7 @@ await test('a missing optional Bash leaves the native file surface available', a
       const agent = { id: 'no-bash', session: { id: 'no-bash', mode: 'workspace-write', header: { cwd: root } } }
       await presetScope.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent, { parent: scopeOf(presetScope) }).ctx } })
       await ctx.serial('agent/created', { agent, source: 'startup' })
-      const names = () => ctx.get('tools').schemas(agent).map(tool => tool.name)
+      const names = () => schemaNamesOf(ctx.get('tools'), agent)
       await waitFor(() => names().includes('ops_inspect_local_file'), { what: 'native file publication without optional Bash' })
       assert.equal(names().includes('ops_bash'), false)
       await executeCall(ctx, { name: 'ops_discover_tools', arguments: { query: 'select:ops_read_files' }, agent })
@@ -158,6 +177,64 @@ await test('a missing optional Bash leaves the native file surface available', a
       const result = await executeCall(ctx, { name: 'ops_read_files', arguments: { files: [{ path: path.join(root, 'absent') }] }, agent })
       assert.equal(result.value.data.items[0].status, 'error', JSON.stringify(result))
       assert.equal(result.value.data.items[0].error.code, 'NOT_FOUND')
+    } finally { await shutdown(ctx) }
+  })
+})
+await test('the shipped row hands the ops-ptc instructionFileCandidates to the registered preset', async () => {
+  await withTempDir('bundle-instruction-candidates', async () => {
+    const { ctx } = await bootHost()
+    try {
+      const definitions = []
+      ctx.provide('agentPresets', {
+        config: { default: 'standard' },
+        defaultId: 'standard',
+        async register(definition) { definitions.push(definition); return async () => {} },
+      })
+      // The shipped row's own slice, with the one key this case is about: the
+      // preset declaration is registered from src/index.ts, so a key that never
+      // reaches it here is a key the operator cannot use at all.
+      const row = rows.filter(enabled)[0].config
+      await ctx.plugin(await import('../lib/index.js'), {
+        ...row,
+        'ops-ptc': { ...row['ops-ptc'], instructionFileCandidates: ['AGENTS.md', 'DSH.md'] },
+      })
+      await waitFor(() => definitions.length === 1, { what: 'the ops-ptc preset registration' })
+      const instructions = definitions[0].plugins.find(plugin => plugin.id === 'agent-instructions')
+      assert.deepEqual(instructions.config.instructionFileCandidates, ['AGENTS.md', 'DSH.md'])
+      assert.equal(instructions.config.maxBytes, 65536)
+    } finally { await shutdown(ctx) }
+  })
+})
+
+
+await test('the shipped row hands ops-ptc personaSuffix and compaction overrides to the registered preset', async () => {
+  await withTempDir('bundle-ops-ptc-overrides', async () => {
+    const { ctx } = await bootHost()
+    try {
+      const definitions = []
+      ctx.provide('agentPresets', {
+        config: { default: 'standard' },
+        defaultId: 'standard',
+        async register(definition) { definitions.push(definition); return async () => {} },
+      })
+      const row = rows.filter(enabled)[0].config
+      await ctx.plugin(await import('../lib/index.js'), {
+        ...row,
+        'ops-ptc': {
+          ...row['ops-ptc'],
+          personaSuffix: '1. Batch reads.\n2. Prefer OPS.',
+          compactionThresholdRatio: 0.25,
+          compactionRetries: 1,
+        },
+      })
+      await waitFor(() => definitions.length === 1, { what: 'the ops-ptc preset registration' })
+      const persona = definitions[0].plugins.find(plugin => plugin.id === 'persona')
+      assert.equal(persona.config.prefix, 'You are a coding agent powered by the {{model}} model.')
+      assert.equal(persona.config.suffix, '1. Batch reads.\n2. Prefer OPS.')
+      const compaction = definitions[0].plugins.find(plugin => plugin.id === 'compaction')
+      assert.ok(compaction !== undefined && compaction.group === true, 'compaction group stays mounted')
+      const basic = compaction.config.find(child => child.id === 'compaction-basic')
+      assert.deepEqual(basic.config, { thresholdRatio: 0.25, compactionRetries: 1 })
     } finally { await shutdown(ctx) }
   })
 })

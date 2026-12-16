@@ -37,8 +37,9 @@ const denied = (code: 'PUBLICATION_IDENTITY_MISMATCH' | 'PUBLICATION_GRANT_UNAVA
       : code === 'PUBLICATION_GRANT_REVOKED'
         ? 'Publication grants for this agent have been revoked and cannot serve this call; reassembly cannot reinstate them.'
         : 'Publication has no eligible grant or has conflicting dispatch grants for this agent.',
-    // The message stays byte-identical for both unavailable cases; the pointer names the tool
-    // that was refused and how to make it callable, so a model does not retry inside one step.
+    // The message stays byte-identical for both unavailable cases. A dispatch conflict can be
+    // settled locally, so its pointer names the refused tool and what to release; the no-grant
+    // fallback gets no pointer unless an owner's advisor supplied one above.
     ...(nextAction === undefined ? {} : { nextAction }) },
 })
 const cancelled = (started: boolean): Outcome<never> => ({ status: started ? 'unknown' : 'rejected', error: {
@@ -237,8 +238,11 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
               if (outcome !== undefined && 'error' in outcome) return outcome
             } catch { /* an unavailable advisor falls through to the next one */ }
           }
+          // None of the advisors could name a recovery, so this keeps the honest generic body:
+          // a nextAction here would be a pointer no component is known to honor (#764, #784,
+          // #968 review finding).
           if (everEntitled.has(exec.agent)) return denied('PUBLICATION_GRANT_REVOKED')
-          return denied('PUBLICATION_GRANT_UNAVAILABLE', `'${name}' is published but no grant for this agent is entitled to serve it. Establish one in a later model step: select it through capability discovery, switch to the mode or profile that publishes it, or have the host re-grant it. Then call it again; repeating the call in this step fails the same way.`)
+          return denied('PUBLICATION_GRANT_UNAVAILABLE')
         }
         if (matching.some(grant => grant.dispatch !== matching[0].dispatch)) {
           return denied('PUBLICATION_GRANT_UNAVAILABLE', `'${name}' has conflicting dispatch grants for this agent, so no single publisher can serve it. Let the session settle one publisher first (release the stale registration, or unload the component that registered it), then call it again; retrying in this step fails the same way.`)

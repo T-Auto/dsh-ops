@@ -51,6 +51,8 @@ gh api repos/T-Auto/dsh-ops/actions/jobs/<job-id>/logs
 | `niu: line 1: … Permission denied` | §3.5.1 Niubash 执行 |
 | `Pinned Bash is unavailable` / `DSH_OPS_TEST_BASH` | §3.5.2 Bash 载荷 |
 | `EPERM … .tgz.modes-…` 重命名 | §3.5.4 EPERM |
+| `ENAMETOOLONG … \dsh-ops\shells\niubash-prepared\<64 hex>.stage-XXXXXX` | §6.1 Windows 短临时根 |
+| `niubash-consumer` 中 `npm error code ENOTCACHED … semver` | §6.1 npm 元数据预热 |
 | `no FSEvents event … within 30s` | §3.6 macOS |
 | Node 22.19 上 `spawnSync … ETIMEDOUT` | §3.7 node floor |
 | `tools-trial: N tool(s) failed` / `tools-trial-report.md` | §3.8 tools trial |
@@ -329,7 +331,35 @@ DSH_HOME=$(mktemp -d) node scripts/verify-gate.mjs --skip-install   # 完整门�
 node scripts/apply-ruleset.mjs                            # admin：规则集 dry run（永不在 CI 跑）
 ```
 
-Windows 上 `DSH_OPS_TEST_BASH` 指向校验过的固定 `bash.exe`（门禁会 provision），`DSH_OPS_TEST_NIUBASH` 指向 staged 的 `niu.exe`。CI 会设 `DSH_OPS_SUITE_TIMEOUT_MS`（各平台均为 300 s）；`DSH_HOME` 必须是临时目录。`DSH_OPS_TEST_JOBS` 可覆盖有界工作池的并发数（默认宿主可用并行度，`1` 为串行）。每套完成后整块打印输出与耗时，末尾列出最慢的十套；仅 `niubash-consumer` 因 prepack 重建共享 `lib/` 而在并行池结束后独占运行；其他 Niubash 套件在各自临时 home 中准备独立副本，不再修改共享源 inode，可安全并行。
+Windows 上 `DSH_OPS_TEST_BASH` 指向校验过的固定 `bash.exe`（门禁会 provision），`DSH_OPS_TEST_NIUBASH` 指向 staged 的 `niu.exe`。CI 会设 `DSH_OPS_SUITE_TIMEOUT_MS`（各平台均为 300 s）；`DSH_HOME` 必须是临时目录。`DSH_OPS_TEST_JOBS` 可覆盖有界工作池的并发数（默认宿主可用并行度，`1` 为串行）。每套完成后整块打印输出与耗时，末尾列出最慢的十套。运行器在仓库外选一个固定的、按检出区分的临时根，并在其下为每套件建一对并列目录：一个作 `DSH_HOME`，一个作 TEMP/TMP；TEMP 即使指向仓库内也不会把夹具根移进检出区。并行池结束后有三套独占运行：`niubash-consumer` 因 prepack 重建共享 `lib/`；`permissions` 因真实 PowerShell/ACL、宿主装配与 PTC 启动在独占时能落在 120 秒期限内，与十几个 CPU 密集套件并行时则超出；`niubash-faces-consistency` 因逐个 face 启动 `winuxcmd` 的探测在并行池负载下超出未改的期限。运行器还在该套件期限开始前预热 legacy MSYS 夹具——高负载下冷准备一次需 12–34 秒，超过套件自身 10 秒的命令预算，而这段准备属于夹具工作、不是被测行为；套件仍走生产 `confinedBash`，并仍断言准备运行时位于其 `DSH_HOME` 之下。期限本身均未改。其他 Niubash 套件在各自临时 home 中准备独立副本，不再修改共享源 inode；真正执行 staged 载荷的 `niubash-faces-consistency` 与 `niubash-security-host` 还会在自己的 home 下拿到载荷私有副本，共享 staged 树不会被并发执行或写入。
+
+### 6.1 Windows 本地门禁：短临时根 + npm 元数据预热
+
+`niubash-preparation` 与 `niubash-workspace-mode` 在套件临时根过长时报
+`EXECUTOR_UNAVAILABLE: … ENAMETOOLONG: … \dsh-ops\shells\niubash-prepared\<64 hex>.stage-XXXXXX`：prepared 版本目录在断言执行前就撞上 Windows 248 字符的目录路径上限，载荷本身完好。运行器优先取 ambient TEMP，所以长任务根就是原因——TASK-0138 实测 `D:\dsh-workstation\data\workstation\temp\TASK-0138\tmp`（54 字符，stage 路径 250 字符）失败，而 `D:\dsh-t-0142\tmp`（17 字符，213 字符）通过。`niubash-consumer` 则以 `npm error code ENOTCACHED … semver` 失败：它的 `npm install --offline` 需要 `semver@7.8.6` 的 packument，而 `npm ci` 只缓存 tarball、不缓存 packument。
+
+在短任务根（约 40 字符以内）下跑这三套，`USERPROFILE`、`DSH_HOME` 与 npm 缓存都留在该根内，只缩短 `TEMP`/`TMP`，并预热元数据：
+
+```powershell
+$task = 'D:\dsh-t-0142'                          # 示例短任务根，约 40 字符以内
+New-Item -ItemType Directory -Force "$task\tmp", "$task\logs", "$task\npm-cache", "$task\home", "$task\dsh-home" | Out-Null
+icacls $task /grant "$($env:USERNAME):(OI)(CI)F" /T /C /Q   # 卷根下的短根需要夹具所有权
+
+$env:TEMP = "$task\tmp"; $env:TMP = "$task\tmp"; $env:TMPDIR = "$task\tmp"
+$env:USERPROFILE = "$task\home"; $env:DSH_HOME = "$task\dsh-home"
+$env:npm_config_cache = "$task\npm-cache"        # 不写仓库，也不写账号默认缓存
+$env:DSH_OPS_REQUIRE_RUNTIME = '1'; $env:DSH_OPS_SUITE_TIMEOUT_MS = '300000'
+$env:DSH_OPS_NIUBASH_ARCHIVE = "$(Get-Location)\dist\downloads\niubash-v1.5.0-win-x64.tar.gz"
+$env:DSH_OPS_TEST_NIUBASH = "$(Get-Location)\runtime\win32-x64\niubash\niu.exe"
+
+npm cache add semver@7.8.6 --registry=https://registry.npmjs.org
+
+node test/run.mjs niubash-preparation.test.mjs     # 18/18
+node test/run.mjs niubash-workspace-mode.test.mjs  # 1/1
+node test/run.mjs niubash-consumer.test.mjs        # 1/1，security-host 11/11
+```
+
+**不要**给 `HOME`/`$HOME` 赋值：harness 拒绝不是自己创建的 home，历史上一次覆盖还搬动过用户数据。运行器第二条输出行会打印实际选中的固定 `temp root`；若它不是短目录，说明夹具所有权探测拒绝了它（即上面的 `icacls` 授权）。`niubash-consumer` 必须独占运行，因为它的 `npm pack` 会重建共享 `lib/`。实测通过（18/18、1/1、以及含 security-host 11/11 的 1/1，退出码均为 0），见[配方修复记录](TASK-0142-门禁环境配方修复记录.md)；这些是环境失败，不要通过加超时或放宽 skip 解决。
 
 ## 7. 不要做
 
