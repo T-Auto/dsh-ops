@@ -15,6 +15,9 @@ export const SETTINGS_CSS = `
 .ops-reminder::backdrop { background:color-mix(in srgb, black 35%, transparent); }
 .ops-settings[aria-busy] { display:grid; gap:12px; min-width:0; overflow-wrap:anywhere; }
 .ops-settings[aria-busy] :is(textarea,select) { width:100%; box-sizing:border-box; min-width:0; font:inherit; color:inherit; background:var(--dsw-alias-bg-layer-3); padding:8px; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-md); }
+.ops-settings[aria-busy] select.ops-input { height:auto; min-height:38px; padding:6px 10px; line-height:1.5; }
+:is(.ops-reminder,.ops-settings[aria-busy]) button.ops-primary { background:var(--dsw-alias-button-primary-fill); color:var(--dsw-alias-label-primary-foreground); -webkit-text-fill-color:currentColor; font-weight:500; }
+:is(.ops-reminder,.ops-settings[aria-busy]) button.ops-primary:disabled { opacity:.7; }
 .ops-reminder strong { font-size:17px; }
 .ops-reminder p { margin:12px 0; }
 .ops-reminder footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; margin-top:18px; }

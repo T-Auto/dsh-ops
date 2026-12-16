@@ -33,30 +33,41 @@ export function CatalogReminder(props: Props) {
     const row = list.getSnapshot().byId[sessionId]
     return row?.blank && (row.retainedBy.mainView ?? 0) > 0 && row.projectionValues?.agentPreset === 'ops-ptc'
   })
-  return active ? <Reminder key={sessionId} {...props} /> : null
+  const [opening, setOpening] = useState(0)
+  // New Session may retain the same blank before releasing its old main reference.
+  // Observe that transition even when React batches the two notifications.
+  useEffect(() => {
+    const count = () => list.getSnapshot().byId[sessionId]?.retainedBy.mainView ?? 0
+    let previous = count()
+    return list.subscribe(() => {
+      const next = count()
+      if (next > previous) setOpening(n => n + 1)
+      previous = next
+    })
+  }, [list, sessionId])
+  return active ? <Reminder key={sessionId + ':' + opening} {...props} /> : null
 }
 
-// A dismissal belongs to one conversation, including remounts in this tab.
-const skipped = new Set<string>()
-function Reminder({ api, t, sessionId }: Props) {
-  const key = 'dsh-ops:skip-session:' + sessionId
+function Reminder({ api, t }: Props) {
   const [target, setTarget] = useState<WizardTarget>()
   const [opened, setOpened] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    if (skipped.has(key)) return
-    try { if (window.sessionStorage.getItem(key)) return } catch { /* memory only */ }
     let stale = false
-    void api.wizardTarget().then(result => {
-      if (stale || !result.ok || !result.value.pending?.length || !result.value.revision || document.hidden) return
-      setTarget(result.value)
+    const show = () => {
+      if (stale || document.hidden) return
+      document.removeEventListener('visibilitychange', show)
       dialog.current?.showModal()
+    }
+    void api.wizardTarget().then(result => {
+      if (stale || !result.ok || !result.value.pending?.length || !result.value.revision) return
+      setTarget(result.value)
+      if (document.hidden) document.addEventListener('visibilitychange', show)
+      else show()
     }).catch(() => { /* Optional reminder: no interruption if the check fails. */ })
-    return () => { stale = true }
-  }, [api, key])
+    return () => { stale = true; document.removeEventListener('visibilitychange', show) }
+  }, [api])
   function dismiss() {
-    skipped.add(key)
-    try { window.sessionStorage.setItem(key, '1') } catch { /* memory only */ }
     setOpened(false)
     dialog.current?.close()
   }

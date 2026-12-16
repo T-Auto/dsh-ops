@@ -84,7 +84,7 @@ await test('only opening the legacy wizard enumerates models, without a provider
 })
 await test('only a blank active OPS PTC session prompts, skip applies to this session only', async () => {
   const { CatalogReminder } = await import('../lib/client/catalog-reminder.js')
-  Object.defineProperty(document, 'hidden', { value: false })
+  Object.defineProperty(document, 'hidden', { value: false, configurable: true })
   const dialog = window.HTMLDialogElement.prototype
   dialog.showModal = function () { this.open = true }
   dialog.close = function () { this.open = false }
@@ -104,15 +104,39 @@ await test('only a blank active OPS PTC session prompts, skip applies to this se
   assert.equal(reads, 0)
   const shown = await render('d', 'ops-ptc')
   await act(async () => shown.querySelector('button').click())
-  assert.equal(await render('d', 'ptc'), null)
   assert.equal(await render('d', 'ops-ptc'), null)
+  assert.equal(reads, 1)
   const next = await render('e', 'ops-ptc')
   assert.match(next.textContent, /Office × 1/)
   await act(async () => next.dispatchEvent(new Event('cancel')))
-  assert.equal(await render('e', 'ptc'), null)
   assert.equal(await render('e', 'ops-ptc'), null)
+  assert.equal(reads, 2)
   tool = 'new'
   assert.ok(await render('f', 'ops-ptc'))
   await act(async () => root.unmount())
+})
+await test('reused blank rechecks once on re-retain, even when the tab is hidden', async () => {
+  const { CatalogReminder } = await import('../lib/client/catalog-reminder.js')
+  const container = document.createElement('div'), root = createRoot(container)
+  const listeners = new Set()
+  const row = { blank: true, retainedBy: { mainView: 1 }, projectionValues: { agentPreset: 'ops-ptc' } }
+  const list = { subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) }, getSnapshot: () => ({ byId: { blank: row } }) }
+  const notify = count => { row.retainedBy.mainView = count; for (const fn of [...listeners]) fn() }
+  let reads = 0
+  const api = { wizardTarget: async () => { reads++; return ok({ ...target, revision: 'a'.repeat(64), pending: ['tool'] }) } }
+  const show = () => container.querySelector('dialog[open]')
+  await act(async () => root.render(h(CatalogReminder, { sessionId: 'blank', list, api, t: k => en[k] })))
+  await act(async () => show().querySelector('button').click())
+  await act(async () => notify(1))
+  assert.equal(show(), null)
+  Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+  await act(async () => { notify(2); notify(1) })
+  assert.equal(reads, 2)
+  assert.equal(show(), null)
+  Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+  assert.ok(show())
+  await act(async () => root.unmount())
+  assert.equal(listeners.size, 0)
 })
 report('settings-wizard-ui')
