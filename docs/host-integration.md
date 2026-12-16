@@ -8,12 +8,13 @@ an old conversation has been repaired.
 
 ## DSH 0.3.0-rc.1 compatibility
 
-Compatibility is an exact allowlist, not an open range. `engines.dsh` and the
-legacy DSH peer both declare `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`: every 0.2.x release
-and preview, every other 0.3.0 prerelease, the 0.3.0 release and all later
-versions are refused, and no future host is promised. The development tree uses
-the 32 `@deepseek-ai/dsh-*` packages at `0.3.0-rc.1` and Cordis `4.2.0` stable;
-the Cordis peer stays `~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 ||
+Compatibility is a bounded DSH 0.3 range, not an exact allowlist. `engines.dsh` and the
+legacy DSH peer both declare `>=0.3.0-alpha.1 <0.4.0-0`: every 0.3 prerelease,
+patch and stable release from `0.3.0-alpha.1` onward is accepted, while every
+0.2.x release and preview, earlier 0.3.0 prereleases and all 0.4+ prereleases
+and releases are refused. The development tree uses the 32
+`@deepseek-ai/dsh-*` packages at `0.3.0-rc.2` and Cordis `4.2.0` stable; the
+Cordis peer stays `~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 ||
 4.2.0-alpha.4 || ~4.2.0`.
 
 An isolated real `0.3.0-rc.1` host (its own `DSH_HOME` and profile; the
@@ -224,7 +225,7 @@ use the PTC SDK loader under the host's `run_code` presentation. Check the scope
 assembled tools and presentation, not just a global registry or a prompt section
 name. An empty discovery section alone does not identify the cause.
 
-The 0.5.8 adapter targets the exact hosts DSH `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`; all 0.2.x releases and previews, other 0.3.0 prereleases, the 0.3.0 release and later versions are not declared supported. The development dependency tree is `0.3.0-rc.1` with Cordis `4.2.0` stable. Host imports remain centralized in `src/adapter/dsh`, with type-only declarations and lazy runtime loading. The 0.3 host owns executor selection and captures a `ResolvedToolSet` before prompt assembly and pre-step. Stable conditional registrations expose committed discovery/PTC selection on the next step; prompt callbacks never publish tools. Request guidance reads the captured set, replacement fallbacks share step-time admission, and registry diagnostics use public `definitions()` without schema cloning. A missing live working-directory service is an infrastructure error, not permission to use the original session header as an execution directory. Runtime evidence must name the tested dependency graph and actual checks; version strings alone do not establish compatibility.
+The 0.5.8 adapter targets the DSH 0.3 range `>=0.3.0-alpha.1 <0.4.0-0`; every 0.2.x release and preview, earlier 0.3.0 prereleases and all 0.4+ prereleases and releases are not declared supported. The development dependency tree is `0.3.0-rc.2` with Cordis `4.2.0` stable. Host imports remain centralized in `src/adapter/dsh`, with type-only declarations and lazy runtime loading. The 0.3 host owns executor selection and captures a `ResolvedToolSet` before prompt assembly and pre-step. Stable conditional registrations expose committed discovery/PTC selection on the next step; prompt callbacks never publish tools. Request guidance reads the captured set, replacement fallbacks share step-time admission, and registry diagnostics use public `definitions()` without schema cloning. A missing live working-directory service is an infrastructure error, not permission to use the original session header as an execution directory. Runtime evidence must name the tested dependency graph and actual checks; version strings alone do not establish compatibility.
 
 The original #346 report also describes an enabled row and a stalled publication
 chain. The profile checks above do not prove that failure fixed. If the row is

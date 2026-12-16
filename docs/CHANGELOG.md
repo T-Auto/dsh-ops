@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Declare the bounded DSH 0.3 range `>=0.3.0-alpha.1 <0.4.0-0` in `engines.dsh` and the DSH peer so later 0.3 prereleases, patches and stable releases (including `0.3.0-rc.3`) are not rejected by an exact allowlist. Keep all 0.2.x and earlier `0.3.0` prereleases below the floor and every 0.4+ host outside the range; align the manifest gate, host-range tests and compatibility docs (#1202).
+- 在 `engines.dsh` 与 DSH peer 中声明受限区间 `>=0.3.0-alpha.1 <0.4.0-0`，避免精确白名单拒绝后续 0.3 预发行、补丁版和正式版（包括 `0.3.0-rc.3`）。低于下界的全部 0.2.x 与更早的 `0.3.0` 预发行、以及全部 0.4+ 宿主仍被排除；同步更新清单门禁、宿主范围测试和兼容文档（#1202）。
+
 - Restore official core capabilities in the compact `ops-ptc` preset: replace the five-entry allowlist with an explicit drop list so the upstream `compaction` group (`compaction-basic`, `command-compact`, `tool-result-pruner`), `command-goal`, `tool-goal`, `planning` (`plan-mode`), `tool-todo`, and `present` rows mount again. Keep their visible tools (`create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode`) in the surface lock's allowlist so the directory does not hide them (#1209).
 - 恢复紧凑 `ops-ptc` 预设的官方核心能力：用显式的丢弃列表取代五项白名单，让上游 `compaction` 组（`compaction-basic`、`command-compact`、`tool-result-pruner`）、`command-goal`、`tool-goal`、`planning`（`plan-mode`）、`tool-todo` 与 `present` 行重新挂载。在 surface lock 放行名单中保留这些官方工具（`create_goal`、`get_goal`、`update_goal`、`todo_write`、`present`、`exit_plan_mode`），避免目录重新把它们藏起来（#1209）。
 
