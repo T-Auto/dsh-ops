@@ -110,6 +110,7 @@ await test('loader names replace the directory; Node dispatch preserves next-ste
     assert.match(await text(ctx, b), /For on-demand APIs/)
     const sdk = (await assemblyFor(ctx, a)).sections.find(row => row.name === 'tools:sdk').text
     assert.match(sdk, /ops_result/); assert.match(sdk, /ttlMs/); assert.match(sdk, /maxBytes/)
+    assert.match(sdk, /type OpsSdkOutcome</u, 'the ordinary loader also shares identical outcome types')
   } finally { await shutdown(ctx) }
 }))
 for (const resident of [true, false]) for (const allowedTools of [[], ['stat'], ['read_files']]) {
@@ -388,6 +389,68 @@ await test('one maintenance call produces a selectable PTC binding without invok
   } finally { await shutdown(ctx) }
 }))
 
+const turnEvent = (ctx, agent, type, data) => ctx.serial('session/event', agent.session, { type, data })
+async function beginTurn(ctx, agent, turn) {
+  await turnEvent(ctx, agent, 'turn/start', { turn })
+  await turnEvent(ctx, agent, 'user/message', { source: { kind: 'user' }, role: 'user' })
+}
+const finishTurn = (ctx, agent, turn, kind = 'completed') => turnEvent(ctx, agent, 'turn/end', { turn, reason: { kind } })
+
+await test('a completed idle turn releases dynamic bindings, preserving discovery and sibling scopes', () => withTempDir('idle', async root => {
+  const file = 'idle-probe.json', name = 'weather_probe'
+  fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: [
+    { id: name, name, description: 'Read the forecast; additional detail.', kind: 'host', target: name },
+    { id: 'alias', name: 'Other forecast', description: 'Forecast alias', kind: 'host', target: name },
+  ] }))
+  const { ctx, mint } = await setup(root, { toolIndexFile: file }, { typedDiscovery: true, allows: () => true, dynamic: true }, [name])
+  try {
+    const a = await mint(), b = await mint()
+    const select = (agent, id) => direct(ctx, agent, publicToolName('discover_tool'), { query: 'id:' + id })
+    const has = agent => code(ctx, agent, 'return typeof tools.weather_probe')
+    const base = await visible(ctx, a)
+    const initial = await text(ctx, a)
+    assert.match(initial, /weather_probe — Read the forecast/u)
+    assert.doesNotMatch(initial, /weather_probe: weather_probe/u)
+    await beginTurn(ctx, a, 1)
+    for (const id of [name, 'alias', 'read']) assert.equal((await select(a, id)).status, 'completed')
+    await select(b, name); await step(ctx, b)
+    for (let i = 0; i < 5; i++) await step(ctx, a)
+    assert.equal(await has(a), 'function')
+    assert.ok((await visible(ctx, a)).includes('ops_read_files'))
+    const sdk = (await assemblyFor(ctx, a)).sections.find(s => s.name === 'tools:sdk').text
+    assert.doesNotMatch(sdk, /tools\.ops_load_sdk/u, 'catalog scopes do not expose a loader')
+    await code(ctx, a, 'return await tools.weather_probe({})')
+    await step(ctx, a); await finishTurn(ctx, a, 1)
+    assert.equal(await has(a), 'function')
+    assert.deepEqual(await visible(ctx, a), base)
+    for (const [n, kind] of [[2, 'aborted'], [3, 'error'], [4, 'max-tokens']]) {
+      await beginTurn(ctx, a, n); await finishTurn(ctx, a, n, kind)
+      assert.equal(await has(a), 'function')
+    }
+    await beginTurn(ctx, a, 5)
+    await direct(ctx, a, publicToolName('tool_info'), { id: name })
+    await step(ctx, a); await finishTurn(ctx, a, 5)
+    assert.equal(await has(a), 'undefined')
+    assert.equal(await has(b), 'function')
+    assert.equal(await text(ctx, a), initial)
+    assert.equal((await select(a, name)).status, 'completed')
+    await step(ctx, a); assert.equal(await has(a), 'function')
+  } finally { await shutdown(ctx) }
+}))
+
+await test('the SDK loader drops only idle selections after a completed user turn', () => withTempDir('loader-idle', async root => {
+  const { ctx, mint } = await setup(root, { allowedTools: ['grep', 'stat'], alwaysLoaded: ['stat'] })
+  try {
+    const a = await mint(), base = await visible(ctx, a)
+    await beginTurn(ctx, a, 1); await load(ctx, a, ['grep']); await step(ctx, a)
+    assert.equal(await callable(ctx, a, 'grep'), true)
+    await finishTurn(ctx, a, 1)
+    assert.deepEqual(await visible(ctx, a), base)
+    assert.equal((await load(ctx, a, ['grep'])).status, 'completed')
+    await step(ctx, a); assert.equal(await callable(ctx, a, 'grep'), true)
+  } finally { await shutdown(ctx) }
+}))
+
 await test('a host catalog entry is described but stays behind the lock until selected', () => withTempDir('ptc-directory-host-entry', async root => {
   const catalogs = path.join(TEST_HOME, 'catalogs')
   fs.mkdirSync(catalogs, { recursive: true })
@@ -525,7 +588,7 @@ await test('the first wizard save refreshes the mounted directory without remoun
     assert.equal((await info()).data?.executor, 'fresh_tools', 'the existing agent sees the new index immediately')
     for (const agent of [a, b, await mint()]) {
       const directory = await text(ctx, agent)
-      assert.match(directory, /- fresh: fresh/u)
+      assert.match(directory, /- fresh — fresh fixture/u)
       assert.doesNotMatch(directory, /- (stat|local-info): /u)
       assert.equal((await direct(ctx, agent, publicToolName('tool_info'), { id: 'local-info' })).error.code, 'NOT_FOUND')
       assert.ok(await callable(ctx, agent, 'stat'))
@@ -562,7 +625,7 @@ await test('replacing the directory revokes removed selections and preserves sta
     const wizard = catalogWizard(ctx, file, proposed)
     const result = await wizard.run(route)
     assert.equal(result.status, 'preview', JSON.stringify(result))
-    assert.doesNotMatch(await text(ctx, owner), /- new: /u)
+    assert.doesNotMatch(await text(ctx, owner), /- new — new fixture/u)
     const saved = await wizard.apply({ id: result.preview.id, mode: 'replace' })
     assert.equal(saved.status, 'written', JSON.stringify(saved))
     assert.equal(profile().includes('old_tools'), false)
@@ -572,7 +635,7 @@ await test('replacing the directory revokes removed selections and preserves sta
     assert.equal((await direct(ctx, owner, publicToolName('tool_info'), { id: 'old' })).error.code, 'NOT_FOUND')
     assert.ok((await discover('new_tools')).data.matches.some(item => item.id === 'new'))
     assert.match(await text(ctx, owner), /- writer: /u)
-    assert.doesNotMatch(await text(ctx, reader), /- writer: |[-] old: /u)
+    assert.doesNotMatch(await text(ctx, reader), /- writer: |[-] old — /u)
     assert.equal(await callable(ctx, owner, 'grep'), true, 'losing an alias keeps the other selection')
     assert.equal(await callable(ctx, owner, 'stat'), false, 'a refresh is not a step boundary')
     await step(ctx, owner)
@@ -581,7 +644,7 @@ await test('replacing the directory revokes removed selections and preserves sta
     assert.equal((await discover('id:new')).status, 'completed')
     await step(ctx, owner)
     assert.deepEqual(await code(ctx, owner, 'return await tools.new_tools({});'), {})
-    assert.doesNotMatch(await text(ctx, await mint()), /- old: |[-] pending: /u)
+    assert.doesNotMatch(await text(ctx, await mint()), /- old — |[-] pending — /u)
   } finally { await shutdown(ctx) }
 }))
 
@@ -598,7 +661,7 @@ await test('a different catalog, a failed reload and a reused ID never transfer 
     fs.writeFileSync(absolute, '{')
     ctx.emit('dsh-ops/catalog-saved', path.join(TEST_HOME, 'another.json'))
     assert.throws(() => ctx.emit('dsh-ops/catalog-saved', absolute))
-    assert.match(await text(ctx, a), /- old: old/u)
+    assert.match(await text(ctx, a), /- old — old fixture/u)
     save({ ...hostEntry('other'), id: 'old' })
     ctx.emit('dsh-ops/catalog-saved', absolute)
     await step(ctx, b)
@@ -617,11 +680,11 @@ await test('a default catalog becomes visible only after its settings binding su
     const wizard = catalogWizard(ctx, undefined, [hostEntry('default')], { config: () => ({}),
       settings: () => ({ async update() { if (++attempts === 1) throw new Error('unavailable') } }) })
     assert.equal((await wizard.run(route)).status, 'failed')
-    assert.doesNotMatch(await text(ctx, agent), /- default: /u)
+    assert.doesNotMatch(await text(ctx, agent), /- default — default fixture/u)
     assert.equal((await wizard.run(route)).status, 'unchanged')
     assert.equal(attempts, 2)
     for (const current of [agent, await mint()]) {
-      assert.match(await text(ctx, current), /- default: /u)
+      assert.match(await text(ctx, current), /- default — default fixture/u)
       assert.equal(await code(ctx, current, 'return typeof tools.default_tools;'), 'undefined')
     }
   } finally { await shutdown(ctx) }
@@ -642,7 +705,7 @@ await test('a wizard save through an aliased home refreshes the same physical ca
     const result = await wizard.run(route)
     assert.equal(result.status, 'written', JSON.stringify(result))
     assert.deepEqual(events, [absolute])
-    assert.match(await text(ctx, agent), /- fresh: fresh/u)
+    assert.match(await text(ctx, agent), /- fresh — fresh fixture/u)
   } finally { await shutdown(ctx) }
 }))
 

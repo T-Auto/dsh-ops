@@ -62,6 +62,14 @@ await test('real PTC loop keeps the current run_code snapshot fixed and publishe
     assert.equal(calls[0].result.value.result.selected.status, 'completed')
     assert.equal(calls[0].result.value.result.unavailable, true)
     assert.equal(calls[1].result.value.result.data.exists, true, JSON.stringify(calls[1].result.value))
+    const checkBinding = async () => {
+      const turn = await host.run(owner, [[sdkCall('return typeof tools.ops_stat;')], []])
+      const call = turn.results.find(value => value.exec.name === 'run_code')
+      assert.equal(call.result.isError, false, JSON.stringify(call.result))
+      return call.result.value.result
+    }
+    assert.equal(await checkBinding(), 'function', 'the preceding turn called stat')
+    assert.equal(await checkBinding(), 'undefined', 'merely inspecting stat did not renew its selection')
   } finally { await host.close() }
 }))
 await test('real committed authority changes cancel pending activation while always-loaded capabilities are ready at startup', () => withTempDir('loop-mode-change', async root => {

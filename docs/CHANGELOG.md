@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Release unused PTC selections after a completed user turn, deduplicate directory labels and share OPS SDK output types in both PTC modes.
+- 每轮用户问答完成后回收未调用的动态工具，精简目录重复名称，在两种 PTC 模式下复用 OPS 输出类型。
 - Limit catalog dismissal to the current conversation, batch whole sources, and distinguish Team activation from tool selection.
 - 工具整理提醒仅在当前会话跳过，按来源整组分批，并区分 Team 启用条件与工具选择状态。
 - Suggest missing tools in blank OPS PTC sessions. Review a dedicated draft before spending quota, merge accepted entries and check next-step bindings (#1235).
