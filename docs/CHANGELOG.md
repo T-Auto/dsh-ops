@@ -104,6 +104,10 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 为 `run_code` 内的 `ops_result` put/page 增加 PTC 绑定回归覆盖，并精确断言 `ops_tool_info` 的描述。真实运行时夹具只把 put/page 窗口收窄到 `workspace-write`，因为无 cache-only 准备能力的宿主会拒绝 full-access 的结果缓存，而该拒绝此前只表现为误导性的 lossless-JSON 绑定错误。
 - Teach the directory step to a loader-less scope that publishes `ops_discover_tool`: the batch-call guidance now renders `## Step 3 - choose a tool` for the `ops-ptc` preset, so the model is told to search the index or select an exact entry instead of being taught a loader this scope does not publish.
 - 为发布 `ops_discover_tool` 的无 loader 作用域补上选择工具这一步：批量调用指导在 `ops-ptc` 预设下渲染 `## Step 3 - choose a tool`，提示模型搜索索引或精确选择条目，不再教一个该作用域根本不发布的 loader。
+
+- Name the discovery prompt section `# On-demand tools` instead of repeating `# Repository file tools`, so the file-tool heading appears once even after an on-demand file tool joins the resident tools (#1133).
+- discovery 提示分区改名为 `# On-demand tools`，不再重复 `# Repository file tools`；即使按需激活的文件工具与常驻工具并存，文件工具标题也只出现一次（#1133）。
+
 - Keep the upstream `delegation` group when registering `ops-ptc` so the compact directory preset can delegate through `subagent`, `subagent_fork`, and `subagent-control`. Registration previously dropped the group, leaving the model unable to spawn a subagent (#1139). The shipped preset fragment was regenerated from the installed host preset.
 - 注册 `ops-ptc` 时保留上游 `delegation` 组，使紧凑目录预设仍可通过 `subagent`、`subagent_fork` 与 `subagent-control` 委派。此前注册时会整组丢弃，导致模型无法启动子代理（#1139）。随包预设片段已依据本机安装的宿主预设重新生成。
 
@@ -112,6 +116,7 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Add a catalog wizard to the plugin detail page: one dropdown of the routes the host offers, one button that asks the chosen model for version 2 catalog entries and writes the accepted ones to the row's `toolIndexFile`. The call spends the operator's own provider credentials and quota and only runs on an explicit click. Entries are rebuilt field by field and validated with the reader's own grammar (`isIndexedToolId`, `isCatalogText`, `isHostToolName`); every refusal is reported with its reason; an unusable answer writes nothing; the document is written atomically under the DSH home and read back through `parseToolIndex`; a row with no `toolIndexFile` gets `ops-tools.user.json` plus the setting that reads it; and a row whose configuration cannot be parsed refuses before any model call. The last route is remembered in `$DSH_HOME/dsh-ops/wizard.json`. This is the package's first model call, and the graphical way to express what a hand-written version 2 catalog says anyway: an entry describing a third-party plugin's tool, so it can re-enter a locked `ops-ptc` surface.
 - 插件详情页新增目录向导：一个下拉框列出宿主提供的路由，一个按钮让选中的模型给出 v2 目录条目，并把通过校验的条目写进本行的 `toolIndexFile`。调用使用操作者自己的 provider 凭据与额度，且只在显式点击时发生。条目逐字段重建，用读取端同一套语法校验（`isIndexedToolId`、`isCatalogText`、`isHostToolName`）；每次拒绝都带理由上报；一条都用不了的回答什么都不写；文档原子写入 DSH home 并用 `parseToolIndex` 读回校验；未配置 `toolIndexFile` 的行会写入 `ops-tools.user.json` 并配上读取它的设置；配置本身无法解析的行会在任何模型调用之前拒绝。上次使用的路由记在 `$DSH_HOME/dsh-ops/wizard.json`。这是本包第一次调用模型，也是把手写 v2 目录本来就能表达的条目图形化：让描述第三方插件工具的条目重新进入被锁的 `ops-ptc` 发布面。
+
 
 ## [0.5.7] — 2026-11-27 — Patch release
 
