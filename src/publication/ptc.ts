@@ -28,6 +28,7 @@ import {
   createProgramLatch, loadBatchingGuidance, noticeText, opsRules, outputModeFromInstructions, renderBatchingGuidance,
 } from '../ptc/batching-guidance.js'
 import type { BatchingCategory, GuidanceSurface } from '../ptc/batching-guidance.js'
+import { activeBatchingOwner } from '../ptc/batching-peers.js'
 import { InvocationLifetime, InvocationNotStarted } from '../lifecycle/invocations.js'
 import { monitoredInvoke } from '../execution/monitored.js'
 import { failure, resolveWorker } from '../execution/jobs.js'
@@ -103,9 +104,11 @@ interface Entry {
   /** Identity of the lesson message awaiting the host's durable commit. */
   lessonId?: string
   /** Render at delivery because the executor and sandbox may change between steps. */
-  queuedGuidance: Array<{ category: BatchingCategory; scopedText?: string }>
+  queuedGuidance: Array<{ category: BatchingCategory; turn: number; scopedText?: string }>
   /** Host turn the delivery window belongs to; stale notices are dropped. */
   guidanceTurn: number
+  /** Batching guidance owner reported by the latest non-probe prompt assembly. */
+  batchingOwner?: string
   files: Map<FileToolName | 'result', { lease: PublicationLease; revoke?: () => void; dispatch: ToolDefinition['execute']; granted?: { entitled: boolean; selected: boolean; config: object } }>
   index?: readonly IndexedTool[]
   pendingIndex: Set<string>
@@ -154,6 +157,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const entries = new Map<Agent, Entry>(), retired = new WeakSet<Agent>()
     let stopped = false
     let presentationRevision = 0
+    let reportedBatchingOwner: string | undefined
     ctx.on('system-prompt/change', () => { ++presentationRevision }, { global: true })
     let ownership: Awaited<ReturnType<typeof ownPtcScopes>> | undefined
     // D3 (#987, #979 §2): an explicit full tier carries the whole permitted
@@ -594,6 +598,12 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               }
             }
             if (lesson === undefined && queuedNotices.length === 0) return decision
+            // Keep the role and wording intact when dsh-ops delivers; yielding is
+            // decided from the prompt assembled for this step, not at activation.
+            if (entry.batchingOwner !== undefined) {
+              entry.lessonId = undefined
+              return decision
+            }
             try {
               const createUserMessage = await loadUserMessage()
               if (stopped || entries.get(agent) !== entry) return decision
@@ -619,6 +629,11 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
                   content: [{ type: 'text', text: scopedText ?? noticeText(category, surfaceFor(agent)) }],
                 })),
               ]
+              if (gate.telemetry === true) for (const notice of queuedNotices) {
+                const counts = shapeLatch.stats(agent)
+                ctx.logger.info('dsh-ops batching: turn=' + notice.turn + ' category=' + notice.category
+                  + ' plan=' + counts.plan + ' bypass=' + counts.bypass + ' shape=' + counts.shape + ' total=' + counts.total)
+              }
               // Count the lesson as taught only once the host commits that exact
               // message: the session/event latch below observes the durable commit, so
               // a rejected or cancelled batch teaches again on the next accepted batch.
@@ -638,6 +653,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             if (decision.kind !== 'accept') return decision
             if (exec.agent !== agent || exec.name !== 'run_code' || exec.parent !== undefined) return decision
             if (exec.signal.aborted) return decision
+            // The other producer governs this step; observe nothing it did not ask to correct.
+            if (entry.batchingOwner !== undefined) return decision
             const code = (exec.arguments as { code?: unknown } | undefined)?.code
             try {
               // Queue the corrective notice for the next pre-step, where it is
@@ -646,13 +663,9 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               const notice = shapeLatch.observe(agent, code)
               if (notice !== undefined) {
                 // OPS-PTC's short reminder names no bindings. Re-render only the policy-dependent variant.
-                entry.queuedGuidance.push(scopedRules ? { category: notice.category, scopedText: notice.text } : { category: notice.category })
-                // Observation only: one line, no context, no new dependency.
-                if (gate.telemetry === true) {
-                  const counts = shapeLatch.stats(agent)
-                  ctx.logger.info('dsh-ops batching: turn=' + notice.turn + ' category=' + notice.category
-                    + ' plan=' + counts.plan + ' bypass=' + counts.bypass + ' shape=' + counts.shape + ' total=' + counts.total)
-                }
+                entry.queuedGuidance.push(scopedRules
+                  ? { category: notice.category, turn: notice.turn, scopedText: notice.text }
+                  : { category: notice.category, turn: notice.turn })
               }
             } catch (error) {
               // A delivery failure is an optimisation loss, never a tool failure.
@@ -761,6 +774,19 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     }
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       const result = await next()
+      if (!isPresentationProbe(context)) {
+        const entry = entries.get(context.scope as Agent)
+        if (entry) {
+          const owner = activeBatchingOwner(result.sections)
+          entry.batchingOwner = owner?.plugin
+          if (owner !== undefined && gate.batching === true && reportedBatchingOwner !== owner.plugin) {
+            reportedBatchingOwner = owner.plugin
+            ctx.logger.warn('dsh-ops: batching guidance yields to ' + owner.plugin
+              + ', which is active for this session; dsh-ops injects no lesson or corrective notices while '
+              + owner.plugin + ' remains active.')
+          }
+        }
+      }
       const stepOrSet = executionToolStep(context)
       // Sections are evaluated before the public presentation waterfall. Shared
       // file names are callable in both executors, so they cannot select PTC text.
