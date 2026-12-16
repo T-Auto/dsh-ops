@@ -7,6 +7,24 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Restore official core capabilities in the compact `ops-ptc` preset: replace the five-entry allowlist with an explicit drop list so the upstream `compaction` group (`compaction-basic`, `command-compact`, `tool-result-pruner`), `command-goal`, `tool-goal`, `planning` (`plan-mode`), `tool-todo`, and `present` rows mount again. Keep their visible tools (`create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode`) in the surface lock's allowlist so the directory does not hide them (#1209).
+- 恢复紧凑 `ops-ptc` 预设的官方核心能力：用显式的丢弃列表取代五项白名单，让上游 `compaction` 组（`compaction-basic`、`command-compact`、`tool-result-pruner`）、`command-goal`、`tool-goal`、`planning`（`plan-mode`）、`tool-todo` 与 `present` 行重新挂载。在 surface lock 放行名单中保留这些官方工具（`create_goal`、`get_goal`、`update_goal`、`todo_write`、`present`、`exit_plan_mode`），避免目录重新把它们藏起来（#1209）。
+
+- Support YAML-only `personaSuffix`, `compactionThresholdRatio`, and `compactionRetries` on the `ops-ptc` row: registration merges `personaSuffix` into `persona.config.suffix` (bounded to 8192 bytes and 120 lines without control/format characters) and applies any supplied overrides to the existing `compaction-basic.config`, while keeping `presets/ops-ptc.patch.yml` byte for byte upstream (#1121).
+- `ops-ptc` 行新增仅 YAML 可配的 `personaSuffix`、`compactionThresholdRatio` 与 `compactionRetries`：注册时将 `personaSuffix`（限制 8192 字节 / 120 行且拒绝控制与格式字符）合并进 `persona.config.suffix`，并将压缩配置合并进 `compaction-basic.config`；未配置保持原样，随包片段 `presets/ops-ptc.patch.yml` 仍与上游逐字一致（#1121）。
+
+- Accept `instructionFileCandidates` on the `ops-ptc` row: registration merges the list into that preset's `agent-instructions` row, so the shipped `presets/ops-ptc.patch.yml` fragment stays byte for byte upstream, `--check` is unaffected, and a profile's own instruction file candidates no longer fall back to the host defaults whenever the preset is selected (#1083).
+- `ops-ptc` 行接受 `instructionFileCandidates`：注册时把该列表合并进预设的 `agent-instructions` 行，随包片段 `presets/ops-ptc.patch.yml` 仍与上游逐字一致、`--check` 不受影响，profile 自己的指令文件候选不会再因为选中该预设而退回宿主默认（#1083）。
+
+- Keep inherited host bindings in `ops-ptc` without a custom catalog. Explicit `toolIndexFile` profiles retain the scope lock.
+- `ops-ptc` 未配置自定义目录时保留宿主工具绑定；显式配置 `toolIndexFile` 的预设继续启用作用域锁。
+- Start `ops-ptc` with seven resident OPS tools and skills, share repeated output types, hide inherited official file tools and open catalog maintenance as an official PTC draft (#1220, #1206).
+- `ops-ptc` 默认常驻七项 OPS 工具并恢复技能，复用重复输出类型，隐藏继承的官方文件工具。工具目录维护改为打开官方 PTC 草稿（#1220、#1206）。
+- Show batching trajectories only where all example tools are reachable. A loader-less scope with only exact-path file inspection gets a matching example (#1062).
+- 批量调用教案只展示所需工具均可达的轨迹。没有加载器且只能按精确路径读取文件时，改用对应的读取示例（#1062）。
+- Fix optional legacy wizard regeneration and live updates (#1212). Review changes before saving, preserve existing tools by default and verify a backup before explicit replacement. Active OPS PTC sessions refresh without a restart.
+- 修复可选旧版目录向导重新生成时覆盖旧条目、保存后当前会话不更新的问题（#1212）。保存前可核对差异，默认保留旧条目。明确选择替换时先备份并校验，保存后无需重启 OPS PTC 会话。
+
 ## [0.5.8] — [DSH 0.3 / OPS PTC](release-notes/v0.5.8.md)
 
 - Record the Windows local gate recipe: run from a short task root (about 40 characters or less) with only `TEMP`/`TMP` shortened, keep `USERPROFILE`, `DSH_HOME` and the npm cache inside that root, and prewarm `semver@7.8.6`'s packument before the isolated npm-pack consumer. The recipe removes the three environment failures (`niubash-preparation`, `niubash-workspace-mode`, `niubash-consumer`) with no source, assertion or deadline change; see [the recipe record](TASK-0142-门禁环境配方修复记录.md) and the Windows sections of [ci.md](ci.md) and [ci-troubleshooting.md](ci-troubleshooting.md).

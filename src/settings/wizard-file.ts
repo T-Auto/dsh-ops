@@ -11,6 +11,16 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ProposedTool } from './wizard-parse.js'
+import { readIndexText } from '../ptc/tool-index.js'
+
+/** Missing is distinct from an existing document that cannot be validated. */
+export function readExisting(file: string, home?: string): string | undefined {
+  try { return readIndexText(file, 'existing catalog', home) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+}
 
 /** Where a catalog document resolves to. */
 export interface CatalogTarget { relative: string; absolute: string }
@@ -45,10 +55,11 @@ export function resolveCatalogTarget(userFile: string | undefined, home: string)
 /**
  * Render the catalog document for accepted entries.
  * @param tools - the entries to write, already reduced to their allowed keys.
+ * @param metadata - preserve extra document fields accepted by the reader.
  * @returns the JSON text, newline-terminated.
  */
-export function catalogDocument(tools: readonly ProposedTool[]): string {
-  return JSON.stringify({ version: 2, tools }, null, 2) + '\n'
+export function catalogDocument(tools: readonly ProposedTool[], metadata: Record<string, unknown> = {}): string {
+  return JSON.stringify({ ...metadata, version: 2, tools }, null, 2) + '\n'
 }
 
 /**
@@ -65,8 +76,9 @@ export function catalogDocument(tools: readonly ProposedTool[]): string {
  * @param absolute - the target file.
  * @param text - the exact contents.
  * @param root - the directory the write must stay inside; omitted by fixtures only.
+ * @param expected - when provided, recheck the reviewed contents just before rename.
  */
-export function writeCatalogAtomic(absolute: string, text: string, root?: string): void {
+export function writeCatalogAtomic(absolute: string, text: string, root?: string, expected?: { previous?: string }): void {
   const directory = path.dirname(absolute)
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   if (root !== undefined) {
@@ -98,6 +110,10 @@ export function writeCatalogAtomic(absolute: string, text: string, root?: string
       if (realParent !== realRoot && !realParent.startsWith(realRoot + path.sep)) {
         throw new Error('the catalog directory resolves outside the DSH home')
       }
+    }
+    if (expected) {
+      const current = readExisting(absolute, root)
+      if (current !== expected.previous) throw new Error('the catalog changed before commit')
     }
     fs.renameSync(temporary, absolute)
   } catch (error) {

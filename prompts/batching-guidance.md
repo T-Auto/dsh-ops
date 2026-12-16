@@ -11,12 +11,12 @@ Display only the needed summary using the host runtime’s instructed output API
 4. **Per-call fault tolerance**: check each Outcome status and per-file error; failures
    are values. Catch dispatch exceptions separately so one failure does not abort the rest.
 5. **Expose only what is needed**: use the active runtime’s instructed output API (`inspect(...)`, a returned value, or `console.log(...)`) to show only the summary needed for the next step.
-6. **OPS first for file work**: list with ops_glob, search with ops_grep, read with
-   ops_read_files or ops_inspect_local_file, edit with ops_edit_file. The shell starts
+6. **OPS first for file work**: use the file APIs available in the current scope.
+   If none can do the task, use an authorized host tool. The shell starts
    processes and reads environment facts; node:fs and node:child_process bypass path
    policy, the sandbox and the audit trail, so they are never a workaround.
-7. **Load only missing APIs**: names already in the current SDK are callable; an
-   unloaded ops_* name is loaded, never replaced.
+7. **Load only missing APIs** when a loader is available. Call existing bindings
+   directly. A name outside the published pool is unavailable.
 8. **Recheck the SDK after a mode change**: a mode or component switch can change
    the pool; read the current SDK before planning the next call.
 9. **Return JSON-safe summaries**: completion values must be lossless JSON: omit
@@ -183,6 +183,6 @@ Advance by nextOffset, never by page count, and stop when the result reports com
 | More than 128 dispatches in one program | slice(0, 128) before mapping, continue in the next program |
 | Returning the whole payload | Return only the fields the next step needs |
 | One failure aborting the batch | Check Outcome status; catch dispatch exceptions and keep e.message |
-| Shell standing in for a file tool | Use the OPS file API for list, search, read and edit |
+| Shell standing in for a file tool | Use a file API available in this scope |
 | ops_read_files before it is loaded | ops_load_sdk in the previous program |
 | Using e.toolName as the error reason | Use e.message |

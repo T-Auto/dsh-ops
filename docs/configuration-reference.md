@@ -1,4 +1,8 @@
-# Configuration reference
+
+| `instructionFileCandidates` | none (the host's own list) | `ops-ptc` only, YAML-only; which instruction files the preset's `agent-instructions` row looks for, in the workspace and in every directory above it. The list is merged into the preset declaration when it is registered, so the shipped `presets/ops-ptc.patch.yml` fragment stays byte for byte upstream and `--check` is unaffected. Omitted leaves the host's candidates; an explicit list replaces them. Each entry is a relative name that must stay inside the directory it is read from — absolute paths and `..` are rejected, because the resolved file is injected into the system prompt |# Configuration reference
+| `personaSuffix` | none | `ops-ptc` only, YAML-only; text merged into the preset's `persona.config.suffix` at registration (`presets/ops-ptc.patch.yml` stays byte for byte upstream and `--check` is unaffected), keeping `prefix` and appending after any existing non-empty `suffix` separated by a blank line. Non-empty string capped at 8192 UTF-8 bytes and 120 lines; allows LF and TAB, rejects other control/format/line-separator characters. Host `dsh-persona` strictly interpolates `{{...}}` variables |
+| `compactionThresholdRatio` | host default | `ops-ptc` only, YAML-only; number in `(0, 1]` merged as `thresholdRatio` into `compaction-basic.config`. Upstream `compaction-basic` defaults `retainRatio` to `0.16` and requires `retainRatio < thresholdRatio` |
+| `compactionRetries` | host default | `ops-ptc` only, YAML-only; non-negative integer merged as `compactionRetries` into `compaction-basic.config`. |
 
 English | [中文](配置参考.md)
 
@@ -14,7 +18,7 @@ Plugin authors can also mount the [public integration API](integration-api.md) i
 | `minimal` | Enabled; no resident file surface; optional Bash and dynamic selection |
 | `standard`, `cordis` | Enabled; resident Native inspect/glob/grep profile, optional Bash, replacement and discovery |
 | `ptc` | Enabled; typed resident APIs and progressive SDK loading under actual host PTC presentation |
-| `ops-ptc` | Enabled; the fifth enhanced built-in mode. The first round publishes only `ops_discover_tool` and `ops_tool_info` from `catalogs/ops-tools.json`; no SDK loader or resident file tools. Preset registered at plugin runtime; batch-call context guidance (`batchingGuidance`, default true; explicit false disables it) |
+| `ops-ptc` | Enabled. Starts with OPS tools, skills and directory bindings, without the SDK loader. Batching guidance defaults on. |
 | `presets` | Empty by default; map of exact preset ids to explicit consumer options |
 | `discovery` | Enabled; default built-in Native pool, maxResults 3, no always-loaded selections |
 | `panel`, `tui` | Disabled by default; opt-in capture and read-only sidebar |
@@ -54,17 +58,7 @@ a preview and explicit execution; configuration saves do not deploy binaries or 
 
 ## OPS PTC mode (`ops-ptc`)
 
-`ops-ptc` is the fifth enhanced built-in mode (both the preset id and the single-row section are named
-`ops-ptc`). Its publication surface is the compact JSON directory, not the official PTC preset's typed SDK: under real
-host PTC presentation only `run_code` is visible, and the first round exposes exactly two directory APIs as
-program bindings, `ops_discover_tool` and `ops_tool_info`; selecting an entry mounts that OPS executor on the
-next model step. The read-only `ops_status` diagnosis is mounted for every built-in mode and is not a
-directory entry. Registration keeps only five entries (`persona`, `agent-instructions`, `time-context`,
-`delegation`, and `tool-executor-ptc`). It keeps `delegation` because the `run_code` JSON directory has no
-equivalent for subagent delegation (#1139). The upstream `delegation` group's workflow plugins are disabled,
-while registration drops the entire upstream `compaction` group (including `compaction-basic`) and does not
-introduce `dsh-compress-codex`. It accepts the PTC policy keys, with `toolIndexFile` applying to this row only (the detail page's catalog wizard writes it);
-the settings page exposes `dynamicTools` alone (the catalog wizard writes `toolIndexFile`), and `batchingGuidance` defaults to true here
+`ops-ptc` exposes permitted OPS tools directly through `run_code`. The directory lists extra tools for the next step. Skills, delegation and `ops_status` remain available. The upstream `compaction` group is enabled by default. Overrides change only `compaction-basic` settings. `toolIndexFile` applies only here. The settings page exposes `dynamicTools` alone, and `batchingGuidance` defaults to true here
 (unlike `ptc`). The plugin registers this preset at apply
 time through the host `agentPresets.register`, using the shipped `presets/ops-ptc.patch.yml` fragment parsed by
 the host's `loadOverlayPatches`; there is no matching preset row in the plugin manager, and disabling the
@@ -76,12 +70,12 @@ the row's status card, which sets it once when pressed. Generation and the manua
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | true | Publish this surface for sessions of the `ops-ptc` preset; page switch, also settable in YAML |
-| `residentTools` | true | Publish the startup APIs. Ordinary `ptc` keeps only `ops_inspect_local_file` resident; `ops-ptc` publishes no resident file tool, so this switch has no effect on the directory mode |
+| `residentTools` | true | `ops-ptc` starts with inspect, stat, glob, grep, edit, write and result. `allowedTools` narrows the five optional file operations; `alwaysLoaded` adds explicit residents. With dynamic tools enabled, `disclosurePolicy: full` starts with the whole permitted pool. Set false with dynamic tools enabled for directory-only loading. |
 | `bash` | true | Allow publishing `ops_bash` on Windows; POSIX sessions keep the host bash. No effect on `ops-ptc`, which publishes no Bash |
 | `hidePwsh` | true | Hide the official Windows shell while Bash is available; disabled entirely when `global.hidePwsh` is false. No effect on `ops-ptc` |
-| `hideOfficialTools` | true | No effect on `ops-ptc`, which keeps official file tools and mounts the directory overlay. For replacement modes such as `ptc`: hide the official file tools this mode replaces, including PTC presentation: when the projection can serve the matching `ops_*` API, official `read/glob/grep` leave the tool surface and the SDK declaration. The guidance for a hidden name retires from the assembled prompt in both presentations and one `dsh-ops:replaced-official` note names the executable replacement (#1085). `write`/`edit`/`read_image` stay; a name the projection cannot serve keeps its official tool (an unattached projection, `glob`/`grep` under `dynamicTools: false`, or a name excluded by a narrowed `allowedTools`). Disabled entirely when `global.hideOfficialTools` is false |
+| `hideOfficialTools` | true | No effect on `ops-ptc`, whose scope lock filters inherited official file tools independently. For replacement modes such as `ptc`: hide the official file tools this mode replaces, including PTC presentation: when the projection can serve the matching `ops_*` API, official `read/glob/grep` leave the tool surface and the SDK declaration. The guidance for a hidden name retires from the assembled prompt in both presentations and one `dsh-ops:replaced-official` note names the executable replacement (#1085). `write`/`edit`/`read_image` stay; a name the projection cannot serve keeps its official tool (an unattached projection, `glob`/`grep` under `dynamicTools: false`, or a name excluded by a narrowed `allowedTools`). Disabled entirely when `global.hideOfficialTools` is false |
 | `dynamicTools` | true | Publish the progressive selector: `ops-ptc` publishes the JSON directory `ops_discover_tool` and `ops_tool_info`; ordinary `ptc` publishes the SDK loader `ops_load_sdk`. Effective only while `global.dynamicTools` is also on (AND gate) |
-| `toolIndexFile` | none | `ops-ptc` only; a user JSON catalog under DSH home appended to the bundled `catalogs/ops-tools.json`; `version` 1 carries executor entries, `version` 2 adds `kind: "host"` entries, never shadowing bundled IDs; any invalid entry rejects the whole document; the path cannot escape DSH home. The plugin detail page's catalog wizard writes this document, and sets this key to `ops-tools.user.json` when the row names none |
+| `toolIndexFile` | none | `ops-ptc` only; a user JSON catalog under DSH home appended to the bundled `catalogs/ops-tools.json`; `version` 1 carries executor entries, `version` 2 adds `kind: "host"` entries, never shadowing bundled IDs; any invalid entry rejects the whole document; the path cannot escape DSH home. The detail page opens an official PTC draft and suggests `ops-tools.user.json` when unset. Clicking makes no writes. |
 | `disclosurePolicy` | `on-demand` | YAML-only explicit first-round disclosure tier: `on-demand` keeps the legacy progressive path (resident + loader); `full` publishes the whole `allowedTools` pool plus `result` in the first round with no loader (implemented; see the D3 addendum in docs/design-decisions-20261119.md). Effective only while `global.dynamicTools` is on — the explicit opt-in never overrides the bundle switch; while it is off the row keeps its legacy resident/always-loaded surface and the saved choice is preserved. Rejected on non-PTC rows; illegal values are errors naming the key and the received value or type. No upgrade, settings save or switch flip ever writes this key for you |
 | `batchingGuidance` | true for `ops-ptc`, false otherwise | Teach once, as a user-role message on the first accepted pre-step batch (source kind `dsh-ops:batching-guidance`, `role: user`, no plugin envelope, logged history; system prompt untouched), then correct the shape of root `run_code` programs: `bypass`, `plan` and `shape` each latch once per turn and re-arm when the program complies; corrections use distinct source kind `dsh-ops:batching-notice`, are queued by the triggering result and appended to the next pre-step, and never block or rewrite the program. Text lives in the editable `prompts/batching-guidance.md`. YAML-only; an omitted `ops-ptc` section in a legacy whole-row profile override retains true; explicit false disables it |
 | `spillRetentionDays` | 30 | Host subprocess spill retention window; `0` reports only and never deletes |
@@ -94,7 +88,7 @@ Native guidance; `allowedTools`/`alwaysLoaded` accept loadable raw API names onl
 [Progressive PTC SDK loading](ptc-sdk-loading.md)). The three `spill*` keys bound host subprocess spill
 retention, described under built-in advanced configuration below.
 
-The exact first-round `ops_*` name sets for the five legacy inputs — defaults,
+For ordinary `ptc`, the exact first-round `ops_*` name sets for the five legacy inputs — defaults,
 `global.dynamicTools:false`, row `dynamicTools:false`, that row plus `alwaysLoaded:[stat]`, and
 `residentTools:false` — are locked letter by letter in the
 [D1 truth table](design-decisions-20261119.md). Old `dynamicTools:false` publishes only the
@@ -138,10 +132,10 @@ external English Markdown file:
 
 - **Opening lesson (not repeated on reattachment if still visible in session history)**: one user-role message rides the first accepted pre-step batch (source kind `dsh-ops:batching-guidance`, no plugin envelope)
   and enters logged history, so the model sees the whole procedure on the first request: the first-line `// plan:` comment, the dependency split, the
-  load-before-call step (only while dynamic loading publishes the loader) and four copyable trajectories.
+  load-before-call step (only while dynamic loading publishes the loader) and the copyable trajectories supported by the current tool surface.
   The first-round text teaches each rule once (revision 8): the anti-pattern rewrite and the prose that
   repeated the dependency split are gone, the core rules state load-only-missing and recheck-after-a-mode-change
-  explicitly, and the four trajectories ship byte-identical.
+  explicitly.
 - **On a thin program**: when a **root** `run_code` program breaks one of three latched categories, a short
   notice (source kind `dsh-ops:batching-notice`) is queued by that call and appended to the next pre-step as a user-role message. The tool result keeps
   its value, its content and its existing contexts; the program is never blocked or rewritten.
@@ -158,8 +152,9 @@ external English Markdown file:
 - Everything rides the pre-step user batch and the tool schema is untouched, so the system prompt and its
   cache survive. The lesson is spent only once the host commits the delivered message; a batch that is rejected
   or cancelled commits nothing, so the next accepted batch still teaches it.
-- The text follows the published surface. While dynamic loading publishes `ops_load_sdk`, the lesson ships
-  byte for byte, load step included. With `dynamicTools: false` the scope publishes no loader, so that step and
+- The text follows the published surface. While dynamic loading publishes `ops_load_sdk`, the load step is included.
+  Its runnable example requires a resident reader and a loader that offers all three requested tools.
+  Narrower scopes list their resident and loadable names instead. With `dynamicTools: false` the scope publishes no loader, so that step and
   its table row are replaced by a direct-call section that lists the APIs this scope actually publishes; a
   scope that publishes nothing says so and points at the official tools. When the only file API a loader-less
   scope publishes is `ops_inspect_local_file`, that section states its contract too: one file by exact path,
@@ -167,11 +162,10 @@ external English Markdown file:
   file work needs concrete paths. The program-shape notices carry the same surface, so `bypass` names neither a
   loader nor an API the scope cannot reach: its file-work line lists only the file APIs that are loadable (or
   resident) here, and a shell tool that bypassed them is never offered as the replacement; the narrow-pool load
-  line keeps the lesson's order and loads the published names `for the next program`. Two limits are deliberate:
-  the shipped lesson itself is substituted only when the loader is absent (neither a narrow pool nor a read-only
-  policy rewrites the shipped trajectories; both narrow only the lists a scope composes), and the lists follow
-  the configured pool and the read-only policy, while the loadable list also passes the loader's own gate
-  (per-agent ownership and runtime availability), so it is only ever narrower, never wider.
+  line keeps the lesson's order and loads the published names `for the next program`. A trajectory is included
+  only when all its tools are resident or can be loaded with the published loader. The configured pool and
+  read-only policy constrain those lists, and loadable tools also pass the loader's per-agent ownership
+  and runtime-availability checks.
 
 `batchingTelemetry` (same row, YAML-only, default `false`) emits one structured log line per delivered
 notice, for example `dsh-ops batching: turn=3 category=plan plan=1 bypass=0 shape=2 total=3`. It is

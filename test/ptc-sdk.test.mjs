@@ -43,7 +43,7 @@ async function setup(root, { native = false, config = {}, real = false, catalog 
   const mountFile = target => mountNativeCatalogue(target, { binaryPath: WORKER, required: true })
   if (native) await mountFile(ctx)
   const component = await ctx.plugin(catalog ? { apply(inner) {
-    mountPtc(inner, { binaryPath: WORKER, required: true, ...config }, { typedDiscovery: true, allows: () => true })
+    mountPtc(inner, { binaryPath: WORKER, required: true, ...config }, { typedDiscovery: true, resident: false, allows: () => true })
   } } : ptc, { binaryPath: WORKER, required: true, ...config })
   async function agent(mode = 'ptc', parent) {
     const id = 'sdk-' + ++serial
@@ -352,7 +352,7 @@ await test('registry and prompt notifications never spend an admission probe wit
   })
 })
 
-await test('ops-ptc publishes only the JSON directory and tool info, then admits one exact tool on the next step', async () => {
+await test('ops-ptc with residentTools disabled publishes only the JSON directory and tool info, then admits one exact tool on the next step', async () => {
   await withTempDir('ops-ptc-catalog', async root => {
     const { ctx, agent } = await setup(root, { real: true, catalog: true })
     try {

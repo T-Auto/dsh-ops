@@ -7,6 +7,7 @@ import { en, zh } from './locales.js'
 import type { Translator } from './locales.js'
 import { RowSettings } from './row-settings.js'
 import { DiagnosticsSection, hasStatus } from './detail.js'
+import type { Workspace } from './wizard.js'
 import { WizardCard } from './wizard.js'
 import type { PluginInstaller } from './detail.js'
 import type { SettingsProps } from './forms.js'
@@ -68,7 +69,7 @@ export async function apply(ctx: Context): Promise<void> {
     : ''
   const miss = async (): Promise<never> => { throw new Error(reason) }
   const api: RuntimeRemote = mounted ?? { snapshot: miss, plan: miss, select: miss, execute: miss, applyDefaultPreset: miss,
-    wizardModels: miss, wizardRun: miss, wizardRemember: miss }
+    wizardTarget: miss, wizardModels: miss, wizardRun: miss, wizardApply: miss, wizardRemember: miss }
   // The companion installer is a second Remote namespace that mounts separately
   // from the gateway. Its lifetime only controls the companion controls, so the
   // row and its draft can stay mounted either way.
@@ -116,13 +117,15 @@ export async function apply(ctx: Context): Promise<void> {
   function Diagnostics(props: PluginDetailProps & { t: Translator }) {
     return <DiagnosticsSection {...props} plugins={useSyncExternalStore(subscribe, snapshot, snapshot)} api={api} />
   }
+  // The settings client also runs on hosts without a workspace service.
+  const workspace = () => ctx.get('uiWorkspace') as Workspace | undefined
   function Wizard(props: PluginDetailProps & { t: Translator }) {
     // The slot is mounted for every plugin's detail page, and a disabled row publishes
     // no directory to fill: the card stays on pages where its write would be read.
     if (!hasStatus(props.subject)) return null
     const enabled = props.subject.kind === 'bundle' ? props.subject.pkg.enabled
       : props.subject.kind === 'row' ? props.subject.row.enabled : false
-    return enabled ? <WizardCard t={props.t} api={api} /> : null
+    return enabled ? <WizardCard t={props.t} api={api} workspace={workspace} /> : null
   }
   // The page's chrome travels as the bundle's own `meta().stylesheets` record:
   // the Host's renderer installs it with the module record and removes it when
@@ -142,8 +145,6 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.slots.inject('plugins.detail.section', function* () {
     yield ctx.slots.register({ name: 'plugins.detail.section', id: 'dsh-ops.diagnostics', order: 50, locale: 'dshOps' },
       Diagnostics)
-    // The wizard is its own card: it costs the operator model quota, so it must not
-    // ride the status card that renders on every plugin detail page.
     yield ctx.slots.register({ name: 'plugins.detail.section', id: 'dsh-ops.wizard', order: 60, locale: 'dshOps' },
       Wizard)
   })
