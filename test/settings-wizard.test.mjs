@@ -465,4 +465,54 @@ await test('a ten-minute-old preview cannot authorize replacement or spend quota
   assert.equal(fs.readdirSync(home).length, 1)
 }))
 
+await test('maintenance reports only currently available plugin tools, without writes', () => withTempDir('draft-pending', async root => {
+  fs.mkdirSync(root, { recursive: true })
+  const wizard = host(root, { config: () => ({}), llm: assert.fail, settings: assert.fail, tools: () => tools('webctl_tools', 'office_tools', 'ops_search', 'run_code', 'skill', 'todo_write') })
+  const target = wizard.maintenanceTarget()
+  assert.deepEqual(target.pending, ['office_tools: office_tools does things.', 'webctl_tools: webctl_tools does things.'])
+  assert.deepEqual(fs.readdirSync(root), [])
+  const disabled = host(root, { config: () => ({ 'ops-ptc': { enabled: false } }), llm: assert.fail, settings: assert.fail, tools: () => tools('webctl_tools') }).maintenanceTarget()
+  assert.equal(disabled.pending, undefined)
+}))
+
+const proposal = (entries, name = 'ops_submit_and_check_catalog') => [
+  { type: 'block-end', block: { type: 'tool-call', name, arguments: JSON.stringify({ entries }) } },
+  { type: 'finish', reason: { kind: 'tool-calls' } },
+]
+const label = { index: 0, name: 'Probe', description: 'Test tool' }
+await test('refuse unrelated calls, injected targets, duplicate indices and stale drafts', () => withTempDir('bad-turn', async home => {
+  seed(home, [entry('mine')])
+  for (const chunks of [proposal([label], 'bash'), proposal([{ ...label, target: 'other' }]), proposal([label, label]), [], proposal([])]) {
+    const llm = model(chunks)
+    const wizard = host(home, { llm: () => llm, tools: () => tools('probe', 'other') })
+    const req = { route, draft: 'go', revision: wizard.maintenanceTarget().revision }
+    const signal = new AbortController().signal
+    await assert.rejects(wizard.maintain({ ...req, retry: ['other'] }, signal), /failed targets/)
+    await assert.rejects(wizard.maintain({ ...req, revision: 'a'.repeat(64) }, signal), /changed/)
+    await assert.rejects(wizard.maintain({ ...req, path: 'elsewhere' }, signal), /Invalid/)
+    assert.equal((await wizard.maintain(req, signal)).saved, false)
+    assert.equal(llm.calls.length, 1)
+    assert.deepEqual(actual(home), [entry('mine')])
+  }
+}))
+await test('preserve aliases and reserve bundled IDs, no false success without a scope', () => withTempDir('alias', async home => {
+  seed(home, [entry('mine', 'office')])
+  const llm = model(proposal([label]))
+  const wizard = host(home, { llm: () => llm, tools: () => tools('office', 'skill', 'stat', 'web') })
+  const req = { route, draft: 'go', revision: wizard.maintenanceTarget().revision }
+  const signal = new AbortController().signal
+  const first = wizard.maintain(req, signal)
+  await assert.rejects(wizard.maintain(req, signal), /progress/)
+  const result = await first
+  assert.deepEqual(result.success, [])
+  assert.deepEqual(result.unverified, ['stat'])
+  assert.deepEqual(result.failed, ['web'])
+  assert.equal(actual(home)[1].target, 'stat')
+  assert.notEqual(actual(home)[1].id, 'stat')
+  assert.deepEqual(actual(home)[0], entry('mine', 'office'))
+  assert.equal(fs.readdirSync(home).length, 2)
+  await wizard.maintain({ ...req, revision: wizard.maintenanceTarget().revision, retry: result.failed }, signal)
+  assert.equal(actual(home)[2].target, 'web')
+  assert.equal(llm.calls.length, 2)
+}))
 report('settings-wizard')

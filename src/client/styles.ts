@@ -11,6 +11,13 @@
  * Host's renderer owns installation and removal.
  */
 export const SETTINGS_CSS = `
+.ops-reminder { margin:auto; width:min(400px,90vw); padding:22px; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-bg-layer-3); color:var(--dsw-alias-label-primary); font:inherit; font-size:14px; line-height:1.6; white-space:normal; text-align:start; }
+.ops-reminder::backdrop { background:color-mix(in srgb, black 35%, transparent); }
+.ops-settings[aria-busy] { display:grid; gap:12px; min-width:0; overflow-wrap:anywhere; }
+.ops-settings[aria-busy] :is(textarea,select) { width:100%; box-sizing:border-box; min-width:0; font:inherit; color:inherit; background:var(--dsw-alias-bg-layer-3); padding:8px; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-md); }
+.ops-reminder strong { font-size:17px; }
+.ops-reminder p { margin:12px 0; }
+.ops-reminder footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; margin-top:18px; }
 .ops-settings { display:flex; flex-direction:column; gap:12px; min-width:0; color:var(--dsw-alias-label-primary); font:inherit; }
 .ops-settings p { margin:0; line-height:1.55; overflow-wrap:anywhere; }
 .ops-group { display:flex; flex-direction:column; min-width:0; }

@@ -1,3 +1,4 @@
+import { parseMaintenance, type MaintenanceReport, type MaintenanceRequest } from './maintenance-contract.js'
 /** Shared strict descriptors for operator-only settings actions; no host value imports. */
 import type { InvocationDescriptor, RemoteResult, TypertCodec } from '../adapter/dsh/types.js'
 import { parseWizardChoice, parseWizardDecision } from './wizard-contract.js'
@@ -68,6 +69,7 @@ export interface RuntimeSelectionRequest {
   path?: string
 }
 export interface RuntimeRemote extends WizardRemote {
+  maintain(request: MaintenanceRequest, signal?: AbortSignal): Promise<RemoteResult<MaintenanceReport>>
   snapshot(): Promise<RemoteResult<RuntimeSnapshot>>
   plan(action: RuntimeAction): Promise<RemoteResult<RuntimePlan>>
   select(selection: RuntimeSelectionRequest): Promise<RemoteResult<RuntimeSelection>>
@@ -137,6 +139,7 @@ export const RUNTIME_DESCRIPTORS: readonly InvocationDescriptor[] = Object.freez
   method('execute', { wire: 'id', codec: codec('RuntimePlanId', planId) }, true),
   method('applyDefaultPreset'),
   method('wizardTarget'),
+  method('maintain', { wire: 'request', codec: codec('MaintenanceRequest', parseMaintenance) }, true),
   // Only the optional legacy wizard uses the following actions:
   // listing routes is free, running spends the operator's quota, remembering writes
   // only this plugin's own memory file.

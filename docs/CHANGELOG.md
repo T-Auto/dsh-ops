@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Suggest missing tools in blank OPS PTC sessions. Review a dedicated draft before spending quota, merge accepted entries and check next-step bindings (#1235).
+- 在空白 OPS PTC 会话中提示新工具。专用草稿由用户发送后才消耗额度，合并有效条目并检查下一步挂载（#1235）。
 - Restore official core capabilities in the compact `ops-ptc` preset: replace the five-entry allowlist with an explicit drop list so the upstream `compaction` group (`compaction-basic`, `command-compact`, `tool-result-pruner`), `command-goal`, `tool-goal`, `planning` (`plan-mode`), `tool-todo`, and `present` rows mount again. Keep their visible tools (`create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode`) in the surface lock's allowlist so the directory does not hide them (#1209).
 - 恢复紧凑 `ops-ptc` 预设的官方核心能力：用显式的丢弃列表取代五项白名单，让上游 `compaction` 组（`compaction-basic`、`command-compact`、`tool-result-pruner`）、`command-goal`、`tool-goal`、`planning`（`plan-mode`）、`tool-todo` 与 `present` 行重新挂载。在 surface lock 放行名单中保留这些官方工具（`create_goal`、`get_goal`、`update_goal`、`todo_write`、`present`、`exit_plan_mode`），避免目录重新把它们藏起来（#1209）。
 

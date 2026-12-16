@@ -78,7 +78,14 @@ export interface WizardCatalog {
   problem?: string
 }
 
-export interface WizardTarget { file: string; configured: boolean; reservedIds: string[] }
+export interface WizardTarget {
+  file: string
+  configured: boolean
+  reservedIds: string[]
+  /** Absent if this host cannot reliably check the current catalog. */
+  pending?: string[]
+  revision?: string
+}
 
 /** The wizard's slice of the `opsSettings` remote. */
 export interface WizardRemote {

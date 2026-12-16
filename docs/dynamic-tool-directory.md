@@ -189,11 +189,13 @@ catalogued nor reached through the directory. The `source` tag (`ops` for the bu
 `user` for the appended file) still records where an entry came from, but it no longer decides
 prompt admission — the parse gate does.
 
-## Maintain the catalog in official PTC
+## Organize tools in OPS PTC
 
-Choose **Maintain in official PTC** on the plugin detail page. DSH may reuse a blank `ptc` session in the workspace. Instructions are appended to the draft for review. The button neither calls a model nor writes a file.
+A blank, active OPS PTC conversation can suggest missing tools. **Later** snoozes the same inventory for 24 hours in this browser. The plugin detail page also opens the dedicated draft. Opening or dismissing it makes no model request.
 
-The draft includes the configured `toolIndexFile`, reserved IDs and validation steps. If unset, review the proposed `ops-tools.user.json` and configure the path through host settings after merging. Remount and check `ops_tool_info` in a new `ops-ptc` session. Select with `ops_discover_tool` and verify the binding on the next step.
+Review the model and draft. **Send and apply** sends at most 24 names and short descriptions in one request. The model can only submit labels for validation. It has no shell, sandbox or file tools. OPS backs up an existing catalog, merges accepted entries, and sets `toolIndexFile` if needed. Enabling the catalog can hide unlisted tools.
+
+OPS checks next-step bindings in an isolated PTC scope without running the tools. Conditional tools such as Team tasks may remain unverified. Retry failed items or send the next batch explicitly. To confirm a particular session, inspect `ops_tool_info`, select its ID with `ops_discover_tool`, then check the binding on the next step.
 
 Resident declarations increase first-step SDK size. Calling a resident tool does not change those declarations. Selecting additional tools or changing authority may update the SDK. Prefix reuse depends on how the provider serializes later system messages.
 

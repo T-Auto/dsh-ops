@@ -326,6 +326,36 @@ await test('the OPS baseline remains when the row withholds loading', () => with
   } finally { await shutdown(ctx) }
 }))
 
+await test('one maintenance call produces a selectable PTC binding without invoking it', () => withTempDir('maintenance', async root => {
+  const file = 'maintenance.json'
+  const { ctx, mint } = await setup(root, { toolIndexFile: file }, { typedDiscovery: true, allows: () => true, dynamic: true }, ['webctl_tools'])
+  try {
+    const route = { provider: 'fixture', model: 'test' }
+    let calls = 0
+    const llm = { listProviders: () => [{ id: route.provider }], listModels: async () => [{ id: route.model }],
+      async *stream(request) {
+        calls++
+        const name = publicToolName('submit_and_check_catalog')
+        assert.deepEqual(request.tools.map(tool => tool.name), [name])
+        const entries = [{ index: 0, name: 'Web', description: 'Find pages' }]
+        yield { type: 'block-end', block: { type: 'tool-call', name, arguments: JSON.stringify({ entries }) } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+      } }
+    const wizard = new WizardActions({ context: ctx, llm: () => llm, config: () => ({ 'ops-ptc': { toolIndexFile: file } }),
+      tools: () => ({ definitions: () => [{ name: 'webctl_tools', description: 'Find pages' }] }) })
+    const { revision } = wizard.maintenanceTarget()
+    assert.equal(calls, 0)
+    const report = await wizard.maintain({ route, revision, draft: 'Organize' }, new AbortController().signal)
+    assert.deepEqual(report.success, ['webctl_tools'], JSON.stringify(report))
+    assert.equal(calls, 1)
+    const owner = await mint()
+    const receipt = await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:webctl_tools'})`)
+    assert.equal(receipt.status, 'completed', JSON.stringify(receipt))
+    await step(ctx, owner)
+    assert.equal(await code(ctx, owner, 'return typeof tools.webctl_tools'), 'function')
+  } finally { await shutdown(ctx) }
+}))
+
 await test('a host catalog entry is described but stays behind the lock until selected', () => withTempDir('ptc-directory-host-entry', async root => {
   const catalogs = path.join(TEST_HOME, 'catalogs')
   fs.mkdirSync(catalogs, { recursive: true })

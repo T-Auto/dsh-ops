@@ -1,3 +1,4 @@
+import type { MaintenanceRequest, MaintenanceReport } from './maintenance-contract.js'
 /** Operator runtime plans: fixed actions, one-use previews, serialized execution. */
 import { randomUUID, createHash } from 'node:crypto'
 import path from 'node:path'
@@ -52,6 +53,10 @@ export class RuntimeActions {
   wizardTarget(): WizardTarget {
     if (!this.options.wizard) throw new Error('The catalog wizard is not mounted')
     return this.options.wizard.maintenanceTarget()
+  }
+  async maintain(request: MaintenanceRequest, signal?: AbortSignal): Promise<MaintenanceReport> {
+    if (!this.options.wizard) throw new Error('Maintenance unavailable')
+    return this.options.wizard.maintain(request, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]))
   }
   async wizardModels(): Promise<WizardCatalog> {
     return this.options.wizard === undefined

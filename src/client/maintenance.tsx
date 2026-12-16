@@ -1,0 +1,70 @@
+import { useEffect, useRef, useState } from 'react'
+import type { RuntimeRemote } from '../settings/runtime-contract.js'
+import type { WizardModel, WizardTarget } from '../settings/wizard-contract.js'
+import type { MaintenanceReport } from '../settings/maintenance-contract.js'
+import type { Translator } from './locales.js'
+
+interface Props { api: RuntimeRemote; target: WizardTarget; t: Translator; close(): void }
+
+export function Maintenance({ api, target, t, close }: Props) {
+  const [draft, setDraft] = useState(t('organizeDraft'))
+  const [models, setModels] = useState<WizardModel[]>([])
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [report, setReport] = useState<MaintenanceReport>()
+  const [error, setError] = useState<string>()
+  const [revision, setRevision] = useState(target.revision)
+  const active = useRef<AbortController | null>(null)
+  useEffect(() => {
+    let stale = false
+    void api.wizardModels().then(reply => {
+      if (stale) return
+      if (!reply.ok) return setError(reply.error.message)
+      const { models, selected } = reply.value
+      setModels(models)
+      setKey(models.find(m => m.key === selected)?.key ?? models[0]?.key ?? '')
+      if (!models.length) setError(t('organizeNoModel'))
+    }).catch(err => { if (!stale) setError(String(err)) })
+    return () => { stale = true; active.current?.abort() }
+  }, [api])
+  async function send(retry?: string[]) {
+    const model = models.find(m => m.key === key)
+    if (!model || !revision || active.current || !draft.trim()) return
+    const controller = new AbortController()
+    active.current = controller
+    setBusy(true); setError(undefined)
+    try {
+      const route = { provider: model.provider, model: model.model }
+      const answer = await api.maintain({ route, draft, revision, ...(retry ? { retry } : {}) }, controller.signal)
+      if (!answer.ok) throw new Error(answer.error.message)
+      setReport(answer.value)
+      setRevision(undefined)
+      const next = await api.wizardTarget()
+      if (!next.ok) throw new Error(next.error.message)
+      setRevision(next.value.revision)
+    } catch (err) { setError(String(err)) }
+    finally { active.current = null; setBusy(false) }
+  }
+  const disabled = busy || !revision || !key || !draft.trim()
+  return <section className="ops-settings" aria-busy={busy}>
+    <strong>{t('organizeTitle')}</strong>
+    <div>{t('organizeNotice')}</div>
+    <select aria-label={t('organizeModel')} className="ops-input" value={key} disabled={busy} onChange={e => setKey(e.currentTarget.value)}>
+      {models.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+    </select>
+    <textarea aria-label={t('organizeDraft')} rows={4} value={draft} maxLength={2048} disabled={busy} onChange={e => setDraft(e.currentTarget.value)} />
+    {busy && <div role="status">{t('organizeBusy')}</div>}
+    {error && <div role="alert">{error}</div>}
+    {report && <div role="status">
+      <strong>{report.saved ? t('organizeSaved') : t('organizeResult')}</strong>
+      <div>{t('organizeOk')} {report.success.length} · {t('organizeFailed')} {report.failed.length} · {t('organizePending')} {report.unverified.length}</div>
+      {report.problem && <p role="alert">{report.problem}</p>}
+      {!!report.failed.length && <div>{t('organizeQuestion')}</div>}
+    </div>}
+    <footer>
+      <button type="button" className="ops-small" onClick={close}>{t('organizeClose')}</button>
+      {!!report?.failed.length && <button type="button" className="ops-primary" disabled={disabled} onClick={() => void send(report.failed)}>{t('organizeRetry')}</button>}
+      {(!report || (!!report.remaining && !report.failed.length)) && <button type="button" className="ops-primary" disabled={disabled} onClick={() => void send()}>{t(report ? 'organizeNext' : 'organizeSend')}</button>}
+    </footer>
+  </section>
+}
