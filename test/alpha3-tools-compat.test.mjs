@@ -1,11 +1,6 @@
 /**
- * OUTSIDE THE SUPPORTED HOST SURFACE (TASK-0133). DSH 0.2.3-alpha.3, and every
- * pre-0.3.0 host, is not supported; the support claim is exactly 0.3.0-alpha.1
- * and 0.3.0-rc.1. This suite is retained as a written registration with its
- * assertions unchanged and is expected to fail because it pins the pre-0.3
- * registered/callable contract. Do not delete it, skip it, or relax these
- * assertions without a new maintainer scope decision; see
- * docs/TASK-0133-alpha.3不支持面登记与复核证据.md.
+ * DSH 0.2.3-alpha.3 is within the supported 0.2.3 host line. This suite
+ * exercises its registered/callable contract and must remain in the release gate.
  *
  * Regression suite for DSH 0.2.3-alpha.3 dual compatibility across the DSH adapter,
  * presentation probe, surface/providers, result admission, diagnostics, session shells,
@@ -24,6 +19,7 @@ import {
   isAlpha3Tools,
   isPtcScopeSync,
   registerConditional,
+  toolConditionalDefinitions,
   toolDefinitions,
   toolExecutable,
   toolLookup,
@@ -50,7 +46,7 @@ const tool = (name, extra = {}) => ({
   ...extra,
 })
 
-function alpha3MockTools({ ptc = false, onQueryDuringInclude } = {}) {
+function alpha3MockTools({ ptc = false, onQueryDuringInclude, modern = false } = {}) {
   const registeredDefs = new Map()
   const rootDefs = new Map()
   const included = []
@@ -78,6 +74,7 @@ function alpha3MockTools({ ptc = false, onQueryDuringInclude } = {}) {
 
   const tools = {
     selectRoot: () => root,
+    ...(modern ? { setHosts: () => () => {} } : {}),
     get(name, scope) {
       return ptc ? (name === 'run_code' ? runCodeDef : undefined) : tools.registered(name, scope)
     },
@@ -162,6 +159,10 @@ await test('tools-compat distinguishes alpha.3 vs legacy APIs and checks PTC roo
   const opsDef = tool(opsName)
   const scope = { id: 'agent' }
   assert.equal(isAlpha3Tools(ptcTools), true)
+  assert.equal('setHosts' in ptcTools, false, 'alpha.3 exposes no later setHosts identity API')
+  const modernTools = alpha3MockTools({ modern: true })
+  assert.equal(isAlpha3Tools(modernTools), true)
+  assert.equal('setHosts' in modernTools, true, '0.3 exposes setHosts to distinguish registered identity')
   assert.equal(isPtcScopeSync(ptcTools, scope), true)
   assert.equal(isPtcScopeSync(alpha3MockTools({ ptc: false }), scope), false)
   assert.equal(ptcTools.get(opsName, scope), undefined, 'PTC get() intentionally omits ops_*')
@@ -169,10 +170,12 @@ await test('tools-compat distinguishes alpha.3 vs legacy APIs and checks PTC roo
   // whenSync relies on isPtcScopeSync without re-entering registered/getAll -> no inclusion cycle.
   let active = true
   const undo = registerConditional(ptcTools, opsDef, {
-    whenSync: s => active && isPtcScopeSync(ptcTools, s) === true,
+    whenSync: s => active && s === scope && isPtcScopeSync(ptcTools, s) === true,
   })
   assert.equal(toolLookup(ptcTools, opsName, scope), opsDef)
   assert.equal(toolDefinitions(ptcTools, scope).some(d => d.name === opsName), true)
+  assert.equal(ptcTools.registered(opsName), opsDef, 'the unscoped legacy view remains enumerable')
+  assert.equal(ptcTools.registered(opsName, { id: 'sibling' }), undefined, 'a sibling scope cannot see the conditional binding')
 
   const snap = buildToolStepSnapshot(ptcTools, scope)
   assert.ok(snap && snap.declares(ptcTools.runCodeDef))
@@ -183,8 +186,42 @@ await test('tools-compat distinguishes alpha.3 vs legacy APIs and checks PTC roo
 
   active = false
   assert.equal(toolLookup(ptcTools, opsName, scope), undefined)
+  assert.equal(ptcTools.registered(opsName), opsDef, 'unscoped names remain enumerable while the binding is unselected')
+  assert.equal(toolConditionalDefinitions(ptcTools, scope).includes(opsDef), false)
   assert.equal(executionToolStep({ toolStep: snap }), snap)
   undo()
+})
+
+await test('0.3 registered-but-unadmitted definitions remain separate from alpha.3 admission', () => {
+  const tools = alpha3MockTools({ modern: true })
+  const def = tool(publicToolName('read_files'))
+  const scope = { id: 'modern-agent' }
+  let active = false
+  const unregister = registerConditional(tools, def, { whenSync: current => current === scope && active })
+
+  // The 0.3 registry keeps identity readable while excluding the definition from
+  // the scope's admitted list until selection becomes active.
+  assert.equal(tools.registered(def.name, scope), def)
+  assert.equal(toolLookup(tools, def.name, scope), def)
+  assert.equal(toolDefinitions(tools, scope).some(item => item.name === def.name), true)
+  assert.equal(toolExecutable(tools, def.name, scope), undefined)
+  assert.equal(tools.getAll(scope).some(item => item.name === def.name), false)
+
+  active = true
+  const admitted = buildToolStepSnapshot(tools, scope)
+  assert.ok(admitted?.declares(def))
+  assert.equal(toolExecutable(tools, def.name, scope, admitted), def)
+  assert.equal(toolExecutable(tools, def.name, scope), def)
+
+  active = false
+  assert.equal(toolLookup(tools, def.name, scope), def)
+  assert.equal(toolExecutable(tools, def.name, scope), undefined)
+  // A ToolStep is an admission snapshot for the in-flight turn; revocation does
+  // not silently rewrite the host's already captured step.
+  assert.equal(toolExecutable(tools, def.name, scope, admitted), def)
+  unregister()
+  assert.equal(toolLookup(tools, def.name, scope), undefined)
+  assert.equal(toolDefinitions(tools, scope).some(item => item.name === def.name), false)
 })
 
 await test('presentation probes inject alpha.3 toolStep so PtcToolRegistry renders tools:ptc-only', async () => {

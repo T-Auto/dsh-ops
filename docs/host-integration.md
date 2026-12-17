@@ -6,13 +6,23 @@ These checks separate plugin configuration from host presentation and provider
 transport failures. They do not establish that an unobserved Desktop freeze or
 an old conversation has been repaired.
 
-## DSH 0.3.0 compatibility
+## DSH 0.2.3–0.3.0 compatibility
 
-dsh-ops 0.5.9 supports DSH `>=0.3.0-alpha.1 <=0.3.0`, including `0.3.0-rc.3` and stable `0.3.0`. This excludes 0.2.x and 0.3.1 or later.
-`engines.dsh` and the legacy peer declare the same range. Development uses
-the 32 DSH packages at `0.3.0-rc.2` and Cordis `4.2.0`.
-The Cordis peer stays `~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 ||
-4.2.0-alpha.4 || ~4.2.0`.
+dsh-ops 0.5.9 declares `>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0` in both `engines.dsh` and the optional DSH peer. DSH preflight includes every prerelease from `0.2.3-0` through stable `0.3.0`. npm defaults match previews of both endpoints but exclude intermediate previews such as `0.2.4-alpha.1`. See the [boundary tests](../test/host-metadata.test.mjs).
+
+DSH `0.2.3-alpha.4` depends on Cordis `~4.2.0-alpha.3`, so the optional peer now explicitly accepts `4.2.0-alpha.3`. All four tested hosts resolved Cordis `4.2.1`. Exact Cordis `4.2.0-alpha.3` remains untested. Development still uses DSH `0.3.0-rc.2` and Cordis `4.2.0`.
+
+### Packaged worker checks for 0.5.9
+
+On Linux x64, we installed the same candidate tarball on `0.2.3-alpha.3`, `0.2.3-alpha.4`, `0.3.0-rc.3`, `0.3.0-rc.4` using the official CLI and separate disposable DSH homes under the system temp directory. Set `disabled: true` on `agent-preset-registry` in the test headless profile only to exercise the OPS Standard fallback. After building the checkout, run the [smoke script](../scripts/host-smoke.mjs) from its root.
+
+```sh
+node scripts/host-smoke.mjs "$DSH_BIN" "$DSH_HOME"
+```
+
+The script uses a local Messages stub. Each host sent 26 tools in its main request, including five `ops_*` tools. The packaged worker read a random marker via `ops_inspect_local_file`, with `complete=false`, `worker-limit` and `failed=0`. All four runs exited 0. Coverage is limited to these headless turns. Two alpha.3 registry fixtures separately check admission and registration identity. #1254 restores both to the release gate, superseding their exclusion under TASK-0143.
+
+### Earlier rc.1 checks
 
 An isolated real `0.3.0-rc.1` host (its own `DSH_HOME` and profile; the
 production profile was not read or written) loaded the bundle, put the `ops_*`
@@ -27,6 +37,8 @@ default headless composition advertises 28 tools; with the unrelated
 the alpha.1 smoke, still including five `ops_*` tools. Commands, exit codes and
 outputs are in
 [the TASK-0134 rc.1 host smoke](<TASK-0134-W-R8-事实底座刷新与rc.1宿主冒烟证据.md>).
+
+The following platform details are from the same rc.1 checks.
 
 The rc.1 runtime keeps the 0.3 contracts OPS reads: `Symbol.for('cordis.root')`
 scope root with the Cordis 4.1 property fallback, scoped PTC REPL

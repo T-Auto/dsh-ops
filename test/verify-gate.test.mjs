@@ -21,7 +21,10 @@ cp.spawn = (command, args, options) => {
   let output = '', code = 0;
   if (joined === 'run validate:manifest') output = 'validate-manifest: all 89 checks passed';
   if (joined === 'test/run.mjs') {
-    output = 'dsh-ops test: ${count} suite(s) passed';
+    const headers = ['alpha3-tools-compat', 'alpha3-publication-compat']
+      .filter(name => name !== process.env.GATE_ARTIFACT_FAILURE)
+      .map(name => '=== ' + name + '.test.mjs (0.10s)');
+    output = ['dsh-ops test: ${count} suites, 4 worker(s)', ...headers, 'dsh-ops test: ${count} suite(s) passed'].join('\\n');
     if (options.env.DSH_OPS_SUITE_TIMEOUT_MS !== '300000') code = 31;
   }
   if (args[0] === 'pack') fs.writeFileSync(path.join(args[args.indexOf('--pack-destination') + 1], 'fixture.tgz'), 'orchestration fixture');
@@ -61,6 +64,10 @@ export async function load(url, context, next) {
       'the cross worker is staged over the host worker')
     assert.ok(musl.indexOf('build and stage the x86_64-unknown-linux-musl worker') < musl.indexOf('full suite verification'),
       'the suites run against the cross worker, not before it')
+    for (const name of ['alpha3-tools-compat', 'alpha3-publication-compat']) {
+      const { result } = runGate(name)
+      assert.ok(result.failures.includes(`required compatibility suite(s) not executed: ${name}`))
+    }
     for (const failure of ['none', 'unpack', 'closure']) {
       const { child, result } = runGate(failure)
       assert.equal(result.steps.some(step => /--target/.test(step.command)), false, 'no cross worker unless --worker-target is given')
@@ -70,6 +77,7 @@ export async function load(url, context, next) {
       const title = failure === 'unpack' ? 'unpack the release artifact' : 'packed runtime closure'
       assert.equal(result.steps.at(-1).title, 'packed runtime closure', 'keep-going must complete the final step')
       if (failure === 'none') {
+        assert.deepEqual(result.executedCompatSuites, ['alpha3-tools-compat', 'alpha3-publication-compat'])
         assert.deepEqual(result.failures, [])
         assert.match(child.stdout, /gate green/)
       } else {

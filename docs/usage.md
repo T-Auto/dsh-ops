@@ -50,7 +50,7 @@ aggregates bounded PR, claim, CI and base-head facts without adding resident too
 | --- | --- |
 | OS | Windows x64, Linux x64 or macOS 13+ (arm64 or Intel x64); OPS Bash is on by default on all of them (pinned payload on Windows, distribution Bash on POSIX) |
 | Node.js | `^24.22.3 \|\| >=26.13.1` (the `engines` field in `package.json`) |
-| Host | DSH `>=0.3.0-alpha.1 <=0.3.0` (includes `0.3.0-rc.3`) |
+| Host | DSH `>=0.2.3-0 <0.3.0-0 \|\| >=0.3.0-0 <0.3.1-0` |
 | Target application | Initialized |
 
 ### macOS (arm64 and Intel)
@@ -154,7 +154,7 @@ refused — and the manifest gate fails if one appears. See
 
 ### Host compatibility and display metadata
 
-dsh-ops 0.5.9 supports DSH `>=0.3.0-alpha.1 <=0.3.0`, including `0.3.0-rc.3` and stable `0.3.0`. This excludes 0.2.x and 0.3.1 or later. Development dependencies use DSH `0.3.0-rc.2` and Cordis `4.2.0`. Version-range tests check metadata, not runtime coverage of unmeasured releases. Discovery and PTC definitions remain stable while the host captures each step's admitted tool set; selections commit at step end and cannot expand the current request. The live working-directory service is required, with no session-header execution fallback.
+dsh-ops 0.5.9 declares DSH `>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0`: versions from 0.2.3 up to (but excluding) 0.3.0, plus every 0.3.0 prerelease and stable release, including `0.3.0-rc.4`. The range is enforced with prerelease-aware host checks; npm’s default peer matching can exclude synthetic intermediate 0.2.x prereleases. Version-range tests check metadata, not runtime coverage of unmeasured versions. Packaged-worker smoke tests cover real DSH 0.2.3-alpha.3, 0.2.3-alpha.4, 0.3.0-rc.3 and 0.3.0-rc.4 headless hosts. See the host smoke script and Cordis optional-peer notes. Development dependencies use DSH `0.3.0-rc.2` and Cordis `4.2.0`. Discovery and PTC definitions remain stable while the host captures each step's admitted tool set; selections commit at step end and cannot expand the current request. The live working-directory service is required, with no session-header execution fallback.
 
 The bundle icon comes from the root manifest. Each component exports its own
 `dsh-ops/<component>/icon` and `locale/*.json`; DSH 0.2.1 does not use a component's
