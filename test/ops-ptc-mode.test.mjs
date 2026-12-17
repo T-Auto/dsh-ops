@@ -166,8 +166,8 @@ await test('a re-enabled production row uses a merged wizard catalog in the same
     const before = await prepareStep(host.ctx, agent)
     const directory = step => step.assembly.sections.map(section => section.text).join('\n')
     try {
-      assert.match(directory(before), /- original: /)
-      assert.doesNotMatch(directory(before), /- live: /)
+      assert.match(directory(before), /- original — Profile fixture/)
+      assert.doesNotMatch(directory(before), /- live — Profile fixture/)
     } finally { before.dispose() }
     let wizard
     await host.ctx.plugin({ name: 'ops-catalog-operator', apply(inner) {
@@ -181,8 +181,8 @@ await test('a re-enabled production row uses a merged wizard catalog in the same
     const merged = await wizard.apply({ id: proposal.preview.id, mode: 'merge' })
     assert.equal(merged.status, 'written', JSON.stringify(merged))
     const run = await host.run(agent, [request => {
-      assert.match(requestText(request), /- original: /)
-      assert.match(requestText(request), /- live: /)
+      assert.match(requestText(request), /- original — Profile fixture/)
+      assert.match(requestText(request), /- live — Profile fixture/)
       return [{ name: 'run_code', args: { description: 'Select the new tool',
         code: "inspect(await tools.ops_discover_tool({ query: 'id:live' }))" } }]
     }, () => [{ name: 'run_code', args: { description: 'Use the new tool and the native worker',
