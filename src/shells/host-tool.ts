@@ -9,6 +9,7 @@ import { approveBashPolicy } from './approval.js'
 import { HOST_BASH_OUTPUT_SCHEMA, hostFailure, hostForeground, renderHostBash } from './host-contract.js'
 import { BashJobAdmissionError, startBashJob, waitOnBashJob } from './jobs.js'
 import { createJsonDigestProjection } from './json-digest.js'
+import { DEFAULT_BASH_TIMEOUT_MS } from './constants.js'
 import { BASH_PARSE_CONTRACT, bashOperationDescription } from './prompt.js'
 
 import { bashPresentationMeta, presentBashCall, presentBashResult } from './presentation.js'
@@ -23,10 +24,13 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
   // host's own bash tool does it. Re-reading a tracked service at call time returns a fresh traceable
   // proxy, so an identity comparison against the definition-time value can never hold and must not
   // decide whether background work is available.
+  const timeoutDescription = `Defaults to ${DEFAULT_BASH_TIMEOUT_MS} ms; capped at ${HOST_MAX_BASH_TIMEOUT_MS} ms. `
+    + (jobs ? 'Expiry promotes a running job (job_output/job_kill) or stops a foreground-only command.'
+      : 'Expiry stops the command.')
   const parameters: JsonSchemaNode & { properties: Record<string, JsonSchemaNode> } = { ...base.parameters, required: ['description'], properties: {
     ...base.parameters.properties,
     description: { type: 'string', description: 'Required: clear active-voice description of this command, 5–10 words.' },
-    timeoutMs: { type: 'number', description: 'Defaults to 120000 ms; capped at 600000 ms. With host jobs, expiry hands the running command to job_output/job_kill; otherwise it stops the command.' },
+    timeoutMs: { type: 'number', description: timeoutDescription },
     ...(jobs ? { run_in_background: { type: 'boolean', description: 'Return a host job id immediately; collect with job_output and stop with job_kill. No execution timeout.' } } : {}),
     sandbox_permissions: { type: 'string', enum: ['workspace-write', 'danger-full-access'], description: 'After a real denial, request the narrowest wider mode for this exact command with justification. Approval applies only to this call. Do not bypass a rejection.' },
     justification: { type: 'string', description: 'One sentence explaining why this command needs wider access, in the user’s language. Required when changing sandbox_permissions.' },
@@ -34,7 +38,16 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
   const projection = createJsonDigestProjection()
   return {
     ...base,
-    description: bashOperationDescription() + 'Execution uses the host sandbox, approvals and jobs. Relative workdir uses the current session workspace. ' + BASH_PARSE_CONTRACT + ' Use command for short commands; script_path is an OPS extension for an existing Bash script file. description is required. Check kind: foreground includes status and exitCode; background/promoted includes jobId, not a completed exit. Failures return failure.code/effectState/retry; inspect unknown effects before repeating. Verify resolved absolute targets before delete or move. Never bypass a sandbox denial by switching shells.' + (jobs ? ' Start long-running processes and daemons with run_in_background; job_kill terminates the job\'s entire process tree.' : ''),
+    description: bashOperationDescription()
+      + 'Execution uses the host sandbox and approvals. Relative workdir uses the current session workspace. '
+      + BASH_PARSE_CONTRACT
+      + ' Use command for short commands; script_path is an OPS extension for an existing Bash script file. description is required. '
+      + (jobs
+        ? 'Check kind: foreground includes status and exitCode; background/promoted includes jobId, not a completed exit. '
+          + 'Start long-running processes and daemons with run_in_background; job_kill terminates the job\'s entire process tree. '
+        : 'Foreground only: check status and exitCode. ')
+      + 'Failures return failure.code/effectState/retry; inspect unknown effects before repeating. '
+      + 'Verify resolved absolute targets before delete or move. Never bypass a sandbox denial by switching shells.',
     parameters: { ...parameters },
     projectContent: projection.projectContent,
     // The host validates this value against the declared schema before invoking its renderer.
@@ -45,7 +58,7 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
       let basis: DirectoryBasis | undefined
       const stamp = (value: HostBashResult): HostBashResult => basis ? { ...value, resolvedFrom: basis.cwd, cwdSource: basis.source } : value
       const complete = async (value: HostBashResult) => { value = stamp(value); await projection.prepare(value, exec); return value }
-      let timeoutMs = 120_000
+      let timeoutMs = DEFAULT_BASH_TIMEOUT_MS
       let policy: ShellPolicy | undefined
       let process: ShellExecution | undefined
       try {
@@ -56,7 +69,7 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
         if (args.run_in_background !== undefined && typeof args.run_in_background !== 'boolean') throw new BashArgumentError('invalid run_in_background: expected a boolean', 'run_in_background')
         const { run_in_background, sandbox_permissions, justification, ...local } = args
         if (local.timeoutMs !== undefined && (typeof local.timeoutMs !== 'number' || !Number.isFinite(local.timeoutMs) || local.timeoutMs <= 0)) throw new BashArgumentError('invalid timeoutMs: expected a positive finite number', 'timeoutMs')
-        timeoutMs = Math.min(local.timeoutMs ?? 120_000, HOST_MAX_BASH_TIMEOUT_MS)
+        timeoutMs = Math.min(local.timeoutMs ?? DEFAULT_BASH_TIMEOUT_MS, HOST_MAX_BASH_TIMEOUT_MS)
         local.timeoutMs = timeoutMs
         const resolved = await resolveWorkdir(local, exec.agent?.session, exec)
         if (resolved !== null && typeof resolved === 'object' && 'basis' in resolved && 'workdir' in resolved) {

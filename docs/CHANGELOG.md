@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Describe Bash timeouts and results according to the host's jobs service. Foreground-only sessions no longer advertise background job IDs (#1199).
+- Bash 的超时和结果说明随宿主后台任务服务的可用性更新。仅支持前台执行的会话不再提示会返回后台任务 ID（#1199）。
 
 ## [0.5.9] — [DSH 0.3.0 and PTC](release-notes/v0.5.9.md)
 
