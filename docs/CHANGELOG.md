@@ -7,6 +7,10 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.9] — [DSH 0.3.0 and PTC](release-notes/v0.5.9.md)
+
+- Accept DSH from `0.3.0-alpha.1` through `0.3.0`, including `0.3.0-rc.3`, at installation and activation (#1248).
+- 安装和激活时支持 DSH `0.3.0-alpha.1` 至 `0.3.0` 正式版，包含 `0.3.0-rc.3`（#1248）。
 - Release unused PTC selections after a completed user turn, deduplicate directory labels and share OPS SDK output types in both PTC modes.
 - 每轮用户问答完成后回收未调用的动态工具，精简目录重复名称，在两种 PTC 模式下复用 OPS 输出类型。
 - Limit catalog dismissal to the current conversation, batch whole sources, and distinguish Team activation from tool selection.

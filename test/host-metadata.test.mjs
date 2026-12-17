@@ -40,14 +40,11 @@ await test(`explicit host compatibility is consistent and bounded (${boot.getDsh
   // read peers, newer hosts prefer engines, so test both independently.
   for (const range of [pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh']]) {
     const candidate = { name: pkg.name, version: pkg.version, engines: { dsh: range }, peerDependencies: { '@deepseek-ai/dsh': range } }
-    // The maintainer decision locks the declaration to the tested hosts,
-    // `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`, as an exact allowlist rather than a range.
-    // Build metadata rides on a named exact version, while every 0.2.x release
-    // and preview, every other 0.3.0 prerelease, the 0.3.0 release and all later
-    // versions stay refused. No future host is promised.
-    assert.equal(range, '0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2')
-    for (const version of ['0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1']) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
-    for (const version of ['0.2.0-rc.2', '0.2.1', '0.2.2-rc.1', '0.2.2', '0.2.3-alpha.2', '0.2.3', '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0-rc.3', '0.3.0', '0.3.0+build.42', '0.3.1', '1.0.0']) assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
+    // The bounded declaration covers the full DSH 0.3.0 line, including rc.3
+    // and the stable release, while keeping 0.2.x and 0.3.1+ outside the claim.
+    assert.equal(range, '>=0.3.0-alpha.1 <=0.3.0')
+    for (const version of ['0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-alpha.2', '0.3.0-beta.1', '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1', '0.3.0-rc.3', '0.3.0-rc.3+build.1', '0.3.0', '0.3.0+build.42']) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
+    for (const version of ['0.2.0-rc.2', '0.2.1', '0.2.2-rc.1', '0.2.2', '0.2.3-alpha.2', '0.2.3', '0.3.0-0', '0.3.0-alpha.0', '0.3.1-rc.0', '0.3.1', '1.0.0']) assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
   }
 })
 
