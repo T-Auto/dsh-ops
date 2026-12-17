@@ -25,9 +25,9 @@ import { disclosurePlan } from '../ptc/disclosure.js'
 import { ownPtcScopes } from '../ptc/ownership.js'
 import {
   BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_GUIDANCE_SOURCE_KIND, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND,
-  createProgramLatch, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance,
+  createProgramLatch, loadBatchingGuidance, noticeText, outputModeFromInstructions, renderBatchingGuidance,
 } from '../ptc/batching-guidance.js'
-import type { GuidanceSurface } from '../ptc/batching-guidance.js'
+import type { BatchingCategory, GuidanceSurface } from '../ptc/batching-guidance.js'
 import { InvocationLifetime, InvocationNotStarted } from '../lifecycle/invocations.js'
 import { monitoredInvoke } from '../execution/monitored.js'
 import { failure, resolveWorker } from '../execution/jobs.js'
@@ -99,10 +99,11 @@ interface Entry {
   disposers: (() => void)[]
   /** Whether the one-time lesson was committed to this agent's durable history. */
   taught: boolean
+  nativeGuidanceRevision?: number
   /** Identity of the lesson message awaiting the host's durable commit. */
   lessonId?: string
-  /** Plain user-text guidance waiting for the next pre-step. */
-  queuedGuidance: string[]
+  /** Render at delivery because the executor and sandbox may change between steps. */
+  queuedGuidance: BatchingCategory[]
   /** Host turn the delivery window belongs to; stale notices are dropped. */
   guidanceTurn: number
   files: Map<FileToolName | 'result', { lease: PublicationLease; revoke?: () => void; dispatch: ToolDefinition['execute']; granted?: { entitled: boolean; selected: boolean; config: object } }>
@@ -153,7 +154,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     const entries = new Map<Agent, Entry>(), retired = new WeakSet<Agent>()
     let stopped = false
     let presentationRevision = 0
-    ctx.on('system-prompt/change', () => { ++presentationRevision })
+    ctx.on('system-prompt/change', () => { ++presentationRevision }, { global: true })
     let ownership: Awaited<ReturnType<typeof ownPtcScopes>> | undefined
     // D3 (#987, #979 §2): an explicit full tier carries the whole permitted
     // allowedTools pool — plus `result`, the D1 sign-off item 1 decision, so a ref
@@ -561,6 +562,15 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               entry.guidanceTurn = payload.turn
               entry.queuedGuidance.length = 0
             }
+            if (entry.taught && entry.queuedGuidance.length === 0) return decision
+            // Keep notices queued until this turn presents a surface that can use them.
+            const revision = presentationRevision
+            if (entry.nativeGuidanceRevision === revision) return decision
+            const ptc = await isPtc(agent, payload.signal).catch(() => undefined)
+            if (payload.signal.aborted || stopped || entries.get(agent) !== entry
+              || presentationRevision !== revision) return decision
+            if (ptc === false) entry.nativeGuidanceRevision = revision
+            if (!ptc) return decision
             const queuedNotices = entry.queuedGuidance.splice(0)
             let lesson: string | undefined
             // Teach once, before the model's first request: the lesson rides the
@@ -590,7 +600,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
                 },
                 content: [{ type: 'text', text: lesson }],
               })]),
-              ...queuedNotices.map(text => createUserMessage({
+              ...queuedNotices.map(category => createUserMessage({
                 source: {
                   kind: BATCHING_NOTICE_SOURCE_KIND,
                   contributor: BATCHING_NOTICE_ID,
@@ -598,7 +608,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
                   turn: payload.turn,
                   step: payload.step,
                 },
-                content: [{ type: 'text', text }],
+                content: [{ type: 'text', text: noticeText(category, surfaceFor(agent)) }],
               })),
             ]
             // Count the lesson as taught only once the host commits that exact
@@ -622,7 +632,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               // content and contexts untouched.
               const notice = shapeLatch.observe(agent, code)
               if (notice !== undefined) {
-                entry.queuedGuidance.push(notice.text)
+                entry.queuedGuidance.push(notice.category)
                 // Observation only: one line, no context, no new dependency.
                 if (gate.telemetry === true) {
                   const counts = shapeLatch.stats(agent)
