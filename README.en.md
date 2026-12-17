@@ -113,7 +113,7 @@ Direct `git+https` installation and unbuilt source checkouts lack the complete r
 
 #### Update
 
-dsh-ops 0.5.9 supports DSH `>=0.3.0-alpha.1 <=0.3.0`, including `0.3.0-rc.3` and stable `0.3.0`. This excludes 0.2.x and 0.3.1 or later. The four rc.1 host smoke checks and the Windows Job breakaway measurement are documented in the bilingual host-integration notes. See
+dsh-ops 0.5.9 declares DSH `>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0`: versions and prereleases from `0.2.3-0` up to (but not including) `0.3.0-0`, plus every `0.3.0` prerelease and the stable release (including the new `0.3.0-rc.4`), but not versions before 0.2.3 or from 0.3.1 onward. A range assertion is not runtime validation of every version; see the bilingual host-integration notes for the exact tested headless versions and Cordis optional-peer boundary. See
 [host versions and display metadata](docs/usage.md#host-compatibility-and-display-metadata)
 for component icon exports, profile refresh and config/schema checks.
 

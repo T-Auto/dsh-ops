@@ -515,14 +515,12 @@ export function registerConditional(tools: unknown, def: ToolDefinition, options
   if (isAlpha3Tools(candidate)) {
     if (typeof options?.whenSync === 'function' && typeof candidate.include === 'function') {
       const whenSync = options.whenSync
-      // The 0.2 registry keeps a conditional registration visible to
-      // `definitions()` / `get()` and filters it only in a step set
-      // (`resolve`/`executable`). The 0.3 registry consults an included source
-      // twice: `get()` for the registered view and `getAll()` for the root's
-      // entries a `ToolStep` declares. Answering only `get()` therefore restores
-      // the third state — registered, not admitted — instead of erasing it, which
-      // is what a gated `get()` did: an unadmitted tool simply vanished and a
-      // fixture could no longer prove it was registered.
+      // The alpha.3 registry uses get(name, scope) as an admission lookup, so gate
+      // it by scope. The later public registry adds setHosts and keeps registration
+      // identity visible through get() while getAll(scope) separately gates admission.
+      // Keep this distinction here; the shared alpha.3-shaped methods are otherwise
+      // present in both versions.
+      const keepRegistered = typeof candidate.setHosts === 'function'
       const service = candidate as object
       noteConditional(service, def)
       // Registering the instance again revokes the withdrawal record a previous
@@ -531,7 +529,7 @@ export function registerConditional(tools: unknown, def: ToolDefinition, options
       // definition after withdrawing it for a `tools/change`).
       clearWithdrawn(service, def)
       const undo = candidate.include({
-        get: name => name === def.name ? def : undefined,
+        get: (name, scope) => name === def.name && (keepRegistered || scope === undefined || whenSync(scope)) ? def : undefined,
         // `scope === undefined` is the unscoped query: the registry asks it while
         // deriving the restrictable name set, where a conditional registration
         // must be nameable (the 0.2 view listed it too). A concrete scope is an
