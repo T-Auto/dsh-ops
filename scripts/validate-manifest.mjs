@@ -607,6 +607,60 @@ for (const version of [
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }
+
+// The lockfile must carry the same host declaration and resolve every direct
+// `@deepseek-ai` development pin at the version package.json names. A partial
+// dependency bump otherwise leaves `npm ci` installing one host tree locally
+// while the manifest claims another.
+const lockfile = readJson(path.join(PACKAGE_ROOT, 'package-lock.json'))
+const lockRoot = lockfile.packages?.[''] ?? {}
+check(
+  lockRoot.engines?.dsh === pkg.engines.dsh
+    && lockRoot.peerDependencies?.['@deepseek-ai/dsh'] === pkg.peerDependencies['@deepseek-ai/dsh'],
+  'package-lock.json carries the same DSH range in its root engines and peer declaration',
+  `lock engines ${lockRoot.engines?.dsh}; lock peer ${lockRoot.peerDependencies?.['@deepseek-ai/dsh']}`,
+)
+const aiPins = Object.entries(pkg.devDependencies ?? {}).filter(([name]) => name.startsWith('@deepseek-ai/'))
+const pinDrift = aiPins.filter(([name, version]) =>
+  lockRoot.devDependencies?.[name] !== version || lockfile.packages?.[`node_modules/${name}`]?.version !== version)
+check(
+  pinDrift.length === 0,
+  'every direct @deepseek-ai development pin resolves at the same version in package-lock.json',
+  pinDrift.map(([name, version]) => `${name}@${version} -> root ${lockRoot.devDependencies?.[name]} / resolved ${lockfile.packages?.[`node_modules/${name}`]?.version}`).join('; '),
+)
+const dshPinVersions = new Set(aiPins.filter(([name]) => name.startsWith('@deepseek-ai/dsh-')).map(([, version]) => version))
+const dshTreeDrift = Object.entries(lockfile.packages ?? {})
+  .filter(([key, entry]) => /(?:^|\/)node_modules\/@deepseek-ai\/dsh-/u.test(key) && entry.version !== undefined && !dshPinVersions.has(entry.version))
+  .map(([key, entry]) => `${key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length)}@${entry.version}`)
+check(
+  dshTreeDrift.length === 0,
+  'every resolved @deepseek-ai/dsh-* package matches the direct development pin',
+  dshTreeDrift.join('; '),
+)
+// Lockfiles written on one OS can silently drop the optional platform packages
+// another OS needs; the parent's optionalDependencies still name them all. Check
+// package-relative resolution for every declared optional dependency so a
+// single-OS regenerate cannot break `npm ci` on Windows, Linux or macOS.
+const optionalMissing = []
+for (const [parent, entry] of Object.entries(lockfile.packages ?? {})) {
+  for (const name of Object.keys(entry.optionalDependencies ?? {})) {
+    let base = parent
+    let found = false
+    for (;;) {
+      const candidate = base === '' ? `node_modules/${name}` : `${base}/node_modules/${name}`
+      if (lockfile.packages?.[candidate] !== undefined) { found = true; break }
+      if (base === '') break
+      const marker = base.lastIndexOf('/node_modules/')
+      base = marker === -1 ? '' : base.slice(0, marker)
+    }
+    if (!found) optionalMissing.push(`${parent || '<root>'} -> ${name}`)
+  }
+}
+check(
+  optionalMissing.length === 0,
+  'package-lock.json preserves every optional dependency entry needed by the other platforms',
+  optionalMissing.join('; '),
+)
 for (const component of [...COMPONENTS, 'background']) {
   const resource = pkg.exports?.[`./${component}/icon`]
   check(typeof resource === 'string' && fs.existsSync(path.join(PACKAGE_ROOT, resource)),
