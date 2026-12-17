@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Reconcile only the newly created session in `mountSessionBash` on `agent/created` instead of re-resolving every live session's authority, so creating a session no longer pays for the sessions already open (#1143).
+- `mountSessionBash` 在 `agent/created` 时只协调新建的会话，不再重新解析所有存活会话的权限，新建会话不再为已开着的会话买单（#1143）。
+
 ## [0.5.9] — [DSH 0.3.0 and PTC](release-notes/v0.5.9.md)
 
 - Accept DSH from `0.3.0-alpha.1` through `0.3.0`, including `0.3.0-rc.3`, at installation and activation (#1248).
