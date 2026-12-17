@@ -73,14 +73,13 @@ recheck current authority rather than treating that configured list as authoriza
 ## ops-ptc and the progressive-disclosure switches
 
 A PTC presentation never publishes the Native `ops_discover_tools` entry: that is by design, not a fault.
-Ordinary `ptc` loads typed APIs through `ops_load_sdk`; `ops-ptc` instead exposes the JSON directory
+Ordinary `ptc` loads typed APIs through `ops_load_sdk`. `ops-ptc` starts with permitted OPS bindings plus
 `ops_discover_tool` and `ops_tool_info`, and the Native directory stays suppressed. The `ops-ptc` directory is
 published only while both `ops-ptc.dynamicTools` and the bundle-level `global.dynamicTools` are on; ordinary
 `ptc` publishes `ops_load_sdk` under the same gate. See the OPS PTC mode section of the
 [configuration reference](configuration-reference.md) for every key.
 
-- Turning `dynamicTools` off removes the directory (`ops-ptc`) or the loader (`ptc`), so no new API can be
-  mounted. The `ops-ptc` resident surface is empty; ordinary `ptc` keeps `ops_inspect_local_file` and any
+- Turning `dynamicTools` off removes the selector or loader. `ops-ptc` retains the OPS baseline. Ordinary `ptc` keeps `ops_inspect_local_file` and any
   `alwaysLoaded` API visible, and APIs already loaded in this session keep working.
 - `result` is the loader's implicit selection exception (loadable even with `allowedTools: []`), but without a
   loader there is no entry point. If result references must survive the switch, put `result` in that section's
@@ -97,13 +96,16 @@ published only while both `ops-ptc.dynamicTools` and the bundle-level `global.dy
   preset chosen on the settings page stays the default across restarts, remounts and the row being disabled (see
   [Presets and the default mode](presets.md)).
 
-## Surface lock: a compact scope shows only what the directory can name
+## Surface lock and resident tools
 
-`ops-ptc` treats the catalog as the surface: the model reads one line per tool and pays for a
-schema only after selecting it. That promise holds only if nothing else leaks into the scope — a
-profile with web, search or office plugins otherwise ships every one of those schemas on every
-model step, which is exactly the cost the directory exists to remove. `src/ptc/surface-lock.ts`
-holds the scope to it.
+By default `inspect_local_file`, `stat`, `glob`, `grep`, `edit_file`, `write_file` and `result` are resident, subject to policy. Select the other ten via the directory. Use `alwaysLoaded` for extras or `disclosurePolicy: full` for all permitted bindings. Repeated output types share SDK aliases; wire schemas are unchanged. The directory omits resident bindings and their aliases. Set `residentTools: false` with discovery enabled for on-demand loading.
+
+With no `toolIndexFile`, the bundled directory controls OPS executors only. Other plugins and
+MCP servers keep their ordinary host bindings, including tools registered mid-session. These
+bindings can add schema tokens to each step and remain subject to all host restrictions.
+
+Setting `toolIndexFile` opts into a compact, catalog-only profile. The lock stays in place even
+if the configured file cannot be loaded. In this mode:
 
 - **Mechanism.** The host offers one restriction per scoped context: `tools.restrict({ deny })`.
   A step's inherited tools are intersected with every restriction in the scope chain, and
@@ -114,21 +116,13 @@ holds the scope to it.
   plugin or MCP server that connects mid-session would otherwise stay visible until the next step.
   Each install logs the hidden names once, so a tool that disappears is diagnosable instead of
   silent.
-- **Keep list, deny everything else.** Every restrictable name is hidden unless the row may show
-  it. Four kinds survive: any `ops_` name this package published, `LOCK_ALWAYS_VISIBLE`
-  (`subagent`, `subagent_fork`, `subagent-control` — the compact preset deliberately keeps
-  delegation, #1139), `LOCK_OFFICIAL_TOOLS` (the host's own file tools: `read`, `write`,
-  `edit`, `glob`, `grep`, `read_image`), and the host targets a selection has mounted.
-  Replacing official file tools is a separate row's decision; `ops-ptc` mounts no replacement
-  controller and keeps them as the host defines them.
+- **Exceptions.** OPS tools, skills, delegation, `create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode` and selected host targets stay visible. Inherited `read`, `write`, `edit`, `glob`, `grep` and `read_image` lose their default exemption. With discovery off, unrelated profile tools remain visible.
 - **A third-party plugin needs a catalog entry.** Its tool is another plugin's registration, so it
   is neither `ops_` nor official: it stays hidden until an entry describes it and the model
   selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach
   and re-checked against the pre-restriction registry on every render, so an entry whose tool
   unregistered stops being listed and selection refuses it instead of promising a schema the next
-  step cannot publish. This is why the preset locks by default — the directory is the only surface, and
-  writing the entry is how a plugin becomes reachable again. A plugin that never gets an entry is
-  invisible by design, not by accident.
+  step cannot publish.
 - **What it can lock.** Only inherited names are restrictable. `run_code` is registered in the
   agent's own layer, so it is exempt, and the lock never names it in `deny`.
 - **Failure degrades.** A host without a usable `restrict`/`view`, a refused filter or a failed
@@ -195,16 +189,39 @@ catalogued nor reached through the directory. The `source` tag (`ops` for the bu
 `user` for the appended file) still records where an entry came from, but it no longer decides
 prompt admission — the parse gate does.
 
-## Catalog wizard
+## Organize tools in OPS PTC
 
-Hand-writing a version 2 catalog is the price of the lock: a profile plugin's tool has no surface
-until an entry describes it. The card on the plugin detail page covers the mechanical part, and only
-that part.
+A blank, active OPS PTC conversation suggests additions and tracked description or parameter changes. **Skip this session**, Escape and closing the draft dismiss it for this conversation. Outstanding changes reappear in the next conversation. Legacy entries without revision metadata are preserved.
 
-- **What it does.** One dropdown lists the routes the host offers (`provider · model`), one button
-  asks the chosen model for catalog entries, and the accepted entries are written to the row's
-  `toolIndexFile`. The call spends the operator's own provider credentials and quota; nothing runs
-  without the click.
+Review the model and draft. **Send and apply** shares the names and short descriptions for one batch. Whole sources are combined as close to 50 tools as possible. A larger source gets its own batch. When plugin metadata is missing, OPS uses an MCP namespace or a labeled name-prefix estimate. The model can only submit labels for validation. It has no shell, sandbox or file tools. OPS backs up an existing catalog, merges accepted entries, and sets `toolIndexFile` if needed. Enabling the catalog can hide unlisted tools.
+
+OPS checks next-step bindings in an isolated PTC scope without running the tools. Conditional tools such as Team tasks may remain unverified. Retry failed items or send the next batch explicitly. To confirm a particular session, inspect `ops_tool_info`, select its ID with `ops_discover_tool`, then check the binding on the next step.
+
+Selection lifts the OPS restriction. The host still evaluates availability at each step. Team task tools require Team mode in the root session.
+
+A completed user turn releases dynamic tools that received no call in that turn. Intermediate steps, directory lookups and cancelled or failed turns never trigger release. Resident tools and other sessions are unaffected. Select a released ID again to use it on the next step. The catalog stays on disk.
+
+The prompt lists equal IDs and labels once. Both PTC modes share identical OPS output types in the SDK. Runtime schemas and other plugins’ declarations stay unchanged.
+
+Resident declarations increase first-step SDK size. Calling a resident tool does not change those declarations. Selecting additional tools or changing authority may update the SDK. Prefix reuse depends on how the provider serializes later system messages.
+
+## Optional legacy wizard
+
+Open **Legacy catalog wizard** to list models. Only **Generate catalog** calls a model. Live refresh below applies to wizard saves, not external edits. Resident tools and their aliases stay out of the directory for both existing and new agents.
+
+- **Generate and review.** Choose a model and click **Generate catalog** to spend quota on one model request.
+  The first run writes accepted entries. For changes to an existing catalog, review additions, proposed edits and entries
+  missing from the answer before saving. Cancel to leave the file alone. Saving uses no further model quota.
+  A preview expires after ten minutes. A new run, a file edit or a path change requires a fresh review.
+- **Keep existing tools.** The wizard matches IDs first, then matches by kind and target. The default merge only
+  appends additions and preserves custom names, descriptions, IDs and aliases. It rejects proposals that reassign
+  an ID, shadow a bundled ID or name a host target outside the offered list. To adopt the proposed list, check the
+  confirmation box and click **Back up and replace**. The wizard verifies a sibling `.bak-wizard-<UUID>` backup
+  before replacing the file. Invalid originals, failed backups and merges over 256 entries or 256 KiB leave it intact.
+- **When changes take effect.** Once verification and configuration succeed, active `ops-ptc` sessions using the
+  file refresh search and tool info immediately. The next step shows the new directory. Selections survive only
+  when ID, kind and target still match. The same permissions and next-step activation rule still apply.
+  The wizard reports configuration and refresh failures and retries those steps even for an identical answer.
 - **What it may write.** Only `{ id, name, description, kind, target | executor }`, rebuilt field by
   field from the answer. The grammar is the reader's: `isIndexedToolId`, `isCatalogText` and
   `isHostToolName` from `src/ptc/tool-index.ts`, so the wizard cannot accept a line the row would
@@ -213,8 +230,8 @@ that part.
 - **Where it writes.** `$DSH_HOME/<toolIndexFile>`, resolved and checked exactly like the reader's
   path (relative, no `..`, inside the home), then written atomically — temporary sibling, rename,
   and a read-back through `parseToolIndex`. A row with no `toolIndexFile` gets
-  `ops-tools.user.json` written and the row configured to read it, so one click leaves a working
-  row. A row whose configuration cannot be parsed refuses before any model call, because the reader
+  `ops-tools.user.json` configured when the catalog is saved.
+  A row whose configuration cannot be parsed refuses before any model call, because the reader
   would reject that row too.
 - **What it remembers.** The last route, in `$DSH_HOME/dsh-ops/wizard.json`. The dropdown
   preselects it; nothing else about the run is stored.
@@ -235,7 +252,7 @@ that part.
 
 ```console
 npm run build
-node test/run.mjs discovery-catalog
+node test/run.mjs discovery-catalog settings-wizard settings-runtime ptc-directory tool-index wizard-parse
 ```
 
 The suite uses real Cordis scopes, system-prompt assembly and tool dispatch, with no native worker

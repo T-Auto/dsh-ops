@@ -66,21 +66,13 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
               for (const name of official) { assert.ok(admitted.includes(name), name); assert.ok(sdk.includes(`${name}:`), name) }
               assert.doesNotMatch(text, /ops_/u)
             } else if (mode === 'ops-ptc') {
-              // The typed-directory contract: the first round is the two discovery
-              // entries and nothing else. There is no typed loader and no resident
-              // inspect; and because the consumer mounts no replacement controller
-              // for typed discovery (src/consumer/mount.ts skips it), the official
-              // trio deliberately stays visible rather than being replaced.
-              for (const name of ['ops_discover_tool', 'ops_tool_info']) {
+              for (const name of ['ops_discover_tool', 'ops_tool_info', 'ops_inspect_local_file', 'ops_stat']) {
                 assert.ok(admitted.includes(name), name + ' is admitted')
                 assert.ok(sdk.includes(name + ':'), name + ' is declared')
               }
               assert.equal(admitted.includes('ops_load_sdk'), false, 'the directory row publishes no typed loader')
               assert.equal(sdk.includes('ops_load_sdk:'), false, 'no loader declaration either')
-              assert.equal(admitted.includes('ops_inspect_local_file'), false, 'no resident surface in the directory first round')
-              assert.equal(sdk.includes('ops_inspect_local_file:'), false)
-              for (const name of official) assert.ok(admitted.includes(name), name + ' stays: typed discovery mounts no replacement')
-              for (const name of ['edit', 'read_image']) assert.ok(admitted.includes(name), name + ' stays')
+              for (const name of official) assert.equal(admitted.includes(name), false, name + ' is hidden')
             } else {
               // hideOfficialTools defaults on: the replaced file tools leave the
               // admission set and the SDK; mutation and image tools stay.
@@ -102,18 +94,16 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
           assert.equal(result.isError, false, JSON.stringify(result)); return result.value.result
         }
         if (mode === 'ops-ptc') {
-          // One exact selection must mount only on the next model step: the current
-          // run_code snapshot is frozen for the whole program.
-          const selected = await run("const receipt = await tools.ops_discover_tool({query:'id:stat'}); return {receipt, early: typeof tools.ops_stat}")
-          assert.equal(selected.receipt.status, 'completed', JSON.stringify(selected))
-          assert.equal(selected.early, 'undefined', 'a selected tool mounts on the next model step')
-          await ctx.serial('session/event', agent.session, { type: 'step/end' })
-          const next = await capture('selected')
-          assert.ok(next.admitted.includes('ops_stat'), 'the exact selection is admitted next step')
-          assert.ok(next.sdk.includes('ops_stat:'), 'the exact selection is declared next step')
+          const query = await run("return await tools.ops_discover_tool({query:'id:stat'})")
+          assert.equal(query.status, 'rejected', 'resident tools are absent from the index')
           const value = await run("return { stat: await tools.ops_stat({path:'note.txt'}), load: typeof tools.ops_load_sdk }")
           assert.equal(value.stat.status, 'completed', JSON.stringify(value))
-          // The directory publishes no loader, so the loader binding never exists.
+          const pick = await run("return {picked:await tools.ops_discover_tool({query:'id:batch'}), early:typeof tools.ops_batch}")
+          assert.equal(pick.picked.status, 'completed')
+          assert.equal(pick.early, 'undefined')
+          await ctx.serial('session/event', agent.session, { type: 'step/end' })
+          assert.ok((await capture('selected')).admitted.includes('ops_batch'))
+          assert.equal(await run('return typeof tools.ops_batch'), 'function')
           assert.equal(value.load, 'undefined', 'the directory row publishes no loader binding')
         } else {
           const loaded = await run("return await tools.ops_load_sdk({tools:['glob','grep','read_files']});")

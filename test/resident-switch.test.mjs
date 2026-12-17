@@ -147,28 +147,20 @@ for (const mode of ['ptc']) for (const residentTools of [true, false]) for (cons
   }))
 }
 
-await test('ops-ptc: the typed directory ignores residentTools and publishes only discover/tool_info', () => withTempDir('resident-ops-ptc', async cwd => {
+await test('ops-ptc: residentTools controls the baseline independently of the directory', () => withTempDir('resident-ops-ptc', async cwd => {
   for (const residentTools of [true, false]) {
     const { ctx, agent } = await setup(cwd, 'ops-ptc', { residentTools, dynamicTools: true })
     try {
       await waitFor(() => names(ctx, agent).includes(publicToolName('discover_tool')))
-      // The directory surface is the set of catalog APIs a scope can reach: exactly
-      // the two discovery entries, because the resident file tools belong to the ptc
-      // row and this row's resident switch has no surface to add. The plugin-level
-      // `ops_status` diagnosis is mounted for every built-in mode and is not a catalog
-      // entry, so it is asserted on its own rather than folded into that count.
       const visibleOps = names(ctx, agent).filter(name => name.startsWith('ops_')).sort()
       assert.equal(visibleOps.includes(publicToolName('status')), true,
         'resident=' + residentTools + ': the plugin-level diagnosis stays mounted')
-      assert.deepEqual(visibleOps.filter(name => name !== publicToolName('status')).sort(),
-        [publicToolName('discover_tool'), publicToolName('tool_info')].sort(),
-        'resident=' + residentTools + ': the directory surface does not move')
-      assert.equal(names(ctx, agent).includes(publicToolName('inspect_local_file')), false,
-        'residentTools never adds a resident reader to the directory')
+      for (const api of ['discover_tool', 'tool_info']) assert.ok(visibleOps.includes(publicToolName(api)))
+      for (const api of ['inspect_local_file', 'stat', 'result']) {
+        assert.equal(visibleOps.includes(publicToolName(api)), residentTools, api)
+      }
       assert.equal(names(ctx, agent).includes(publicToolName('load_sdk')), false, 'the directory has no typed loader')
-      // The replacement controller is not mounted for typed discovery, so the
-      // official names the ptc row would hide stay visible here.
-      for (const name of ['read', 'glob', 'grep']) assert.ok(names(ctx, agent).includes(name), name + ' stays under typed discovery')
+      for (const name of ['read', 'glob', 'grep']) assert.equal(names(ctx, agent).includes(name), false, name)
     } finally { await shutdown(ctx) }
   }
 }))

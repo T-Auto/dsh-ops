@@ -1,3 +1,4 @@
+import { CatalogReminder, type SessionList } from './catalog-reminder.js'
 import type { Context, PluginDetailProps } from '../adapter/dsh/types.js'
 import type {} from '../adapter/dsh/types.js'
 import { useSyncExternalStore } from 'react'
@@ -68,7 +69,7 @@ export async function apply(ctx: Context): Promise<void> {
     : ''
   const miss = async (): Promise<never> => { throw new Error(reason) }
   const api: RuntimeRemote = mounted ?? { snapshot: miss, plan: miss, select: miss, execute: miss, applyDefaultPreset: miss,
-    wizardModels: miss, wizardRun: miss, wizardRemember: miss }
+    maintain: miss, wizardTarget: miss, wizardModels: miss, wizardRun: miss, wizardApply: miss, wizardRemember: miss }
   // The companion installer is a second Remote namespace that mounts separately
   // from the gateway. Its lifetime only controls the companion controls, so the
   // row and its draft can stay mounted either way.
@@ -116,6 +117,15 @@ export async function apply(ctx: Context): Promise<void> {
   function Diagnostics(props: PluginDetailProps & { t: Translator }) {
     return <DiagnosticsSection {...props} plugins={useSyncExternalStore(subscribe, snapshot, snapshot)} api={api} />
   }
+  ctx.slots.inject('conversation.hero.options', function* () {
+    const sessions = ctx.get('sessions') as { list?: SessionList } | undefined
+    const list = sessions?.list
+    if (!list || !mounted) return
+    yield ctx.slots.register({ name: 'conversation.hero.options', id: 'dsh-ops.catalog', locale: 'dshOps',
+      inject: (id: string) => ({ catalogSessionId: id }) },
+      (props: { catalogSessionId: string; t: Translator }) =>
+        <CatalogReminder sessionId={props.catalogSessionId} t={props.t} list={list} api={api} />)
+  })
   function Wizard(props: PluginDetailProps & { t: Translator }) {
     // The slot is mounted for every plugin's detail page, and a disabled row publishes
     // no directory to fill: the card stays on pages where its write would be read.
@@ -142,8 +152,6 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.slots.inject('plugins.detail.section', function* () {
     yield ctx.slots.register({ name: 'plugins.detail.section', id: 'dsh-ops.diagnostics', order: 50, locale: 'dshOps' },
       Diagnostics)
-    // The wizard is its own card: it costs the operator model quota, so it must not
-    // ride the status card that renders on every plugin detail page.
     yield ctx.slots.register({ name: 'plugins.detail.section', id: 'dsh-ops.wizard', order: 60, locale: 'dshOps' },
       Wizard)
   })

@@ -1,6 +1,6 @@
 /** Stable, scoped PTC definitions; DSH resolves selection once per model step. */
 import type { Agent, Context, Fiber, ToolActivationContext, ToolDefinition, ToolRunContext } from '../adapter/dsh/types.js'
-import { loadUserMessage } from '../adapter/dsh/host.js'
+import { loadUserMessage, service } from '../adapter/dsh/host.js'
 import { resolvePtcConfig } from '../config.js'
 import { acquirePtcFile, acquireSharedFile, isSharedFileApi } from './scope-owner.js'
 import { publishedDefinition, type PublicationLease } from './registrar.js'
@@ -11,10 +11,13 @@ import { definition, PTC_SECTION } from '../projections/ptc/contract.js'
 import { requestedApis, sdkDefinition } from '../projections/ptc/loader.js'
 import { discoveryDefinition, requestedIndexQuery } from '../projections/ptc/discovery.js'
 import { toolInfoDefinition, requestedToolInfoId } from '../projections/ptc/tool-info.js'
-import { loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
+import path from 'node:path'
+import { dshHome } from '../paths.js'
+import { catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, searchToolIndex } from '../ptc/tool-index.js'
 import { hostToolKnown, mountSurfaceLock } from '../ptc/surface-lock.js'
 import type { SurfaceLock } from '../ptc/surface-lock.js'
 import type { IndexedTool } from '../ptc/tool-index.js'
+import { compactOpsSdk } from '../projections/ptc/compact-sdk.js'
 import { renderSdkDirectory } from '../projections/ptc/directory.js'
 import type { ApiName } from '../ptc/config.js'
 import { PTC_RESIDENT_TOOLS } from '../ptc/config.js'
@@ -107,6 +110,7 @@ interface Entry {
   index?: readonly IndexedTool[]
   pendingIndex: Set<string>
   selectedIndex: Set<string>
+  turn?: { id: number; user: boolean; used: Set<string> }
   indexDisposers: Map<string, () => void>
   /** Names the scope knew when the entry attached: the host entries a catalog may address. */
   knownHosts?: ReadonlySet<string>
@@ -163,15 +167,25 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // src/ptc/disclosure.ts so the diagnostics read the same plan instead of
     // guessing expected names.
     const plan = disclosurePlan(config, gate.resident !== false, gate.dynamic !== false)
-    // Typed discovery only works while the row grants progressive loading: its two
-    // directory APIs are published under that same gate, and the prompt directory
-    // plus the surface lock are what make the tier legible. With the loader off the
-    // row degrades to its ordinary tier instead of locking every profile tool behind
-    // a directory the model can never read.
+    // The bundled directory describes OPS executors, not inherited host bindings.
+    // Leave profile tools to the host unless a custom directory was explicitly set.
+    // Check the configured path, not the parsed contents: an unreadable or malformed
+    // custom catalog must not accidentally expose previously restricted tools.
     const catalog = gate.typedDiscovery === true && gate.dynamic !== false
+    let lockProfile = catalog && config.toolIndexFile !== undefined
     const full = plan.full
+    // OPS PTC has a stable SDK baseline even when its optional directory is off.
+    // Explicit residentTools:false retains the directory-only contract.
+    const baseline = gate.typedDiscovery === true && gate.resident !== false
+    const extras = new Set<ApiName>(['grep', 'glob', 'edit_file', 'write_file', 'stat'])
     const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
-    const pool = new Set<ApiName>(catalog ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result'] : plan.pool)
+    if (baseline) {
+      for (const api of [...PTC_RESIDENT_TOOLS, ...config.alwaysLoaded, 'result' as const]) resident.add(api)
+      for (const api of config.allowedTools) if (full || extras.has(api)) resident.add(api)
+    }
+    const pool = new Set<ApiName>(catalog
+      ? [...PTC_RESIDENT_TOOLS, ...config.allowedTools, 'result', ...resident]
+      : baseline ? resident : plan.pool)
     // A user catalog is untrusted disk input. Before this fallback existed, a
     // malformed, oversized or symlinked user catalog threw here: the host still
     // resolved the mount but published no tools at all, so the whole ops-ptc row
@@ -180,6 +194,10 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // per mount; only the user document can degrade — a broken package still throws.
     const toolIndex = catalog ? loadToolIndex({ userFile: config.toolIndexFile,
       onUserError: reason => ctx.logger.warn('dsh-ops: user tool catalog ignored (' + reason + '); using the bundled catalog') }) : undefined
+    // Keep bundled IDs reserved at parse time, but never advertise or re-mount
+    // a binding that is already resident, including a user alias for it.
+    const extra = (item: IndexedTool) => item.kind === 'host' || !resident.has(item.executor as ApiName)
+    let directoryEntries = toolIndex?.entries.filter(extra)
     const owns = (agent: Agent): boolean => !stopped && gate.allows(agent) && Boolean(ownership?.owns(agent))
     // One predicate for "may this agent call it": the guidance surface and the tool
     // registration must never disagree about a read-only policy.
@@ -236,8 +254,10 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       if (!executor) return
       entry.selected.add(item.executor as ApiName)
       entry.indexDisposers.set(item.id, () => {
-        entry.selected.delete(item.executor as ApiName)
         entry.selectedIndex.delete(item.id)
+        // An executor may also be selected through another surviving alias.
+        if (entry.index?.some(other => other.kind === 'executor' && other.executor === item.executor && entry.selectedIndex.has(other.id))) return
+        entry.selected.delete(item.executor as ApiName)
         rotateFiles(entry)
       })
       rotateFiles(entry)
@@ -279,9 +299,10 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       const mode = ctx.get('sandboxPolicy')?.resolve({ session: agent.session })?.mode
       return {
         loader: plan.loader && !catalog,
-        resident: catalog
-          ? gate.dynamic !== false ? [publicToolName('discover_tool'), publicToolName('tool_info')] : []
-          : [...resident].filter(api => reachable(mode, api)).map(api => publicToolName(api)),
+        resident: [
+          ...[...resident].filter(api => reachable(mode, api)).map(api => publicToolName(api)),
+          ...(catalog ? [publicToolName('discover_tool'), publicToolName('tool_info')] : []),
+        ],
         loadable: catalog ? [] : allowedApis(agent).map(api => publicToolName(api)),
         sandbox: mode,
         outputMode: outputModeFromInstructions(ctx.get('ptcRuntime')?.executionInstructions ?? ''),
@@ -361,6 +382,23 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           return failure('POLICY_DENIED', 'That indexed tool is not available in this scope or current policy; no tool was mounted.')
         }
         if (item.kind !== 'host' && !entry.definitions.has(publicToolName(item.executor))) return failure('EXECUTOR_UNAVAILABLE', 'The trusted OPS executor is not mounted.')
+        if (item.kind === 'host') {
+          // The surface lock hides even eligible tools before first selection.
+          // A committed selection only lifts our lock. The host still owns step admission.
+          if (/^team_task_(create|get|list|update)$/u.test(item.executor)) {
+            const teams = service<{ isEnabled(agent: Agent): boolean }>(ctx, 'agentTeams')
+            if (teams) {
+              try {
+                if (!teams.isEnabled(entry.agent)) return failure('POLICY_DENIED',
+                  'Team mode is off. Enable Team in the root session before using this task board tool.')
+              } catch { return failure('POLICY_DENIED', 'Team access is unavailable in this session.') }
+            }
+          }
+          if (entry.selectedIndex.has(item.id) && stepOrSet && !toolExecutable(tools, item.executor, entry.agent, stepOrSet)) {
+            return failure('EXECUTOR_UNAVAILABLE',
+              'Selected, but the host did not admit this tool for this step. Check its activation conditions before use. Re-selecting cannot enable it.')
+          }
+        }
         if (entry.selectedIndex.has(item.id)) return failure('POLICY_DENIED', 'That indexed entry is already selected.')
         entry.pendingIndex.add(item.id)
         // A host entry's target is already the host's own tool name. Prefixing it would
@@ -441,6 +479,38 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         file.granted = { entitled, selected: selection, config }
       }
     }
+    // The settings service and the PTC row are sibling plugins on this Cordis root.
+    // Re-read through the mounting validator, never from an event-supplied document.
+    if (catalog) ctx.on('dsh-ops/catalog-saved', absolute => {
+      const userFile = config.toolIndexFile ?? DEFAULT_CATALOG_FILE
+      if (stopped || catalogEventPath(path.resolve(dshHome(), userFile)) !== absolute) return
+      const next = loadToolIndex({ userFile }).entries.filter(extra)
+      const byId = new Map(next.map(item => [item.id, item]))
+      const stable = new Set(directoryEntries?.filter(item => {
+        const current = byId.get(item.id)
+        return current?.kind === item.kind && current.executor === item.executor
+      }).map(item => item.id))
+      // Publish the snapshot to future and current agents before refreshing any
+      // restriction. A restriction change can synchronously trigger another lookup.
+      // On first successful binding capture current profile names before restricting them.
+      if (!lockProfile) {
+        for (const entry of entries.values()) {
+          entry.knownHosts = new Set(visibleNames(tools, entry.agent).filter(name => name !== 'run_code'))
+        }
+        lockProfile = true
+      }
+      directoryEntries = next
+      for (const entry of entries.values()) {
+        for (const id of entry.pendingIndex) if (!stable.has(id)) entry.pendingIndex.delete(id)
+        for (const id of entry.selectedIndex) if (!stable.has(id)) entry.selectedIndex.delete(id)
+        entry.index = next
+      }
+      for (const entry of entries.values()) {
+        syncIndexTools(entry)
+        entry.surface?.refresh()
+      }
+      if (entries.size) withToolChange([...entries.keys()], () => emitToolChange(ctx))
+    })
     const clear = (entry: Entry): void => {
       const errors: unknown[] = []
       const attempt = (action: () => void) => { try { action() } catch (error) { errors.push(error) } }
@@ -459,16 +529,20 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       if (stopped || retired.has(agent) || !agent.ctx || !owns(agent)) return Promise.resolve()
       const existing = entries.get(agent)
       if (existing) return existing.ready
-      const entry: Entry = { agent, ready: Promise.resolve(), calls: new InvocationLifetime(), selected: new Set(), pending: new Set(), pendingIndex: new Set(), selectedIndex: new Set(), indexDisposers: new Map(), index: toolIndex?.entries, definitions: new Map(), disposers: [], taught: gate.batching === true && hasCommittedBatchingLesson(agent), queuedGuidance: [], guidanceTurn: -1, files: new Map() }
+      const entry: Entry = { agent, ready: Promise.resolve(), calls: new InvocationLifetime(), selected: new Set(), pending: new Set(), pendingIndex: new Set(), selectedIndex: new Set(), indexDisposers: new Map(), index: directoryEntries, definitions: new Map(), disposers: [], taught: gate.batching === true && hasCommittedBatchingLesson(agent), queuedGuidance: [], guidanceTurn: -1, files: new Map() }
       entries.set(agent, entry); ownership?.track(agent)
       entry.ready = Promise.resolve().then(async () => {
         if (!owns(agent) || entries.get(agent) !== entry) return
         entry.fiber = agent.ctx!.plugin({ inject: ['tools'], apply(scoped) { entry.ctx = scoped } })
         await entry.fiber
         if (!owns(agent) || entries.get(agent) !== entry || !entry.ctx) return
-        // Snapshot the profile's tool names before the surface lock hides them: a
-        // catalog host entry may only address a name this scope already knew.
-        entry.knownHosts = new Set(visibleNames(tools, agent).filter(name => name !== 'run_code'))
+        // A host entry can only address a tool visible before the lock was installed.
+        if (lockProfile) entry.knownHosts = new Set(visibleNames(tools, agent).filter(name => name !== 'run_code'))
+        // Count dispatched bindings, including nested PTC calls, never mentions in code.
+        entry.disposers.push(agent.ctx!.on('tools/post-execute', async (exec, _result, next) => {
+          if (exec.agent === agent) entry.turn?.used.add(exec.name)
+          return next()
+        }))
         // A new host turn starts a fresh repeated-write window. This listener is
         // agent-scoped and unwinds with the entry's other disposers.
         if (gate.batching === true) {
@@ -504,12 +578,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             // that governs the task instead of a tool result it can ignore.
             if (!entry.taught) {
               try {
-                // Render for the surface this step actually publishes. The renderer
-                // substitutes two sections only: the sandbox tier, and the load step
-                // when the loader is absent. A read-only policy or a narrow pool
-                // narrows the lists the scope composes; it never rewrites the shipped
-                // trajectories, so the file's own examples arrive verbatim (the
-                // deliberate limit recorded in docs/configuration-reference.md).
+                // Match the lesson and its examples to the published tools.
                 const rendered = renderBatchingGuidance(loadBatchingGuidance(), surfaceFor(agent))
                 if (rendered.length > 0) lesson = rendered
               } catch (error) {
@@ -609,21 +678,14 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         }
         if (!owns(agent) || entries.get(agent) !== entry) return
         rotateFiles(entry)
-        // The directory preset publishes one line per tool and expects selection to
-        // be the only way a schema reaches the model. The lock is what makes that
-        // true for profile plugins too; without it every plugin's schema ships on
-        // every step no matter what the directory says.
-        if (catalog) {
-          // The preset hides every inherited profile tool, not only the described
-          // ones: the directory is the surface, so a plugin with no catalog entry is
-          // invisible until its entry is written. The one log line is what makes that
-          // state diagnosable instead of a silent disappearance.
+        // Only explicit catalogs restrict third-party tools.
+        if (catalog || baseline) {
           entry.surface = mountSurfaceLock(agent, () => [
             ...entry.definitions.keys(),
             ...(entry.index ?? []).filter(item => item.kind === 'host' && entry.selectedIndex.has(item.id))
               .map(item => item.executor),
           ], message => ctx.logger.warn(message), hidden => ctx.logger.info(
-            'dsh-ops: surface lock hides ' + hidden.length + ' profile tool(s): ' + hidden.join(', ')))
+            'dsh-ops: surface lock hides ' + hidden.length + ' profile tool(s): ' + hidden.join(', ')), () => lockProfile)
           entry.disposers.push(() => entry.surface?.dispose())
         }
         // The full tier is loader-less (#979 §2); the legacy tiers keep the loader gate.
@@ -704,8 +766,13 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       // Preserve its presentation and identity until an admitted step supplies the set.
       if (!stepOrSet) return result
       const text = renderGuidance(context.scope as Agent, stepOrSet)
-      if (result.sections.every(section => section.name !== name || section.text === text)) return result
-      return { ...result, sections: result.sections.map(section => section.name === name ? { ...section, text } : section) }
+      const compact = owns(context.scope as Agent)
+      const sections = result.sections.map(section => {
+        const nextText = section.name === name ? text
+          : compact && section.name === 'tools:sdk' ? compactOpsSdk(section.text) : section.text
+        return nextText === section.text ? section : { ...section, text: nextText }
+      })
+      return sections.every((section, i) => section === result.sections[i]) ? result : { ...result, sections }
     })
     ctx.on('session/event', (session, event) => {
       if ((event as { type: string }).type === 'agent-preset/selected') { refresh(); return }
@@ -713,7 +780,28 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         // The lesson counts as taught only once the host commits the exact message
         // the pre-step delivered: a rejected or cancelled batch commits nothing, so
         // the next accepted batch teaches again instead of going silent forever.
-        if (event.type === 'user/message') {
+        if (event.type === 'turn/start') {
+          entry.turn = { id: event.data.turn, user: false, used: new Set() }
+        } else if (event.type === 'turn/end') {
+          const turn = entry.turn
+          if (!turn || turn.id !== event.data.turn) continue
+          entry.turn = undefined
+          if (!turn.user || event.data.reason?.kind !== 'completed') continue
+          const before = entry.selected.size + entry.selectedIndex.size
+          for (const item of entry.index ?? []) {
+            const binding = item.kind === 'host' ? item.executor : publicToolName(item.executor)
+            if (!turn.used.has(binding)) entry.selectedIndex.delete(item.id)
+          }
+          if (!catalog) for (const api of entry.selected) {
+            if (!turn.used.has(publicToolName(api))) entry.selected.delete(api)
+          }
+          if (before === entry.selected.size + entry.selectedIndex.size) continue
+          syncIndexTools(entry)
+          rotateFiles(entry)
+          entry.surface?.refresh()
+          withToolChange([agent], () => emitToolChange(ctx))
+        } else if (event.type === 'user/message') {
+          if (entry.turn && event.data.source?.kind === 'user') entry.turn.user = true
           if (entry.lessonId !== undefined && (event.data as { id?: unknown }).id === entry.lessonId) {
             entry.taught = true
             entry.lessonId = undefined
@@ -725,6 +813,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             added = true
           }
           entry.pending.clear()
+          if (entry.pendingIndex.size) added = true
           for (const id of entry.pendingIndex) entry.selectedIndex.add(id)
           entry.pendingIndex.clear()
           syncIndexTools(entry)
@@ -747,12 +836,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       }
     })
     if (gate.watch) ctx.effect(() => gate.watch!(refresh), 'dsh-ops: PTC consumer observer')
-    // The surface lock denies the names it can see, so a plugin that registers a tool
-    // mid-session would otherwise stay visible until the next step boundary. The host
-    // announces every registry change; re-deriving the deny list here keeps the
-    // directory the only surface, including for a plugin or MCP server that connects
-    // while the session is idle.
-    ctx.effect(() => ctx.on('tools/change', () => {
+    // Reapply the relevant restriction when late tools register.
+    if (catalog || baseline) ctx.effect(() => ctx.on('tools/change', () => {
       for (const [, entry] of entries) entry.surface?.refresh()
     }), 'dsh-ops: surface lock registry watch')
     const renderGuidance = (agent: Agent, stepOrSet?: ToolStepOrSet): string => {
@@ -777,8 +862,11 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         // selection, so a read-only scope never advertises a call it would refuse;
         // an entry missing from the directory was refused by admission, not by origin.
         const directory = entry.index?.filter(item => indexable(agent, item))
-          .map(item => `- ${item.id}: ${item.name} — ${item.description}`).join('\n') ?? ''
-        return 'Call tools only inside run_code using await tools.name(args). Use Promise.all for independent reads (at most 128 at once), catch failures per item, await dependent calls and writes in order, and return only needed summaries. Use tools.' + publicToolName('discover_tool') + ' to search the tool index or select an exact id; use tools.' + publicToolName('tool_info') + ' to read an indexed tool\'s original description. Search and info never mount or execute; a selected entry mounts an OPS executor, or reveals the named host tool, on the next model step. Check Outcome status before reading data.' + (directory ? '\n\n### Available tools\n' + directory : '')
+          .map(item => `- ${item.id}${item.name === item.id ? '' : ': ' + item.name} — ${item.description}`).join('\n') ?? ''
+        return 'Use current SDK bindings directly. Search or select with tools.' + publicToolName('discover_tool')
+          + ' (id:<id>), inspect with tools.' + publicToolName('tool_info')
+          + '. Selection takes effect next step if admitted. Unused selections expire after a completed user turn. Check Outcome status before data.'
+          + (directory ? '\n\n### Available tools\n' + directory : '')
       }
       const guidance = 'OPS APIs return typed Outcome values. Inspect status before data; preserve partial coverage and continuation. Process results locally in run_code and expose only needed summaries with the active PTC runtime output API. References do not grant authority.'
       const directory = callable.has(publicToolName('load_sdk')) ? renderSdkDirectory(allowedApis(agent), callable) : ''

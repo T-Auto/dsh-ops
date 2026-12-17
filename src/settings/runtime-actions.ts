@@ -1,3 +1,4 @@
+import type { MaintenanceRequest, MaintenanceReport } from './maintenance-contract.js'
 /** Operator runtime plans: fixed actions, one-use previews, serialized execution. */
 import { randomUUID, createHash } from 'node:crypto'
 import path from 'node:path'
@@ -15,7 +16,7 @@ import { effectiveMode, resolveMergedConfig } from './merged.js'
 import type { UpgradeProcessResult } from '../shells/pwsh-upgrade.js'
 import { parseAction, parseSelection } from './runtime-contract.js'
 import type { WizardActions } from './wizard-actions.js'
-import type { WizardCatalog, WizardChoice, WizardResult } from './wizard-contract.js'
+import type { WizardCatalog, WizardChoice, WizardDecision, WizardResult, WizardTarget } from './wizard-contract.js'
 import type { DefaultPresetResult, RuntimeAction, RuntimePlan, RuntimeResult, RuntimeSnapshot, RuntimeSelection, RuntimeSelectionRequest,
   BashResolutionView, BashSourceKind, ModeBashView } from './runtime-contract.js'
 
@@ -48,11 +49,15 @@ export class RuntimeActions {
   constructor(options: RuntimeActionOptions) {
     this.options = { env: process.env, platform: process.platform, arch: process.arch, now: Date.now, ...options }
   }
-  /**
-   * The catalog wizard's routes. A deployment without the wizard answers the page's
-   * call instead of throwing a gateway error, so the card can say what is missing.
-   * @returns the dropdown contents.
-   */
+  /** Read-only target for the official PTC session draft. */
+  wizardTarget(): WizardTarget {
+    if (!this.options.wizard) throw new Error('The catalog wizard is not mounted')
+    return this.options.wizard.maintenanceTarget()
+  }
+  async maintain(request: MaintenanceRequest, signal?: AbortSignal): Promise<MaintenanceReport> {
+    if (!this.options.wizard) throw new Error('Maintenance unavailable')
+    return this.options.wizard.maintain(request, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]))
+  }
   async wizardModels(): Promise<WizardCatalog> {
     return this.options.wizard === undefined
       ? { status: 'unavailable', models: [], note: 'the catalog wizard is not mounted in this deployment' }
@@ -68,6 +73,11 @@ export class RuntimeActions {
     return this.options.wizard === undefined
       ? { status: 'unavailable', message: 'the catalog wizard is not mounted in this deployment' }
       : this.options.wizard.run(choice)
+  }
+  async wizardApply(decision: WizardDecision): Promise<WizardResult> {
+    return this.options.wizard === undefined
+      ? { status: 'unavailable', message: 'the catalog wizard is not mounted in this deployment' }
+      : this.options.wizard.apply(decision)
   }
   /**
    * Remember one route without calling it.

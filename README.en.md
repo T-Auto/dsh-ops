@@ -113,7 +113,7 @@ Direct `git+https` installation and unbuilt source checkouts lack the complete r
 
 #### Update
 
-The supported host surface is the exact allowlist **`0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`** (`engines.dsh` and the DSH peer carry the same string): every 0.2.x release, every other 0.3.0 prerelease, the 0.3.0 release and all later versions are refused, and no future host is promised. The four rc.1 host smoke checks and the Windows Job breakaway measurement are documented in the bilingual host-integration notes. See
+dsh-ops 0.5.9 supports DSH `>=0.3.0-alpha.1 <=0.3.0`, including `0.3.0-rc.3` and stable `0.3.0`. This excludes 0.2.x and 0.3.1 or later. The four rc.1 host smoke checks and the Windows Job breakaway measurement are documented in the bilingual host-integration notes. See
 [host versions and display metadata](docs/usage.md#host-compatibility-and-display-metadata)
 for component icon exports, profile refresh and config/schema checks.
 

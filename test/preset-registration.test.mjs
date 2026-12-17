@@ -15,7 +15,7 @@ import { assert, PACKAGE_ROOT, report, test, waitFor, withTempDir } from './lib/
 import { componentProfile } from './lib/component-profile.mjs'
 import { shutdown } from './lib/host.mjs'
 import {
-  COMPACT_PLUGIN_KEEP,
+  COMPACT_PLUGIN_DROP,
   FRAGMENT_FILE,
   PRESET_ID,
   PRESET_PLUGIN,
@@ -26,7 +26,15 @@ import {
   readOpsPtcDefinition,
   registerOpsPtcPreset,
   resolveAppBoot,
+  withCompactionConfig,
+  withInstructionCandidates,
+  withPersonaSuffix,
 } from '../lib/presets/ops-ptc/register.js'
+import {
+  MAX_PERSONA_SUFFIX_BYTES,
+  MAX_PERSONA_SUFFIX_LINES,
+  resolveModeConfig,
+} from '../lib/presets/config.js'
 
 const boot = await import('@deepseek-ai/dsh-app-boot')
 
@@ -79,6 +87,11 @@ function fakeHost(dir) {
     return { entry: real, index, linked: false }
   }
 }
+
+const expectedCore = [
+    'agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
+    'planning', 'present', 'skill-filesystem', 'time-context', 'tool-goal', 'tool-registry-ptc', 'tool-skill', 'tool-todo',
+  ]
 
 await test('the running host copy resolves from the checkout before any fallback', async () => {
   const resolved = await resolveAppBoot()
@@ -174,8 +187,8 @@ await test('a root registers the compact ops-ptc definition through the host pre
   const fragment = await readOpsPtcDefinition({}, root)
   assert.ok(fragment, 'the shipped fragment contains the ops-ptc definition')
   const fragmentIds = new Set(fragment.plugins.map(plugin => plugin.id))
-  for (const id of COMPACT_PLUGIN_KEEP) {
-    assert.ok(fragmentIds.has(id), `compact plugin ${id} is missing from the upstream preset fragment`)
+  for (const id of COMPACT_PLUGIN_DROP) {
+    assert.ok(fragmentIds.has(id), `dropped row ${id} is missing from the upstream preset fragment`)
   }
 
   const delegation = definition.plugins.find(plugin => plugin.id === 'delegation')
@@ -187,11 +200,39 @@ await test('a root registers the compact ops-ptc definition through the host pre
     assert.ok(delegationIds.has(id), `the delegation group contains ${id}`)
   }
 
-  const ids = definition.plugins.map(plugin => plugin.id).sort()
-  for (const id of ['tool-bash', 'tool-fs', 'planning', 'compaction', 'tool-web']) {
-    assert.ok(!ids.includes(id), `the JSON directory replaces ${id}`)
+  // #1209: the compact preset restores upstream core rows the JSON directory
+  // cannot replace, including their nested groups.
+  const compaction = definition.plugins.find(plugin => plugin.id === 'compaction')
+  assert.ok(compaction, 'the compact preset keeps the upstream compaction group')
+  assert.equal(compaction.group, true, 'the loader mounts compaction as a group')
+  assert.ok(Array.isArray(compaction.config), 'compaction contains a nested plugin list')
+  assert.deepEqual(compaction.config.map(plugin => plugin.id),
+    ['compaction-basic', 'command-compact', 'tool-result-pruner'])
+  const planning = definition.plugins.find(plugin => plugin.id === 'planning')
+  assert.ok(planning, 'the compact preset keeps the upstream planning group')
+  assert.equal(planning.group, true, 'the loader mounts planning as a group')
+  assert.ok(Array.isArray(planning.config), 'planning contains a nested plugin list')
+  assert.deepEqual(planning.config.map(plugin => plugin.id), ['plan-mode'])
+  for (const [id, name] of [
+    ['command-goal', '@deepseek-ai/dsh-command-goal'],
+    ['tool-goal', '@deepseek-ai/dsh-tool-goal'],
+    ['tool-todo', '@deepseek-ai/dsh-tool-todo'],
+    ['present', '@deepseek-ai/dsh-tool-present'],
+  ]) {
+    const row = definition.plugins.find(plugin => plugin.id === id)
+    assert.equal(row?.name, name, `the compact preset keeps the upstream ${id} row`)
   }
-  assert.deepEqual(ids, ['agent-instructions', 'delegation', 'persona', 'time-context', 'tool-registry-ptc'])
+
+  const ids = definition.plugins.map(plugin => plugin.id).sort()
+  for (const id of COMPACT_PLUGIN_DROP) {
+    assert.ok(!ids.includes(id), `the compact preset drops ${id}`)
+  }
+  assert.deepEqual(ids, expectedCore)
+  assert.ok(definition.plugins.find(row => row.id === 'skill-filesystem').config.customSkillDirs.length > 0)
+  for (const id of fragmentIds) {
+    assert.ok(ids.includes(id) || COMPACT_PLUGIN_DROP.includes(id),
+      `fragment row ${id} is neither kept nor explicitly dropped`)
+  }
   const names = definition.plugins.map(plugin => plugin.name)
   assert.ok(names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'the PTC registry row is present')
   assert.equal(names.includes('@deepseek-ai/dsh-tool-document'), false, 'the alpha.3 document row is not part of the compact preset')
@@ -229,7 +270,8 @@ await test('the compact projection keeps the PTC row of either host dialect', as
   // projection must keep that id — keeping only the legacy executor id threw
   // "PTC executor is missing" on every alpha.3 activation (#1084).
   assert.deepEqual(compactPresetPlugins(definition).map(plugin => plugin.id).sort(),
-    ['agent-instructions', 'persona', 'time-context', 'tool-registry-ptc'])
+    ['agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
+      'planning', 'present', 'skill-filesystem', 'time-context', 'tool-goal', 'tool-registry-ptc', 'tool-skill', 'tool-todo'])
   // 0.2.2 / alpha.2: adaptation renames the row to tool-executor-ptc first.
   await withTempDir('preset-legacy-compact', async dir => {
     const anchorDir = path.join(dir, 'node_modules', '@deepseek-ai', 'dsh-tool-executor-ptc')
@@ -239,7 +281,8 @@ await test('the compact projection keeps the PTC row of either host dialect', as
     fs.writeFileSync(anchor, '')
     const legacy = compactPresetPlugins(adaptPresetForHost(definition, undefined, [anchor]))
     assert.deepEqual(legacy.map(plugin => plugin.id).sort(),
-      ['agent-instructions', 'persona', 'time-context', 'tool-executor-ptc'])
+      ['agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
+        'planning', 'present', 'skill-filesystem', 'time-context', 'tool-executor-ptc', 'tool-goal', 'tool-skill', 'tool-todo'])
   })
   // A fragment with neither dialect row is a named error, never a silently
   // empty preset that fails later inside the loader as an AggregateError.
@@ -510,6 +553,216 @@ await test('an unresolvable host package only warns; it never throws into apply'
     assert.equal(warnings.length, 1)
     assert.match(warnings[0], /cannot resolve @deepseek-ai\/dsh-app-boot/)
   })
+})
+
+await test('the row\'s instruction file candidates reach the registered agent-instructions row', async () => {
+  const registry = stubRegistry()
+  const { root } = stubRoot(registry)
+  registerOpsPtcPreset(root, {}, { instructionFileCandidates: ['AGENTS.md', 'DSH.md'] })
+  await settle(registry)
+  const definition = registry.state.definitions[0]
+  const instructions = definition.plugins.find(plugin => plugin.id === 'agent-instructions')
+  assert.ok(instructions !== undefined, 'the compact preset keeps its instruction row')
+  assert.deepEqual(instructions.config.instructionFileCandidates, ['AGENTS.md', 'DSH.md'])
+  assert.equal(instructions.config.maxBytes, 65536, 'the merged row keeps the host\'s own keys')
+  assert.deepEqual(definition.plugins.map(plugin => plugin.id).sort(),
+    expectedCore,
+    'merging candidates adds no plugin row')
+})
+
+await test('a row without candidates keeps the host\'s own instruction list', async () => {
+  const registry = stubRegistry()
+  const { root } = stubRoot(registry)
+  registerOpsPtcPreset(root)
+  await settle(registry)
+  const instructions = registry.state.definitions[0].plugins.find(plugin => plugin.id === 'agent-instructions')
+  assert.equal(Object.hasOwn(instructions.config, 'instructionFileCandidates'), false,
+    'an unconfigured row must not shadow the host default with an empty list')
+})
+
+await test('merging candidates copies the rows and leaves the parsed definition untouched', () => {
+  const plugins = [{ id: 'agent-instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } }]
+  const merged = withInstructionCandidates(plugins, ['AGENTS.md'])
+  assert.deepEqual(plugins[0].config, { maxBytes: 65536 }, 'the fragment parse is not mutated')
+  assert.notEqual(merged[0], plugins[0], 'the merged row is a copy')
+  assert.deepEqual(merged[0].config, { maxBytes: 65536, instructionFileCandidates: ['AGENTS.md'] })
+  assert.equal(withInstructionCandidates(plugins, undefined)[0], plugins[0], 'an unconfigured row passes through unchanged')
+})
+
+await test('instructionFileCandidates is validated and belongs to the ops-ptc row only', () => {
+  assert.deepEqual(resolveModeConfig({ instructionFileCandidates: ['AGENTS.md', 'DSH.md'] }, 'ops-ptc').instructionFileCandidates,
+    ['AGENTS.md', 'DSH.md'])
+  assert.equal(resolveModeConfig({}).instructionFileCandidates, undefined, 'an absent key leaves the host default')
+  assert.throws(() => resolveModeConfig({ instructionFileCandidates: ['AGENTS.md'] }, 'standard'),
+    /instructionFileCandidates applies to the ops-ptc row only/)
+  assert.throws(() => resolveModeConfig({ instructionFileCandidates: 'AGENTS.md' }, 'ops-ptc'),
+    /must be an array of relative file names/)
+  assert.throws(() => resolveModeConfig({ instructionFileCandidates: [''] }, 'ops-ptc'),
+    /must contain non-empty relative file names/)
+  assert.throws(() => resolveModeConfig({ instructionFileCandidates: [' AGENTS.md'] }, 'ops-ptc'),
+    /must contain non-empty relative file names/)
+  // The list is joined against every directory above the workspace and injected
+  // into the system prompt: a value that escapes the directory is an arbitrary read.
+  for (const escaping of ['../AGENTS.md', '..\\AGENTS.md', '/etc/AGENTS.md', 'C:\\AGENTS.md']) {
+    assert.throws(() => resolveModeConfig({ instructionFileCandidates: [escaping] }, 'ops-ptc'),
+      /must stay relative to the directory they are read from/, escaping)
+  }
+})
+
+await test('personaSuffix reaches the registered persona row while unconfigured leaves upstream untouched', async () => {
+  const custom = stubRegistry()
+  registerOpsPtcPreset(stubRoot(custom).root, {}, { personaSuffix: '1. Batch reads.\n2. Prefer OPS.' })
+  await settle(custom)
+  const definition = custom.state.definitions[0]
+  const persona = definition.plugins.find(plugin => plugin.id === 'persona')
+  assert.ok(persona !== undefined, 'the compact preset keeps its persona row')
+  assert.equal(persona.config.prefix, 'You are a coding agent powered by the {{model}} model.')
+  assert.equal(persona.config.suffix, '1. Batch reads.\n2. Prefer OPS.')
+  assert.deepEqual(definition.plugins.map(plugin => plugin.id).sort(),
+    expectedCore,
+    'merging personaSuffix keeps the exact compact plugin set')
+
+  const untouched = stubRegistry()
+  registerOpsPtcPreset(stubRoot(untouched).root)
+  await settle(untouched)
+  const defaultDef = untouched.state.definitions[0]
+  const defaultPersona = defaultDef.plugins.find(plugin => plugin.id === 'persona')
+  assert.equal(Object.hasOwn(defaultPersona.config, 'suffix'), false,
+    'an unconfigured row must not inject a suffix key')
+  assert.deepEqual(defaultDef.plugins.map(plugin => plugin.id).sort(),
+    expectedCore)
+})
+
+await test('withPersonaSuffix copies rows, preserves existing suffix and avoids mutating the parse', () => {
+  const fresh = [{ id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: 'Base.' } }]
+  const added = withPersonaSuffix(fresh, 'Rule 1')
+  assert.deepEqual(fresh[0].config, { prefix: 'Base.' }, 'parsed row is never mutated')
+  assert.notEqual(added[0], fresh[0])
+  assert.deepEqual(added[0].config, { prefix: 'Base.', suffix: 'Rule 1' })
+
+  const existing = [{ id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: 'Base.', suffix: 'Existing.\n' } }]
+  const appended = withPersonaSuffix(existing, 'Added.')
+  assert.equal(existing[0].config.suffix, 'Existing.\n')
+  assert.equal(appended[0].config.suffix, 'Existing.\n\nAdded.')
+  assert.equal(withPersonaSuffix(fresh, undefined), fresh, 'undefined leaves the list untouched')
+})
+
+await test('compaction overrides update the upstream compaction group without mutating parsed rows', async () => {
+  const both = stubRegistry()
+  registerOpsPtcPreset(stubRoot(both).root, {}, { compactionThresholdRatio: 0.25, compactionRetries: 1 })
+  await settle(both)
+  const bothDef = both.state.definitions[0]
+  assert.deepEqual(bothDef.plugins.map(plugin => plugin.id).sort(),
+    expectedCore)
+  const group = bothDef.plugins.find(plugin => plugin.id === 'compaction')
+  assert.equal(group.group, true)
+  assert.deepEqual(group.isolate, { compaction: true, toolResultPruner: true })
+  assert.deepEqual(group.config.map(child => child.id), ['compaction-basic', 'command-compact', 'tool-result-pruner'])
+  const basic = group.config.find(child => child.id === 'compaction-basic')
+  assert.deepEqual(basic.config, { thresholdRatio: 0.25, compactionRetries: 1 })
+
+  const ratioOnly = stubRegistry()
+  registerOpsPtcPreset(stubRoot(ratioOnly).root, {}, { compactionThresholdRatio: 0.3 })
+  await settle(ratioOnly)
+  const ratioBasic = ratioOnly.state.definitions[0].plugins
+    .find(plugin => plugin.id === 'compaction').config
+    .find(child => child.id === 'compaction-basic')
+  assert.deepEqual(ratioBasic.config, { thresholdRatio: 0.3 })
+  assert.equal(Object.hasOwn(ratioBasic.config, 'compactionRetries'), false)
+
+  const retriesOnly = stubRegistry()
+  registerOpsPtcPreset(stubRoot(retriesOnly).root, {}, { compactionRetries: 2 })
+  await settle(retriesOnly)
+  const retriesBasic = retriesOnly.state.definitions[0].plugins
+    .find(plugin => plugin.id === 'compaction').config
+    .find(child => child.id === 'compaction-basic')
+  assert.deepEqual(retriesBasic.config, { compactionRetries: 2 })
+  assert.equal(Object.hasOwn(retriesBasic.config, 'thresholdRatio'), false)
+})
+
+await test('withCompactionConfig copies group and child rows cleanly across nested and top-level shapes', () => {
+  const sibling = { id: 'tool-result-pruner', name: '@deepseek-ai/dsh-compaction-tool-result-pruner', config: { thresholdChars: 8192 } }
+  const basic = { id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic' }
+  const nested = [{ id: 'compaction', name: 'cordis:group', group: true, config: [basic, sibling] }]
+  const mergedNested = withCompactionConfig(nested, { thresholdRatio: 0.25 })
+  assert.equal(Object.hasOwn(basic, 'config'), false, 'original child row is untouched')
+  assert.notEqual(mergedNested[0], nested[0])
+  assert.notEqual(mergedNested[0].config[0], basic)
+  assert.equal(mergedNested[0].config[1], sibling, 'sibling rows keep identity')
+  assert.deepEqual(mergedNested[0].config[0].config, { thresholdRatio: 0.25 })
+
+  const topLevel = [{ id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic', config: { maxTokens: 4096 } }]
+  const mergedTop = withCompactionConfig(topLevel, { compactionRetries: 3 })
+  assert.deepEqual(topLevel[0].config, { maxTokens: 4096 })
+  assert.deepEqual(mergedTop[0].config, { maxTokens: 4096, compactionRetries: 3 })
+  assert.equal(withCompactionConfig(nested, undefined), nested)
+  assert.equal(withCompactionConfig(nested, {}), nested)
+})
+
+await test('fragments missing persona or compaction-basic warn without throwing', async () => {
+  const warnings = []
+  const registry = stubRegistry()
+  const minimalLoad = () => [{
+    insert: [{
+      id: 'preset-ops-ptc',
+      name: PRESET_PLUGIN,
+      config: {
+        id: PRESET_ID,
+        plugins: [{ id: 'tool-executor-ptc', name: '@deepseek-ai/dsh-tool-executor-ptc' }],
+      },
+    }],
+  }]
+  registerOpsPtcPreset(
+    stubRoot(registry).root,
+    { load: minimalLoad, warn: message => warnings.push(message) },
+    { personaSuffix: 'Rule 1', compactionThresholdRatio: 0.25 },
+  )
+  await settle(registry)
+  assert.equal(warnings.length, 2)
+  assert.match(warnings[0], /no persona row/)
+  assert.match(warnings[1], /no compaction-basic row/)
+})
+
+await test('personaSuffix, compactionThresholdRatio and compactionRetries validate bounds and ops-ptc ownership', () => {
+  const multiline = '1. Prefer ops_glob/ops_grep\tfirst.\n2. Keep summaries concise — 中文注释.'
+  const valid = resolveModeConfig({
+    personaSuffix: multiline,
+    compactionThresholdRatio: 0.25,
+    compactionRetries: 0,
+  }, 'ops-ptc')
+  assert.equal(valid.personaSuffix, multiline)
+  assert.equal(valid.compactionThresholdRatio, 0.25)
+  assert.equal(valid.compactionRetries, 0)
+  assert.equal(resolveModeConfig({ compactionThresholdRatio: 1 }, 'ops-ptc').compactionThresholdRatio, 1)
+  assert.equal(resolveModeConfig({}, 'ops-ptc').personaSuffix, undefined)
+  assert.equal(resolveModeConfig({}, 'ops-ptc').compactionThresholdRatio, undefined)
+  assert.equal(resolveModeConfig({}, 'ops-ptc').compactionRetries, undefined)
+
+  for (const otherMode of ['minimal', 'standard', 'ptc', 'cordis']) {
+    assert.throws(() => resolveModeConfig({ personaSuffix: 'x' }, otherMode), /personaSuffix applies to the ops-ptc row only/)
+    assert.throws(() => resolveModeConfig({ compactionThresholdRatio: 0.25 }, otherMode), /compactionThresholdRatio applies to the ops-ptc row only/)
+    assert.throws(() => resolveModeConfig({ compactionRetries: 1 }, otherMode), /compactionRetries applies to the ops-ptc row only/)
+  }
+
+  for (const bad of ['', '   \n\t  ', 123, null, ['rule']]) {
+    assert.throws(() => resolveModeConfig({ personaSuffix: bad }, 'ops-ptc'), /personaSuffix must be a non-empty string/)
+  }
+  for (const disallowed of ['a\u0000b', 'a\u001bb', 'a\r\nb', 'a\u007fb', 'a\u200bb', 'a\u202eb', 'a\u2028b', 'a\u2029b']) {
+    assert.throws(() => resolveModeConfig({ personaSuffix: disallowed }, 'ops-ptc'), /control, format, or line\/paragraph separator/)
+  }
+  assert.throws(() => resolveModeConfig({ personaSuffix: 'x'.repeat(MAX_PERSONA_SUFFIX_BYTES + 1) }, 'ops-ptc'),
+    new RegExp(`at most ${MAX_PERSONA_SUFFIX_BYTES} bytes`))
+  assert.throws(() => resolveModeConfig({ personaSuffix: '中'.repeat(Math.floor(MAX_PERSONA_SUFFIX_BYTES / 3) + 1) }, 'ops-ptc'),
+    new RegExp(`at most ${MAX_PERSONA_SUFFIX_BYTES} bytes`))
+  assert.throws(() => resolveModeConfig({ personaSuffix: Array.from({ length: MAX_PERSONA_SUFFIX_LINES + 1 }, (_, i) => `${i}`).join('\n') }, 'ops-ptc'),
+    new RegExp(`at most ${MAX_PERSONA_SUFFIX_LINES} lines`))
+
+  for (const badRatio of [0, -0.1, 1.01, Number.NaN, Number.POSITIVE_INFINITY, '0.25', null]) {
+    assert.throws(() => resolveModeConfig({ compactionThresholdRatio: badRatio }, 'ops-ptc'), /compactionThresholdRatio must be a number in \(0, 1\]/)
+  }
+  for (const badRetries of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '1', null]) {
+    assert.throws(() => resolveModeConfig({ compactionRetries: badRetries }, 'ops-ptc'), /compactionRetries must be a non-negative integer/)
+  }
 })
 
 report('preset-registration')

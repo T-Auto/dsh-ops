@@ -586,23 +586,17 @@ check(
   'engines.dsh and the legacy DSH peer declare the same compatibility range',
 )
 check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches DSH 0.3.0-alpha.1')
-// The matrix is the declaration's boundary, read through the host's own evaluator
-// (`includePrerelease: true`). The declaration is an exact allowlist of the
-// tested hosts, `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`, not an open range:
-// every 0.2.x release and preview, every other 0.3.0 prerelease, the 0.3.0
-// release and all later versions stay outside it. Listing every boundary version
-// here keeps `engines.dsh` and this gate from drifting apart in either direction.
+// Exercise both ends of the 0.3.0 range with the host preflight evaluator.
 for (const version of [
-  '0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7',
-  '0.3.0-rc.2', '0.3.0-rc.2+build.1',
+  '0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-alpha.2', '0.3.0-beta.1', '0.3.0-rc.1', '0.3.0-rc.1+build.7',
+  '0.3.0-rc.2', '0.3.0-rc.2+build.1', '0.3.0-rc.3', '0.3.0-rc.3+build.1', '0.3.0', '0.3.0+build.42',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
 }
 for (const version of [
   '0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0',
   '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.2.99-beta.2',
-  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0-rc.3', '0.3.0', '0.3.0+build.42',
-  '0.3.1', '0.4.0-0', '0.4.0', '1.0.0',
+  '0.3.0-0', '0.3.0-alpha.0', '0.3.1-0', '0.3.1', '0.3.1+build.42', '0.4.0-0', '0.4.0', '1.0.0',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }
