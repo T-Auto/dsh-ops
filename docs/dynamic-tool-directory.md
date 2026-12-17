@@ -199,6 +199,10 @@ OPS checks next-step bindings in an isolated PTC scope without running the tools
 
 Selection lifts the OPS restriction. The host still evaluates availability at each step. Team task tools require Team mode in the root session.
 
+A completed user turn releases dynamic tools that received no call in that turn. Intermediate steps, directory lookups and cancelled or failed turns never trigger release. Resident tools and other sessions are unaffected. Select a released ID again to use it on the next step. The catalog stays on disk.
+
+The prompt lists equal IDs and labels once. Both PTC modes share identical OPS output types in the SDK. Runtime schemas and other plugins’ declarations stay unchanged.
+
 Resident declarations increase first-step SDK size. Calling a resident tool does not change those declarations. Selecting additional tools or changing authority may update the SDK. Prefix reuse depends on how the provider serializes later system messages.
 
 ## Optional legacy wizard

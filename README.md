@@ -83,7 +83,7 @@ dsh plugin --profile dsh-tui add dsh-ops
 
 #### 更新方法
 
-宿主兼容面是精确白名单 **`0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`**（`engines.dsh` 与 DSH peer 同步）：所有 0.2.x、其它 0.3.0 预发行、0.3.0 正式版及之后版本均拒绝，也不承诺未来适配。rc.1 宿主冒烟四项与 Windows Job breakaway 定向实测见双语宿主集成说明。
+dsh-ops 0.5.9 支持 DSH `>=0.3.0-alpha.1 <=0.3.0`，包括 `0.3.0-rc.3` 和 `0.3.0` 正式版。0.2.x 和 0.3.1 及更高版本不在支持范围内。rc.1 宿主冒烟四项与 Windows Job breakaway 定向实测见双语宿主集成说明。
 组件图标导出、profile 刷新及配置/schema 检查见
 [宿主兼容范围与展示元数据](docs/使用指南.md#宿主兼容范围与展示元数据)。
 

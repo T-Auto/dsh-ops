@@ -11,19 +11,16 @@ import { assertHostFloor, declaredHostFloor, declaredHostRange, versionBelowFloo
 const manifest = new URL('../package.json', import.meta.url)
 const range = JSON.parse(fs.readFileSync(manifest, 'utf8')).engines.dsh
 
-await test('the manifest supplies the entire exact allowlist and no open-ended floor', async () => {
+await test('the manifest supplies the complete 0.3.0 range', async () => {
   assert.equal(declaredHostRange(), range)
-  assert.equal(range, '0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2')
-  // An exact two-version allowlist names no `>=` lower bound, so the legacy
-  // floor helper has nothing to extract; support is decided by the range.
-  assert.equal(declaredHostFloor(), undefined)
+  assert.equal(range, '>=0.3.0-alpha.1 <=0.3.0')
+  assert.equal(declaredHostFloor(), '0.3.0-alpha.1')
 })
 
 await test('semver precedence stays a comparison helper, not a support decision', async () => {
   const floor = '0.3.0-alpha.1'
   for (const version of ['0.2.1', '0.2.2-rc.1', '0.2.2', '0.3.0-alpha.0', '0.1.9']) assert.equal(versionBelowFloor(version, floor), true)
-  // 0.3.0-alpha.2 is above this floor and still refused by the exact allowlist;
-  // the activation matrix below is the support decision.
+  // The lower bound alone would also admit 1.0.0. Activation checks both bounds.
   for (const version of [floor, '0.3.0-alpha.2', '0.3.0-rc.1', '1.0.0', 'unknown']) {
     assert.equal(versionBelowFloor(version, floor), false)
   }
@@ -45,13 +42,12 @@ async function withVersion(root, version, check) {
   } finally { await shutdown(ctx) }
 }
 
-// The lists mirror the `engines.dsh` exact allowlist as the host evaluates it
-// (`includePrerelease: true`): only `0.3.0-alpha.1`, `0.3.0-rc.1`, and `0.3.0-rc.2` are named.
-// Every 0.2.x release and preview, every other 0.3.0 prerelease, the 0.3.0
-// release and all later versions stay refused.
-const supported = ['0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1']
+// The lists mirror the bounded `engines.dsh` range as the host evaluates it
+// (`includePrerelease: true`): the supported range covers the full 0.3.0 line.
+// Every 0.2.x release and preview, and every 0.3.1+ release stay refused.
+const supported = ['0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-alpha.2', '0.3.0-beta.1', '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1', '0.3.0-rc.3', '0.3.0-rc.3+build.1', '0.3.0', '0.3.0+build.42']
 const unsupported = ['0.2.1', '0.2.2-rc.0+build.42', '0.2.2-rc.1', '0.2.2', '0.2.3-alpha.2', '0.2.3',
-  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0-rc.3', '0.3.0', '0.3.0+build.42', '0.3.1', '1.0.0']
+  '0.3.0-0', '0.3.0-alpha.0', '0.3.1-rc.0', '0.3.1', '0.3.1+build.42', '0.4.0-0', '0.4.0', '1.0.0']
 for (const version of [...supported, ...unsupported]) {
   await test(`activation matches DSH preflight for ${version}`, () => withTempDir('host-range', root =>
     withVersion(root, version, async ctx => {

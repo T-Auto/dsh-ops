@@ -29,7 +29,7 @@ await test('the shipped guidance is English Markdown with its host-source identi
   assert.equal(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-notice')
   assert.notEqual(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-guidance')
   // A wording or format change is a product change and must bump the revision.
-  assert.equal(BATCHING_GUIDANCE_REVISION, '12')
+  assert.equal(BATCHING_GUIDANCE_REVISION, '13')
 })
 
 await test('the guidance loader returns exactly the shipped Markdown file', () => {
@@ -192,7 +192,7 @@ await test('the core rules require JSON-safe completions', () => {
 await test('the shipped lesson measures its declared trimmed size', () => {
   // The trim record in the PR declares this size; a wording edit must bump the
   // revision and this number together. The 84 B delivery prefix is counted separately.
-  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8914)
+  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 7451)
 })
 
 const loaderExampleSurface = {
