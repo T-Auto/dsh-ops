@@ -1,17 +1,15 @@
+import type { WizardTarget } from '../settings/wizard-contract.js'
 import { useEffect, useRef, useState } from 'react'
 import type { RuntimeRemote } from '../settings/runtime-contract.js'
 import { LegacyWizard } from './legacy-wizard.js'
+import { Maintenance } from './maintenance.js'
 import type { Translator } from './locales.js'
 
-export interface Workspace {
-  startSession(id: undefined, options: { agentPreset: 'ptc'; prompt: string; whenDraftExists: 'append' }): void
-}
-
-/** Only prepare a draft. Sending it and reviewing changes remain operator actions. */
-export function WizardCard({ api, t, workspace }: { api: RuntimeRemote; t: Translator; workspace: () => Workspace | undefined }) {
+export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
   const mounted = useRef(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [legacy, setLegacy] = useState(false)
+  const [target, setTarget] = useState<WizardTarget>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const run = async (): Promise<void> => {
@@ -21,17 +19,12 @@ export function WizardCard({ api, t, workspace }: { api: RuntimeRemote; t: Trans
       const answer = await api.wizardTarget()
       if (!mounted.current) return
       if (!answer.ok) { setError(answer.error.message); return }
-      const navigation = workspace()
-      if (!navigation?.startSession) { setError(t('wizardUnavailable')); return }
-      const { file, configured, reservedIds } = answer.value
-      const prompt = [
-        t('wizardTask'),
-        t(configured ? 'wizardConfigured' : 'wizardUnset') + ' ' + JSON.stringify(file),
-        t('wizardInventory'), t('wizardFormat'),
-        t('wizardReserved') + ' ' + reservedIds.join(', '),
-        t('wizardSave'), t('wizardVerify'),
-      ].join('\n\n')
-      navigation.startSession(undefined, { agentPreset: 'ptc', prompt, whenDraftExists: 'append' })
+      if (answer.value.revision) {
+        if (answer.value.pending?.length) setTarget(answer.value)
+        else setError(t('organizeEmpty'))
+        return
+      }
+      setError(t('wizardUnavailable'))
     } catch (reason) {
       if (mounted.current) setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -42,10 +35,11 @@ export function WizardCard({ api, t, workspace }: { api: RuntimeRemote; t: Trans
     <div className="ops-status-card">
       <h3 className="ops-detail-title">{t('wizardTitle')}</h3>
       <p className="ops-field-hint">{t('wizardHint')}</p>
-      <button type="button" className="ops-small" disabled={busy} onClick={() => { void run() }}>
+      <button type="button" className="ops-small" disabled={busy || !!target} onClick={() => { void run() }}>
         {busy ? t('wizardBusy') : t('wizardRun')}</button>
       {error && <p className="ops-field-error" role="status">{error}</p>}
     </div>
+    {target && <Maintenance api={api} target={target} t={t} close={() => setTarget(undefined)} />}
     {legacy ? <LegacyWizard api={api} t={t} /> :
       <button type="button" className="ops-small" disabled={busy} onClick={() => setLegacy(true)}>
         {t('legacyWizardTitle')}</button>}

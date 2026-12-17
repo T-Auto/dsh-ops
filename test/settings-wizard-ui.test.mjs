@@ -21,29 +21,28 @@ async function mount(wizardTarget, workspace, locale = en, extra = {}) {
     close: async () => { await act(async () => root.unmount()); container.remove() } }
 }
 
-await test('official PTC gets a localized, reviewable catalog draft without calling a provider', async () => {
+await test('maintenance spends nothing until Send and only retries failed names', async () => {
   for (const locale of [en, zh]) {
     const calls = []
-    const configured = locale === en
-    const card = await mount(async () => ok({ ...target, configured }),
-      () => ({ startSession: (...args) => calls.push(args) }), locale)
-    assert.equal(card.container.querySelector('select'), null)
-    assert.equal(calls.length, 0)
+    const card = await mount(async () => ok({ ...target, pending: ['a', 'b'], revision: 'a'.repeat(64) }), assert.fail, locale, {
+      wizardModels: async () => ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }),
+      maintain: async request => { calls.push(request); return ok({ success: ['a'], failed: ['b'], unverified: [], saved: true }) },
+    })
     await card.click()
+    assert.equal(card.container.querySelector('textarea').value, locale.organizeDraft)
+    assert.equal(calls.length, 0)
+    const send = () => act(async () => card.container.querySelector('.ops-primary').click())
+    await send()
     assert.equal(calls.length, 1)
-    const [[id, options]] = calls
-    assert.equal(id, undefined)
-    assert.equal(options.agentPreset, 'ptc')
-    assert.equal(options.whenDraftExists, 'append')
-    for (const part of [target.file, locale.wizardTask, configured ? locale.wizardConfigured : locale.wizardUnset,
-      'stat, read', 'kind="host"', '256 KiB', 'ops_discover_tool', 'ops_tool_info', 'dynamicTools', locale.wizardSave]) {
-      assert.ok(part && options.prompt.includes(part), String(part))
-    }
+    assert.equal(calls[0].draft, locale.organizeDraft)
+    assert.ok(card.container.textContent.includes(locale.organizeQuestion))
+    await send()
+    assert.deepEqual(calls[1].retry, ['b'])
     await card.close()
   }
 })
 
-await test('invalid settings and missing navigation report an error without opening another preset', async () => {
+await test('invalid settings and missing inventory report an error without opening another preset', async () => {
   for (const [answer, error] of [
     [{ ok: false, error: { message: 'invalid path' } }, 'invalid path'],
     [ok(target), en.wizardUnavailable],
@@ -82,5 +81,62 @@ await test('only opening the legacy wizard enumerates models, without a provider
   assert.deepEqual(calls, ['list'])
   assert.ok(card.container.querySelector('select'))
   await card.close()
+})
+await test('only a blank active OPS PTC session prompts, skip applies to this session only', async () => {
+  const { CatalogReminder } = await import('../lib/client/catalog-reminder.js')
+  Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+  const dialog = window.HTMLDialogElement.prototype
+  dialog.showModal = function () { this.open = true }
+  dialog.close = function () { this.open = false }
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  let reads = 0, tool = 'first'
+  const api = { wizardTarget: async () => { reads++; return ok({ ...target, revision: 'a'.repeat(64), pending: [tool], sources: [{ source: "Office", count: 1, inferred: false }] }) } }
+  const render = async (id, preset, blank = true, mainView = 1) => {
+    const row = { blank, retainedBy: { mainView }, projectionValues: { agentPreset: preset } }
+    const list = { subscribe: () => () => {}, getSnapshot: () => ({ byId: { [id]: row } }) }
+    await act(async () => root.render(h(CatalogReminder, { sessionId: id, list, api, t: k => en[k] })))
+    return container.querySelector('dialog[open]')
+  }
+  assert.equal(await render('a', 'ptc'), null)
+  assert.equal(await render('b', 'ops-ptc', false), null)
+  assert.equal(await render('c', 'ops-ptc', true, 0), null)
+  assert.equal(reads, 0)
+  const shown = await render('d', 'ops-ptc')
+  await act(async () => shown.querySelector('button').click())
+  assert.equal(await render('d', 'ops-ptc'), null)
+  assert.equal(reads, 1)
+  const next = await render('e', 'ops-ptc')
+  assert.match(next.textContent, /Office × 1/)
+  await act(async () => next.dispatchEvent(new Event('cancel')))
+  assert.equal(await render('e', 'ops-ptc'), null)
+  assert.equal(reads, 2)
+  tool = 'new'
+  assert.ok(await render('f', 'ops-ptc'))
+  await act(async () => root.unmount())
+})
+await test('reused blank rechecks once on re-retain, even when the tab is hidden', async () => {
+  const { CatalogReminder } = await import('../lib/client/catalog-reminder.js')
+  const container = document.createElement('div'), root = createRoot(container)
+  const listeners = new Set()
+  const row = { blank: true, retainedBy: { mainView: 1 }, projectionValues: { agentPreset: 'ops-ptc' } }
+  const list = { subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) }, getSnapshot: () => ({ byId: { blank: row } }) }
+  const notify = count => { row.retainedBy.mainView = count; for (const fn of [...listeners]) fn() }
+  let reads = 0
+  const api = { wizardTarget: async () => { reads++; return ok({ ...target, revision: 'a'.repeat(64), pending: ['tool'] }) } }
+  const show = () => container.querySelector('dialog[open]')
+  await act(async () => root.render(h(CatalogReminder, { sessionId: 'blank', list, api, t: k => en[k] })))
+  await act(async () => show().querySelector('button').click())
+  await act(async () => notify(1))
+  assert.equal(show(), null)
+  Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+  await act(async () => { notify(2); notify(1) })
+  assert.equal(reads, 2)
+  assert.equal(show(), null)
+  Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+  assert.ok(show())
+  await act(async () => root.unmount())
+  assert.equal(listeners.size, 0)
 })
 report('settings-wizard-ui')

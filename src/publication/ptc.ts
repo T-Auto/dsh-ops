@@ -1,6 +1,6 @@
 /** Stable, scoped PTC definitions; DSH resolves selection once per model step. */
 import type { Agent, Context, Fiber, ToolActivationContext, ToolDefinition, ToolRunContext } from '../adapter/dsh/types.js'
-import { loadUserMessage } from '../adapter/dsh/host.js'
+import { loadUserMessage, service } from '../adapter/dsh/host.js'
 import { resolvePtcConfig } from '../config.js'
 import { acquirePtcFile, acquireSharedFile, isSharedFileApi } from './scope-owner.js'
 import { publishedDefinition, type PublicationLease } from './registrar.js'
@@ -380,6 +380,23 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           return failure('POLICY_DENIED', 'That indexed tool is not available in this scope or current policy; no tool was mounted.')
         }
         if (item.kind !== 'host' && !entry.definitions.has(publicToolName(item.executor))) return failure('EXECUTOR_UNAVAILABLE', 'The trusted OPS executor is not mounted.')
+        if (item.kind === 'host') {
+          // The surface lock hides even eligible tools before first selection.
+          // A committed selection only lifts our lock. The host still owns step admission.
+          if (/^team_task_(create|get|list|update)$/u.test(item.executor)) {
+            const teams = service<{ isEnabled(agent: Agent): boolean }>(ctx, 'agentTeams')
+            if (teams) {
+              try {
+                if (!teams.isEnabled(entry.agent)) return failure('POLICY_DENIED',
+                  'Team mode is off. Enable Team in the root session before using this task board tool.')
+              } catch { return failure('POLICY_DENIED', 'Team access is unavailable in this session.') }
+            }
+          }
+          if (entry.selectedIndex.has(item.id) && stepOrSet && !toolExecutable(tools, item.executor, entry.agent, stepOrSet)) {
+            return failure('EXECUTOR_UNAVAILABLE',
+              'Selected, but the host did not admit this tool for this step. Check its activation conditions before use. Re-selecting cannot enable it.')
+          }
+        }
         if (entry.selectedIndex.has(item.id)) return failure('POLICY_DENIED', 'That indexed entry is already selected.')
         entry.pendingIndex.add(item.id)
         // A host entry's target is already the host's own tool name. Prefixing it would
