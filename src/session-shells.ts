@@ -170,6 +170,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
   let settle: (() => void) | undefined
   const retiring = new Set<Promise<void>>()
   let refreshPending = false
+  let pendingScope: { full: boolean; agents: Set<Agent> } | undefined
   // Bound once by the jobs injection below; the host's registry is a tracked service, so every
   // `ctx.get('jobs')` hands out a fresh traceable proxy and cannot be compared by identity.
   let jobs: ShellJobs | undefined
@@ -292,13 +293,17 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     entry.dispose = restore
     admit(entry, restore, entry.definition!, attemptGeneration)
   }
-  const reconcile = (refreshDefinitions = false) => {
+  // `only` narrows the pass to the entries a caller actually changed. A newly
+  // attached Agent is such a case: creation must not pay for every live session.
+  // Global authority, gate and preset changes keep calling the full pass.
+  const reconcile = (refreshDefinitions = false, only?: ReadonlySet<Agent>) => {
     if (refreshDefinitions) ++generation
     // Resolve live authority cheaply, but never withdraw an unrelated, unchanged layer.
     // Publish ancestors before adding masks, so a newly available parent is also hidden
     // from already tracked restricted children. Existing masks remain authoritative.
-    const permitted = new Map([...entries].map(([agent]) => [agent, allowed(agent)]))
-    for (const [agent, entry] of entries) {
+    const targets = only ? [...only].flatMap(agent => { const entry = entries.get(agent); return entry ? [[agent, entry] as const] : [] }) : [...entries]
+    const permitted = new Map(targets.map(([agent]) => [agent, allowed(agent)]))
+    for (const [agent, entry] of targets) {
       if (!entry.ctx) continue
       const publishable = permitted.get(agent) === true
       if (!publishable) {
@@ -321,7 +326,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
           }, jobs)
       publish(entry, definition, generation)
     }
-    for (const [agent, entry] of entries) {
+    for (const [agent, entry] of targets) {
       if (!entry.ctx || permitted.get(agent) || stopped || entry.dispose) continue
       const tools = ctx.get('tools')
       // `ops_bash` lands in the Agent's own layer, and `restrict()` masks inherited global
@@ -354,16 +359,28 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
   // Session events are delivered while the host is publishing an append. Both
   // register and dispose may append their own events, so leave that window first.
   // Coalesce a burst and read current authority when the pass actually runs.
-  const scheduleReconcile = (refreshDefinitions = false) => {
+  // `only` narrows the next pass to those entries. A full pass (no `only`, a
+  // definition refresh, or an authority change) supersedes any narrowing.
+  const scheduleReconcile = (refreshDefinitions = false, only?: Agent) => {
     if (stopped) return Promise.resolve()
     refreshPending ||= refreshDefinitions
-    if (scheduled) return pending!
+    const narrowed = only !== undefined && !refreshDefinitions ? only : undefined
+    if (scheduled) {
+      if (pendingScope) {
+        if (narrowed === undefined) pendingScope.full = true
+        else pendingScope.agents.add(narrowed)
+      }
+      return pending!
+    }
+    pendingScope = narrowed === undefined ? { full: true, agents: new Set() } : { full: false, agents: new Set([narrowed]) }
     pending = new Promise(resolve => { settle = resolve })
     scheduled = setImmediate(() => {
       scheduled = undefined
       const pass = pending, done = settle; settle = undefined
       const refresh = refreshPending; refreshPending = false
-      try { if (!stopped) reconcile(refresh) }
+      // A full pass requested while this one was queued supersedes the narrowing.
+      const scope = pendingScope; pendingScope = undefined
+      try { if (!stopped) reconcile(refresh, scope?.full || refresh ? undefined : scope?.agents) }
       finally { if (pending === pass) pending = undefined; done?.() }
     })
     return pending
@@ -378,7 +395,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
         if (entry.ctx) clear(entry)
         entry.failed = undefined
         entry.ctx = toolsCtx
-        scheduleReconcile()
+        scheduleReconcile(false, agent)
       })
     })
     return entry
@@ -411,7 +428,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     const entry = attach(agent)
     if (!entry) return
     await entry.fiber
-    await scheduleReconcile()
+    await scheduleReconcile(false, agent)
   })
   ctx.on('agent/disposed', ({ agent }) => detach(agent))
 
