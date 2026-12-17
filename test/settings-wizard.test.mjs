@@ -147,6 +147,20 @@ await test('a failed call, an unusable answer and a missing tool list all write 
   assert.equal(fs.existsSync(file), false)
 }))
 
+const sessionRoute = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+await test('each wizard model call sends a fresh session routing id', () => withTempDir('wizard-session', async home => {
+  const llm = model([{ type: 'text-delta', text: JSON.stringify({ tools: [
+    { id: 'fresh', name: 'fresh', description: 'fresh tool', kind: 'host', target: 'fresh' },
+  ] }) }])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('fresh') })
+  assert.equal((await wizard.run({ provider: 'prov', model: 'model-a' })).status, 'written')
+  assert.match(llm.calls[0].sessionId, sessionRoute)
+  assert.equal((await wizard.run({ provider: 'prov', model: 'model-a' })).status, 'unchanged')
+  assert.equal(llm.calls.length, 2)
+  assert.match(llm.calls[1].sessionId, sessionRoute)
+  assert.notEqual(llm.calls[0].sessionId, llm.calls[1].sessionId)
+}))
+
 await test('a catalog path that would escape the DSH home is refused before any model call', () => withTempDir('wizard-escape', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
@@ -520,11 +534,13 @@ await test('whole plugin batches, manual sends, and changed definitions', () => 
     pluginName, name: `action_${i}_${pluginName}`, description: `Read ${i}.`, parameters: { type: 'object' },
   }))
   const defs = [...group('alpha', 20), ...group('beta', 12), ...group('gamma', 25)]
-  const llm = model([]), sent = []
+  const llm = model([]), sent = [], routed = []
   llm.stream = options => {
     const items = JSON.parse(options.messages[0].content[0].text.split('\n').at(-1))
     assert.equal(options.tools[0].parameters.properties.entries.maxItems, items.length)
     assert.equal(items.some(item => 'fingerprint' in item), false)
+    assert.match(options.sessionId, sessionRoute)
+    routed.push(options.sessionId)
     sent.push(items.length)
     return proposal(items.map(({ index }) => ({ ...label, index, description: 'Round ' + sent.length })))
   }
@@ -555,6 +571,7 @@ await test('whole plugin batches, manual sends, and changed definitions', () => 
   const updated = actual(home).find(row => row.id === id)
   assert.equal(updated.name, 'Custom label')
   assert.equal(updated.description, 'Round 4')
+  assert.equal(new Set(routed).size, routed.length)
   assert.deepEqual(wizard.maintenanceTarget().pending, [])
   assert.deepEqual(sent, [45, 12, 54, 1])
 }))

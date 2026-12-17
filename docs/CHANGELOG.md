@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Send a fresh session routing id with every catalog-wizard model call, including maintenance proposals, so OpenCode Go receives the routing header it requires (#1256).
+- 每次目录向导模型调用（含整理提案）都发送独立的会话路由 ID，让 OpenCode Go 收到它要求的请求路由头（#1256）。
+
 ## [0.5.9] — [DSH 0.3.0 and PTC](release-notes/v0.5.9.md)
 
 - Accept DSH from `0.3.0-alpha.1` through `0.3.0`, including `0.3.0-rc.3`, at installation and activation (#1248).
