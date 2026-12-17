@@ -13,8 +13,8 @@ const range = JSON.parse(fs.readFileSync(manifest, 'utf8')).engines.dsh
 
 await test('the manifest supplies the entire exact allowlist and no open-ended floor', async () => {
   assert.equal(declaredHostRange(), range)
-  assert.equal(range, '0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2')
-  // An exact two-version allowlist names no `>=` lower bound, so the legacy
+  assert.equal(range, '0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3')
+  // An exact allowlist names no `>=` lower bound, so the legacy
   // floor helper has nothing to extract; support is decided by the range.
   assert.equal(declaredHostFloor(), undefined)
 })
@@ -46,12 +46,12 @@ async function withVersion(root, version, check) {
 }
 
 // The lists mirror the `engines.dsh` exact allowlist as the host evaluates it
-// (`includePrerelease: true`): only `0.3.0-alpha.1`, `0.3.0-rc.1`, and `0.3.0-rc.2` are named.
+// (`includePrerelease: true`): only `0.3.0-alpha.1`, `0.3.0-rc.1`, `0.3.0-rc.2`, and `0.3.0-rc.3` are named.
 // Every 0.2.x release and preview, every other 0.3.0 prerelease, the 0.3.0
 // release and all later versions stay refused.
-const supported = ['0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1']
+const supported = ['0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1', '0.3.0-rc.3', '0.3.0-rc.3+build.1']
 const unsupported = ['0.2.1', '0.2.2-rc.0+build.42', '0.2.2-rc.1', '0.2.2', '0.2.3-alpha.2', '0.2.3',
-  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0-rc.3', '0.3.0', '0.3.0+build.42', '0.3.1', '1.0.0']
+  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0', '0.3.0+build.42', '0.3.1', '1.0.0']
 for (const version of [...supported, ...unsupported]) {
   await test(`activation matches DSH preflight for ${version}`, () => withTempDir('host-range', root =>
     withVersion(root, version, async ctx => {

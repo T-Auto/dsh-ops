@@ -21,12 +21,12 @@ const patch = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'),
 await test(`explicit host compatibility is consistent and bounded (${boot.getDshRuntimeVersion()})`, () => {
   assert.equal(typeof pkg.engines.dsh, 'string')
   assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh'])
-  // The rc.1 host tree moves the Cordis family onto its stable 4.2.0 line, so the
-  // peer now admits that whole patch line. The exact alpha.1/alpha.2/alpha.4
+  // The rc.1 host tree moved the Cordis family onto its stable 4.2.x line, so the
+  // peer admits that whole patch line. The exact alpha.1/alpha.2/alpha.4
   // prereleases stay named for the older hosts, and alpha.3, beta and rc stay
   // outside every arm.
   assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.4 || ~4.2.0')
-  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.0')
+  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.1')
   const cordisRange = pkg.peerDependencies['@deepseek-ai/cordis']
   assert.ok(semver.satisfies('4.1.0', cordisRange))
   assert.ok(semver.satisfies('4.1.9', cordisRange))
@@ -41,13 +41,13 @@ await test(`explicit host compatibility is consistent and bounded (${boot.getDsh
   for (const range of [pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh']]) {
     const candidate = { name: pkg.name, version: pkg.version, engines: { dsh: range }, peerDependencies: { '@deepseek-ai/dsh': range } }
     // The maintainer decision locks the declaration to the tested hosts,
-    // `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`, as an exact allowlist rather than a range.
+    // `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3`, as an exact allowlist rather than a range.
     // Build metadata rides on a named exact version, while every 0.2.x release
     // and preview, every other 0.3.0 prerelease, the 0.3.0 release and all later
     // versions stay refused. No future host is promised.
-    assert.equal(range, '0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2')
-    for (const version of ['0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1']) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
-    for (const version of ['0.2.0-rc.2', '0.2.1', '0.2.2-rc.1', '0.2.2', '0.2.3-alpha.2', '0.2.3', '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0-rc.3', '0.3.0', '0.3.0+build.42', '0.3.1', '1.0.0']) assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
+    assert.equal(range, '0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3')
+    for (const version of ['0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1', '0.3.0-rc.3', '0.3.0-rc.3+build.1']) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
+    for (const version of ['0.2.0-rc.2', '0.2.1', '0.2.2-rc.1', '0.2.2', '0.2.3-alpha.2', '0.2.3', '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0', '0.3.0+build.42', '0.3.1', '1.0.0']) assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
   }
 })
 
