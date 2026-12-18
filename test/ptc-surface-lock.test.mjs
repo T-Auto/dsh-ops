@@ -42,7 +42,9 @@ await test('the lock hides every profile tool the keep list does not name', asyn
 await test('the lock keeps skills and OPS tools but hides inherited official file tools', async () => {
   const { ctx, agent, names } = await scopeFixture(['read', 'read_image', 'grep', 'glob', 'edit', 'write', 'skill', 'webctl_tools', 'ops_status', 'ops_bash'])
   const lock = mountSurfaceLock(agent, () => [], () => {})
-  assert.deepEqual(await names(), ['skill', 'ops_bash', 'ops_status'].sort())
+  const visible = await names()
+  assert.deepEqual(visible, ['skill', 'ops_bash', 'ops_status'].sort())
+  assert.ok(visible.includes('ops_bash'), 'the PTC scope lock never hides the published Bash tool')
   lock.dispose()
   await ctx.fiber.dispose()
 })
