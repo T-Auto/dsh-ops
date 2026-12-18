@@ -116,14 +116,14 @@ await test('identity diagnostics reject missing context and unadmitted agents wi
   } finally { steps.forEach(step => step.dispose()); await shutdown(ctx) }
 })
 
-await test('grant diagnostics distinguish missing or conflicting dispatch from identity rejection', async () => {
+await test('grant diagnostics keep the generic refusal for a missing grant and point at a dispatch conflict', async () => {
   const { ctx, tools } = await bootHost()
   try {
     const a = agentScope(ctx, 'owner'), b = agentScope(ctx, 'no-grant')
     const lease = await acquire(ctx, undefined, name, canonical)
     let calls = 0
     lease.grant(grant(a, 'a', { dispatch: async () => { ++calls; return {} } }))
-    const check = async agent => {
+    const check = async (agent, guidance) => {
       const definition = lookupOf(tools, name)
       // Isolate the grant boundary: real step resolution excludes these agents.
       const toolSet = { view: () => new Map([[name, definition]]) }
@@ -132,14 +132,44 @@ await test('grant diagnostics distinguish missing or conflicting dispatch from i
       assert.equal(result.error.code, 'PUBLICATION_GRANT_UNAVAILABLE')
       assert.equal(result.error.message, 'Publication has no eligible grant or has conflicting dispatch grants for this agent.')
       assert.equal(result.error.effectState, 'none')
-      assert.equal(result.error.retry, 'never')
+      assert.equal(result.error.retry, 'after-state-change')
+      if (guidance === undefined) {
+        // No owner's deferred advisor could name a recovery, so no pointer is invented (#764,
+        // #784, #968 review finding). The generic body stays.
+        assert.equal(result.error.nextAction, undefined)
+        return
+      }
+      // #1066: a conflicting dispatch can be settled locally, so the refusal names the tool it
+      // refused and what to release instead of leaving the model to retry the same step.
+      assert.equal(typeof result.error.nextAction, 'string')
+      assert.ok(result.error.nextAction.includes(`'${name}'`), 'the pointer names the refused tool')
+      assert.match(result.error.nextAction, guidance)
     }
-    await check(b)
+    await check(b, undefined)
     lease.grant(grant(b, 'not-entitled', { entitled: false }))
-    await check(b)
+    await check(b, undefined)
     lease.grant(grant(a, 'conflict', { dispatch: async () => { ++calls; return {} } }))
-    await check(a)
+    await check(a, /conflicting dispatch grants/)
     assert.equal(calls, 0)
+    lease.dispose()
+  } finally { await shutdown(ctx) }
+})
+
+await test('a revoked grant keeps the honest never refusal and offers no pointer', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const a = agentScope(ctx, 'revoked')
+    const lease = await acquire(ctx, undefined, name, canonical)
+    // An entitled grant that is pulled leaves the agent known as previously entitled; that is
+    // what separates a revocation from a tool the caller never held (#1066).
+    lease.grant(grant(a, 'was-entitled'))()
+    lease.grant(grant(a, 'keeps-registration', { entitled: false }))
+    const definition = lookupOf(tools, name)
+    const result = await definition.execute({}, { agent: a, toolSet: { view: () => new Map([[name, definition]]) } })
+    assert.equal(result.status, 'rejected')
+    assert.equal(result.error.code, 'PUBLICATION_GRANT_REVOKED')
+    assert.equal(result.error.retry, 'never', 'reassembly cannot reinstate a revoked grant')
+    assert.equal(result.error.nextAction, undefined, 'no pointer: no action would establish the grant again')
     lease.dispose()
   } finally { await shutdown(ctx) }
 })
@@ -185,6 +215,7 @@ await test('no-entitled advisors answer in grant order; undefined or throwing on
     const denied = await third.execute({}, { agent: a, toolSet: { view: () => new Map([[name + '-silent', third]]) } })
     assert.equal(denied.status, 'rejected')
     assert.equal(denied.error.code, 'PUBLICATION_GRANT_UNAVAILABLE')
+    assert.equal(denied.error.nextAction, undefined, 'no advisor could help, so no pointer is invented')
     lease.dispose(); ordered.dispose(); helpless.dispose()
   } finally { await shutdown(ctx) }
 })

@@ -12,6 +12,15 @@ const unknown = policy('unknown', 'never')
 export const ERROR_POLICIES: Readonly<Record<string, ErrorPolicy>> = Object.freeze({
   POLICY_DENIED: rejected,
   PUBLICATION_DENIED: rejected,
+  // A publication refused for a missing or conflicting grant is settled inside this model step
+  // but recoverable in a later one: a host re-grant, a profile or mode that publishes the tool,
+  // or an assembly pass that settles the conflict. `denied()` in src/publication/registrar.ts
+  // produces the same advice for the Outcome payload; the native and PTC renderers read this
+  // table instead, so the two must agree (#1066).
+  PUBLICATION_GRANT_UNAVAILABLE: changed,
+  // The honest counterpart: a revoked grant cannot be reinstated by reassembly, so it keeps the
+  // `never` classification even though both refusals share one producer (#1066).
+  PUBLICATION_GRANT_REVOKED: settled,
   CREDENTIAL_DENIED: rejected,
   PATH_RESTRICTED: rejected,
   REVISION_CONFLICT: policy('conflict', 'after-state-change'),
