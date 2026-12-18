@@ -7,10 +7,10 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.10] — [ops-ptc default Bash](release-notes/v0.5.10.md)
+
 - Publish `ops_bash` in the default `ops-ptc` surface: POSIX uses the host Bash and Windows keeps its Niubash/explicit-path resolution. Preserve `bash:false`, the global gate, session confinement and other built-in POSIX modes (#1265).
 - `ops-ptc` 默认工具面发布 `ops_bash`：POSIX 使用宿主 Bash，Windows 保留 Niubash/显式路径解析；尊重 `bash:false`、全局开关、会话沙箱及其它内置 POSIX 模式的原有行为（#1265）。
-- Extend DSH compatibility from `0.2.3-0` through stable `0.3.0`, including rc.3 and rc.4. Accept Cordis `4.2.0-alpha.3` and require both alpha.3 registry suites in the release gate (#1254).
-- 扩展 DSH 兼容范围，从 `0.2.3-0` 到 `0.3.0` 正式版，含 rc.3 和 rc.4。补充 Cordis `4.2.0-alpha.3` 声明，恢复两套 alpha.3 注册表测试的发布门禁（#1254）。
 
 ## [0.5.9] — [DSH 0.3.0 and PTC](release-notes/v0.5.9.md)
 
@@ -39,6 +39,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 批量调用教案只展示所需工具均可达的轨迹。没有加载器且只能按精确路径读取文件时，改用对应的读取示例（#1062）。
 - Fix optional legacy wizard regeneration and live updates (#1212). Review changes before saving, preserve existing tools by default and verify a backup before explicit replacement. Active OPS PTC sessions refresh without a restart.
 - 修复可选旧版目录向导重新生成时覆盖旧条目、保存后当前会话不更新的问题（#1212）。保存前可核对差异，默认保留旧条目。明确选择替换时先备份并校验，保存后无需重启 OPS PTC 会话。
+- Extend DSH compatibility from `0.2.3-0` through stable `0.3.0`, including rc.3 and rc.4. Accept Cordis `4.2.0-alpha.3` and require both alpha.3 registry suites in the release gate (#1254).
+- 扩展 DSH 兼容范围，从 `0.2.3-0` 到 `0.3.0` 正式版，含 rc.3 和 rc.4。补充 Cordis `4.2.0-alpha.3` 声明，恢复两套 alpha.3 注册表测试的发布门禁（#1254）。
 
 ## [0.5.8] — [DSH 0.3 / OPS PTC](release-notes/v0.5.8.md)
 
