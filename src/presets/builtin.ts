@@ -13,7 +13,8 @@ import type { ModeId } from './types.js'
 
 export function replacementTargets(mode: ModeId, platform: string = process.platform, hidePwsh = false): ReadonlyMap<string, string> {
   const plan = MODE_PLANS[mode]
-  return consumerTargets(plan.nativeFiles || plan.ptc, plan.shell && hidePwsh, platform as NodeJS.Platform)
+  // ops-ptc runs no replacement controller under typed discovery; its surface lock hides inherited tools.
+  return consumerTargets(plan.nativeFiles || plan.ptc, plan.shell && mode !== 'ops-ptc' && hidePwsh, platform as NodeJS.Platform)
 }
 export function applyMode(root: Context, rawConfig: unknown, mode: ModeId): void {
   applyResolvedMode(root, resolveModeConfig(rawConfig, mode), mode)
@@ -38,6 +39,11 @@ export function modeGate(root: Context, mode: ModeId, batching: boolean, telemet
   }
 }
 export interface BuiltinConsumerOptions { discovery?: DiscoveryConfig; enabled?: boolean; dynamic?: boolean }
+
+/** Whether this built-in mode publishes its Bash tool on the target platform. */
+export function publishesBash(mode: ModeId, enabled: boolean, bash: boolean, platform: string): boolean {
+  return enabled && bash && MODE_PLANS[mode].shell && (platform === 'win32' || mode === 'ops-ptc')
+}
 export function applyResolvedMode(root: Context, config: ModeConfig, mode: ModeId, options: BuiltinConsumerOptions = {}): void {
   const plan = MODE_PLANS[mode]
   const enabled = options.enabled !== false
@@ -50,12 +56,12 @@ export function applyResolvedMode(root: Context, config: ModeConfig, mode: ModeI
   const discovery = options.discovery ?? resolveDiscoveryConfig({ enabled: false, allowedTools: [] })
   mountConsumer(root, {
     id: mode, gate, core: config, files: enabled && (plan.nativeFiles || plan.ptc),
-    shell: enabled && plan.shell && config.bash && process.platform === 'win32',
+    shell: publishesBash(mode, enabled, config.bash, process.platform),
     presentation: plan.ptc ? 'ptc' : 'native', residentTools: enabled && config.residentTools,
     discovery: plan.ptc ? config.dynamicTools : options.discovery !== undefined && options.dynamic !== false && discovery.enabled,
     native: discovery, ptc: { binaryPath: config.binaryPath, required: config.required, allowedTools: config.allowedTools, alwaysLoaded: config.alwaysLoaded, disclosurePolicy: config.disclosurePolicy, toolIndexFile: config.toolIndexFile },
     replaceOfficial: enabled && (config.hideOfficialTools || config.hidePwsh),
-    replacementTargets: consumerTargets(config.hideOfficialTools && (plan.nativeFiles || plan.ptc), config.hidePwsh && config.bash && plan.shell),
+    replacementTargets: consumerTargets(config.hideOfficialTools && (plan.nativeFiles || plan.ptc), mode !== 'ops-ptc' && config.hidePwsh && config.bash && plan.shell),
     section: plan.section === null ? null : `mode-${plan.section}`,
     external: { allowed: [], alwaysLoaded: [], disabled: [] },
   })

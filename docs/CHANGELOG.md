@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Publish `ops_bash` in the default `ops-ptc` surface: POSIX uses the host Bash and Windows keeps its Niubash/explicit-path resolution. Preserve `bash:false`, the global gate, session confinement and other built-in POSIX modes (#1265).
+- `ops-ptc` 默认工具面发布 `ops_bash`：POSIX 使用宿主 Bash，Windows 保留 Niubash/显式路径解析；尊重 `bash:false`、全局开关、会话沙箱及其它内置 POSIX 模式的原有行为（#1265）。
 - Extend DSH compatibility from `0.2.3-0` through stable `0.3.0`, including rc.3 and rc.4. Accept Cordis `4.2.0-alpha.3` and require both alpha.3 registry suites in the release gate (#1254).
 - 扩展 DSH 兼容范围，从 `0.2.3-0` 到 `0.3.0` 正式版，含 rc.3 和 rc.4。补充 Cordis `4.2.0-alpha.3` 声明，恢复两套 alpha.3 注册表测试的发布门禁（#1254）。
 

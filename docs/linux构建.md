@@ -1,7 +1,8 @@
 # 在 Linux x64 上构建与运行 dsh-ops
 
 Linux x64 是 **file**、**ptc**、**shell** 三个组件的受支持目标。Linux 上 shell
-组件的 `ops_bash` 使用发行版自带的 bash（见[配置 shell 通道](#配置-shell-通道)）；随包
+`ops-ptc` 预设在 Linux 上发布 shell 组件的 `ops_bash`，使用发行版自带的 bash
+（见[配置 shell 通道](#配置-shell-通道)）；其它内置 POSIX 模式沿用宿主 shell。随包
 PowerShell 7 与 bash IPC 代理仍仅限 Windows x64。
 
 Linux 上**没有任何东西随安装包下载**：原生 worker 一律由本地源码构建后落到安装相对
@@ -10,10 +11,11 @@ Linux 上**没有任何东西随安装包下载**：原生 worker 一律由本�
 
 | 组件 | Linux x64 | 说明 |
 | --- | --- | --- |
-| `dsh-ops/mode-standard` | 支持 | 常驻 OPS 文件工具，`ops_bash` 使用宿主 bash；Linux 上不替换官方工具 |
-| `dsh-ops/mode-cordis` | 支持 | 与 Standard 相同的工具面，使用自己的路由段 |
-| `dsh-ops/mode-minimal` | 支持 | 动态加载入口与 `ops_bash` |
-| `dsh-ops/mode-ptc` | 支持 | PTC SDK：`ops_batch`、`ops_result` 及类型化目录 |
+| `dsh-ops/mode-standard` | 支持 | 常驻 OPS 文件工具；POSIX 沿用宿主 shell |
+| `dsh-ops/mode-cordis` | 支持 | 与 Standard 相同的工具面，使用自己的路由段；沿用宿主 shell |
+| `dsh-ops/mode-minimal` | 支持 | 动态加载入口；POSIX 沿用宿主 shell |
+| `dsh-ops/mode-ptc` | 支持 | PTC SDK：`ops_batch`、`ops_result` 及类型化目录；沿用宿主 shell |
+| `dsh-ops/mode-ops-ptc` | 支持 | OPS PTC 与使用系统 Bash 的 `ops_bash` |
 
 ## 前置条件
 
@@ -173,8 +175,9 @@ $ dsh --profile <profile> --dump-config
 
 ## 配置 shell 通道
 
-Linux 上 `ops_bash` 开箱可用：`shell` 组件不随包提供 shell，而是解析发行版自带的
-bash（`config.bashPath` → `PATH` → `/bin/bash`、`/usr/bin/bash`、`/usr/local/bin/bash`）；
+Linux 上仅 `ops-ptc` 模式默认发布 `ops_bash`（仍需其 `bash` 与 `global.bash` 开启）：`shell`
+组件不随包提供 shell，而是解析发行版自带的 bash（`config.bashPath` → `PATH` →
+`/bin/bash`、`/usr/bin/bash`、`/usr/local/bin/bash`）。其它内置 POSIX 模式继续沿用宿主 shell。
 受限模式必须由宿主沙箱落实约束，沙箱无法约束时拒绝执行，绝不无约束运行。
 
 要使用另一个 bash，在模式行显式指定：
