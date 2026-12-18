@@ -273,6 +273,8 @@ Capture writes inside the conversation's own working directory. Add `.dsh-ops/` 
 
 ## Script files: `command` versus `script_path`
 
+`ops_bash` runs the file with Bash regardless of its extension. For PowerShell scripts, check whether the current session exposes `pwsh` before calling it.
+
 Use `ops_bash`'s `command` for short commands and pipelines. For scripts longer than about 1 KB, or containing heredocs, quotes, backslashes or non-ASCII text, write the script with the host file tools first, then execute it with `script_path`; do not put the entire heredoc in `command`. This substantially reduces multi-layer escaping in tool-call JSON and lowers the chance that a turn is discarded as `MALFORMED_RESPONSE`.
 
 `script_path` accepts only the script path, so the script body is not repeated in the `ops_bash` arguments. `command` and `script_path` are mutually exclusive and exactly one is required. This interface cannot repair JSON that the model or host failed to parse; an unparseable tool call still requires a host/model retry.
