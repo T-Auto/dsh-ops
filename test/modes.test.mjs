@@ -393,7 +393,8 @@ await test('mode-ops-ptc serves its own preset with the JSON directory, not the 
     await wait(300)
     assert.equal(names(plain).includes('ops_discover_tool'), false)
     assert.equal(names(standard).includes('ops_discover_tool'), false)
-    assert.equal(names(standard).includes(BASH_TOOL), process.platform === 'win32', 'other modes keep their prior POSIX behavior')
+    assert.equal(names(plain).includes(BASH_TOOL), false, 'the ops-ptc row does not publish Bash to plain ptc')
+    assert.equal(names(standard).includes(BASH_TOOL), false, 'the ops-ptc row does not publish Bash to standard')
     if (process.platform !== 'win32') {
       const result = await executeCall(ctx, { agent, name: 'run_code', arguments: { description: 'verify direct Bash binding', code: "const bash = await tools.ops_bash({ description: 'default ops-ptc Bash', command: 'printf ops-ptc-bash-ready' }); return { kind: bash.kind, exitCode: bash.exitCode, stdout: bash.stdout.text }" } })
       assert.equal(result.isError, false, JSON.stringify(result))
