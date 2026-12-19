@@ -21,6 +21,7 @@ export const MAX_PERSONA_SUFFIX_LINES = 120
 export interface ModeConfig extends ResolvedConfig {
   allowedTools: PtcConfig['allowedTools']
   toolIndexFile: PtcConfig['toolIndexFile']
+  pinnedHostTools?: PtcConfig['pinnedHostTools']
   /** Instruction files the `ops-ptc` preset's `agent-instructions` row looks for; undefined keeps the host default. */
   instructionFileCandidates: readonly string[] | undefined
   /** Optional persona suffix appended to the `ops-ptc` preset's `persona` row; undefined keeps upstream untouched. */
@@ -54,13 +55,13 @@ export const MODE_CONFIG_KEYS: readonly string[] = Object.freeze([
   'binaryPath', 'required', 'denyCredentialReads', 'promptPolicy', 'extraGuidance',
   'bashPath', 'publishBashTool', 'allowSystemShellFallback', 'configUpdateVersion',
   'spillRetentionDays', 'spillTotalBudgetMiB', 'spillSweepEnabled',
-  'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'instructionFileCandidates',
+  'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools', 'instructionFileCandidates',
   'personaSuffix', 'compactionThresholdRatio', 'compactionRetries',
   'bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools',
   'batchingGuidance', 'batchingTelemetry',
 ])
 
-const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile'])
+const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools'])
 /** Keys that configure the `ops-ptc` preset declaration rather than this row's own surface. */
 const PRESET_KEYS = new Set(['instructionFileCandidates', 'personaSuffix', 'compactionThresholdRatio', 'compactionRetries'])
 /** The mode rows that own a PTC publication surface, hence the disclosure policy. */
@@ -151,7 +152,9 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
       throw new Error(`unknown key(s) ${JSON.stringify(key)}; accepted keys are ${MODE_CONFIG_KEYS.map(entry => JSON.stringify(entry)).join(', ')}`)
     }
   }
-  if (Object.hasOwn(raw, 'toolIndexFile') && mode !== undefined && mode !== 'ops-ptc') throw new Error('toolIndexFile applies to the ops-ptc row only')
+  for (const key of ['toolIndexFile', 'pinnedHostTools']) {
+    if (Object.hasOwn(raw, key) && mode !== undefined && mode !== 'ops-ptc') throw new Error(`${key} applies to the ops-ptc row only`)
+  }
   // The preset keys belong to the declaration this row registers, so a row that
   // registers no preset must not accept them and silently do nothing.
   for (const key of PRESET_KEYS) {
@@ -178,6 +181,7 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
   const api = parsePtcConfig(ptc)
   return { ...resolved, allowedTools: api.allowedTools, alwaysLoaded: api.alwaysLoaded,
     disclosurePolicy: api.disclosurePolicy ?? 'on-demand', toolIndexFile: api.toolIndexFile,
+    ...(api.pinnedHostTools ? { pinnedHostTools: api.pinnedHostTools } : {}),
     instructionFileCandidates: instructionFileCandidates(raw.instructionFileCandidates),
     personaSuffix: parsePersonaSuffix(raw.personaSuffix),
     compactionThresholdRatio: parseCompactionThresholdRatio(raw.compactionThresholdRatio),

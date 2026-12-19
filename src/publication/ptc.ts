@@ -195,7 +195,11 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       onUserError: reason => ctx.logger.warn('dsh-ops: user tool catalog ignored (' + reason + '); using the bundled catalog') }) : undefined
     // Keep bundled IDs reserved at parse time, but never advertise or re-mount
     // a binding that is already resident, including a user alias for it.
-    const extra = (item: IndexedTool) => item.kind === 'host' || !resident.has(item.executor as ApiName)
+    // Pin by exact target, not the catalog alias: editing a JSON id must not transfer visibility.
+    const pins = new Set(gate.resident === false ? [] : config.pinnedHostTools)
+    const pinned = (item: IndexedTool) => item.kind === 'host' && pins.has(item.executor)
+    let pinnedEntries = toolIndex?.entries.filter(pinned)
+    const extra = (item: IndexedTool) => item.kind === 'host' ? !pinned(item) : !resident.has(item.executor as ApiName)
     let directoryEntries = toolIndex?.entries.filter(extra)
     const owns = (agent: Agent): boolean => !stopped && gate.allows(agent) && Boolean(ownership?.owns(agent))
     // One predicate for "may this agent call it": the guidance surface and the tool
@@ -484,7 +488,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     if (catalog) ctx.on('dsh-ops/catalog-saved', absolute => {
       const userFile = config.toolIndexFile ?? DEFAULT_CATALOG_FILE
       if (stopped || catalogEventPath(path.resolve(dshHome(), userFile)) !== absolute) return
-      const next = loadToolIndex({ userFile }).entries.filter(extra)
+      const items = loadToolIndex({ userFile }).entries
+      const next = items.filter(extra)
       const byId = new Map(next.map(item => [item.id, item]))
       const stable = new Set(directoryEntries?.filter(item => {
         const current = byId.get(item.id)
@@ -499,6 +504,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         }
         lockProfile = true
       }
+      pinnedEntries = items.filter(pinned)
       directoryEntries = next
       for (const entry of entries.values()) {
         for (const id of entry.pendingIndex) if (!stable.has(id)) entry.pendingIndex.delete(id)
@@ -673,6 +679,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         if (catalog || baseline) {
           entry.surface = mountSurfaceLock(agent, () => [
             ...entry.definitions.keys(),
+            ...(pinnedEntries ?? []).filter(item => indexable(agent, item)).map(item => item.executor),
             ...(entry.index ?? []).filter(item => item.kind === 'host' && entry.selectedIndex.has(item.id))
               .map(item => item.executor),
           ], message => ctx.logger.warn(message), hidden => ctx.logger.info(
