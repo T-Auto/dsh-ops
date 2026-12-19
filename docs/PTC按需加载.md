@@ -25,6 +25,8 @@ PTC 行配置由统一配置入口验证：
 
 未设置 `toolIndexFile` 时，`ops-ptc` 直接继承宿主提供的工具，包括会话中途注册的插件工具。显式设置 `toolIndexFile` 后，才对继承工具启用目录锁。OPS 自身的首轮发现接口向 `run_code` 暴露 `ops_discover_tool` 与 `ops_tool_info` 这两个目录 API。默认常驻七项 OPS 文件工具，并在 Bash 开启且解析到运行时的情况下把 `ops_bash` 纳入默认工具面；继承的官方文件工具隐藏，`ops_load_sdk` 由普通 `ptc` 提供；普通 `ptc` 保持类型化 SDK 不变。插件级 `ops_status` 诊断与其他内置模式一致照常挂载；它不属于目录条目，选中任何条目也不会挂载它。
 
+对版本 2 目录，可在 `ops-ptc` 行设置 `pinnedHostTools: [compress, decompress]`，按 `target` 原名匹配。`residentTools` 与 `dynamicTools` 都需开启。每个智能体及每次合法目录刷新均重新计算，不复制其他会话的选择。移除目标即撤回固定，不会启用已禁用或未注册的工具。其他动态选择仍会过期，变化时宿主仍可能重发 SDK。宿主提供的官方 `ask_user_question` 会保留。
+
 - `tools.ops_discover_tool({ query: "workspace search" })` 搜索目录，返回条目 ID、名称、极短说明及其挂载点：executor 条目是 Rust 执行器，v2 host 条目是宿主自己的工具名。
 - 用 `{ query: "my-search" }` 或 `{ query: "id:my-search" }` 精确选择；step 提交后，下一模型步骤才出现映射的原生 OPS 工具，或点名的宿主工具。
 - `tools.ops_tool_info({ id: "my-search" })` 返回该作用域实际发布的描述：executor 条目与仍然暴露的宿主工具取活注册表，工具当前未注册时回退到目录行。只读，不挂载、不执行。

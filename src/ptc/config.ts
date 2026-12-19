@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { isHostToolName } from './tool-index.js'
+import { isHostToolName, MAX_ENTRIES } from './tool-index.js'
 import { FILE_TOOLS, PTC_TOOLS, PTC_RESIDENT_TOOLS } from '../capabilities/registry.js'
 export { PTC_RESIDENT_TOOLS } from '../capabilities/registry.js'
 import type { FileToolName, PtcToolName } from '../capabilities/registry.js'
@@ -34,7 +34,7 @@ export function parsePtcConfig(raw: unknown = {}): PtcConfig {
     return [...new Set(migrated as ApiName[])]
   }
   const pins = input.pinnedHostTools === undefined ? [] : input.pinnedHostTools
-  if (!Array.isArray(pins) || pins.length > 256 || !pins.every(isHostToolName)) throw new Error('pinnedHostTools must list up to 256 host tool names')
+  if (!Array.isArray(pins) || pins.length > MAX_ENTRIES || !pins.every(isHostToolName)) throw new Error('pinnedHostTools must list up to 256 host tool names')
   if (pins.length && !input.toolIndexFile) throw new Error('pinnedHostTools requires an explicit toolIndexFile')
   return { binaryPath: input.binaryPath, required: input.required ?? false,
     ...(pins.length ? { pinnedHostTools: [...new Set<string>(pins)] } : {}),

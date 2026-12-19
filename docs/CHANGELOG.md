@@ -9,13 +9,17 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Browse one directory with `ops_glob` without a pattern, request joined text in PTC and get path and edit recovery hints. `ops-ptc` adds `ops_remove` to permitted residents and pairs outcome-focused guidance with rules for the current step’s callable tools (#1283).
 - `ops_glob` 省略模式即可浏览单层目录；PTC 支持合并文本读取，并改进路径与编辑冲突的恢复提示。`ops-ptc` 在权限允许时默认常驻 `ops_remove`，并按任务目标和本步可调用工具生成系统提示（#1283）。
+- Send a fresh session routing id with every catalog-wizard model call, including maintenance proposals, so OpenCode Go receives the routing header it requires (#1256).
+- 每次目录向导模型调用（含整理提案）都发送独立的会话路由 ID，让 OpenCode Go 收到它要求的请求路由头（#1256）。
+- Keep explicitly pinned catalog host targets visible across turns and agents without bypassing host permissions. Restore the official question panel and accept byte offsets on clipped grep results (#1273, #1280, #1263, #1267).
+- 显式固定的目录宿主工具跨轮、跨智能体保持可见，仍受宿主权限限制；恢复官方提问面板，允许截断搜索结果保留字节偏移（#1273、#1280、#1263、#1267）。
+- Show runtime progress, confirm cancellation and retain catalog feedback. Review large inventories in bounded batches and verify bindings before reloading the row. Distinguish empty, truncated and invalid legacy answers (#1259, #1261, #1284, #1205, #1219).
+- 设置页显示运行进度、确认取消并保留目录回执。大目录分批确认，配置重载前先验证绑定。旧向导区分空正文、额度截断与格式错误（#1259、#1261、#1284、#1205、#1219）。
 
 ## [0.5.10] — [ops-ptc default Bash](release-notes/v0.5.10.md)
 
 - Publish `ops_bash` in the default `ops-ptc` surface: POSIX uses the host Bash and Windows keeps its Niubash/explicit-path resolution. Preserve `bash:false`, the global gate, session confinement and other built-in POSIX modes (#1265).
 - `ops-ptc` 默认工具面发布 `ops_bash`：POSIX 使用宿主 Bash，Windows 保留 Niubash/显式路径解析；尊重 `bash:false`、全局开关、会话沙箱及其它内置 POSIX 模式的原有行为（#1265）。
-- Send a fresh session routing id with every catalog-wizard model call, including maintenance proposals, so OpenCode Go receives the routing header it requires (#1256).
-- 每次目录向导模型调用（含整理提案）都发送独立的会话路由 ID，让 OpenCode Go 收到它要求的请求路由头（#1256）。
 
 ## [0.5.9] — [DSH 0.3.0 and PTC](release-notes/v0.5.9.md)
 
