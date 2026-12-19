@@ -12,7 +12,7 @@
  * @module dsh-ops/settings/wizard-actions
  */
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { service } from '../adapter/dsh/host.js'
 import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS } from '../ptc/surface-lock.js'
 import { candidate, nextBatch, type Candidate } from './maintenance-batch.js'
@@ -314,7 +314,9 @@ export class WizardActions {
         provider: choice.provider, model: choice.model,
         system: WIZARD_SYSTEM,
         messages: [{ role: 'user', content: [{ type: 'text', text: wizardUserMessage(tools) }] }],
-        maxTokens: 2000, signal,
+        // OpenCode Go requires a routing id on every call; DSH maps sessionId to
+        // its x-opencode-session header. Providers that do not use it ignore it.
+        maxTokens: 2000, sessionId: randomUUID(), signal,
       })
       const pump = (async (): Promise<string | undefined> => {
         for await (const chunk of chunks) {

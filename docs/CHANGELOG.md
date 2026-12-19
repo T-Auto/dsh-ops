@@ -14,6 +14,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Publish `ops_bash` in the default `ops-ptc` surface: POSIX uses the host Bash and Windows keeps its Niubash/explicit-path resolution. Preserve `bash:false`, the global gate, session confinement and other built-in POSIX modes (#1265).
 - `ops-ptc` 默认工具面发布 `ops_bash`：POSIX 使用宿主 Bash，Windows 保留 Niubash/显式路径解析；尊重 `bash:false`、全局开关、会话沙箱及其它内置 POSIX 模式的原有行为（#1265）。
+- Send a fresh session routing id with every catalog-wizard model call, including maintenance proposals, so OpenCode Go receives the routing header it requires (#1256).
+- 每次目录向导模型调用（含整理提案）都发送独立的会话路由 ID，让 OpenCode Go 收到它要求的请求路由头（#1256）。
 
 ## [0.5.9] — [DSH 0.3.0 and PTC](release-notes/v0.5.9.md)
 
