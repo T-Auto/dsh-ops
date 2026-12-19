@@ -42,6 +42,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `ops_glob` 省略模式即可浏览单层目录；PTC 支持合并文本读取，并改进路径与编辑冲突的恢复提示。`ops-ptc` 在权限允许时默认常驻 `ops_remove`，并按任务目标和本步可调用工具生成系统提示（#1283）。
 - Send a fresh session routing id with every catalog-wizard model call, including maintenance proposals, so OpenCode Go receives the routing header it requires (#1256).
 - 每次目录向导模型调用（含整理提案）都发送独立的会话路由 ID，让 OpenCode Go 收到它要求的请求路由头（#1256）。
+- Verify JSON-safe batching examples with partial search results and mixed read outcomes. Original contribution: @ViscaOwO (#1086, #1060).
+- 验证批量调用示例在搜索结果不完整、文件读取部分失败时仍能输出无损 JSON。原始贡献：@ViscaOwO（#1086、#1060）。
 - Keep explicitly pinned catalog host targets visible across turns and agents without bypassing host permissions. Restore the official question panel and accept byte offsets on clipped grep results (#1273, #1280, #1263, #1267).
 - 显式固定的目录宿主工具跨轮、跨智能体保持可见，仍受宿主权限限制；恢复官方提问面板，允许截断搜索结果保留字节偏移（#1273、#1280、#1263、#1267）。
 - Show runtime progress, confirm cancellation and retain catalog feedback. Review large inventories in bounded batches and verify bindings before reloading the row. Distinguish empty, truncated and invalid legacy answers (#1259, #1261, #1284, #1205, #1219).
