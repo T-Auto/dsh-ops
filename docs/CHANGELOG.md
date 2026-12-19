@@ -21,6 +21,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   answer the same way (#1045).
 - `ops_grep` 的 `outputMode: "definitions"` 现在遵守 `lineNumbers: false`。该分支写死了 `index + 1`，
   导致声明行仍带真实行号，而 `content` 模式返回 `0`；现在两种模式行为一致（#1045）。
+- Verify clipped matches through the PTC hex reader using `matchByte`. Original recovery work: @buguoshixc (#1117, #1113); typed output support: #1267.
+- 验证 PTC 可按 `matchByte` 从十六进制视图找回被截断的匹配内容。原始定位功能由 @buguoshixc 贡献（#1117、#1113），类型支持见 #1267。
 - The ops-ptc batching lesson is no longer injected into a Native executor. A row mounted under an
   executor without `run_code` cannot run the root program the lesson teaches, so delivery now checks
   the same PTC-presentation predicate that gates tool registration. A step with nothing to deliver
