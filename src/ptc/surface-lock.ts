@@ -58,11 +58,11 @@ export const LOCK_ALWAYS_VISIBLE: readonly string[] = ['subagent', 'subagent_for
 
 /**
  * Official host tools mounted by the upstream core rows the compact preset keeps
- * (#1209): goal, todo, present, and plan mode. The OPS JSON directory has no
+ * (#1209, #1263): goal, todo, present, plan mode and user questions. The OPS JSON directory has no
  * replacement for them, so the lock must not hide them after those rows mount.
  */
 export const LOCK_CORE_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
-  'create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode',
+  'create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode', 'ask_user_question',
 ])
 
 /**

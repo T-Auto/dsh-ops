@@ -79,8 +79,8 @@ await test('the delegation tools stay visible without being named by the keep li
   await ctx.fiber.dispose()
 })
 
-await test('the restored official goal, todo, present and plan-mode tools survive the lockdown', async () => {
-  const restored = ['create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode']
+await test('the official goal, todo, present, plan-mode and question tools survive the lockdown', async () => {
+  const restored = ['create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode', 'ask_user_question']
   assert.deepEqual([...LOCK_CORE_OFFICIAL_TOOLS].sort(), [...restored].sort(),
     'the lock allowlist covers every tool mounted by the restored upstream core rows (#1209)')
   const { ctx, agent, names } = await scopeFixture([...restored, 'webctl_tools', 'codeidx_tools'])

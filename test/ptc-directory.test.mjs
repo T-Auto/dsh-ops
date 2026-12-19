@@ -328,6 +328,36 @@ await test('the OPS baseline remains when the row withholds loading', () => with
   } finally { await shutdown(ctx) }
 }))
 
+await test('the question tool reaches the PTC SDK without overriding host restrictions', () => withTempDir('ptc-ask', async root => {
+  const toolIndexFile = 'questions.json'
+  fs.writeFileSync(path.join(TEST_HOME, toolIndexFile), JSON.stringify({ version: 2, tools: [] }))
+  const { ctx, mint, hostTools } = await setup(root, { toolIndexFile }, { typedDiscovery: true, allows: () => true }, ['other_tool'])
+  try {
+    const unregister = hostTools.register({ name: 'ask_user_question', description: 'Ask the user',
+      parameters: { type: 'object', properties: { questions: { type: 'array', items: { type: 'object' } } } },
+      output: { schema: { type: 'object' }, render: () => [] },
+      execute: async ({ questions: [q] }) => ({ answers: [{ id: q.id, selected: [q.options[0].label] }] }) })
+    const agent = await mint()
+    const question = { id: 'confirm', question: 'Continue?', options: [{ label: 'Yes' }, { label: 'No' }] }
+    const ask = `return await tools.ask_user_question({ questions: [${JSON.stringify(question)}] })`
+    const sdk = (await assemblyFor(ctx, agent)).sections.find(row => row.name === 'tools:sdk').text
+    assert.match(sdk, /\bask_user_question:/)
+    assert.deepEqual(await code(ctx, agent, ask), { answers: [{ id: 'confirm', selected: ['Yes'] }] })
+    const bindings = 'return [typeof tools.ask_user_question, typeof tools.other_tool]'
+    assert.deepEqual(await code(ctx, agent, bindings), ['function', 'undefined'])
+    for (const filter of [{ allow: ['other_tool'] }, { deny: ['ask_user_question'] }]) {
+      const lift = agent.ctx.get('tools').restrict(filter)
+      try { assert.deepEqual(await code(ctx, agent, bindings), ['undefined', 'undefined']) } finally { lift() }
+    }
+    const unguard = hostTools.guard(exec => exec.name === 'ask_user_question' ? 'Questions blocked by host' : undefined)
+    try {
+      assert.match(await code(ctx, agent, ask + '.catch(error => error.message)'), /Questions blocked by host/)
+    } finally { unguard() }
+    unregister()
+    assert.deepEqual(await code(ctx, agent, bindings), ['undefined', 'undefined'])
+  } finally { await shutdown(ctx) }
+}))
+
 await test('Team admission is independent of sibling host selections', () => withTempDir('team-admission', async root => {
   const file = 'team-admission.json', names = ['team_task_list', 'ordinary_probe']
   fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: names.map(name => ({
