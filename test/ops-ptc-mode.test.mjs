@@ -126,12 +126,12 @@ await test('the shipped rows decide batching guidance: ops-ptc teaches the direc
         const lessons = seen.messages.filter(message => message.source?.kind === 'dsh-ops:batching-guidance')
         assert.equal(lessons.length, 0)
         const system = requestText({ messages: seen.messages.filter(m => m.role === 'system') })
-        if (preset === 'ptc') assert.doesNotMatch(system, /Loop deterministic work/)
+        if (preset === 'ptc') assert.doesNotMatch(system, /Work toward the requested outcome/)
         else {
-          assert.match(system, /Loop deterministic work/)
+          assert.match(system, /Work toward the requested outcome/)
           assert.match(system, /ops_discover_tool/)
           assert.match(system, /joined:true/)
-          assert.match(system, /workdir affects one call/)
+          assert.match(system, /workdir applies to one call/)
           assert.doesNotMatch(system, /ops_load_sdk/)
         }
       } finally { await host.close() }

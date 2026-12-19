@@ -127,7 +127,7 @@ the same shape:
 
 ### Batch-call guidance (`batchingGuidance`)
 
-**Default `ops-ptc`.** With `batchingGuidance` and `promptPolicy` enabled, the system prompt gives short rules for `run_code`: parallelize independent reads, order dependent calls and writes, check results and verify changes. Examples follow the current step’s admitted tools, sandbox and runtime output API. Registration alone is not enough.
+**Default `ops-ptc`.** With `batchingGuidance` and `promptPolicy` enabled, the system prompt separates general `run_code` guidance from rules for tools callable in this step. Answer from sufficient evidence; investigate questions and reviews without changing state. Group independent reads, await dependencies, serialize writes and verify the requested result. The current sandbox and output mode determine which examples appear. A catalog entry is not a callable binding: after selection, check the next step’s SDK. The bulk-read selection hint disappears when that tool is active.
 There is no opening user-role lesson or `plan`/`shape` reminder. Only `bypass` can queue a user-role notice for the next pre-step. This guidance does not block or rewrite calls.
 
 **Legacy delivery.** With `batchingGuidance: true`, ordinary `ptc` (the SDK loader mode) and `ops-ptc` with `promptPolicy: false` use the following user-role lesson and notices instead:
