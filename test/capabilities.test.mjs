@@ -60,17 +60,16 @@ const snapshot = (names, definition) => names.map(name => {
 await test('business file and batch definitions retain their reviewed serialized contracts', () => {
   // Structural contracts stay pinned separately below; #866 removes the misleading directory-read routing hint.
   const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
-  assert.equal(hash(snapshot(FILE_TOOLS.filter(name => !['glob', 'grep', 'read_files', 'edit_file', 'read_table', 'read_docx', 'read_pdf'].includes(name)), fileDefinition)), 'a59d153dcb83555d4b9c724d0569a55b9cbea5ab87127a5c03ceeccf9b3eafb5')
+  assert.equal(hash(snapshot(FILE_TOOLS.filter(name => !['glob', 'grep', 'read_files', 'edit_file', 'read_table', 'read_docx', 'read_pdf'].includes(name)), fileDefinition)), '516448c89d4303e9cb77277ed3119b4774584cbbe1b2fbc5a5c156dcda8f8547')
   const batch = ptcDefinition('batch', async () => null)
   assert.equal(batch.parameters, ptcParameters.batch); assert.ok(batch.description.startsWith(ptcDescriptions.batch)); assert.match(batch.description, /PTC returns Outcome/)
   assert.ok(batch.output.schema.oneOf.every(branch => branch.properties.status))
 })
 
 await test('file parameter schemas preserve their reviewed structural constraints', () => {
-  // #865 adds only optional glob kind: file/directory/all; #734 adds the opt-in
-  // includeHidden boolean to glob and grep. Every other structural constraint stays pinned.
+  // #1283 adds joined to both reads and makes glob pattern optional. Other constraints stay pinned.
   const hash = createHash('sha256').update(JSON.stringify(withoutDescriptions(fileParameters))).digest('hex')
-  assert.equal(hash, '0e700929dff3eb37c6f9d2ddf23bc1fcf8337b57c4b772dcc79626865803db8d')
+  assert.equal(hash, 'a0b6c8151eb9dfff174e23e8988ee294a6c9cc781d31f15f1cdcbf69cbc04e25')
 })
 
 await test('create-only help names the required literal instead of suggesting an omitted revision', () => {

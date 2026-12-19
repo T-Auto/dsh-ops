@@ -36,7 +36,7 @@ function readMany(args: CanonicalData, data: CanonicalData): CanonicalData | und
     }
   }
   files.push(...args.files.slice(data.nextIndex))
-  return files.length ? { files } : undefined
+  return files.length ? { files, ...(args.joined === true ? { joined: true } : {}) } : undefined
 }
 export function continuationFor(tool: string, rawArgs: unknown, data: CanonicalData): string | undefined {
   const args = object(rawArgs) ?? {}

@@ -129,13 +129,12 @@ default comes from that profile's own composition.
 | Publication surface | Official PTC tools | Resident OPS bindings and skills, plus `ops_bash` by default. In the first `run_code` round call `tools.ops_bash({...})` directly; extra catalog tools use `ops_discover_tool` and `ops_tool_info`. The `ops_status` diagnostic is separate. |
 | Compaction | Official `compaction-basic` | The upstream `compaction` group is enabled by default. Overrides change only `compaction-basic` settings. |
 | Subagent delegation | upstream `delegation` group | Retains the upstream `delegation` group (`subagent`, `subagent_fork`, and `subagent-control`) because the `run_code` directory has no equivalent (#1139). The group's workflow plugins are disabled upstream |
-| Batch-call guidance | none | `batchingGuidance`: defaults true in code and the packaged `ops-ptc` section, including legacy whole-row overrides that omit the section; explicit false disables it; one lesson riding the first accepted pre-step batch, then shape notices for root `run_code` programs (`bypass`/`plan`/`shape`, each latched per turn and re-armed by compliance); both are delivered as user-role messages that enter logged history, with the lesson under `dsh-ops:batching-guidance` and corrections under `dsh-ops:batching-notice` (no plugin envelope); text in the editable `prompts/batching-guidance.md` |
+| Batch-call guidance | Off by default; opting in uses the legacy user-role lesson and notices | With `batchingGuidance` and `promptPolicy` on (default), system guidance uses only examples admitted this step. No opening user-role lesson; only file-tool bypass can trigger a notice. |
 | Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `instructionFileCandidates`, `personaSuffix`, `compactionThresholdRatio`, `compactionRetries`, `batchingGuidance`; `bash`, `bashPath`, `publishBashTool`, `allowSystemShellFallback`, `disclosurePolicy` and `residentTools` via YAML) |
 | Default preset | decided by the host/operator | set once by the detail page's button (`applied`/`no-update`); never forced; unloading restores the host default only when the current selection is still `ops-ptc` |
 | Ordering | order 2 | order 6, sorted after the official rows |
 
-For startup tools and directory selection, see the OPS PTC section of the [configuration reference](configuration-reference.md) for trigger
-conditions, delivery and how to edit the text file.
+See the OPS PTC section of the [configuration reference](configuration-reference.md) for startup tools, directory selection and guidance settings.
 
 ## See also
 

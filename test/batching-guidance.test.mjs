@@ -12,11 +12,26 @@ import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
-import { analyzeProgram, violationsOf, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
+import { createProgramLatch, opsRules, analyzeProgram, violationsOf, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
 
 /** The editable guidance file shipped at the package root, outside the build output. */
 const GUIDANCE_FILE = path.join(PACKAGE_ROOT, 'prompts', 'batching-guidance.md')
 const renderBatchingGuidance = (text, surface) => renderWithOutputMode(text, { outputMode: 'return', ...surface })
+
+await test('OPS system examples require step admission and the correct runtime output mode', () => {
+  const render = (names, outputMode = 'inspect', available = true) => opsRules({ outputMode, sandbox: 'read-only' }, new Set(names), available)
+  assert.doesNotMatch(render([]), /tools\.|expectedRevision|Delegate/)
+  assert.doesNotMatch(render(['ops_inspect_local_file', 'ops_edit_file'], 'neutral'), /joined:true|expectedRevision/)
+  assert.doesNotMatch(render(['ops_discover_tool', 'ops_read_files']), /id:read/)
+  assert.doesNotMatch(render([]), /To write, send|sandbox_permissions/)
+  const latch = createProgramLatch(() => ({ resident: [] }), true), agent = {}
+  assert.equal(latch.observe(agent, 'await tools.a({})'), undefined)
+  assert.equal(latch.stats(agent).total, 0)
+  const text = render(['ops_inspect_local_file', 'ops_glob', 'ops_discover_tool', 'subagent'])
+  assert.match(text, /inspect\(r.status/); assert.match(text, /id:read/); assert.match(text, /Delegate only/)
+  assert.doesNotMatch(text, /expectedRevision|return\(/)
+  assert.doesNotMatch(render(['ops_discover_tool'], 'return', false), /id:read/)
+})
 
 await test('the shipped guidance is English Markdown with its host-source identity', () => {
   // The wording is editable data, so pin its structure and the rules delivery relies on.

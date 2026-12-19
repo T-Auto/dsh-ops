@@ -532,6 +532,23 @@ function renderOutputLesson(text: string, outputMode: OutputMode): string {
   return text.replace(/^```ts\r?\n[\s\S]*?^```$/gmu, block =>
     block.replace(/^(\s*)__DSH_OUTPUT__\(/gmu, (_match, indent: string) => indent + output))
 }
+/** Scoped OPS rules: examples must be executable in this step, not just registered. */
+export function opsRules(surface: GuidanceSurface, names: ReadonlySet<string>, canSelectRead: boolean): string {
+  const output = { inspect: 'inspect', return: 'return', console: 'console.log', neutral: '' }[surface.outputMode]
+  const read = publicToolName('inspect_local_file'), glob = publicToolName('glob')
+  const select = publicToolName('discover_tool')
+  return [
+    'In run_code (128 calls max), use Promise.all for independent reads; await writes and dependencies in order. Loop deterministic work through verification. Stop on conflicts or incomplete inputs.',
+    'Use scoped file APIs; never bypass policy with shell or Node IO. Check status and completeness; catch dispatch errors per call (e.message). Send only needed JSON-safe results' + (output ? ` via ${output}.` : '.'),
+    surface.sandbox ? `Sandbox: ${surface.sandbox}. Respect fixed permissions; request the narrowest escalation only after denial and only if approvals are enabled.` : '',
+    names.has(read) && output ? `const r = await tools.${read}({path:"a.ts",joined:true}); ${output}(r.status==="completed" ? r.data.text : r.status==="partial" ? r.nextAction : r.error)` : '',
+    output && names.has(read) && names.has(publicToolName('edit_file')) ? 'Edit with expectedRevision:r.data.revision from that successful read; no extra stat. Recheck before retrying.' : '',
+    canSelectRead && !names.has(publicToolName('read_files')) && names.has(select) ? `For multiple files select await tools.${select}({query:"id:read"}); use the binding next step.` : '',
+    'Relative paths use this agent’s working directory. Shell workdir affects one call only.' + (names.has(glob) ? ` List with await tools.${glob}({}).` : ''),
+    names.has('subagent') ? 'Delegate only when useful. Share findings, workspace, scope, constraints, checks and deliverables. Verify the finished work.' : '',
+  ].filter(Boolean).join('\n') + '\n'
+}
+
 // ---- program shape: what one run_code program says about its step ----
 
 /** A program shorter than this is treated as single-step unless it is structured. */
@@ -880,7 +897,7 @@ export function noticeText(category: BatchingCategory, surface: GuidanceSurface)
  * by the notice text, while a missed correction lasts the rest of the turn.
  * @returns the latch; state is keyed by agent identity and never serialized.
  */
-export function createProgramLatch(surfaceOf: (agent: Agent) => GuidanceSurface): ProgramLatch {
+export function createProgramLatch(surfaceOf: (agent: Agent) => GuidanceSurface, scoped = false): ProgramLatch {
   const states = new WeakMap<Agent, { turn: number; armed: Record<BatchingCategory, boolean>; sent: Record<BatchingCategory, number> }>()
   const fresh = (turn: number) => ({ turn, armed: { plan: true, bypass: true, shape: true }, sent: { plan: 0, bypass: 0, shape: 0 } })
   const stateFor = (agent: Agent) => {
@@ -902,12 +919,12 @@ export function createProgramLatch(surfaceOf: (agent: Agent) => GuidanceSurface)
       const violations = violationsOf(shape)
       // A compliant program in a category restores that category's right to speak.
       for (const entry of CATEGORY_PRIORITY) if (!violations[entry]) state.armed[entry] = true
-      const category = CATEGORY_PRIORITY.find(entry => violations[entry] && state.armed[entry])
+      const category = CATEGORY_PRIORITY.find(entry => (!scoped || entry === 'bypass') && violations[entry] && state.armed[entry])
       if (category === undefined) return undefined
       state.armed[category] = false
       state.sent[category] += 1
       // Read-only policy is per agent, so the surface is resolved at delivery time.
-      return { category, turn: state.turn, text: noticeText(category, surfaceOf(agent)) }
+      return { category, turn: state.turn, text: scoped ? 'Use admitted file APIs for file work. Do not bypass path policy or auditing with shell or Node IO.' : noticeText(category, surfaceOf(agent)) }
     },
     isArmed(agent, category) { return stateFor(agent).armed[category] },
     stats(agent) {

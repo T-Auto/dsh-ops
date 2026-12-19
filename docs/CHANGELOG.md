@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Browse one directory with `ops_glob` without a pattern, request joined text in PTC and get path and edit recovery hints. `ops-ptc` adds `ops_remove` to permitted residents and tailors system guidance to the current step (#1283).
+- `ops_glob` 省略模式即可浏览单层目录；PTC 支持合并文本读取，并改进路径与编辑冲突的恢复提示。`ops-ptc` 在权限允许时默认常驻 `ops_remove`，并按当前步骤准入情况生成系统提示（#1283）。
+
 ## [0.5.10] — [ops-ptc default Bash](release-notes/v0.5.10.md)
 
 - Publish `ops_bash` in the default `ops-ptc` surface: POSIX uses the host Bash and Windows keeps its Niubash/explicit-path resolution. Preserve `bash:false`, the global gate, session confinement and other built-in POSIX modes (#1265).

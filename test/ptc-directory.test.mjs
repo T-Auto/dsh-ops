@@ -318,7 +318,7 @@ await test('the OPS baseline remains when the row withholds loading', () => with
     assert.equal(surface.includes('ops_discover_tool'), false, JSON.stringify(surface))
     assert.equal(surface.includes('ops_tool_info'), false)
     assert.equal(toolDefinitions(ctx.get('tools'), owner).some(tool => tool.name === 'read'), false)
-    assert.deepEqual(surface, ['inspect_local_file', 'grep', 'glob', 'write_file', 'edit_file', 'stat', 'result'].map(publicToolName).sort())
+    assert.deepEqual(surface, ['inspect_local_file', 'grep', 'glob', 'write_file', 'edit_file', 'stat', 'remove', 'result'].map(publicToolName).sort())
     assert.doesNotMatch(await text(ctx, owner), /### Available tools/u)
     // An unselected profile tool stays visible instead of vanishing
     // with no directory line to select it by.

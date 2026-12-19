@@ -111,7 +111,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
           await ctx.serial('session/event', agent.session, { type: 'step/end' })
           const next = await capture('loaded')
           assert.ok(next.admitted.includes('ops_glob')); assert.ok(next.sdk.includes('ops_glob:'))
-          assert.match(next.sdk, /paths \(default\): string\[\]/u)
+          assert.match(next.sdk, /string\[\] \(immediate names.*otherwise full paths/u)
           assert.match(next.sdk, /files_with_matches: \{path\}\[\]/u)
           const value = await run("const kind = typeof tools.glob; return {kind, ops: await tools.ops_glob({pattern:['*.txt'],outputMode:'paths'})};")
           assert.equal(value.kind, 'undefined', 'the replaced official glob binding is gone from the SDK')

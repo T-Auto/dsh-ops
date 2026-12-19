@@ -36,7 +36,7 @@ export function wrapCursor(value: string, identity: string): string {
   return wrapped
 }
 /** Only documented path slots are converted; grep text can contain arbitrary POSIX paths. */
-export function windowsResult(value: Record<string, unknown>, uncRoot: string, tool: string): Record<string, unknown> {
+export function windowsResult(value: Record<string, unknown>, uncRoot: string, tool: string, shortNames = false): Record<string, unknown> {
   const convert = (item: unknown): unknown => {
     if (!record(item)) return item
     return { ...item, ...(typeof item.path === 'string' ? { path: toWindows(item.path) } : {}),
@@ -47,7 +47,11 @@ export function windowsResult(value: Record<string, unknown>, uncRoot: string, t
     return uncRoot + file.replaceAll('/', '\\')
   }
   const converted = convert(value) as Record<string, unknown>
-  if (tool === 'glob' && Array.isArray(value.items)) converted.items = value.items.map(item => typeof item === 'string' ? toWindows(item) : convert(item))
+  if (tool === 'glob' && Array.isArray(value.items)) converted.items = value.items.map(item => {
+    if (typeof item !== 'string') return convert(item)
+    if (shortNames && /^(?!\.{1,2}\/?$)[^/\\\0]+\/?$/u.test(item)) return item
+    return toWindows(item)
+  })
   return converted
 }
 /** Inline range/page coverage may be partial; byte-clipped capture must stay on Windows storage. */

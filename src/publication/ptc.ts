@@ -25,7 +25,7 @@ import { disclosurePlan } from '../ptc/disclosure.js'
 import { ownPtcScopes } from '../ptc/ownership.js'
 import {
   BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_GUIDANCE_SOURCE_KIND, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND,
-  createProgramLatch, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance,
+  createProgramLatch, loadBatchingGuidance, opsRules, outputModeFromInstructions, renderBatchingGuidance,
 } from '../ptc/batching-guidance.js'
 import type { GuidanceSurface } from '../ptc/batching-guidance.js'
 import { InvocationLifetime, InvocationNotStarted } from '../lifecycle/invocations.js'
@@ -176,7 +176,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // OPS PTC has a stable SDK baseline even when its optional directory is off.
     // Explicit residentTools:false retains the directory-only contract.
     const baseline = gate.typedDiscovery === true && gate.resident !== false
-    const extras = new Set<ApiName>(['grep', 'glob', 'edit_file', 'write_file', 'stat'])
+    const extras = new Set<ApiName>(['grep', 'glob', 'edit_file', 'write_file', 'stat', 'remove'])
     const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
     if (baseline) {
       for (const api of [...PTC_RESIDENT_TOOLS, ...config.alwaysLoaded, 'result' as const]) resident.add(api)
@@ -307,7 +307,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         outputMode: outputModeFromInstructions(ctx.get('ptcRuntime')?.executionInstructions ?? ''),
       }
     }
-    const shapeLatch = createProgramLatch(surfaceFor)
+    const scopedRules = gate.typedDiscovery === true && gate.batching === true && gate.guidance !== false
+    const shapeLatch = createProgramLatch(surfaceFor, scopedRules)
 
     /** Point a declared-but-unselected pool API at the loader; undefined when loading cannot help (#968). */
     const deferredRejection = (entry: Entry, api: ApiName): Outcome<never> | undefined => {
@@ -566,7 +567,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
             // Teach once, before the model's first request: the lesson rides the
             // user's own accepted batch, so the model reads it as the instruction
             // that governs the task instead of a tool result it can ignore.
-            if (!entry.taught) {
+            if (!scopedRules && !entry.taught) {
               try {
                 // Match the lesson and its examples to the published tools.
                 const rendered = renderBatchingGuidance(loadBatchingGuidance(), surfaceFor(agent))
@@ -836,7 +837,10 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       const callable = new Set(visibleNames(tools, agent, stepOrSet))
       const active = [...entry.definitions.keys()].some(name => callable.has(name))
       if (!active) return ''
-      if (catalog) {
+      const canSelectRead = !entry.selectedIndex.has('read') && !entry.pendingIndex.has('read')
+        && entry.index?.some(item => item.id === 'read' && item.kind !== 'host' && item.executor === 'read_files' && indexable(agent, item))
+      const rules = scopedRules ? opsRules(surfaceFor(agent), callable, canSelectRead === true) : ''
+      if (catalog && callable.has(publicToolName('discover_tool'))) {
         // Every admitted entry is listed — bundled and user-authored alike. The old
         // contract filtered user entries out because a user catalog is data anything
         // able to write the DSH home can influence, and a line in the authoritative
@@ -853,14 +857,14 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         // an entry missing from the directory was refused by admission, not by origin.
         const directory = entry.index?.filter(item => indexable(agent, item))
           .map(item => `- ${item.id}${item.name === item.id ? '' : ': ' + item.name} — ${item.description}`).join('\n') ?? ''
-        return 'Use current SDK bindings directly. Search or select with tools.' + publicToolName('discover_tool')
-          + ' (id:<id>), inspect with tools.' + publicToolName('tool_info')
+        return rules + 'Use current SDK bindings directly. Search or select with tools.' + publicToolName('discover_tool')
+          + ' (id:<id>)' + (callable.has(publicToolName('tool_info')) ? ', inspect with tools.' + publicToolName('tool_info') : '')
           + '. Selection takes effect next step if admitted. Unused selections expire after a completed user turn. Check Outcome status before data.'
           + (directory ? '\n\n### Available tools\n' + directory : '')
       }
       const guidance = 'OPS APIs return typed Outcome values. Inspect status before data; preserve partial coverage and continuation. Process results locally in run_code and expose only needed summaries with the active PTC runtime output API. References do not grant authority.'
       const directory = callable.has(publicToolName('load_sdk')) ? renderSdkDirectory(allowedApis(agent), callable) : ''
-      return guidance + (directory ? '\n\n' + directory : '')
+      return rules + guidance + (directory ? '\n\n' + directory : '')
     }
     ctx.effect(() => prompt.section({ name: ownership!.sectionName(PTC_SECTION), order: 3252, interpolate: false, text: '' }), 'dsh-ops: progressive PTC guidance')
     ctx.effect(() => async () => {

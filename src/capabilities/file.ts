@@ -16,17 +16,18 @@ const existingRevision: JsonSchemaNode = { type: 'string', description: 'Require
 const filePath: JsonSchemaNode = { ...string, description: 'File path; relative to session cwd.' }
 const searchPath: JsonSchemaNode = { ...string, description: 'Search root; relative to session cwd, default ".".' }
 const globFilter: JsonSchemaNode = { type: 'array', description: 'Relative glob ARRAY; "*.md" matches the top level only, "!" excludes. Also *, ?, [a-z], [!a-z], {a,b}, \\ escapes; malformed is INVALID_ARGUMENT. Omitted means all eligible files.', items: string }
+const joined: JsonSchemaNode = { type: 'boolean', description: 'PTC text: complete ranges use text instead of items (LF-joined, no added terminator).' }
 const dryRun: JsonSchemaNode = { type: 'boolean', description: 'Preview without writing; default false.' }
 
 const edits = bounded({ path: filePath, expectedRevision: existingRevision, edits: { type: 'array', description: '1-100 nonoverlapping edits against the same original bytes.', items: bounded({ oldText: { ...string, description: 'Nonempty text that occurs exactly once in the original.' }, newText: { ...string, description: 'Literal replacement text; empty deletes the matched text.' } }, ['oldText', 'newText']) }, dryRun }, ['path', 'expectedRevision', 'edits'])
 
 export const PARAMETERS = Object.freeze({
   ...DOCUMENT_PARAMETERS,
-  read_files: bounded({ files: { type: 'array', description: '1-32 file ranges.', items: bounded({
+  read_files: bounded({ joined, files: { type: 'array', description: '1-32 file ranges.', items: bounded({
     path: string, offset: { type: 'integer', description: 'Line >=1; default 1.' }, limit: range(1, 10000, 'Default 200.'),
   }, ['path']) } }, ['files']),
   inspect_local_file: bounded({
-    path: filePath,
+    path: filePath, joined,
     offset: { type: 'integer', description: '1-based line or 16-byte hex row; default 1. Legacy 0 also reads the first unit.' },
     limit: range(1, 10000, 'Default 200. A hex window is capped at 1900 rows (30,400 bytes) per page.'),
     encoding: { type: 'string', enum: ['utf-8'], description: 'Text encoding; only utf-8 is supported.' },
@@ -34,15 +35,15 @@ export const PARAMETERS = Object.freeze({
   }),
   glob: bounded({
     path: searchPath,
-    kind: { type: 'string', enum: ['file', 'directory', 'all'], description: 'Entry kind; default file. directory includes empty directories. ["*"] lists immediate children.' },
-    pattern: { type: 'array', description: 'Glob ARRAY, e.g. ["**/*.md","!vendor/**"]; at least one positive entry is required.', items: string },
-    outputMode: { type: 'string', enum: ['paths', 'details'], description: 'Paths (default) or paths with byte sizes and modification times.' },
+    kind: { type: 'string', enum: ['file', 'directory', 'all'], description: 'Without pattern: default all; with pattern: default file. directory includes empty directories.' },
+    pattern: { type: 'array', description: 'Optional glob ARRAY, e.g. ["**/*.md","!vendor/**"]; at least one positive entry is required.', items: string },
+    outputMode: { type: 'string', enum: ['paths', 'details'], description: 'Explicit paths or details return full paths. Details add byte sizes and modification times.' },
     sort: { type: 'string', enum: ['path', 'modified'], description: 'Path order (default) or newest modification first.' },
     offset: integer,
-    limit: range(1, 10000, 'Default 100.'),
+    limit: range(1, 10000, 'Default 100. Without pattern, pages also fit about 20k JSON characters.'),
     includeHidden: { type: 'boolean', description: 'Traverse dot-prefixed directories such as .github; default false. The plugin\'s own .dsh-ops sidecars stay excluded either way.' },
     continuation: { ...string, description: 'Opaque cursor from a complete scan. Keep query options unchanged; omit offset or use nextOffset. SEARCH_STALE requires a fresh query.' },
-  }, ['pattern']),
+  }),
   grep: bounded({
     path: searchPath,
     pattern: { ...string, description: 'One Rust regex STRING, e.g. "TODO|FIXME".' },
@@ -127,9 +128,9 @@ const RESULT = ' Failures resolve as {status:"error"|"rejected", error.code}; th
 const EDIT_DESCRIPTION = 'Precisely patch one UTF-8 file. Overlapping edits reject all. Atomic CAS; dryRun previews. Darwin nonempty extended ACLs fail closed with METADATA_UNSUPPORTED. Preserve CRLF/BOM explicitly in text. Windows preserves available owner/group/ordered DACL and basic attributes/timestamps; volumes without stream/ACL support report metadataWarnings; readonly overwrite is refused and existing unsupported streams/EA/special storage fail with METADATA_UNSUPPORTED. SACL/audit labels are not preserved.' + REQUEST_LIMIT + RESULT
 export const DESCRIPTIONS = Object.freeze({
   ...DOCUMENT_DESCRIPTIONS,
-  read_files: 'Read UTF-8 ranges relative to session cwd. Check each file complete/error; nextOffset continues lines, nextIndex resumes pending files. Binary needs a binary reader. Failures return status:error|rejected and error.code; never throw.',
+  read_files: 'UTF-8 ranges from session cwd. Check per-file complete/error; nextOffset: lines, nextIndex: pending files. Use a binary reader for binary. Failures return status:error|rejected and error.code, not exceptions.',
   inspect_local_file: 'Read bounded UTF-8 text lines or a hex view from path relative to the DSH session cwd. Directories are rejected; choose a file.' + RESULT,
-  glob: 'Find files (default), directories or both below path. Globs match paths relative to path: "*.md" matches the top level only, "!" excludes. Supports *, ?, [abc]/[!abc], {a,b} and \\ escapes; a malformed glob is INVALID_ARGUMENT, not an empty result. Symlinks, reparse points and dependency/build directories are excluded; so are dot-prefixed directories unless includeHidden is set, which lifts only that rule and never the plugin-owned .dsh-ops sidecars. Follow nextOffset; check scanComplete and pageComplete. matchedTotal exists only after a complete scan. Incomplete scans require a narrower query.' + RESULT,
+  glob: '{} lists immediate names (directories end /); {path:"src"} lists src. Explicit patterns return full paths. Globs match paths relative to path: "*.md" matches the top level only, "!" excludes. Supports *, ?, [abc]/[!abc], {a,b} and \\ escapes; a malformed glob is INVALID_ARGUMENT, not an empty result. Symlinks, reparse points and dependency/build directories are excluded; so are dot-prefixed entries unless includeHidden is set, which lifts only that rule and never the plugin-owned .dsh-ops sidecars. Follow nextOffset; check scanComplete and pageComplete. matchedTotal exists only after a complete scan. Incomplete scans require a narrower query.' + RESULT,
   grep: 'Search UTF-8 files below path. glob filters paths relative to path ("!" excludes); there is no include field. It takes the same *, ?, [abc]/[!abc], {a,b} and \\ escapes, and a malformed glob is INVALID_ARGUMENT, not an empty result. Searches exclude symlinks, junctions, reparse points and .git; dot directories too unless includeHidden is set, which lifts only that rule and never the plugin-owned .dsh-ops sidecars. Use summary for aggregate file/match totals, count for per-file counts, files_with_matches for paths, content for text (default), or definitions for only the lines where the matched identifier is declared (function/method/type/variable/macro; lexical, not a parser; skips comment/string bodies; no multiline or context flags; matched counts all matching lines, total counts returned declarations). Follow nextOffset; each page rescans. Check scanComplete and pageComplete; matchedTotal exists only after a complete scan, matchedObserved is a lower bound otherwise. skipReasons explains gaps. Narrow incomplete scans instead of blindly paging.' + RESULT,
   stat: 'Inspect one regular file: SHA-256 revision, bytes, UTF-8 lineCount (null for binary), timestamps and permissions; no content. Missing paths return exists:false, revision:absent.' + RESULT,
   diff: 'Read-only comparison of one UTF-8 file with content. Returns one prefix/suffix-trimmed replacement hunk (not a minimal diff), paged with offset/limit. Includes old/new hashes and line counts; no publication.' + RESULT,

@@ -11,14 +11,14 @@ import { publicToolName } from '../../lib/policy.js'
 import { NativeFileTools } from '../../lib/projections/native/runtime.js'
 import { WORKER } from './boundary.mjs'
 
-export async function canonicalFixture() {
+export async function canonicalFixture(extra = []) {
   const { ctx, tools } = await bootHost()
   const steps = []
   await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem)
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access', workspaceRoot: TEST_HOME }) })
   await ctx.plugin(NodePtc, {})
   const runtime = new NativeFileTools({ ctx, config: { workerPath: WORKER, required: true } })
-  await runtime.start(['inspect_local_file', 'glob', 'result'])
+  await runtime.start(['inspect_local_file', 'glob', 'result', ...extra])
   const definition = runtime.definition('inspect_local_file')
   async function agent(id, mode, parent) {
     const value = { id, session: { id, header: { cwd: TEST_HOME }, append() {}, read() { return [] } } }

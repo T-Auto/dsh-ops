@@ -61,13 +61,14 @@ for (const full of [false, true]) await test(`OPS first round full=${full}`, () 
     try {
       // Only run_code reaches the wire: every OPS API is a program binding.
       assert.deepEqual(step.assembly.tools.map(tool => tool.name), ['run_code'])
-      const baseline = (full ? loadToolIndex().entries.map(entry => entry.executor) : ['inspect_local_file', 'grep', 'glob', 'write_file', 'edit_file', 'stat', 'result']).map(publicToolName)
+      const baseline = (full ? loadToolIndex().entries.map(entry => entry.executor) : ['inspect_local_file', 'grep', 'glob', 'write_file', 'edit_file', 'stat', 'remove', 'result']).map(publicToolName)
       assert.deepEqual(declaredOps(step.assembly), [...baseline, 'ops_bash', 'ops_discover_tool', 'ops_tool_info'].sort())
       assert.doesNotMatch(JSON.stringify(step.assembly.sections), /- stat: Inspect file metadata/)
       const sdk = sdkText(step.assembly)
       assert.equal(sdk.includes('ops_load_sdk:'), false, 'the directory row has no typed loader')
       assert.equal(sdk.includes('ops_inspect_local_file'), true)
       assert.equal(JSON.stringify(step.assembly.sections).includes('- batch: Run a bounded tool batch'), !full)
+      console.log(`OPS SDK full=${full}: ${Buffer.byteLength(sdk)} bytes`)
       assert.ok(Buffer.byteLength(sdk) < (full ? 50000 : 25000), `SDK grew to ${Buffer.byteLength(sdk)} bytes`)
     } finally { step.dispose() }
   } finally { await host.close() }
@@ -123,17 +124,15 @@ await test('the shipped rows decide batching guidance: ops-ptc teaches the direc
         let seen
         await host.run(agent, [request => { seen = request; return [] }])
         const lessons = seen.messages.filter(message => message.source?.kind === 'dsh-ops:batching-guidance')
-        if (preset === 'ptc') {
-          assert.equal(lessons.length, 0, 'the ptc row ships batching guidance off')
-        } else {
-          assert.equal(lessons.length, 1, 'the pts row ships it on: ' + JSON.stringify(seen.messages.map(message => message.source?.kind)))
-          assert.equal(lessons[0].role, 'user')
-          const text = lessons[0].content.map(part => part.text ?? '').join('')
-          // It must teach the directory surface this scope actually publishes; the
-          // loader branch would name an API that does not exist in this mode.
-          assert.match(text, /## Step 3 - choose a tool/)
-          assert.match(text, /ops_discover_tool/)
-          assert.doesNotMatch(text, /ops_load_sdk/)
+        assert.equal(lessons.length, 0)
+        const system = requestText({ messages: seen.messages.filter(m => m.role === 'system') })
+        if (preset === 'ptc') assert.doesNotMatch(system, /Loop deterministic work/)
+        else {
+          assert.match(system, /Loop deterministic work/)
+          assert.match(system, /ops_discover_tool/)
+          assert.match(system, /joined:true/)
+          assert.match(system, /workdir affects one call/)
+          assert.doesNotMatch(system, /ops_load_sdk/)
         }
       } finally { await host.close() }
     })

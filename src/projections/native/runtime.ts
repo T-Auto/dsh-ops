@@ -12,6 +12,7 @@ import { publicationRegistration } from '../../publication/reentry.js'
 import { safeDisposeAll } from '../../teardown.js'
 import { invoke, failure } from '../../execution/files.js'
 import { InvocationLifetime, InvocationNotStarted } from '../../lifecycle/invocations.js'
+import { withJoinedRead } from '../ptc/joined.js'
 import { canonicalOutput } from '../canonical-output.js'
 import { canonicalOutput as canonicalSchema } from '../ptc/canonical-schema.js'
 import type { NextStepSurface } from '../ptc/next-step.js'
@@ -96,9 +97,9 @@ export class NativeFileTools {
   }
 
   definition(rawName: NativeToolName): ToolDefinition {
-    const execute: ToolDefinition['execute'] = (args, exec) => this.call(rawName, args, exec)
+    const execute = withJoinedRead(rawName, (args, exec) => this.call(rawName, args, exec), true)
     const source = this.readDedup.wrap(rawName === 'result' ? resultDefinition(execute) : definition(rawName, execute))
-    const typed = rawName === 'glob' || rawName === 'grep' || rawName === 'read_files'
+    const typed = rawName === 'inspect_local_file' || rawName === 'glob' || rawName === 'grep' || rawName === 'read_files'
     return canonicalOutput(rawName, typed ? { ...source, output: { ...source.output, schema: canonicalSchema(rawName) } } : source, this.surfaceOf)
   }
 

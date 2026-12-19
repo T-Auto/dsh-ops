@@ -114,6 +114,17 @@ await test('partial pages recommend the same-path next page and a complete page 
   assert.equal(last.status, 'completed')
   assert.equal('nextAction' in last, false, 'a complete page is the stop signal, never another read')
 })
+await test('path and edit recovery respects admission and never presumes a failed write was inert', () => {
+  const surface = { callable: new Set(['ops_glob', 'ops_inspect_local_file', 'ops_stat']), readOnly: false }
+  const failure = (code, effectState = 'none') => ({ status: 'error', error: { code, effectState, message: code } })
+  const args = { path: 'x' }
+  const missing = failure('NOT_FOUND')
+  assert.match(toOutcome('inspect_local_file', args, missing, surface).error.nextAction, /workdir affects one call.*ops_glob \{\}/u)
+  assert.doesNotMatch(toOutcome('inspect_local_file', args, missing).error.nextAction, /ops_glob/)
+  assert.match(toOutcome('edit_file', args, failure('EDIT_CONFLICT'), surface).error.nextAction, /ops_inspect_local_file.*exactly once/)
+  assert.match(toOutcome('edit_file', args, failure('REVISION_CONFLICT'), surface).error.nextAction, /ops_inspect_local_file.*review/)
+  assert.equal(toOutcome('edit_file', args, failure('REVISION_CONFLICT', 'unknown'), surface).error.nextAction, undefined)
+})
 await test('directory rejections recommend only listing APIs callable in this step', () => {
   const refused = () => ({ status: 'error', error: { code: 'INVALID_ARGUMENT', effectState: 'none',
     message: 'inspect_local_file: path is a directory; choose a file, or list directory entries with the shell',
@@ -121,7 +132,7 @@ await test('directory rejections recommend only listing APIs callable in this st
   const surface = names => ({ callable: new Set(names), readOnly: false })
   const listed = toOutcome('inspect_local_file', { path: '/tmp/p6/adir' }, refused(), surface(['ops_inspect_local_file', 'ops_glob']))
   assert.equal(listed.status, 'error')
-  assert.match(listed.error.nextAction, /ops_glob \{"path":"\/tmp\/p6\/adir","pattern":\["\*"\]\}/)
+  assert.match(listed.error.nextAction, /ops_glob \{"path":"\/tmp\/p6\/adir"\}/)
   assert.match(listed.error.nextAction, /concrete file path/)
   const unloaded = toOutcome('inspect_local_file', { path: '/tmp/p6/adir' }, refused(), surface(['ops_inspect_local_file']))
   assert.doesNotMatch(unloaded.error.nextAction, /ops_glob|ops_grep/)

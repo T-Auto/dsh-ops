@@ -20,6 +20,9 @@ items retain their data and report an error; an interrupted mutation never recei
 an automatic retry cursor. `unknown` means effects require read-only inspection.
 Do not access `error` on `partial`, or treat every non-error status as complete.
 
+For PTC text reads, set `joined: true` at the top level of `ops_inspect_local_file` or `ops_read_files`. Each complete, unclipped range replaces its line `items` with `text` (`data.text` or `data.items[i].text`). Partial or clipped ranges keep their rows; check each file for errors. Read continuations preserve `joined`. Native keeps numbered lines; `joined: true` with hex is invalid.
+Lines are joined with LF and no extra terminator. A noninitial `offset` can yield a complete suffix; `text` is not a byte-for-byte file image. Use the successful read’s whole-file `revision` as `expectedRevision` for an edit, not a hash of `text`.
+
 ```ts
 // After ops_read_files has been activated for this agent:
 const result = await tools.ops_read_files({
@@ -44,15 +47,9 @@ that cannot safely resume produces `RESULT_PARTIAL` with retained data and expli
 guidance, not a fabricated continuation. All retrieval still checks current authority
 and available SDK bindings. No helper automatically executes or retries a tool.
 
-`nextAction` recommendations are executable, not decorative: they name one concrete
-call with literal arguments — the same path at `nextOffset` for a paged read, a hex
-`view` for non-UTF-8 bytes, a registered listing API for a rejected directory path,
-a fresh-revision read for `REVISION_CONFLICT`. Recommendations respect the calling
-step: an API this step did not admit is never named (the text then asks for a
-concrete file path instead), no write-class API is ever recommended, and a
-read-only scope never receives a re-submission suggestion. An `after-input-change`
-failure whose worker guidance is absent says plainly that an identical request
-fails identically; guidance that already names a recovery stays unchanged.
+For a partial read follow `nextAction` at `nextOffset`. For glob pages, pass the search cursor in `data.continuation`, not the outer Outcome descriptor.
+For failures with `effectState: "none"`, `error.nextAction` can suggest a read admitted this step, never a write. On non-UTF-8 input use hex. If a file is missing (`NOT_FOUND`), check the agent’s working directory; for a directory, list it with `ops_glob({path})` if available and choose a file.
+On `EDIT_CONFLICT`, check that each `oldText` matches exactly once. On `REVISION_CONFLICT`, reread and review current contents before using a new revision. If effects are uncertain, inspect the actual state first; do not replay the write.
 
 Search scan coverage, captured snapshot completeness and page completeness are
 separate facts. Exhausting a stored page does not prove that the original scan was

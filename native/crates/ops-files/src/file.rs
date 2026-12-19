@@ -315,7 +315,7 @@ fn inspect_prepared(
         lines,
         text.lines().count(),
         args.offset.saturating_sub(1),
-        args.offset,
+        args.offset.max(1),
         text.lines().count(),
         false,
         facts,
