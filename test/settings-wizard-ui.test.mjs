@@ -42,6 +42,45 @@ await test('maintenance spends nothing until Send and only retries failed names'
   }
 })
 
+await test('capacity summary tracks remaining work without offering a full catalog another send', async () => {
+  for (const locale of [en, zh]) {
+    let sent = 0
+    const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64),
+      pending: sent ? ['b', 'c'] : ['a', 'b', 'c'], batchSize: 1 - sent,
+      capacity: { used: 255 + sent, limit: 256, available: 1 - sent, overflow: 2 },
+    }), assert.fail, locale, {
+      wizardModels: async () => ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }),
+      maintain: async () => { sent++; return ok({ success: ['a'], failed: [], unverified: [], saved: true, remaining: 2 }) },
+    })
+    await card.click()
+    const summary = () => card.container.textContent
+    assert.ok(summary().includes('255/256'))
+    assert.ok(summary().includes(locale.catalogAvailable + ' 1'))
+    assert.ok(summary().includes(locale.catalogOverflow + ' 2'))
+    await act(async () => card.container.querySelector('.ops-primary').click())
+    assert.ok(summary().includes('256/256'))
+    assert.ok(summary().includes(locale.organizeRemaining + ' 2'))
+    assert.ok(summary().includes(locale.catalogFreeSpace))
+    assert.equal(card.container.querySelector('.ops-primary:not(:disabled)'), null)
+    assert.equal(sent, 1)
+    await card.close()
+  }
+})
+
+await test('a full catalog with no updates does not query models or allow sending', async () => {
+  let queries = 0
+  const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64), pending: ['a'], batchSize: 0,
+    capacity: { used: 256, limit: 256, available: 0, overflow: 1 },
+  }), assert.fail, en, {
+    wizardModels: async () => { queries++; return ok({ models: [] }) }, maintain: assert.fail,
+  })
+  await card.click()
+  assert.ok(card.container.textContent.includes(en.catalogFreeSpace))
+  assert.equal(card.container.querySelector('.ops-primary:not(:disabled)'), null)
+  assert.equal(queries, 0)
+  await card.close()
+})
+
 await test('invalid settings and missing inventory report an error without opening another preset', async () => {
   for (const [answer, error] of [
     [{ ok: false, error: { message: 'invalid path' } }, 'invalid path'],

@@ -87,6 +87,8 @@ export interface WizardTarget {
   pending?: string[]
   sources?: { source: string; inferred: boolean; count: number }[]
   batchSize?: number
+  /** All catalog rows consume slots; only new targets need additional ones. */
+  capacity?: { used: number; limit: number; available: number; overflow: number }
   updates?: number
   revision?: string
 }

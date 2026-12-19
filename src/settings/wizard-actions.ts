@@ -21,7 +21,7 @@ import { verifyBindings } from './maintenance-verify.js'
 import { parseMaintenance, type MaintenanceRequest, type MaintenanceReport } from './maintenance-contract.js'
 import type { Context } from '../adapter/dsh/types.js'
 import { isMissingToolReader, toolCatalog } from '../adapter/dsh/tools-compat.js'
-import { CATALOG_EXECUTORS, catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, MAX_FILE_BYTES, parseToolIndex } from '../ptc/tool-index.js'
+import { CATALOG_EXECUTORS, catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, MAX_ENTRIES, MAX_FILE_BYTES, parseToolIndex } from '../ptc/tool-index.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
 import { effectiveMode, resolveMergedConfig } from './merged.js'
@@ -158,10 +158,13 @@ export class WizardActions {
         const stamp = stamps?.[tool.name]
         if (!known.has(tool.name) || (typeof stamp === 'string' && stamp !== tool.fingerprint)) pending.push(tool)
       }
-      const groups = nextBatch(pending)
+      const slots = MAX_ENTRIES - entries.length
+      const groups = nextBatch(pending, known, slots)
       result.sources = groups.map(group => ({ source: group[0]!.source, inferred: group[0]!.inferred, count: group.length }))
       result.batchSize = groups.flat().length
       result.updates = pending.filter(t => known.has(t.name)).length
+      result.capacity = { used: entries.length, limit: MAX_ENTRIES, available: slots,
+        overflow: Math.max(0, pending.length - result.updates - slots) }
       result.pending = pending.map(tool => tool.name + ': ' + tool.description)
       result.revision = createHash('sha256').update(JSON.stringify([target.relative, state.configured, raw, available])).digest('hex')
     } catch { /* Incomplete registry or unreadable file: do not suggest a write. */ }
@@ -386,14 +389,18 @@ export class WizardActions {
     const previous = readExisting(target.absolute, this.home())
     const entries = previous === undefined ? [] : parseToolIndex(JSON.parse(previous), 'existing catalog', 'user')
     const used = new Set([...current.reservedIds, ...entries.map(entry => entry.id)])
-    const batch = nextBatch(pending.filter(tool => !request.retry || request.retry.includes(tool.name))).flat()
     const existing = new Map(entries.filter(item => item.kind === 'host').map(item => [item.executor, item]))
-    if (entries.length + batch.filter(t => !existing.has(t.name)).length > 256) throw new Error('This batch would exceed the 256-entry catalog limit.')
-    const report: MaintenanceReport = { success: [], failed: [], unverified: [], remaining: pending.length - batch.length, saved: false }
+    const eligible = pending.filter(tool => !request.retry || request.retry.includes(tool.name))
+    const slots = MAX_ENTRIES - entries.length
+    const batch = nextBatch(eligible, existing, slots).flat()
+    const report: MaintenanceReport = { success: [], failed: [], unverified: [], remaining: pending.length, saved: false }
     const hosts = new Set(batch.map(tool => tool.name))
     const retry = new Set(request.retry)
     const check = entries.filter(item => item.kind === 'host' && retry.has(item.executor) && !hosts.has(item.executor))
-    if (!batch.length && !check.length) throw new Error('No pending tools')
+    if (!batch.length && !check.length) {
+      if (!slots && eligible.length) throw new Error('Catalog is full. Free up space before adding tools.')
+      throw new Error('No pending tools')
+    }
     this.running = true
     try {
       if (batch.length) {
@@ -440,7 +447,7 @@ export class WizardActions {
         const actual = parseToolIndex(JSON.parse(raw), 'saved catalog', 'user')
         for (const name of hosts) {
           const item = actual.find(entry => entry.kind === 'host' && entry.executor === name)
-          if (item && accepted.has(name)) check.push(item)
+          if (item && accepted.has(name)) { check.push(item); report.remaining-- }
           else report.failed.push(name)
         }
       }
