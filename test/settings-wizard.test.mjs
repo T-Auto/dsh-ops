@@ -319,7 +319,8 @@ await test('a route the host does not offer is refused before anything is stream
     assert.equal(result.status, 'failed')
     assert.equal(result.answerProblem, problem)
     assert.equal(sample.calls.length, 1)
-    assert.ok(sample.calls[0].maxTokens >= 4096)
+    assert.equal(sample.calls[0].maxTokens, 128_000)
+    assert.equal(sample.calls[0].reasoningEffort, 'low')
     assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
   }
   // A cap means the model ran out of room, not that the call failed: the parser decides.

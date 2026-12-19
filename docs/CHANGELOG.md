@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Raise the legacy catalog wizard output ceiling to 128,000 tokens for up to 20 tools. Larger inventories still require explicit batch review (#1205, #1219).
+- 旧版目录向导在工具不超过 20 个时将输出上限提高至 128,000 Token；更大的目录仍需逐批确认（#1205、#1219）。
 - Restore inherited OPS settings from the drawer with explicit confirmation and a revision check. Resetting a draft still makes no write (#1287).
 - 抽屉新增「完全重置 OPS 配置」，二次确认并校验版本后恢复继承配置；原「重置」仍只撤销草稿（#1287）。
 - Browse one directory with `ops_glob` without a pattern, request joined text in PTC and get path and edit recovery hints. `ops-ptc` adds `ops_remove` to permitted residents and pairs outcome-focused guidance with rules for the current step’s callable tools (#1283).

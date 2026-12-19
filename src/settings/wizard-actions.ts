@@ -340,7 +340,7 @@ export class WizardActions {
         messages: [{ role: 'user', content: [{ type: 'text', text: wizardUserMessage(tools) }] }],
         // OpenCode Go requires a routing id on every call; DSH maps sessionId to
         // its x-opencode-session header. Providers that do not use it ignore it.
-        maxTokens: 4096, reasoningEffort: 'low', sessionId: randomUUID(), signal,
+        maxTokens: 128_000, reasoningEffort: 'low', sessionId: randomUUID(), signal,
       })
       const pump = (async (): Promise<string | undefined> => {
         for await (const chunk of chunks) {

@@ -211,7 +211,7 @@ The first save checks bindings in an isolated scope and rechecks the file before
 
 ## Optional legacy wizard
 
-The legacy wizard is for at most 20 tools. Above that, **Generate catalog** opens the review flow without a model request or write. A small run requests at most 4,096 output tokens. An exhausted budget, empty answer or invalid response never triggers an automatic retry.
+The legacy wizard is for at most 20 tools. Above that, **Generate catalog** opens the review flow without a model request or write. A small run requests low reasoning and an output ceiling of 128,000 tokens, not a fixed spend. Providers can enforce a lower limit or reject unsupported requests. An exhausted budget, empty answer or invalid response never triggers an automatic retry.
 
 Open **Legacy catalog wizard** to list models. Live refresh below applies to wizard saves, not external edits. Resident tools and their aliases stay out of the directory for both existing and new agents.
 
