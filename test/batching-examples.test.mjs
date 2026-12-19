@@ -107,6 +107,28 @@ await test('the exact-path example reports a successful read and a missing file'
   })
 })
 
+await test('partial search and mixed reads keep missing fields JSON-safe in every output mode', async () => {
+  for (const mode of OUTPUT_MODES) {
+    const { value } = await execute(mode, 'find the batching sites', {
+      ops_grep: async () => ({ status: 'partial', continuation: 'next', data: {
+        items: [{ path: 'ok.ts' }, { path: 'missing.ts' }], scanComplete: false, matchedObserved: 2,
+      } }),
+      ops_read_files: async ({ files }) => files[0].path === 'ok.ts'
+        ? { status: 'completed', data: { items: [{ lineCount: 0 }] } }
+        : { status: 'error', error: { code: 'NOT_FOUND' } },
+    })
+    assert.equal(value.search.continuation, 'next')
+    assert.equal(value.search.scanComplete, false)
+    assert.equal(value.search.matchedTotal, null)
+    assert.equal(value.search.nextOffset, null)
+    assert.equal(Object.hasOwn(value.search, 'error'), false)
+    assert.deepEqual(value.reads, [
+      { file: 'ok.ts', status: 'completed', lines: 0 },
+      { file: 'missing.ts', status: 'error', error: { code: 'NOT_FOUND' }, lines: null },
+    ])
+  }
+})
+
 await test('all five shipped plan blocks execute in every output mode', async () => {
   for (const mode of OUTPUT_MODES) {
     await withTempDir(`teaching-${mode}`, async root => {
