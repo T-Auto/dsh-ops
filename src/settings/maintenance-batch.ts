@@ -15,8 +15,7 @@ export function candidate(tool: HostTool, definition: Definition): Candidate {
 
 const BATCH_SIZE = 50
 
-/** A source that fits in the catalog still gets its own round above 50 tools.
- * Split only when capacity prevents a whole source from fitting. */
+/** Keep a whole source if it fits both the catalog and 8,192 output tokens at 128 per tool. */
 export function nextBatch(tools: Candidate[], known: Pick<ReadonlySet<string>, 'has'>, available: number): Candidate[][] {
   const bySource = new Map<string, Candidate[]>()
   for (const tool of tools) {
@@ -34,7 +33,7 @@ export function nextBatch(tools: Candidate[], known: Pick<ReadonlySet<string>, '
       return true
     })
     if (eligible.length > BATCH_SIZE) {
-      return [eligible.length === group.length ? eligible : eligible.slice(0, BATCH_SIZE)]
+      return [eligible.length === group.length && eligible.length <= 64 ? eligible : eligible.slice(0, BATCH_SIZE)]
     }
     if (eligible.length) groups.push(eligible)
   }

@@ -189,6 +189,7 @@ export const en = {
   // The host may have written the document and still failed to make the row read it, so
   // this prefix must not claim an empty file: the host's own sentence says what happened.
   wizardFailed: 'The run failed:',
+  wizardBatch: 'More than 20 tools. Review each batch in Organize tools. No model request was sent.',
   wizardBudget: 'Output limit reached before a usable catalog arrived. Use Organize tools or a lower-reasoning model.',
   wizardEmpty: 'No visible answer. Check the model route or use Organize tools.',
   wizardFormat: 'The response was not a valid tool catalog. Use Organize tools.',
@@ -383,6 +384,7 @@ export const zh: Record<keyof typeof en, string> = {
   wizardWritten: '已写入',
   wizardUnchanged: '已保留当前目录。',
   wizardFailed: '本次运行失败：',
+  wizardBatch: '工具超过 20 个，请使用「整理工具」逐批确认。本次未请求模型。',
   wizardBudget: '输出已达上限，未生成有效目录。请使用「整理工具」或换用低推理模型。',
   wizardEmpty: '模型未返回正文，请检查模型路由或使用「整理工具」。',
   wizardFormat: '模型回复不是有效的工具目录，请使用「整理工具」。',

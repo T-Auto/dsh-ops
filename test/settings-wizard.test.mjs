@@ -331,6 +331,17 @@ await test('a route the host does not offer is refused before anything is stream
   assert.equal(asked.status, 'failed')
   assert.match(asked.message, /asked for tools/u)
 }))
+await test('large legacy inventories require review before spending; batches are bounded', async () => withTempDir('wizard-large', async home => {
+  const names = Array.from({ length: 132 }, (_, i) => 'rail_' + i)
+  const llm = model([])
+  const wizard = host(home, { tools: () => tools(...names), llm: () => llm })
+  const outcome = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(outcome.answerProblem, 'batch')
+  assert.equal(llm.calls.length, 0)
+  assert.equal(wizard.maintenanceTarget().batchSize, 50)
+  assert.deepEqual(fs.readdirSync(home), [])
+}))
+
 const route = { provider: 'prov', model: 'model-a' }
 const entry = (id, target = id) => ({ id, name: id, description: id + ' tool', kind: 'host', target })
 const proposals = items => model([{ type: 'text-delta', text: JSON.stringify({ tools: items }) }])

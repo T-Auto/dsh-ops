@@ -314,6 +314,9 @@ export class WizardActions {
     }
     const tools = enumerableHostTools(definitions)
     if (tools.length === 0) return { status: 'failed', message: 'this profile publishes no tool a catalog could describe' }
+    // Do not spend quota on a legacy prompt that would silently omit host tools.
+    if (tools.length > 20) return { status: 'unavailable', answerProblem: 'batch',
+      message: 'Use Organize tools for more than 20 tools. No model request was sent.' }
     let answer = '', capped = false
     try {
       const budget = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS

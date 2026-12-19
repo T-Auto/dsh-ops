@@ -17,7 +17,7 @@ function resultText(value: WizardResult, t: Translator): string {
   if (value.status === 'written') return `${t('wizardWritten')} ${value.file ?? ''}`.trim()
   if (value.status === 'unchanged') return t('wizardUnchanged')
   if (value.status === 'cancelled') return t('wizardCancelled')
-  if (value.answerProblem) return t(({ budget: 'wizardBudget', empty: 'wizardEmpty', format: 'wizardFormat' } as const)[value.answerProblem])
+  if (value.answerProblem) return t(({ budget: 'wizardBudget', empty: 'wizardEmpty', format: 'wizardFormat', batch: 'wizardBatch' } as const)[value.answerProblem])
   return `${t('wizardFailed')} ${value.message}`
 }
 
@@ -60,7 +60,7 @@ function CatalogReview({ preview, busy, decide, t }: { preview: WizardPreview; b
 }
 
 /** The card itself: list routes, run one, report. */
-export function LegacyWizard({ api, t }: { api: RuntimeRemote; t: Translator }) {
+export function LegacyWizard({ api, t, review }: { api: RuntimeRemote; t: Translator; review?: () => void }) {
   // A run outlives the card whenever the page is left mid-call; a state write after the
   // unmount is at best wasted and at worst a React warning, so every write checks first.
   const mounted = useRef(true)
@@ -104,6 +104,7 @@ export function LegacyWizard({ api, t }: { api: RuntimeRemote; t: Translator }) 
       if (decision) setPreview(undefined)
       if (!answer.ok) { setNote({ ok: false, text: answer.error.message }); return }
       const value = answer.value
+      if (value.answerProblem === 'batch') { setNote({ ok: true, text: t('wizardBatch') }); review?.(); return }
       setPreview(value.preview)
       setDiscarded(value.discarded ?? [])
       if (value.status === 'preview') return

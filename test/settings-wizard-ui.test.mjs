@@ -21,6 +21,19 @@ async function mount(wizardTarget, workspace, locale = en, extra = {}) {
     close: async () => { await act(async () => root.unmount()); container.remove() } }
 }
 
+await test('legacy overflow opens the batch draft without sending', async () => {
+  const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64), pending: ['rail_1'], batchSize: 1 }), assert.fail, en, {
+    wizardModels: async () => ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }),
+    wizardRun: async () => ok({ status: 'unavailable', answerProblem: 'batch' }), maintain: assert.fail,
+  })
+  try {
+    const click = label => act(async () => [...card.container.querySelectorAll('button')].find(b => b.textContent === label).click())
+    await click(en.legacyWizardTitle); await click(en.legacyWizardRun)
+    assert.ok(card.container.textContent.includes(en.wizardBatch))
+    assert.equal(card.container.querySelector('textarea').value, en.organizeDraft)
+  } finally { await card.close() }
+})
+
 await test('maintenance spends nothing until Send and only retries failed names', async () => {
   for (const locale of [en, zh]) {
     const calls = []

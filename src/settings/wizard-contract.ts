@@ -48,7 +48,7 @@ export function parseWizardDecision(value: unknown): WizardDecision {
 /** What one run did. */
 export interface WizardResult {
   status: 'written' | 'unchanged' | 'preview' | 'cancelled' | 'failed' | 'unavailable'
-  answerProblem?: 'budget' | 'empty' | 'format'
+  answerProblem?: 'budget' | 'empty' | 'format' | 'batch'
   preview?: WizardPreview
   backup?: string
   message: string

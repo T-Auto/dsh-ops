@@ -59,7 +59,7 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
       {error && <p className="ops-field-error" role="status">{error}</p>}
     </div>
     {target && <Maintenance api={api} target={target} t={t} close={() => { setTarget(undefined); void refresh(false) }} />}
-    {legacy ? <LegacyWizard api={api} t={t} /> :
+    {legacy ? <LegacyWizard api={api} t={t} review={() => { void refresh(true) }} /> :
       <button type="button" className="ops-small" disabled={busy} onClick={() => setLegacy(true)}>
         {t('legacyWizardTitle')}</button>}
   </section>
