@@ -43,7 +43,7 @@ export function canonicalOutput(tool: FileToolName | PtcToolName): JsonSchemaNod
     description: 'string[] (immediate names with / for directories if both pattern and outputMode omitted, otherwise full paths); details: {path,bytes,modified,kind?}[], kind included without pattern or for directory/all.' }
   else if (tool === 'grep') properties.items = { ...array({ oneOf: [
     row({ path: string }, ['path']), row({ path: string, count: integer }, ['path', 'count']),
-    row({ path: string, line: integer, text: string, ...clipping }, ['path', 'line', 'text']),
+    row({ path: string, line: integer, text: string, ...clipping, matchByte: integer }, ['path', 'line', 'text']),
     row({ path: string, line: integer, text: string, kind: string, ...clipping }, ['path', 'line', 'text', 'kind']),
   ] }), description: 'files_with_matches: {path}[]; count: {path,count}[]; content (default): {path,line,text}[]; definitions adds kind; summary: [] with files/matches totals.' }
   else if (tool === 'stat') Object.assign(properties, facts, { exists: boolean, path: string, readonly: boolean, mode: string, modifiedMs: nullableInteger })
