@@ -89,11 +89,14 @@ interface PendingCatalog {
   expires: number
 }
 
+function catalogDigest(file: string): string { return createHash('sha256').update(file).digest('hex') }
+
 export class WizardActions {
   private pending?: PendingCatalog
   private readonly options: WizardActionOptions
   private running = false
   private failures = new Set<string>()
+  private lastCheck?: { path: string; digest: string; counts: WizardTarget['lastCheck'] }
   private now(): number { return this.options.now?.() ?? Date.now() }
   constructor(options: WizardActionOptions) { this.options = options }
   private home(): string { return dshHome(this.options.env ?? process.env) }
@@ -161,6 +164,11 @@ export class WizardActions {
       const slots = MAX_ENTRIES - entries.length
       const groups = nextBatch(pending, known, slots)
       result.sources = groups.map(group => ({ source: group[0]!.source, inferred: group[0]!.inferred, count: group.length }))
+      result.collected = [...known]
+      result.notListed = result.collected.filter(name => !definitions.has(name))
+      if (raw && this.lastCheck?.path === target.absolute && this.lastCheck.digest === catalogDigest(raw)) {
+        result.lastCheck = this.lastCheck.counts
+      }
       result.batchSize = groups.flat().length
       result.updates = pending.filter(t => known.has(t.name)).length
       result.capacity = { used: entries.length, limit: MAX_ENTRIES, available: slots,
@@ -394,6 +402,7 @@ export class WizardActions {
     const slots = MAX_ENTRIES - entries.length
     const batch = nextBatch(eligible, existing, slots).flat()
     const report: MaintenanceReport = { success: [], failed: [], unverified: [], remaining: pending.length, saved: false }
+    let checkedDocument = previous
     const hosts = new Set(batch.map(tool => tool.name))
     const retry = new Set(request.retry)
     const check = entries.filter(item => item.kind === 'host' && retry.has(item.executor) && !hosts.has(item.executor))
@@ -457,6 +466,7 @@ export class WizardActions {
         if (saved.status !== 'written' && saved.status !== 'unchanged') throw new Error(saved.message)
         report.saved = true
         if (readExisting(target.absolute, this.home()) !== plan.merged) throw new Error('Catalog changed after saving')
+        checkedDocument = plan.merged
       } else {
         await verify(previous)
         if (!current.configured) {
@@ -465,6 +475,9 @@ export class WizardActions {
           this.options.context.emit?.('dsh-ops/catalog-saved', catalogEventPath(target.absolute))
         }
       }
+      if (checkedDocument !== undefined) this.lastCheck = { path: target.absolute, digest: catalogDigest(checkedDocument), counts: {
+        success: report.success.length, failed: report.failed.length, unverified: report.unverified.length,
+      } }
     } catch (error) {
       // A successful probe cannot certify a catalog the host failed to activate.
       report.problem = [report.problem, text(error)].filter(Boolean).join('; ')

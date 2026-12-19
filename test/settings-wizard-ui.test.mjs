@@ -81,6 +81,34 @@ await test('a full catalog with no updates does not query models or allow sendin
   await card.close()
 })
 
+await test('saved tools and last binding counts survive close and an empty check is neutral', async () => {
+  for (const locale of [en, zh]) {
+    let saved = false, lists = 0
+    const inventory = () => ok({ ...target, pending: saved ? [] : ['probe'], revision: 'a'.repeat(64),
+      collected: saved ? ['probe'] : [], notListed: saved ? ['probe'] : [], ...(saved ? { lastCheck: { success: 0, failed: 0, unverified: 1 } } : {}) })
+    const card = await mount(async () => inventory(), undefined, locale, {
+      wizardModels: async () => { lists++; return ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }) },
+      maintain: async () => { saved = true; return ok({ success: [], failed: [], unverified: ['probe'], saved }) },
+    })
+    try {
+      assert.ok(card.container.textContent.includes(locale.catalogCollected + ' 0'))
+      assert.equal(lists, 0)
+      await card.click()
+      await act(async () => card.container.querySelector('.ops-primary').click())
+      await act(async () => card.container.querySelector('footer button').click())
+      assert.ok(card.container.textContent.includes(locale.catalogCollected + ' 1'))
+      assert.match(card.container.querySelector('details').textContent, /probe/)
+      assert.ok(card.container.querySelector('details').textContent.includes(locale.catalogNotListed))
+      assert.ok(card.container.textContent.includes(locale.organizePending + ' 1'))
+      await card.click()
+      assert.equal(card.container.querySelector('.ops-field-error'), null)
+      assert.ok(card.container.textContent.includes(locale.organizeEmpty))
+      assert.equal(card.container.querySelector('textarea'), null)
+      assert.equal(lists, 1)
+    } finally { await card.close() }
+  }
+})
+
 await test('invalid settings and missing inventory report an error without opening another preset', async () => {
   for (const [answer, error] of [
     [{ ok: false, error: { message: 'invalid path' } }, 'invalid path'],

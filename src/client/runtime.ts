@@ -16,6 +16,7 @@ export interface RuntimeState {
   /** Local time of the accepted snapshot; absent until the first answer. */
   readonly at: string | undefined
   readonly busy: boolean
+  readonly refreshing: boolean
   /** Last transport or planning failure, shown inline. */
   readonly message: string
   readonly plan: RuntimePlan | undefined
@@ -36,6 +37,7 @@ export function useRuntime(api: RuntimeRemote): RuntimeState {
   const [snapshot, setSnapshot] = useState<RuntimeSnapshot>(), [at, setAt] = useState<string>()
   const [plan, setPlan] = useState<RuntimePlan>(), [result, setResult] = useState<RuntimeResult>()
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const cancellation = useRef<AbortController | undefined>(undefined), mounted = useRef(true), epoch = useRef(0)
 
   useEffect(() => {
@@ -47,12 +49,14 @@ export function useRuntime(api: RuntimeRemote): RuntimeState {
 
   async function refresh(clearMessage = true): Promise<void> {
     const current = ++epoch.current
+    setRefreshing(true)
     try {
       const response = await api.snapshot()
       if (!mounted.current || current !== epoch.current) return
       if (response.ok) { setSnapshot(response.value); setAt(new Date().toLocaleTimeString()); if (clearMessage) setMessage('') }
       else { setSnapshot(undefined); setMessage(response.error.message) }
     } catch (error) { if (mounted.current && current === epoch.current) setMessage(errorText(error)) }
+    finally { if (mounted.current && current === epoch.current) setRefreshing(false) }
   }
 
   async function preview(action: RuntimeAction): Promise<void> {
@@ -84,7 +88,7 @@ export function useRuntime(api: RuntimeRemote): RuntimeState {
   }
 
   return {
-    snapshot, at, busy, message, plan, result,
+    snapshot, at, busy, refreshing, message, plan, result,
     refresh: () => refresh(), preview, execute,
     cancel: () => cancellation.current?.abort(),
     dismiss: () => setPlan(undefined),

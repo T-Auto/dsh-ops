@@ -12,13 +12,14 @@ import type { DefaultPresetResult } from './runtime-contract.js'
 
 declare module '@deepseek-ai/cordis' { interface Context { opsSettings: RuntimeActions } }
 export function runtimeProcessRunner(subprocess: Pick<SubprocessRuntime, 'spawn'>, env: NodeJS.ProcessEnv = process.env): RuntimeProcessRunner {
-  return async (argv, signal) => {
+  return async (argv, signal, temp) => {
     let started = false
     try {
       signal.throwIfAborted()
       if (!path.isAbsolute(argv[0] ?? '')) throw new Error('Runtime action requires an absolute executable')
       const child = subprocess.spawn({ argv, cwd: PACKAGE_ROOT, signal, graceMs: 2000,
-        stdio: { stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' }, env: { DSH_HOME: dshHome(env) } })
+        stdio: { stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' }, env: { DSH_HOME: dshHome(env),
+          ...(temp ? { TEMP: temp, TMP: temp, TMPDIR: temp } : {}) } })
       started = true
       const result = await child.done
       return { started, exitCode: result.exitCode, signal: result.signal }

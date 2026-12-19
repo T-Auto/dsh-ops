@@ -7,8 +7,9 @@
  * renders nothing at all, matching the proposal in issue #462.
  */
 import type { PluginDetailProps } from '../adapter/dsh/types.js'
-import type { DefaultPresetResult, RuntimeRemote, RuntimeSnapshot } from '../settings/runtime-contract.js'
+import type { DefaultPresetResult, RuntimeRemote, RuntimeResult, RuntimeSnapshot } from '../settings/runtime-contract.js'
 import { useEffect, useState } from 'react'
+import { DownloadProgress, ManualInstall } from './install-progress.js'
 import { useRuntime } from './runtime.js'
 import { PLAN_KEYS } from './locales.js'
 import { ROW_ID } from './row-schema.js'
@@ -123,7 +124,7 @@ export function statusView(snapshot: RuntimeSnapshot | undefined, t: Translator)
     { label: t('statusGit'), value: snapshot.git.length === 0 ? none(t) : snapshot.git.join(', ') },
     { label: t('statusPwsh'), value: snapshot.powerShell.supported
       ? `${t('statusPwshReady')}${snapshot.powerShell.version === undefined ? '' : `（${snapshot.powerShell.version}）`}`
-      : (snapshot.powerShell.unavailable ?? none(t)) },
+      : planLine(snapshot.powerShell.unavailable ?? none(t), t) },
   ]
   return { summary, facts, note }
 }
@@ -139,7 +140,46 @@ export function planLine(line: string, t: Translator): string {
   if (directory !== null) return t('planInstallInto', { directory: directory[1] })
   if (line.startsWith('The pinned archive and executable are verified')) return t('planVerified')
   if (line.startsWith('Stop running Bash jobs before removal')) return t('planStopJobs')
+  if (line.startsWith('Unowned directories exist')) return t('planUnowned')
+  if (line.startsWith('Niubash installation is available only')) return t('planUnsupported')
+  if (line.startsWith('No receipt-owned managed Bash')) return t('planNothing')
+  if (line.startsWith('Keep unowned directory: ')) return t('planKeep', { directory: line.slice('Keep unowned directory: '.length) })
+  if (line.startsWith('Old managed version may be replaced: ')) return t('planReplace', { directory: line.slice('Old managed version may be replaced: '.length) })
+  if (line.startsWith('This action is Windows-only.')) return t('pwshUnsupported')
+  if (line.startsWith('WinGet is unavailable.')) return t('pwshMissing')
   return line
+}
+
+function receipt(result: RuntimeResult, t: Translator): string {
+  const { status, message } = result
+  switch (status) {
+    case 'busy': return t('resultBusy')
+    case 'cancelled': return t('resultCancelled')
+    case 'stale': return t('resultStale')
+    case 'no-update': return t('resultNone')
+    case 'unavailable': return t('resultUnavailable')
+    case 'completed':
+      if (message.startsWith('Managed Bash installation completed.')) return t('resultInstalled')
+      if (message.startsWith('Removed the reviewed managed Bash directories.')) return t('resultRemoved')
+      return t('resultApplied')
+    case 'failed': {
+      const suffix = ' Inspect managed Bash status; diagnostic details remain on the host.'
+      if (!message.endsWith(suffix)) return t('resultFailed') + message
+      const detail = message.slice(0, -suffix.length)
+      return detail === 'Installer failed.' ? t('resultInstallFailed') : `${t('resultInstallFailed')} ${detail}`
+    }
+  }
+}
+
+/** Asking twice on the first button only disarms it; confirmation is a separate target. */
+function CancelAction({ cancel, t }: { cancel(): void; t: Translator }) {
+  const [state, setState] = useState<'idle' | 'confirm' | 'requested'>('idle')
+  return <div className="ops-actions">
+    <button type="button" className="ops-text-button" disabled={state === 'requested'} aria-expanded={state === 'confirm'}
+      onClick={() => setState(state === 'confirm' ? 'idle' : 'confirm')}>{t(state === 'requested' ? 'cancelling' : 'cancel')}</button>
+    {state === 'confirm' && <button type="button" className="ops-small" onClick={() => { setState('requested'); cancel() }}>
+      {t('confirmCancel')}</button>}
+  </div>
 }
 
 /** Whether this subject has a status section at all. */
@@ -289,11 +329,12 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
       <div className="ops-detail-head">
         <h3 className="ops-detail-title">{t('runtimeTitle')}</h3>
         {runtime.at !== undefined && <span className="ops-detail-metric">{t('refreshedAt')} {runtime.at}</span>}
-        <button type="button" className="ops-small ops-detail-action" disabled={runtime.busy}
-          onClick={() => void runtime.refresh()}>{runtime.busy ? t('redetecting') : t('redetect')}</button>
+        <button type="button" className="ops-small ops-detail-action" disabled={runtime.busy || runtime.refreshing}
+          aria-busy={runtime.refreshing} onClick={() => void runtime.refresh()}>
+          {runtime.refreshing ? t('redetecting') : t('redetect')}</button>
       </div>
       {runtime.snapshot === undefined
-        ? <p className="ops-note" role="status">{runtime.message === '' ? t('noRuntime') : runtime.message}</p>
+        ? <p className="ops-note" role="status">{runtime.refreshing ? t('redetecting') : runtime.message || t('noRuntime')}</p>
         : <>
           <div className="ops-status-body">
             <p className="ops-status-lead">{view.summary}</p>
@@ -331,11 +372,11 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
         {install === 'running' ? t('pwsh7Installing', { seconds: elapsed }) : install === 'done' ? t('pwsh7Installed') : `${t('pwsh7Failed')}${installError === '' ? '' : ` ${installError}`}`}
       </p>}
       {runtime.plan !== undefined && <div className="ops-preview" role="region" aria-label={t('preview')}>
-        {/* The host plans in English; the page states the action in its own language and
-            keeps the host's exact lines behind a disclosure as technical detail. */}
         <p className="ops-status-lead">{t(PLAN_KEYS[runtime.plan.action] ?? PLAN_KEYS['install-bash'])}</p>
         <ul>{runtime.plan.details.map((line, index) => <li key={index}>{planLine(line, t)}</li>)}</ul>
-        {runtime.plan.reason !== undefined && <p className="ops-note" role="status">{runtime.plan.reason}</p>}
+        {runtime.plan.reason !== undefined && <p className="ops-note" role="status">{planLine(runtime.plan.reason, t)}</p>}
+        {runtime.plan.action === 'install-bash' && runtime.plan.installHome && runtime.plan.available &&
+          <ManualInstall key={runtime.plan.id} home={runtime.plan.installHome} t={t} />}
         <div className="ops-actions">
           <button type="button" className="ops-primary" disabled={!runtime.plan.available || runtime.busy}
             onClick={() => void runtime.execute()}>{t('execute')}</button>
@@ -344,11 +385,10 @@ function RuntimeStatus({ api, t, plugins }: { api: RuntimeRemote; t: Translator;
         </div>
       </div>}
       {runtime.busy && <p className="ops-note" role="status">{t('busySeconds', { seconds: workElapsed })}</p>}
-      {runtime.busy && <button type="button" className="ops-text-button" onClick={() => runtime.cancel()}>{t('cancel')}</button>}
+      {runtime.busy && runtime.plan?.action === 'install-bash' && <DownloadProgress api={api} id={runtime.plan.id} t={t} />}
+      {runtime.busy && runtime.plan && <CancelAction key={runtime.plan.id} cancel={runtime.cancel} t={t} />}
       {runtime.result !== undefined && <div className="ops-result" role="status">
-        {/* The host answers in English; show a localised summary and keep its sentence
-            only when it explains a failure. */}
-        <p>{runtime.result.status === 'completed' ? t('resultApplied') : `${t('resultFailed')}${runtime.result.message}`}</p>
+        <p>{receipt(runtime.result, t)}</p>
         {runtime.result.exitCode !== undefined && <p>{t('exitCode')}: {runtime.result.exitCode ?? '—'}</p>}
         {runtime.result.effectState === 'unknown' && <p>{t('unknownEffect')}</p>}
       </div>}

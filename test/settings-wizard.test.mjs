@@ -529,6 +529,8 @@ await test('preserve aliases and reserve bundled IDs, no false success without a
   const result = await first
   assert.deepEqual(result.success, [])
   assert.deepEqual(result.unverified, ['stat'])
+  assert.deepEqual(wizard.maintenanceTarget().collected, ['office', 'stat'])
+  assert.deepEqual(wizard.maintenanceTarget().lastCheck, { success: 0, failed: 1, unverified: 1 })
   assert.deepEqual(result.failed, ['web'])
   assert.equal(actual(home)[1].target, 'stat')
   assert.notEqual(actual(home)[1].id, 'stat')
@@ -537,6 +539,12 @@ await test('preserve aliases and reserve bundled IDs, no false success without a
   await wizard.maintain({ ...req, revision: wizard.maintenanceTarget().revision, retry: result.failed }, signal)
   assert.equal(actual(home)[2].target, 'web')
   assert.equal(llm.calls.length, 2)
+  assert.deepEqual(wizard.maintenanceTarget().collected, ['office', 'stat', 'web'])
+  const partial = host(home, { tools: () => tools('office', 'web') }).maintenanceTarget()
+  assert.deepEqual(partial.notListed, ['stat'])
+  assert.equal(partial.lastCheck, undefined)
+  seed(home, [entry('mine', 'office')])
+  assert.equal(wizard.maintenanceTarget().lastCheck, undefined, 'do not attribute stale counts to a replaced catalog')
 }))
 await test('whole plugin batches, manual sends, and changed definitions', () => withTempDir('batches', async home => {
   const group = (pluginName, count) => Array.from({ length: count }, (_, i) => ({
