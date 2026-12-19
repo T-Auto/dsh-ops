@@ -38,8 +38,19 @@ async function scoped(parent, key, parentKey) {
   return result
 }
 
+async function setExecutor(agent, mode) {
+  agent.prepared?.dispose()
+  agent.disposeExecutor?.()
+  await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) {
+    agent.disposeExecutor = selectExecutor(inner, mode)
+  } })
+  // A captured step belongs to its original registry. After a switch the host
+  // prepares a new step before it dispatches any more calls.
+  if (agent.prepared) agent.prepared = await prepareStep(agent.ctx, agent)
+}
+
 /** The same merged-row fixture resident-switch uses, restricted to the ops-ptc row. */
-async function setup(cwd, { batchingGuidance = true } = {}) {
+async function setup(cwd, { mode = 'ptc', batchingGuidance = true, executor = 'ptc', allowedTools = ['stat'] } = {}) {
   const { ctx } = await bootHost({ withWorkingDirectory: true })
   await ctx.plugin(Subprocess); await ctx.plugin(Sandbox); await ctx.plugin(FileSystem); await ctx.plugin(NodePtc)
   ctx.provide('sandboxPolicy', { resolve: ({ session } = {}) => ({ mode: session?.mode ?? 'danger-full-access', workspaceRoot: cwd, sessionId: session?.id }) })
@@ -49,21 +60,21 @@ async function setup(cwd, { batchingGuidance = true } = {}) {
   const config = { global: {}, discovery: { binaryPath: WORKER, required: true } }
   // Exactly one row per built-in mode: the mechanical ops-ptc -> ptc replacement
   // left 'ptc' twice and dropped ops-ptc, so the fixture silently covered four
-  // modes instead of five. Only the ptc row is enabled; ops-ptc is present and off.
-  for (const id of MODE_IDS) config[id] = { enabled: id === 'ptc',
-    binaryPath: WORKER, required: true, ...(id === 'ptc' ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools: ['stat'] } : {}) }
+  // modes instead of five. Only the requested preset is enabled.
+  for (const id of MODE_IDS) config[id] = { enabled: id === mode,
+    binaryPath: WORKER, required: true, ...(id === mode ? { residentTools: true, dynamicTools: true, batchingGuidance, alwaysLoaded: ['stat'], allowedTools } : {}) }
   // The fixture must carry every built-in mode exactly once; a dropped mode is
   // invisible until something asks for it, which is how ops-ptc disappeared.
   assert.deepEqual(Object.keys(config).filter(key => MODE_IDS.includes(key)).sort(), [...MODE_IDS].sort())
   await ctx.plugin({ name: 'prompt-user-teaching-fixture', apply: inner => apply(inner, config) })
   const id = 'user-teaching-' + ++sequence, preset = await scoped(ctx, { preset: id })
-  presets.set(scopeOf(preset), 'ptc')
+  presets.set(scopeOf(preset), mode)
   const session = { id, mode: 'danger-full-access', header: { cwd }, messages: [],
     deriveMessages() { return [...this.messages] }, append() {}, read() { return [] } }
   const createAgent = async agentId => {
     const agent = { id: agentId, session }
     agent.ctx = await scoped(preset, agent, scopeOf(preset))
-    await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply: inner => { selectExecutor(inner, 'ptc') } })
+    await setExecutor(agent, executor)
     agents.push(agent)
     await ctx.serial('agent/created', { agent })
     agent.prepared = await prepareStep(ctx, agent)
@@ -142,6 +153,11 @@ await test('the lesson is spent only after its durable commit, survives reattach
     const run = await rootCall(ctx, resumed, 'user-teach-thin', thinProgram)
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal((run.additionalContexts ?? []).length, 0, 'guidance never rides the tool result')
+    await setExecutor(resumed, 'native')
+    assert.equal(resumed.prepared.toolSet.view(resumed).has('run_code'), false)
+    assert.equal(noticesOf(await drivePreStep(resumed, 3)).length, 0, 'Native gets no queued notice')
+    await setExecutor(resumed, 'ptc')
+    assert.equal(resumed.prepared.toolSet.view(resumed).has('run_code'), true)
     const noticeBatch = await drivePreStep(resumed, 3)
     const notice = noticesOf(noticeBatch)
     assert.equal(notice.length, 1, JSON.stringify(noticeBatch.decision.messages))
@@ -156,6 +172,41 @@ await test('the lesson is spent only after its durable commit, survives reattach
   } finally { await shutdown(ctx) }
 }))
 
+await test('OPS-PTC keeps its scoped, loader-free notice after a Native step', () => withTempDir('ops-ptc-notice', async cwd => {
+  const { ctx, agent } = await setup(cwd, { mode: 'ops-ptc' })
+  try {
+    await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
+    assert.equal(guidanceOf(await drivePreStep(agent, 1)).length, 0)
+    await rootCall(ctx, agent, 'ops-ptc-bypass', 'const r = await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn r.stdout.text')
+    await setExecutor(agent, 'native')
+    assert.equal(noticesOf(await drivePreStep(agent, 1)).length, 0)
+    await setExecutor(agent, 'ptc')
+    const notices = noticesOf(await drivePreStep(agent, 1))
+    assert.equal(notices.length, 1)
+    assert.match(textsOf(notices), /^Use admitted file APIs/)
+    assert.doesNotMatch(textsOf(notices), /ops_load_sdk/)
+    assert.equal(noticesOf(await drivePreStep(agent, 1)).length, 0)
+  } finally { await shutdown(ctx) }
+}))
+
+await test('queued bypass advice respects the policy at delivery after a Native step', () => withTempDir('user-teach-policy', async cwd => {
+  const { ctx, agent } = await setup(cwd, { allowedTools: ['stat', 'edit_file'] })
+  try {
+    await waitFor(() => names(ctx, agent).includes(publicToolName('stat')))
+    await drivePreStep(agent, 1)
+    await rootCall(ctx, agent, 'user-teach-bypass', 'const r = await tools.ops_bash({ description: "list", command: "ls -la" })\nreturn r.stdout.text')
+    await setExecutor(agent, 'native')
+    assert.equal(noticesOf(await drivePreStep(agent, 1)).length, 0)
+    agent.session.mode = 'read-only'
+    await setExecutor(agent, 'ptc')
+    const notices = noticesOf(await drivePreStep(agent, 1))
+    assert.equal(notices.length, 1)
+    assert.match(textsOf(notices), /ops_inspect_local_file/)
+    assert.doesNotMatch(textsOf(notices), /ops_edit_file/)
+    assert.equal(noticesOf(await drivePreStep(agent, 1)).length, 0)
+  } finally { await shutdown(ctx) }
+}))
+
 await test('a disabled switch delivers no lesson and no notice', () => withTempDir('user-teach-off', async cwd => {
   const { ctx, agent } = await setup(cwd, { batchingGuidance: false })
   try {
@@ -163,6 +214,29 @@ await test('a disabled switch delivers no lesson and no notice', () => withTempD
     assert.equal(guidanceOf(await drivePreStep(agent, 1)).length, 0)
     await rootCall(ctx, agent, 'user-teach-off-thin', thinProgram)
     assert.equal(guidanceOf(await drivePreStep(agent, 1)).length, 0)
+  } finally { await shutdown(ctx) }
+}))
+
+await test('a Native executor publishes no run_code and therefore receives no lesson', () => withTempDir('user-teach-native', async cwd => {
+  // #1045 §3: the ptc row can be mounted under a Native executor. The
+  // lesson teaches the shape of a root `run_code` program, which that step
+  // cannot run, so it must not be injected at all.
+  const { ctx, agent } = await setup(cwd, { executor: 'native' })
+  try {
+    await waitFor(() => names(ctx, agent).length > 0)
+    let assemblies = 0
+    const stopCounting = ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+      if (context.scope === agent) assemblies += 1
+      return next()
+    })
+    const first = await drivePreStep(agent, 1)
+    assert.ok(assemblies > 0, 'the first step inspects the presentation')
+    const initialAssemblies = assemblies
+    await drivePreStep(agent, 1)
+    assert.equal(assemblies, initialAssemblies, 'the unchanged Native surface reuses its verdict')
+    stopCounting()
+    assert.equal(guidanceOf(first).length, 0, JSON.stringify(first.decision.messages))
+    assert.equal(textsOf(first.decision.messages).includes('# Batch tool calls'), false)
   } finally { await shutdown(ctx) }
 }))
 
