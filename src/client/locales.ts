@@ -155,6 +155,9 @@ export const en = {
   // The host may have written the document and still failed to make the row read it, so
   // this prefix must not claim an empty file: the host's own sentence says what happened.
   wizardFailed: 'The run failed:',
+  wizardBudget: 'Output limit reached before a usable catalog arrived. Use Organize tools or a lower-reasoning model.',
+  wizardEmpty: 'No visible answer. Check the model route or use Organize tools.',
+  wizardFormat: 'The response was not a valid tool catalog. Use Organize tools.',
   wizardTargetUnset: 'Saving sets toolIndexFile to ops-tools.user.json. If this file already exists, you can review changes first.',
   wizardDiscarded: '{count} suggestions were rejected.',
 }
@@ -312,6 +315,9 @@ export const zh: Record<keyof typeof en, string> = {
   wizardWritten: '已写入',
   wizardUnchanged: '已保留当前目录。',
   wizardFailed: '本次运行失败：',
+  wizardBudget: '输出已达上限，未生成有效目录。请使用「整理工具」或换用低推理模型。',
+  wizardEmpty: '模型未返回正文，请检查模型路由或使用「整理工具」。',
+  wizardFormat: '模型回复不是有效的工具目录，请使用「整理工具」。',
   wizardTargetUnset: '保存后将使用 ops-tools.user.json 作为工具目录。如果文件已存在，可以先核对差异。',
   wizardDiscarded: '已拒绝 {count} 条提议。',
 }

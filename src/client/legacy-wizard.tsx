@@ -17,6 +17,7 @@ function resultText(value: WizardResult, t: Translator): string {
   if (value.status === 'written') return `${t('wizardWritten')} ${value.file ?? ''}`.trim()
   if (value.status === 'unchanged') return t('wizardUnchanged')
   if (value.status === 'cancelled') return t('wizardCancelled')
+  if (value.answerProblem) return t(({ budget: 'wizardBudget', empty: 'wizardEmpty', format: 'wizardFormat' } as const)[value.answerProblem])
   return `${t('wizardFailed')} ${value.message}`
 }
 

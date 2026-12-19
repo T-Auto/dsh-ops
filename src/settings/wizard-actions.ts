@@ -303,7 +303,7 @@ export class WizardActions {
     }
     const tools = enumerableHostTools(definitions)
     if (tools.length === 0) return { status: 'failed', message: 'this profile publishes no tool a catalog could describe' }
-    let answer = ''
+    let answer = '', capped = false
     try {
       const budget = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS
       const signal = AbortSignal.timeout(budget)
@@ -316,7 +316,7 @@ export class WizardActions {
         messages: [{ role: 'user', content: [{ type: 'text', text: wizardUserMessage(tools) }] }],
         // OpenCode Go requires a routing id on every call; DSH maps sessionId to
         // its x-opencode-session header. Providers that do not use it ignore it.
-        maxTokens: 2000, sessionId: randomUUID(), signal,
+        maxTokens: 4096, reasoningEffort: 'low', sessionId: randomUUID(), signal,
       })
       const pump = (async (): Promise<string | undefined> => {
         for await (const chunk of chunks) {
@@ -326,6 +326,7 @@ export class WizardActions {
             // truncated answer is caught by the parser, which says so), while tool-calls
             // means the model ignored the instruction and aborted/error carry a failure.
             const kind = chunk.reason?.kind
+            capped = kind === 'max-tokens'
             if (kind === 'tool-calls') return 'the model asked for tools instead of writing catalog entries'
             if (kind === 'aborted' || kind === 'error') return 'the model call ended as ' + kind
           }
@@ -338,7 +339,12 @@ export class WizardActions {
       if (ended !== undefined) return { status: 'failed', message: ended }
     } catch (error) { return { status: 'failed', message: 'the model call failed: ' + text(error) } }
     const parsed = parseWizardAnswer(answer, CATALOG_EXECUTORS)
-    if (!parsed.ok) return { status: 'failed', message: 'the answer was unusable: ' + parsed.reason }
+    if (!parsed.ok) {
+      const answerProblem = capped ? 'budget' : !answer.trim() ? 'empty' : 'format'
+      const message = capped ? 'Output token limit reached before a usable catalog arrived.'
+        : !answer.trim() ? 'The model returned no visible answer.' : 'The answer was unusable: ' + parsed.reason
+      return { status: 'failed', answerProblem, message }
+    }
     const discarded = [...parsed.discarded]
     let plan: CatalogPlan | undefined
     try { plan = planCatalog(previous, parsed.tools, new Set(tools.map(item => item.name)), discarded) }

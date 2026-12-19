@@ -313,6 +313,15 @@ await test('a route the host does not offer is refused before anything is stream
   assert.match(refused.message, /does not offer elsewhere · model-z/u)
   assert.equal(llm.calls.length, 0, 'no model call is made for an unoffered route')
   assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
+  for (const [kind, text, problem] of [['max-tokens', '', 'budget'], ['stop', '  ', 'empty'], ['stop', 'no catalog', 'format']]) {
+    const sample = model([{ type: 'reasoning-delta', text: answer() }, { type: 'text-delta', text }, { type: 'finish', reason: { kind } }])
+    const result = await host(home, { llm: () => sample, tools: () => tools('webctl_tools') }).run({ provider: 'prov', model: 'model-a' })
+    assert.equal(result.status, 'failed')
+    assert.equal(result.answerProblem, problem)
+    assert.equal(sample.calls.length, 1)
+    assert.ok(sample.calls[0].maxTokens >= 4096)
+    assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
+  }
   // A cap means the model ran out of room, not that the call failed: the parser decides.
   const capped = host(home, { llm: () => model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'max-tokens' } }]),
     tools: () => tools('webctl_tools') })
