@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.11] — [OPS-PTC and catalog maintenance](release-notes/v0.5.11.md)
+
 - Text inspection no longer repeats the last line of the previous page when paging a legacy
   `offset: 0` request. `offset` is a 1-based line number, but `0` is legacy for "first line", so
   `offset=0` and `offset=1` both start at line 1 and must both resume at line 2; the resumption base
