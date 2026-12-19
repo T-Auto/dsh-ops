@@ -82,6 +82,7 @@ export interface RuntimeRemote extends WizardRemote {
   execute(id: string, signal?: AbortSignal): Promise<RemoteResult<RuntimeResult>>
   /** One operator click: make the OPS (PTC) preset the default for new sessions. */
   applyDefaultPreset(): Promise<RemoteResult<DefaultPresetResult>>
+  restoreConfig(revision: number): Promise<RemoteResult<boolean>>
 }
 
 /**
@@ -145,6 +146,10 @@ export const RUNTIME_DESCRIPTORS: readonly InvocationDescriptor[] = Object.freez
   method('installProgress', { wire: 'id', codec: codec('RuntimePlanId', planId) }),
   method('execute', { wire: 'id', codec: codec('RuntimePlanId', planId) }, true),
   method('applyDefaultPreset'),
+  method('restoreConfig', { wire: 'revision', codec: codec('OpsSettingsRevision', value => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('Expected an OPS settings revision')
+    return value
+  }) }),
   method('wizardTarget'),
   method('maintain', { wire: 'request', codec: codec('MaintenanceRequest', parseMaintenance) }, true),
   // Only the optional legacy wizard uses the following actions:

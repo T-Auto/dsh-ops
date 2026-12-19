@@ -56,6 +56,8 @@ conflicts retain the draft. Reset reloads current saved values. The runtime stat
 actual host platform, managed/Git Bash, PowerShell and companion facts. Installation/removal needs
 a preview and explicit execution; configuration saves do not deploy binaries or alter PATH.
 
+**Reset all OPS settings** is separate from **Reset** (discard the draft). After confirmation it restores the inherited `dsh-ops` row in the current configuration layer, including custom presets, YAML-only settings and catalog bindings. Inherited values can re-enable tools. This does not delete catalogs or change installed runtimes, the host default preset, sessions or other plugins. If the revision changes, reload and review before confirming again.
+
 Runtime checks show a busy state. Niubash installation shows observed download bytes when available; cancelling requires confirmation. Open the DSH home directory from the manual install guide if the host allows it; otherwise use the displayed path.
 
 ## OPS PTC mode (`ops-ptc`)

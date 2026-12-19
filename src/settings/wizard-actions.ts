@@ -94,6 +94,16 @@ function catalogDigest(file: string): string { return createHash('sha256').updat
 export class WizardActions {
   private pending?: PendingCatalog
   private readonly options: WizardActionOptions
+  async withReset(restore: (revision: number) => Promise<boolean>, revision: number): Promise<boolean> {
+    if (this.running) return false
+    this.running = true
+    try {
+      const done = await restore(revision)
+      if (done) { this.pending = undefined; this.lastCheck = undefined; this.failures.clear() }
+      return done
+    } finally { this.running = false }
+  }
+
   private running = false
   private failures = new Set<string>()
   private lastCheck?: { path: string; digest: string; counts: WizardTarget['lastCheck'] }

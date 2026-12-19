@@ -35,6 +35,7 @@ export interface RuntimeActionOptions {
   applyDefaultPreset?: () => Promise<DefaultPresetResult>
   /** The catalog wizard; absent in fixtures that only exercise the shell actions. */
   wizard?: WizardActions
+  restore?: (revision: number) => Promise<boolean>
 }
 type Preview = Omit<RuntimePlan, 'id'>
 const failure = (status: RuntimeResult['status'], message: string, effectState: RuntimeResult['effectState'] = 'none'): RuntimeResult => ({ status, message, effectState })
@@ -42,8 +43,8 @@ const digest = (value: unknown): string => createHash('sha256').update(JSON.stri
 
 export class RuntimeActions {
   readonly typertRemote: TypertGatewayBinding<this> = Object.freeze({ service: this, serviceKey: 'opsSettings', namespace: 'opsSettings' })
-  private readonly options: Required<Omit<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard'>>
-    & Pick<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard'>
+  private readonly options: Required<Omit<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard' | 'restore'>>
+    & Pick<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard' | 'restore'>
   private readonly plans = new Map<string, { action: RuntimeAction; fingerprint: string; expires: number }>()
   private readonly lifetime = new AbortController()
   private busy = false
@@ -52,6 +53,14 @@ export class RuntimeActions {
   constructor(options: RuntimeActionOptions) {
     this.options = { env: process.env, platform: process.platform, arch: process.arch, now: Date.now, ...options }
   }
+  async restoreConfig(revision: number): Promise<boolean> {
+    const wizard = this.options.wizard
+    if (this.busy || this.lifetime.signal.aborted || !wizard || !this.options.restore) return false
+    this.busy = true
+    try { return await wizard.withReset(this.options.restore, revision) }
+    finally { this.busy = false }
+  }
+
   /** Read-only target for the official PTC session draft. */
   wizardTarget(): WizardTarget {
     if (!this.options.wizard) throw new Error('The catalog wizard is not mounted')

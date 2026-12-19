@@ -79,6 +79,9 @@ export const SETTINGS_CSS = `
 .ops-small:disabled { opacity:.4; cursor:not-allowed; }
 .ops-reset { border:none; background:none; padding:0; font:inherit; font-size:12px; line-height:1.5; color:var(--dsw-alias-label-secondary); cursor:pointer; }
 .ops-reset:disabled { opacity:.4; cursor:default; }
+.ops-restore-area { border-top:1px solid var(--dsw-alias-border-l3); padding-top:12px; }
+.ops-restore-prompt { margin-top:8px; }
+.ops-restore-confirm { color:var(--dsw-alias-label-negative, #c64b40); border-color:currentColor; }
 .ops-status-lead { margin:0 0 12px; color:var(--dsw-alias-label-secondary); font-size:13px; line-height:1.6; }
 .ops-status-note { margin:12px 0 0; color:var(--dsw-alias-label-tertiary); font-size:12px; line-height:1.6; }
 .ops-row-action { margin-left:10px; }

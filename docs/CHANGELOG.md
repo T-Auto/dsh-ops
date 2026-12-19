@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Restore inherited OPS settings from the drawer with explicit confirmation and a revision check. Resetting a draft still makes no write (#1287).
+- 抽屉新增「完全重置 OPS 配置」，二次确认并校验版本后恢复继承配置；原「重置」仍只撤销草稿（#1287）。
 - Browse one directory with `ops_glob` without a pattern, request joined text in PTC and get path and edit recovery hints. `ops-ptc` adds `ops_remove` to permitted residents and pairs outcome-focused guidance with rules for the current step’s callable tools (#1283).
 - `ops_glob` 省略模式即可浏览单层目录；PTC 支持合并文本读取，并改进路径与编辑冲突的恢复提示。`ops-ptc` 在权限允许时默认常驻 `ops_remove`，并按任务目标和本步可调用工具生成系统提示（#1283）。
 - Send a fresh session routing id with every catalog-wizard model call, including maintenance proposals, so OpenCode Go receives the routing header it requires (#1256).
