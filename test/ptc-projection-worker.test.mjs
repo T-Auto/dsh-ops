@@ -49,6 +49,14 @@ await test('clipped grep content validates with the file byte offset of the hidd
     const [row] = out.data.items
     assert.equal(row.truncatedInLine, true)
     assert.equal(row.matchByte, Buffer.byteLength(`lead\n${prefix}`))
+    // Follow the wire offset through the actual bounded hex reader, not a character index.
+    const hex = await call(root, 'inspect_local_file', {
+      path: file, view: 'hex', offset: Math.floor(row.matchByte / 16) + 1, limit: 1,
+    })
+    assert.equal(hex.status, 'completed')
+    const [window] = hex.data.items
+    const bytes = Buffer.from(window.text.replaceAll(' ', ''), 'hex')
+    assert.equal(bytes.toString('utf8', row.matchByte - window.offset, row.matchByte - window.offset + 6), 'needle')
     assert.ok(row.bytesOmitted > 0)
     assert.equal(row.bytesTotal, Buffer.byteLength(row.text) + row.bytesOmitted)
   })
