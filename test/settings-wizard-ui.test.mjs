@@ -21,6 +21,19 @@ async function mount(wizardTarget, workspace, locale = en, extra = {}) {
     close: async () => { await act(async () => root.unmount()); container.remove() } }
 }
 
+await test('legacy overflow opens the batch draft without sending', async () => {
+  const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64), pending: ['rail_1'], batchSize: 1 }), assert.fail, en, {
+    wizardModels: async () => ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }),
+    wizardRun: async () => ok({ status: 'unavailable', answerProblem: 'batch' }), maintain: assert.fail,
+  })
+  try {
+    const click = label => act(async () => [...card.container.querySelectorAll('button')].find(b => b.textContent === label).click())
+    await click(en.legacyWizardTitle); await click(en.legacyWizardRun)
+    assert.ok(card.container.textContent.includes(en.wizardBatch))
+    assert.equal(card.container.querySelector('textarea').value, en.organizeDraft)
+  } finally { await card.close() }
+})
+
 await test('maintenance spends nothing until Send and only retries failed names', async () => {
   for (const locale of [en, zh]) {
     const calls = []
@@ -39,6 +52,73 @@ await test('maintenance spends nothing until Send and only retries failed names'
     await send()
     assert.deepEqual(calls[1].retry, ['b'])
     await card.close()
+  }
+})
+
+await test('capacity summary tracks remaining work without offering a full catalog another send', async () => {
+  for (const locale of [en, zh]) {
+    let sent = 0
+    const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64),
+      pending: sent ? ['b', 'c'] : ['a', 'b', 'c'], batchSize: 1 - sent,
+      capacity: { used: 255 + sent, limit: 256, available: 1 - sent, overflow: 2 },
+    }), assert.fail, locale, {
+      wizardModels: async () => ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }),
+      maintain: async () => { sent++; return ok({ success: ['a'], failed: [], unverified: [], saved: true, remaining: 2 }) },
+    })
+    await card.click()
+    const summary = () => card.container.textContent
+    assert.ok(summary().includes('255/256'))
+    assert.ok(summary().includes(locale.catalogAvailable + ' 1'))
+    assert.ok(summary().includes(locale.catalogOverflow + ' 2'))
+    await act(async () => card.container.querySelector('.ops-primary').click())
+    assert.ok(summary().includes('256/256'))
+    assert.ok(summary().includes(locale.organizeRemaining + ' 2'))
+    assert.ok(summary().includes(locale.catalogFreeSpace))
+    assert.equal(card.container.querySelector('.ops-primary:not(:disabled)'), null)
+    assert.equal(sent, 1)
+    await card.close()
+  }
+})
+
+await test('a full catalog with no updates does not query models or allow sending', async () => {
+  let queries = 0
+  const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64), pending: ['a'], batchSize: 0,
+    capacity: { used: 256, limit: 256, available: 0, overflow: 1 },
+  }), assert.fail, en, {
+    wizardModels: async () => { queries++; return ok({ models: [] }) }, maintain: assert.fail,
+  })
+  await card.click()
+  assert.ok(card.container.textContent.includes(en.catalogFreeSpace))
+  assert.equal(card.container.querySelector('.ops-primary:not(:disabled)'), null)
+  assert.equal(queries, 0)
+  await card.close()
+})
+
+await test('saved tools and last binding counts survive close and an empty check is neutral', async () => {
+  for (const locale of [en, zh]) {
+    let saved = false, lists = 0
+    const inventory = () => ok({ ...target, pending: saved ? [] : ['probe'], revision: 'a'.repeat(64),
+      collected: saved ? ['probe'] : [], notListed: saved ? ['probe'] : [], ...(saved ? { lastCheck: { success: 0, failed: 0, unverified: 1 } } : {}) })
+    const card = await mount(async () => inventory(), undefined, locale, {
+      wizardModels: async () => { lists++; return ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }) },
+      maintain: async () => { saved = true; return ok({ success: [], failed: [], unverified: ['probe'], saved }) },
+    })
+    try {
+      assert.ok(card.container.textContent.includes(locale.catalogCollected + ' 0'))
+      assert.equal(lists, 0)
+      await card.click()
+      await act(async () => card.container.querySelector('.ops-primary').click())
+      await act(async () => card.container.querySelector('footer button').click())
+      assert.ok(card.container.textContent.includes(locale.catalogCollected + ' 1'))
+      assert.match(card.container.querySelector('details').textContent, /probe/)
+      assert.ok(card.container.querySelector('details').textContent.includes(locale.catalogNotListed))
+      assert.ok(card.container.textContent.includes(locale.organizePending + ' 1'))
+      await card.click()
+      assert.equal(card.container.querySelector('.ops-field-error'), null)
+      assert.ok(card.container.textContent.includes(locale.organizeEmpty))
+      assert.equal(card.container.querySelector('textarea'), null)
+      assert.equal(lists, 1)
+    } finally { await card.close() }
   }
 })
 

@@ -59,7 +59,7 @@ export function applyResolvedMode(root: Context, config: ModeConfig, mode: ModeI
     shell: publishesBash(mode, enabled, config.bash, process.platform),
     presentation: plan.ptc ? 'ptc' : 'native', residentTools: enabled && config.residentTools,
     discovery: plan.ptc ? config.dynamicTools : options.discovery !== undefined && options.dynamic !== false && discovery.enabled,
-    native: discovery, ptc: { binaryPath: config.binaryPath, required: config.required, allowedTools: config.allowedTools, alwaysLoaded: config.alwaysLoaded, disclosurePolicy: config.disclosurePolicy, toolIndexFile: config.toolIndexFile },
+    native: discovery, ptc: { binaryPath: config.binaryPath, required: config.required, allowedTools: config.allowedTools, alwaysLoaded: config.alwaysLoaded, disclosurePolicy: config.disclosurePolicy, toolIndexFile: config.toolIndexFile, pinnedHostTools: config.pinnedHostTools },
     replaceOfficial: enabled && (config.hideOfficialTools || config.hidePwsh),
     replacementTargets: consumerTargets(config.hideOfficialTools && (plan.nativeFiles || plan.ptc), mode !== 'ops-ptc' && config.hidePwsh && config.bash && plan.shell),
     section: plan.section === null ? null : `mode-${plan.section}`,

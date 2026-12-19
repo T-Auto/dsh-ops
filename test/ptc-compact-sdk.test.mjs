@@ -19,12 +19,18 @@ for (const shared of [true, false]) await test(`SDK aliases expand byte for byte
   assert.equal(compactOpsSdk(renderToolsSdk([foreign])), renderToolsSdk([foreign]))
   const start = compact.indexOf('\ntype OpsSdk')
   const end = compact.indexOf('\ninterface ToolOutputMap')
-  const types = new Map([...compact.slice(start, end).matchAll(/\ntype (OpsSdk\w+).*? = (\{[^]*?)(?=\ntype |\s*$)/gu)].map(([, name, body]) => [name, body]))
+  const aliases = compact.slice(start, end)
+  const page = /type OpsSdkPage = \{\n([^]*?)\n\}/u.exec(aliases)?.[1]
+  const expandedAliases = aliases.replaceAll('OpsSdkPage & {', () => '{\n' + page)
+  const types = new Map([...expandedAliases.matchAll(/\ntype (OpsSdk\w+).*? = (\{[^]*?)(?=\ntype |\s*$)/gu)].map(([, name, body]) => {
+    const base = name === 'OpsSdkOutcome' ? 2 : name === 'OpsSdkRef' ? 6 : 4
+    return [name, body.replace(/\n( *)/gu, (_, spaces) => '\n' + ' '.repeat(base + 2 * spaces.length))]
+  }))
   const expanded = (compact.slice(0, start) + compact.slice(end)).replace(
-    /OpsSdkOutcome<(OpsSdkData\d+)(?:, (OpsSdkData\d+))?>/gu, (_, ok, failure = ok) =>
+    /OpsSdkOutcome<(OpsSdkD\d+)(?:, (OpsSdkD\d+))?>/gu, (_, ok, failure = ok) =>
       types.get('OpsSdkOutcome').replaceAll(': Success;', () => ': ' + types.get(ok) + ';')
         .replace(': Failure;', () => ': ' + types.get(failure) + ';'))
-    .replaceAll('OpsSdkReference;', () => types.get('OpsSdkReference') + ';')
+    .replaceAll('OpsSdkRef;', () => types.get('OpsSdkRef') + ';')
   assert.equal(expanded === original, true)
 })
 report('ptc-compact-sdk')

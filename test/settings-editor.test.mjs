@@ -23,10 +23,10 @@ const pathRow = file => Object.fromEntries(modes.map(mode => [mode, { bashPath: 
 const switchOp = { op: 'set', path: ['global', 'hideOfficialTools'], value: false }
 async function mount(form, select = async request => ({ ok: true, value: {
   clear: request.source === 'niubash', file: request.path, detail: 'Validated.', restriction: '',
-} })) {
+} }), restoreConfig = assert.fail) {
   const container = document.createElement('div'); document.body.append(container)
   const root = createRoot(container)
-  const executor = { api: { select }, snapshot: { git: ['C:/candidate/bash.exe'] }, busy: false, refresh() {} }
+  const executor = { api: { select, restoreConfig }, snapshot: { git: ['C:/candidate/bash.exe'] }, busy: false, refresh() {} }
   const render = (dictionary = en, pwsh7Installed) => act(async () => {
     root.render(h(RowForm, { form, t: translate(dictionary), Switch, executor, pwsh7Installed }))
   })
@@ -261,6 +261,50 @@ await test('executor validation locks every draft control until the reviewed val
     await act(async () => finish({ ok: true, value: { clear: false, file: selectedPath, detail: 'Valid', restriction: '' } }))
     assert.deepEqual(writes, [[pathOps(selectedPath), 1]])
     assert.equal(view.switch().disabled, false)
+  } finally { await view.close() }
+})
+
+await test('full reset requires confirmation, uses the reviewed revision and keeps a rejected draft', async () => {
+  const calls = []
+  const form = { state: ready({}), mutate: assert.fail }
+  const view = await mount(form, undefined, async revision => { calls.push(revision); return { ok: true, value: calls.length > 1 } })
+  const action = selector => view.container.querySelector(selector)
+  try {
+    await click(view.switch())
+    await click(action('.ops-restore'))
+    assert.match(view.container.textContent, /override/i)
+    await click(action('.ops-restore-cancel'))
+    assert.equal(view.save().disabled, false)
+    assert.deepEqual(calls, [])
+    await click(action('.ops-restore')); await click(action('.ops-restore-confirm'))
+    assert.deepEqual(calls, [1]); assert.equal(view.save().disabled, false)
+    assert.ok(view.container.textContent.includes(en.restoreFailed))
+    await click(action('.ops-restore')); await click(action('.ops-restore-confirm'))
+    assert.deepEqual(calls, [1, 1]); assert.equal(view.save().disabled, true)
+    assert.ok(view.container.textContent.includes(en.restored))
+    await view.render(zh)
+    assert.equal(action('.ops-restore').textContent, zh.restoreAll)
+    await click(action('.ops-restore'))
+    form.state = ready({}, 2); await view.render(zh)
+    assert.equal(action('.ops-restore-confirm'), null)
+    form.state = { ...ready({}, 3), writable: false }; await view.render(zh)
+    assert.equal(action('.ops-restore'), null)
+  } finally { await view.close() }
+})
+
+await test('in-flight restore blocks duplicate activation and rejects a disconnected host', async () => {
+  let calls = 0, reject
+  const view = await mount({ state: ready({}), mutate: assert.fail }, undefined, () => {
+    calls++; return new Promise((_resolve, failed) => { reject = failed })
+  })
+  try {
+    await click(view.switch()); await click(view.container.querySelector('.ops-restore'))
+    const confirm = view.container.querySelector('.ops-restore-confirm')
+    await click(confirm); await click(confirm)
+    assert.equal(calls, 1); assert.equal(view.switch().disabled, true)
+    await act(async () => reject(new Error('disconnected')))
+    assert.ok(view.container.textContent.includes(en.restoreFailed))
+    assert.equal(view.save().disabled, false)
   } finally { await view.close() }
 })
 

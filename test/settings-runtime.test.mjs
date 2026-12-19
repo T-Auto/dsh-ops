@@ -5,6 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Registry from '@deepseek-ai/dsh-typert-registry'
 import Gateway from '@deepseek-ai/dsh-api-gateway'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
+import { NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
 import { RuntimeActions } from '../lib/settings/runtime-actions.js'
 import { gitBashCandidates } from '../lib/shells/manager.js'
 import { RUNTIME_DESCRIPTORS } from '../lib/settings/runtime-contract.js'
@@ -38,6 +39,33 @@ await test('runtime previews never start a process and unknown/unavailable actio
   assert.equal(unsupported.plan('upgrade-pwsh').available, false)
   assert.equal((await service.execute('unknown', active())).effectState, 'none')
   assert.equal(calls, 0)
+})
+await test('install progress measures only the active plan’s private download and cleans it up', async () => {
+  let pending, temp, launch
+  const opts = options('bytes')
+  opts.run = runtimeProcessRunner({ spawn(spec) {
+    launch = spec
+    return { done: new Promise(resolve => { pending = resolve }) }
+  } }, opts.env)
+  const service = new RuntimeActions(opts), plan = service.plan('install-bash')
+  assert.equal(plan.installHome, opts.env.DSH_HOME)
+  assert.equal(service.installProgress(plan.id), null)
+  const execution = service.execute(plan.id, active())
+  try {
+    temp = launch.env.TEMP
+    assert.ok(temp && path.isAbsolute(temp))
+    assert.equal(launch.env.TMPDIR, temp); assert.equal(launch.env.TMP, temp)
+    assert.equal(service.installProgress(plan.id), null)
+    const scratch = fs.mkdtempSync(path.join(temp, 'dsh-ops-niubash-'))
+    const file = path.join(scratch, NIUBASH_PIN.archive)
+    fs.writeFileSync(file, 'part')
+    assert.deepEqual(service.installProgress(plan.id), { bytes: 4, total: NIUBASH_PIN.archiveBytes })
+    fs.appendFileSync(file, 'more')
+    assert.equal(service.installProgress(plan.id).bytes, 8)
+    assert.equal(service.installProgress(service.plan('install-bash').id), null)
+  } finally { pending({ exitCode: 1, signal: null }); await execution }
+  assert.equal(service.installProgress(plan.id), null)
+  assert.equal(fs.existsSync(temp), false)
 })
 await test('a reviewed install uses the fixed absolute CLI and a one-use plan', async () => {
   const calls = []
@@ -134,6 +162,9 @@ await test('real gateway validates exact named inputs before action and withdraw
     await assert.rejects(invoke('plan', { action: 'command' }), /failed boundary validation/)
     await assert.rejects(invoke('plan', { action: 'install-bash', command: 'arbitrary' }), /unexpected/)
     await assert.rejects(invoke('execute', { id: 'not-a-plan' }), /failed boundary validation/)
+    await assert.rejects(invoke('installProgress', { id: 'bad' }), /failed boundary validation/)
+    await assert.rejects(invoke('installProgress', { id: 'a'.repeat(36), path: 'other' }), /unexpected/)
+    assert.equal(await invoke('installProgress', { id: 'a'.repeat(36) }), null)
     // The selection is one strict object; the legacy bare string and stray keys are refused.
     await assert.rejects(invoke('select', { source: 'niubash' }), /args fields do not match the descriptor/)
     await assert.rejects(invoke('select', { selection: { source: 'niubash', path: 'x' } }), /failed boundary validation/)
@@ -151,13 +182,14 @@ await test('actual host subprocess runs an absolute child and scrubs ambient DSH
     await ctx.plugin(Subprocess, {})
     const env = fixture('real-subprocess'), runner = runtimeProcessRunner(ctx.subprocess, env)
     const script = path.join(env.DSH_HOME, 'child.cjs'), output = path.join(env.DSH_HOME, 'child.json')
-    fs.writeFileSync(script, `require('node:fs').writeFileSync(process.argv[2], JSON.stringify({home:process.env.DSH_HOME, secret:process.env.DSH_OPS_SETTINGS_TEST_SECRET}));`)
+    fs.writeFileSync(script, `require('node:fs').writeFileSync(process.argv[2], JSON.stringify({home:process.env.DSH_HOME, temp:require('node:os').tmpdir(), secret:process.env.DSH_OPS_SETTINGS_TEST_SECRET}));`)
     const before = process.env.DSH_OPS_SETTINGS_TEST_SECRET
     process.env.DSH_OPS_SETTINGS_TEST_SECRET = 'must-not-forward'
     try {
-      const result = await runner([process.execPath, script, output], active())
+      const temp = fs.mkdtempSync(path.join(env.DSH_HOME, 'private-'))
+      const result = await runner([process.execPath, script, output], active(), temp)
       assert.equal(result.exitCode, 0)
-      assert.deepEqual(JSON.parse(fs.readFileSync(output, 'utf8')), { home: env.DSH_HOME })
+      assert.deepEqual(JSON.parse(fs.readFileSync(output, 'utf8')), { home: env.DSH_HOME, temp })
       assert.match((await runner(['relative.exe'], active())).error, /absolute executable/)
     } finally { if (before === undefined) delete process.env.DSH_OPS_SETTINGS_TEST_SECRET; else process.env.DSH_OPS_SETTINGS_TEST_SECRET = before }
   } finally { await ctx.fiber.dispose() }

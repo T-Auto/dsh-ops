@@ -17,7 +17,7 @@ export function useEditor<T>(form: ConfigPageForm | undefined, read: (value: Rec
   const [baseline, setBaseline] = useState<Record<string, unknown>>(() => form?.state.value ?? {})
   const [revision, setRevision] = useState(form?.state.revision)
   const [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState<{ key: 'saved' | 'rejected' } | { text: string }>()
+  const [notice, setNotice] = useState<{ key: 'saved' | 'rejected' | 'restored' | 'restoreFailed' } | { text: string }>()
   const message = notice === undefined ? '' : 'key' in notice ? t(notice.key) : notice.text
   // A ready Host document that accepts writes is editable. The Host used to
   // distinguish its own page from another editor's with a `mode` field; that
@@ -41,7 +41,11 @@ export function useEditor<T>(form: ConfigPageForm | undefined, read: (value: Rec
     } catch (error) { setNotice({ text: errorText(error) }) }
     finally { setBusy(false) }
   }
-  return { draft, baseline, edit, dirty, busy, ready, message, reset, save }
+  const restored = (ok: boolean) => {
+    if (ok) reset()
+    setNotice({ key: ok ? 'restored' : 'restoreFailed' })
+  }
+  return { draft, baseline, revision, edit, dirty, busy, ready, message, reset, save, restored }
 }
 export function Unavailable({ form, t }: SettingsProps) {
   return <p role="status">{t(form?.state.status === 'loading' ? 'loading' : 'unavailable')}</p>

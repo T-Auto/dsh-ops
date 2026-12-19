@@ -193,7 +193,9 @@ prompt admission — the parse gate does.
 
 A blank, active OPS PTC conversation suggests additions and tracked description or parameter changes. **Skip this session**, Escape and closing the draft dismiss it for this conversation. Outstanding changes reappear in the next conversation. Legacy entries without revision metadata are preserved.
 
-Review the model and draft. **Send and apply** shares the names and short descriptions for one batch. Whole sources are combined as close to 50 tools as possible. A larger source gets its own batch. When plugin metadata is missing, OPS uses an MCP namespace or a labeled name-prefix estimate. The model can only submit labels for validation. It has no shell, sandbox or file tools. OPS backs up an existing catalog, merges accepted entries, and sets `toolIndexFile` if needed. Enabling the catalog can hide unlisted tools.
+Review the model and draft. **Send and apply** shares the names and short descriptions for one batch. Whole sources are combined as close to 50 tools as possible. When plugin metadata is missing, OPS uses an MCP namespace or a labeled name-prefix estimate. The model can only submit labels for validation. It has no shell, sandbox or file tools. OPS backs up an existing catalog, merges accepted entries, and sets `toolIndexFile` if needed. Enabling the catalog can hide unlisted tools.
+
+If a single source exceeds 64 entries or cannot fit, each send handles at most 50 entries from it. A whole source of 51–64 that fits gets one batch. Updates reuse slots. The card shows collected and unlisted tools, free slots, overflow and the last check for the unchanged catalog. It stops at 256 entries; make room before adding more. No automatic follow-up call.
 
 OPS checks next-step bindings in an isolated PTC scope without running the tools. Conditional tools such as Team tasks may remain unverified. Retry failed items or send the next batch explicitly. To confirm a particular session, inspect `ops_tool_info`, select its ID with `ops_discover_tool`, then check the binding on the next step.
 
@@ -205,11 +207,15 @@ The prompt lists equal IDs and labels once. Both PTC modes share identical OPS o
 
 Resident declarations increase first-step SDK size. Calling a resident tool does not change those declarations. Selecting additional tools or changing authority may update the SDK. Prefix reuse depends on how the provider serializes later system messages.
 
+The first save checks bindings in an isolated scope and rechecks the file before configuring the row. A failed activation is not reported as a successful mount. Every model request uses a fresh routing ID, not a chat session.
+
 ## Optional legacy wizard
 
-Open **Legacy catalog wizard** to list models. Only **Generate catalog** calls a model. Live refresh below applies to wizard saves, not external edits. Resident tools and their aliases stay out of the directory for both existing and new agents.
+The legacy wizard is for at most 20 tools. Above that, **Generate catalog** opens the review flow without a model request or write. A small run requests low reasoning and an output ceiling of 128,000 tokens, not a fixed spend. Providers can enforce a lower limit or reject unsupported requests. An exhausted budget, empty answer or invalid response never triggers an automatic retry.
 
-- **Generate and review.** Choose a model and click **Generate catalog** to spend quota on one model request.
+Open **Legacy catalog wizard** to list models. Live refresh below applies to wizard saves, not external edits. Resident tools and their aliases stay out of the directory for both existing and new agents.
+
+- **Generate and review.** For at most 20 tools, choose a model and click **Generate catalog** to spend quota on one model request.
   The first run writes accepted entries. For changes to an existing catalog, review additions, proposed edits and entries
   missing from the answer before saving. Cancel to leave the file alone. Saving uses no further model quota.
   A preview expires after ten minutes. A new run, a file edit or a path change requires a fresh review.

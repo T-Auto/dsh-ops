@@ -36,14 +36,14 @@ export function canonicalOutput(tool: FileToolName | PtcToolName): JsonSchemaNod
   if (!entry || !('output' in entry)) throw new Error(`Missing canonical schema: ${tool}`)
   const properties: Record<string, JsonSchemaNode> = { ...entry.output.properties, ...cache }
   if (isDocumentTool(tool)) return { ...entry.output, properties }
-  if (tool === 'inspect_local_file') Object.assign(properties, facts, { path: string, items: array(physicalLine) })
-  else if (tool === 'read_files') properties.items = array(object({ ...range, items: array(physicalLine) }))
+  if (tool === 'inspect_local_file') Object.assign(properties, facts, { path: string, text: string, bytesTotal: integer, items: array(physicalLine) })
+  else if (tool === 'read_files') properties.items = array(object({ ...range, skipped: integer, text: string, items: array(physicalLine) }))
   else if (tool === 'glob') properties.items = { ...array({ oneOf: [string,
     row({ path: string, bytes: integer, modified: nullableInteger, kind: { type: 'string', enum: ['file', 'directory'] } }, ['path', 'bytes', 'modified'])] }),
-    description: 'paths (default): string[]; details: {path,bytes,modified,kind?}[]. kind is included for directory/all queries.' }
+    description: 'string[] (immediate names with / for directories if both pattern and outputMode omitted, otherwise full paths); details: {path,bytes,modified,kind?}[], kind included without pattern or for directory/all.' }
   else if (tool === 'grep') properties.items = { ...array({ oneOf: [
     row({ path: string }, ['path']), row({ path: string, count: integer }, ['path', 'count']),
-    row({ path: string, line: integer, text: string, ...clipping }, ['path', 'line', 'text']),
+    row({ path: string, line: integer, text: string, ...clipping, matchByte: integer }, ['path', 'line', 'text']),
     row({ path: string, line: integer, text: string, kind: string, ...clipping }, ['path', 'line', 'text', 'kind']),
   ] }), description: 'files_with_matches: {path}[]; count: {path,count}[]; content (default): {path,line,text}[]; definitions adds kind; summary: [] with files/matches totals.' }
   else if (tool === 'stat') Object.assign(properties, facts, { exists: boolean, path: string, readonly: boolean, mode: string, modifiedMs: nullableInteger })

@@ -123,7 +123,9 @@ export async function tryWslRead(subprocess: SubprocessRuntime, file: string, en
     if (result.interrupted) return fail('RESULT_UNKNOWN', 'The WSL read was interrupted; it was not replayed.')
     if (!sameAuthority()) return fail('AUTHORITY_CHANGED', 'Host authority changed during the WSL read; no result was published.')
     if (!result.value || !result.readers || result.lossy || result.exitCode !== 0) return fail('RESULT_UNKNOWN', 'The WSL read did not return a complete transport result; it was not replayed.')
-    let value = windowsResult(result.value, root.root, tool)
+    // Short directory entries are names, not absolute Linux paths to translate.
+    const shortNames = tool === 'glob' && args.pattern === undefined && args.outputMode === undefined
+    let value = windowsResult(result.value, root.root, tool, shortNames)
     if (typeof value.continuation === 'string') value = { ...value, continuation: wrapCursor(value.continuation, identity) }
     if (value.error && record(value.error) && value.error.code !== 'OUTPUT_LIMIT') return { handled: true, value }
     if (inlineWslResult(value, tool, envelope.budget.maxBytes)) return { handled: true, value }

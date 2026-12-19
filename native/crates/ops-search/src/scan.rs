@@ -62,6 +62,8 @@ impl SourceKind {
 pub struct Scan {
     /// Directory queries use the walk; file indexes cannot prove empty entries.
     pub include_directories: bool,
+    /// Directory browsing stops before opening any child, even for file-only queries.
+    pub browse: bool,
     pub profile: crate::profile::Profile,
     pub scanned: usize,
     pub skipped: usize,
@@ -92,6 +94,7 @@ impl Scan {
     pub fn new() -> Self {
         Self {
             include_directories: false,
+            browse: false,
             profile: crate::profile::Profile::new(),
             scanned: 0,
             skipped: 0,
@@ -543,7 +546,7 @@ impl Scan {
                 if self.include_directories && patterns.matches(root, &child) {
                     each(&child, &metadata, self)?;
                 }
-                if self.include_directories && patterns.shallow() {
+                if self.browse || (self.include_directories && patterns.shallow()) {
                     continue;
                 }
                 match directory.open_dir_nofollow(&name) {

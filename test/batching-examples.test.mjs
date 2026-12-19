@@ -209,7 +209,7 @@ await test('the host-rendered SDK retains typed modes and excludes unrelated sea
     return { ...tool, output: tool.output.schema }
   })
   const text = renderToolsSdk(schemas)
-  assert.match(text, /paths \(default\): string\[\]/)
+  assert.match(text, /string\[\] \(immediate names.*otherwise full paths/)
   assert.match(text, /files_with_matches: \{path\}\[\]/)
   for (const tool of schemas.filter(tool => ['ops_glob', 'ops_grep'].includes(tool.name))) {
     for (const branch of tool.output.oneOf) {

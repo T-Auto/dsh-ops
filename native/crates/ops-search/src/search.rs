@@ -85,6 +85,7 @@ fn actual_cursor(
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct GlobArgs {
     path: String,
+    #[serde(default)]
     pattern: Vec<String>,
     #[serde(default)]
     kind: String,
@@ -554,7 +555,9 @@ fn glob_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
             format!("pattern[{index}] must be a non-empty glob"),
         ));
     }
-    if args.pattern.is_empty() || args.pattern.iter().all(|pattern| pattern.starts_with('!')) {
+    // Only omission selects browsing; serde still rejects null and non-arrays.
+    let browse = request.args.get("pattern").is_none();
+    if !browse && args.pattern.iter().all(|pattern| pattern.starts_with('!')) {
         return Err(Failure::new(
             "INVALID_ARGUMENT",
             "pattern requires a positive glob",
@@ -593,9 +596,12 @@ fn glob_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
         ));
     }
     let (cursor, expected) = cursor_for(request, args.offset, args.continuation.as_deref())?;
-    scan.include_directories = matches!(args.kind.as_str(), "directory" | "all");
+    scan.browse = browse;
+    scan.include_directories =
+        matches!(args.kind.as_str(), "directory" | "all") || (browse && args.kind.is_empty());
     scan.include_hidden = args.include_hidden;
-    let allow_index = !scan.include_directories;
+    let short_names = browse && args.output_mode.is_empty();
+    let allow_index = !browse && !scan.include_directories;
     let mut files = Vec::new();
     let used = walk_request(
         &mut scan,
@@ -613,8 +619,15 @@ fn glob_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
                 .ok()
                 .and_then(|time| time.into_std().duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|time| time.as_millis());
+            // Retain the common parent only once when listing names. Sort before adding slashes.
+            let path = if short_names {
+                file.strip_prefix(&root)
+                    .map_err(|_| Failure::new("INVALID_ARGUMENT", "Unexpected glob entry"))?
+            } else {
+                file
+            };
             files.push((
-                file.to_path_buf(),
+                path.to_path_buf(),
                 modified,
                 metadata.len(),
                 metadata.is_dir(),
@@ -631,20 +644,24 @@ fn glob_with(request: &Request, source: Option<&dyn FsDataSource>) -> Result<Val
     }
     let total = files.len();
     let mut page = Page::new(cursor.offset, args.limit, request.output_sink.clone());
+    let mut chars = 1; // Opening bracket; each row reserves a comma or closing bracket.
     for (ordinal, (file, modified, bytes, directory)) in files.into_iter().enumerate() {
         if page.wants(ordinal) {
-            page.push(
-                if args.output_mode == "details" {
-                    let mut item = json!({"path":file,"bytes":bytes,"modified":modified});
-                    if scan.include_directories {
-                        item["kind"] = json!(if directory { "directory" } else { "file" });
-                    }
-                    item
-                } else {
-                    json!(file)
-                },
-                ordinal,
-            )?;
+            let item = if args.output_mode == "details" {
+                let mut item = json!({"path":file,"bytes":bytes,"modified":modified});
+                if scan.include_directories || browse {
+                    item["kind"] = json!(if directory { "directory" } else { "file" });
+                }
+                item
+            } else if short_names && directory {
+                json!(format!("{}/", file.display()))
+            } else {
+                json!(file)
+            };
+            if browse && page.browse_full(&item, &mut chars, request.output_budget) {
+                break;
+            }
+            page.push(item, ordinal)?;
         }
     }
     finish(scan, cursor, page, total, total, json!({}))

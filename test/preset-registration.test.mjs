@@ -90,7 +90,7 @@ function fakeHost(dir) {
 
 const expectedCore = [
     'agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
-    'planning', 'present', 'skill-filesystem', 'time-context', 'tool-goal', 'tool-registry-ptc', 'tool-skill', 'tool-todo',
+    'planning', 'present', 'skill-filesystem', 'time-context', 'tool-ask-user', 'tool-goal', 'tool-registry-ptc', 'tool-skill', 'tool-todo',
   ]
 
 await test('the running host copy resolves from the checkout before any fallback', async () => {
@@ -215,6 +215,7 @@ await test('a root registers the compact ops-ptc definition through the host pre
   assert.deepEqual(planning.config.map(plugin => plugin.id), ['plan-mode'])
   for (const [id, name] of [
     ['command-goal', '@deepseek-ai/dsh-command-goal'],
+    ['tool-ask-user', '@deepseek-ai/dsh-tool-ask-user'],
     ['tool-goal', '@deepseek-ai/dsh-tool-goal'],
     ['tool-todo', '@deepseek-ai/dsh-tool-todo'],
     ['present', '@deepseek-ai/dsh-tool-present'],
@@ -270,8 +271,9 @@ await test('the compact projection keeps the PTC row of either host dialect', as
   // projection must keep that id — keeping only the legacy executor id threw
   // "PTC executor is missing" on every alpha.3 activation (#1084).
   assert.deepEqual(compactPresetPlugins(definition).map(plugin => plugin.id).sort(),
-    ['agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
-      'planning', 'present', 'skill-filesystem', 'time-context', 'tool-goal', 'tool-registry-ptc', 'tool-skill', 'tool-todo'])
+    expectedCore)
+  const disabled = definition.plugins.map(row => row.id === 'tool-ask-user' ? { ...row, disabled: true } : row)
+  assert.equal(compactPresetPlugins({ ...definition, plugins: disabled }).find(row => row.id === 'tool-ask-user')?.disabled, true)
   // 0.2.2 / alpha.2: adaptation renames the row to tool-executor-ptc first.
   await withTempDir('preset-legacy-compact', async dir => {
     const anchorDir = path.join(dir, 'node_modules', '@deepseek-ai', 'dsh-tool-executor-ptc')
@@ -282,7 +284,7 @@ await test('the compact projection keeps the PTC row of either host dialect', as
     const legacy = compactPresetPlugins(adaptPresetForHost(definition, undefined, [anchor]))
     assert.deepEqual(legacy.map(plugin => plugin.id).sort(),
       ['agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
-        'planning', 'present', 'skill-filesystem', 'time-context', 'tool-executor-ptc', 'tool-goal', 'tool-skill', 'tool-todo'])
+        'planning', 'present', 'skill-filesystem', 'time-context', 'tool-ask-user', 'tool-executor-ptc', 'tool-goal', 'tool-skill', 'tool-todo'])
   })
   // A fragment with neither dialect row is a named error, never a silently
   // empty preset that fails later inside the loader as an AggregateError.

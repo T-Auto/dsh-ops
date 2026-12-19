@@ -147,6 +147,20 @@ await test('a failed call, an unusable answer and a missing tool list all write 
   assert.equal(fs.existsSync(file), false)
 }))
 
+const sessionRoute = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+await test('each wizard model call sends a fresh session routing id', () => withTempDir('wizard-session', async home => {
+  const llm = model([{ type: 'text-delta', text: JSON.stringify({ tools: [
+    { id: 'fresh', name: 'fresh', description: 'fresh tool', kind: 'host', target: 'fresh' },
+  ] }) }])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('fresh') })
+  assert.equal((await wizard.run({ provider: 'prov', model: 'model-a' })).status, 'written')
+  assert.match(llm.calls[0].sessionId, sessionRoute)
+  assert.equal((await wizard.run({ provider: 'prov', model: 'model-a' })).status, 'unchanged')
+  assert.equal(llm.calls.length, 2)
+  assert.match(llm.calls[1].sessionId, sessionRoute)
+  assert.notEqual(llm.calls[0].sessionId, llm.calls[1].sessionId)
+}))
+
 await test('a catalog path that would escape the DSH home is refused before any model call', () => withTempDir('wizard-escape', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
@@ -299,6 +313,16 @@ await test('a route the host does not offer is refused before anything is stream
   assert.match(refused.message, /does not offer elsewhere · model-z/u)
   assert.equal(llm.calls.length, 0, 'no model call is made for an unoffered route')
   assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
+  for (const [kind, text, problem] of [['max-tokens', '', 'budget'], ['stop', '  ', 'empty'], ['stop', 'no catalog', 'format']]) {
+    const sample = model([{ type: 'reasoning-delta', text: answer() }, { type: 'text-delta', text }, { type: 'finish', reason: { kind } }])
+    const result = await host(home, { llm: () => sample, tools: () => tools('webctl_tools') }).run({ provider: 'prov', model: 'model-a' })
+    assert.equal(result.status, 'failed')
+    assert.equal(result.answerProblem, problem)
+    assert.equal(sample.calls.length, 1)
+    assert.equal(sample.calls[0].maxTokens, 128_000)
+    assert.equal(sample.calls[0].reasoningEffort, 'low')
+    assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
+  }
   // A cap means the model ran out of room, not that the call failed: the parser decides.
   const capped = host(home, { llm: () => model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'max-tokens' } }]),
     tools: () => tools('webctl_tools') })
@@ -308,6 +332,17 @@ await test('a route the host does not offer is refused before anything is stream
   assert.equal(asked.status, 'failed')
   assert.match(asked.message, /asked for tools/u)
 }))
+await test('large legacy inventories require review before spending; batches are bounded', async () => withTempDir('wizard-large', async home => {
+  const names = Array.from({ length: 132 }, (_, i) => 'rail_' + i)
+  const llm = model([])
+  const wizard = host(home, { tools: () => tools(...names), llm: () => llm })
+  const outcome = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(outcome.answerProblem, 'batch')
+  assert.equal(llm.calls.length, 0)
+  assert.equal(wizard.maintenanceTarget().batchSize, 50)
+  assert.deepEqual(fs.readdirSync(home), [])
+}))
+
 const route = { provider: 'prov', model: 'model-a' }
 const entry = (id, target = id) => ({ id, name: id, description: id + ' tool', kind: 'host', target })
 const proposals = items => model([{ type: 'text-delta', text: JSON.stringify({ tools: items }) }])
@@ -506,6 +541,8 @@ await test('preserve aliases and reserve bundled IDs, no false success without a
   const result = await first
   assert.deepEqual(result.success, [])
   assert.deepEqual(result.unverified, ['stat'])
+  assert.deepEqual(wizard.maintenanceTarget().collected, ['office', 'stat'])
+  assert.deepEqual(wizard.maintenanceTarget().lastCheck, { success: 0, failed: 1, unverified: 1 })
   assert.deepEqual(result.failed, ['web'])
   assert.equal(actual(home)[1].target, 'stat')
   assert.notEqual(actual(home)[1].id, 'stat')
@@ -514,17 +551,25 @@ await test('preserve aliases and reserve bundled IDs, no false success without a
   await wizard.maintain({ ...req, revision: wizard.maintenanceTarget().revision, retry: result.failed }, signal)
   assert.equal(actual(home)[2].target, 'web')
   assert.equal(llm.calls.length, 2)
+  assert.deepEqual(wizard.maintenanceTarget().collected, ['office', 'stat', 'web'])
+  const partial = host(home, { tools: () => tools('office', 'web') }).maintenanceTarget()
+  assert.deepEqual(partial.notListed, ['stat'])
+  assert.equal(partial.lastCheck, undefined)
+  seed(home, [entry('mine', 'office')])
+  assert.equal(wizard.maintenanceTarget().lastCheck, undefined, 'do not attribute stale counts to a replaced catalog')
 }))
 await test('whole plugin batches, manual sends, and changed definitions', () => withTempDir('batches', async home => {
   const group = (pluginName, count) => Array.from({ length: count }, (_, i) => ({
     pluginName, name: `action_${i}_${pluginName}`, description: `Read ${i}.`, parameters: { type: 'object' },
   }))
   const defs = [...group('alpha', 20), ...group('beta', 12), ...group('gamma', 25)]
-  const llm = model([]), sent = []
+  const llm = model([]), sent = [], routed = []
   llm.stream = options => {
     const items = JSON.parse(options.messages[0].content[0].text.split('\n').at(-1))
     assert.equal(options.tools[0].parameters.properties.entries.maxItems, items.length)
     assert.equal(items.some(item => 'fingerprint' in item), false)
+    assert.match(options.sessionId, sessionRoute)
+    routed.push(options.sessionId)
     sent.push(items.length)
     return proposal(items.map(({ index }) => ({ ...label, index, description: 'Round ' + sent.length })))
   }
@@ -555,6 +600,7 @@ await test('whole plugin batches, manual sends, and changed definitions', () => 
   const updated = actual(home).find(row => row.id === id)
   assert.equal(updated.name, 'Custom label')
   assert.equal(updated.description, 'Round 4')
+  assert.equal(new Set(routed).size, routed.length)
   assert.deepEqual(wizard.maintenanceTarget().pending, [])
   assert.deepEqual(sent, [45, 12, 54, 1])
 }))

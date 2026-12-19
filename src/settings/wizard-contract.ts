@@ -48,6 +48,7 @@ export function parseWizardDecision(value: unknown): WizardDecision {
 /** What one run did. */
 export interface WizardResult {
   status: 'written' | 'unchanged' | 'preview' | 'cancelled' | 'failed' | 'unavailable'
+  answerProblem?: 'budget' | 'empty' | 'format' | 'batch'
   preview?: WizardPreview
   backup?: string
   message: string
@@ -84,8 +85,15 @@ export interface WizardTarget {
   reservedIds: string[]
   /** Absent if this host cannot reliably check the current catalog. */
   pending?: string[]
+  /** User catalog host targets, not a claim that their bindings currently work. */
+  collected?: string[]
+  notListed?: string[]
+  /** Last batch checked by this service on this exact document. */
+  lastCheck?: { success: number; failed: number; unverified: number }
   sources?: { source: string; inferred: boolean; count: number }[]
   batchSize?: number
+  /** All catalog rows consume slots; only new targets need additional ones. */
+  capacity?: { used: number; limit: number; available: number; overflow: number }
   updates?: number
   revision?: string
 }

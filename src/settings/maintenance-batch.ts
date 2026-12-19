@@ -13,24 +13,37 @@ export function candidate(tool: HostTool, definition: Definition): Candidate {
   return { ...tool, source, inferred: !declared && !mcp, fingerprint }
 }
 
-/** Keep each source intact. A single large source is always processed in full. */
-export function nextBatch(tools: Candidate[]): Candidate[][] {
+const BATCH_SIZE = 50
+
+/** Keep a whole source if it fits both the catalog and 8,192 output tokens at 128 per tool. */
+export function nextBatch(tools: Candidate[], known: Pick<ReadonlySet<string>, 'has'>, available: number): Candidate[][] {
   const bySource = new Map<string, Candidate[]>()
   for (const tool of tools) {
     const key = JSON.stringify([tool.inferred, tool.source])
     const group = bySource.get(key) ?? []
     group.push(tool); bySource.set(key, group)
   }
-  const groups = [...bySource.values()].sort((a, b) => b.length - a.length)
-  if (!groups.length) return []
-  if (groups[0]!.length > 50) return [groups[0]!]
+  const groups: Candidate[][] = []
+  for (const group of [...bySource.values()].sort((a, b) => b.length - a.length)) {
+    // An update can still fit after the last free slot, even in a later source.
+    const eligible = group.filter(tool => {
+      if (known.has(tool.name)) return true
+      if (!available) return false
+      available--
+      return true
+    })
+    if (eligible.length > BATCH_SIZE) {
+      return [eligible.length === group.length && eligible.length <= 64 ? eligible : eligible.slice(0, BATCH_SIZE)]
+    }
+    if (eligible.length) groups.push(eligible)
+  }
   const fits = new Map<number, Candidate[][]>([[0, []]])
   for (const group of groups) {
-    for (let n = 50; n >= group.length; n--) {
+    for (let n = BATCH_SIZE; n >= group.length; n--) {
       const prior = fits.get(n - group.length)
       if (prior && !fits.has(n)) fits.set(n, [...prior, group])
     }
-    if (fits.has(50)) break
+    if (fits.has(BATCH_SIZE)) break
   }
   return fits.get(Math.max(...fits.keys()))!
 }

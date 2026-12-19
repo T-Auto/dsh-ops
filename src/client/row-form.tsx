@@ -65,6 +65,19 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
   const [check, setCheck] = useState<{ ok: boolean; text: string }>()
   const [saving, setSaving] = useState(false)
   const busy = editor.busy || saving
+  const [confirm, setConfirm] = useState<number>()
+  useEffect(() => { setConfirm(undefined) }, [form?.state.revision, form?.state.writable, form?.state.status, draft])
+  const confirming = confirm !== undefined && confirm === form?.state.revision
+  async function restore() {
+    if (busy || !confirming || !editor.ready || confirm !== editor.revision) return
+    setConfirm(undefined); setSaving(true)
+    try {
+      const result = await executor.api.restoreConfig(confirm)
+      editor.restored(result.ok && result.value === true)
+      if (result.ok && result.value === true) { setCheck(undefined); setOpened({}) }
+    } catch { editor.restored(false) }
+    finally { setSaving(false) }
+  }
   useEffect(() => {
     if (!editor.dirty) setCheck(undefined)
   }, [editor.baseline, editor.dirty])
@@ -237,6 +250,18 @@ export function RowForm(props: SettingsProps & { Switch: SwitchBinding; pwsh7Ins
     </section>
     <FormActions busy={busy} dirty={editor.dirty} valid
       reset={() => { editor.reset(); setCheck(undefined) }} message={editor.message} t={t} />
+    <div className="ops-restore-area">
+      <button type="button" className="ops-small ops-restore" aria-expanded={confirming}
+        disabled={busy || confirming || editor.revision === undefined || editor.revision !== form?.state.revision}
+        onClick={() => setConfirm(editor.revision)}>{t('restoreAll')}</button>
+      {confirming && <div role="group" aria-label={t('restoreAll')} className="ops-restore-prompt">
+        <p className="ops-field-hint" role="alert">{t('restoreWarning')}</p>
+        <div className="ops-actions">
+          <button type="button" className="ops-small ops-restore-cancel" onClick={() => setConfirm(undefined)}>{t('restoreCancel')}</button>
+          <button type="button" className="ops-small ops-restore-confirm" disabled={busy} onClick={() => void restore()}>{t('restoreConfirm')}</button>
+        </div>
+      </div>}
+    </div>
   </form>
 }
 

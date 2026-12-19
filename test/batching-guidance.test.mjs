@@ -12,11 +12,49 @@ import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
-import { analyzeProgram, violationsOf, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
+import { createProgramLatch, opsRules, analyzeProgram, violationsOf, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
 
 /** The editable guidance file shipped at the package root, outside the build output. */
 const GUIDANCE_FILE = path.join(PACKAGE_ROOT, 'prompts', 'batching-guidance.md')
 const renderBatchingGuidance = (text, surface) => renderWithOutputMode(text, { outputMode: 'return', ...surface })
+
+await test('OPS system examples require step admission and the correct runtime output mode', () => {
+  const render = (names, outputMode = 'inspect', available = true) => opsRules({ outputMode, sandbox: 'read-only' }, new Set(names), available)
+  assert.equal(render([]), '')
+  assert.doesNotMatch(render(['ops_inspect_local_file', 'ops_edit_file'], 'neutral'), /joined:true|expectedRevision/)
+  assert.doesNotMatch(render(['ops_discover_tool', 'ops_read_files']), /id:read/)
+  assert.doesNotMatch(render([]), /To write, send|sandbox_permissions/)
+  const latch = createProgramLatch(() => ({ resident: [] }), true), agent = {}
+  assert.equal(latch.observe(agent, 'await tools.a({})'), undefined)
+  assert.equal(latch.stats(agent).total, 0)
+  const text = render(['ops_inspect_local_file', 'ops_glob', 'ops_discover_tool', 'subagent'])
+  assert.match(text, /via inspect/); assert.match(text, /id:read/); assert.match(text, /Delegate only/)
+  assert.match(text, /clipped lines/); assert.match(text, /investigate without changing state/)
+  assert.match(text, /Partial coverage is not proof of absence/)
+  assert.doesNotMatch(text, /ops_bash|ops_grep|ops_read_files|snippets/)
+  assert.doesNotMatch(text, /expectedRevision|return\(/)
+  assert.doesNotMatch(render(['ops_discover_tool'], 'return', false), /id:read/)
+})
+
+await test('OPS guidance tracks capabilities, not registrations or model identity', () => {
+  const names = new Set(['ops_glob', 'ops_grep', 'ops_edit_file', 'ops_write_file', 'ops_remove', 'ops_result', 'ops_bash', 'research'])
+  const render = (sandbox, outputMode) => opsRules({ sandbox, outputMode }, names, false)
+  for (const mode of ['read-only', undefined]) {
+    assert.doesNotMatch(render(mode, 'inspect'), /ops_edit_file|ops_write_file|ops_remove|expectedRevision/)
+  }
+  const text = render('workspace-write', 'console')
+  for (const part of ['via console.log', 'ops_glob({})', 'ops_grep', 'ops_edit_file', 'expectedRevision',
+    'ops_write_file', 'ops_remove', 'A job ID is pending', 'a reference is not authority', 'search snippets']) {
+    assert.ok(text.includes(part), part)
+  }
+  assert.doesNotMatch(text, /ops_inspect_local_file|id:read|Delegate only/)
+  assert.match(render('danger-full-access', 'return'), /via return/)
+  assert.doesNotMatch(render('workspace-write', 'neutral'), /via inspect|via console|via return/)
+  names.clear(); names.add('ops_discover_tool'); names.add('ops_read_files')
+  const active = opsRules({ outputMode: 'inspect' }, names, true)
+  assert.match(active, /ops_read_files/); assert.doesNotMatch(active, /id:read|ops_bash|ops_remove/)
+  assert.equal(text.split('## Available this step')[0], active.split('## Available this step')[0])
+})
 
 await test('the shipped guidance is English Markdown with its host-source identity', () => {
   // The wording is editable data, so pin its structure and the rules delivery relies on.

@@ -14,7 +14,7 @@ export function compactOpsSdk(text: string): string {
   if (start < 0 || end < 0 || text.includes('OpsSdk')) return text
   const types = new Map<string, string>()
   const alias = (body: string): string => {
-    if (!types.has(body)) types.set(body, `OpsSdkData${types.size + 1}`)
+    if (!types.has(body)) types.set(body, `OpsSdkD${types.size + 1}`)
     return types.get(body)!
   }
   let envelope: string | undefined
@@ -37,12 +37,26 @@ export function compactOpsSdk(text: string): string {
   const declarations = [...types].map(([body, name]) => {
     const value = body.replace(reference, (line, label: string, field: string) => {
       shared ??= field
-      return shared === field ? label + 'OpsSdkReference;' : line
+      return shared === field ? label + 'OpsSdkRef;' : line
     })
     return `type ${name} = ${value}`
   })
-  if (shared) declarations.unshift(`type OpsSdkReference = ${shared}`)
+  // Factor only identical top-level paging metadata, including its documentation.
+  const prefix = /^type OpsSdkD\d+ = \{\n(      \/\*\* Page ref:[^\n]*\n      reference\?: OpsSdkRef;\n      referenceRoot\?: string;\n      root\?: string;\n      source\?: Record<string, JsonValue>;\n      storageError\?: \{\n(?:        .*\n)+      \} & Record<string, JsonValue>;\n      nextAction\?: string;\n)/u
+  const metadata = declarations.map(line => prefix.exec(line)?.[1]).find(Boolean)
+  if (metadata && declarations.filter(line => line.includes(metadata)).length > 1) {
+    declarations.forEach((line, index) => {
+      if (prefix.exec(line)?.[1] === metadata) declarations[index] = line.replace('{\n' + metadata, 'OpsSdkPage & {\n')
+    })
+    declarations.unshift(`type OpsSdkPage = {\n${metadata}    }`)
+  }
+  if (shared) declarations.unshift(`type OpsSdkRef = ${shared}`)
   declarations.push(`type OpsSdkOutcome<Success, Failure = Success> = ${envelope}`)
-  const compact = '\n' + declarations.join('\n') + '\n' + outputs
+  // Dedent extracted declarations only. Never touch foreign definitions or the host map.
+  const aliases = declarations.map(declaration => {
+    const base = declaration.startsWith('type OpsSdkOutcome') ? 2 : declaration.startsWith('type OpsSdkRef') ? 6 : 4
+    return declaration.replace(/^ +/gmu, spaces => ' '.repeat(Math.ceil(Math.max(0, spaces.length - base) / 2)))
+  })
+  const compact = '\n' + aliases.join('\n') + '\n' + outputs
   return compact.length < end - start ? text.slice(0, start) + compact + text.slice(end) : text
 }

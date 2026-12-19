@@ -39,7 +39,7 @@ export const PRESET_ID = 'ops-ptc'
  *
  * The restored upstream core rows are `command-goal`, `tool-goal`, `planning`
  * (`plan-mode`), `compaction` (`compaction-basic`, `command-compact`,
- * `tool-result-pruner`), `tool-todo`, and `present`. The upstream `delegation`
+ * `tool-result-pruner`), `tool-todo`, `tool-ask-user`, and `present`. The `delegation`
  * group stays kept for the same reason (#1139); its workflow plugins are already
  * disabled upstream.
  *
@@ -49,7 +49,7 @@ export const PRESET_ID = 'ops-ptc'
  */
 export const COMPACT_PLUGIN_DROP: readonly string[] = Object.freeze([
   'tool-bash', 'tool-pwsh', 'tool-fs', 'tool-fs-search', 'tool-jobs', 'tool-schedule',
-  'tool-ask-user', 'tool-web', 'tool-document',
+  'tool-web', 'tool-document',
   'tool-plugin-manager', 'tool-plugin-market',
 ])
 

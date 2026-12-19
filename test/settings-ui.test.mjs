@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom'
 import { assert, test, report } from './lib/harness.mjs'
 import { profileFixture } from './lib/settings-profile.mjs'
 import { shutdown } from './lib/host.mjs'
-import { en } from '../lib/client/locales.js'
+import { en, zh } from '../lib/client/locales.js'
 import { RowForm } from '../lib/client/row-form.js'
 import { DiagnosticsSection } from '../lib/client/detail.js'
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' })
@@ -395,6 +395,12 @@ await test('cancelled runtime execution preserves unknown effects and unavailabl
     await click(button(view.container, en.installAction)); await click(button(view.container, en.execute))
     assert.equal(executions, 1); assert.equal(signal.aborted, false)
     await click(button(view.container, en.cancel))
+    assert.equal(signal.aborted, false, 'a single click must not cancel')
+    assert.ok(button(view.container, en.confirmCancel))
+    await click(button(view.container, en.cancel))
+    assert.equal(button(view.container, en.confirmCancel), undefined)
+    await click(button(view.container, en.cancel))
+    await click(button(view.container, en.confirmCancel))
     assert.equal(signal.aborted, true); assert.match(view.container.textContent, /Changes may have occurred/)
     api.plan = async action => ok({ id: 'blocked', action, available: false, details: [], reason: 'Unsupported platform' })
     await click(button(view.container, en.installAction))
@@ -431,6 +437,112 @@ await test('dismissing a plan clears it and unmounting the status card aborts th
   }
 })
 
+await test('manual refresh gives immediate feedback and never offers cancellation', async () => {
+  const api = defaultApi()
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api })
+  try {
+    let resolve
+    api.snapshot = () => new Promise(done => { resolve = done })
+    await click(button(view.container, en.redetect))
+    const pending = button(view.container, en.redetecting)
+    assert.equal(pending?.disabled, true)
+    assert.equal(pending.getAttribute('aria-busy'), 'true')
+    assert.equal(button(view.container, en.cancel), undefined)
+    await act(async () => resolve(ok(missingSnapshot)))
+    assert.equal(button(view.container, en.redetect).disabled, false)
+  } finally { await view.close() }
+})
+
+await test('an install shows only measured bytes, then a localized busy receipt, never stale progress', async () => {
+  const api = defaultApi(), ids = []
+  let finish, late
+  api.snapshot = async () => ok(missingSnapshot)
+  api.installProgress = async id => { ids.push(id); return ok({ bytes: 128, total: 1024 }) }
+  api.execute = () => new Promise(resolve => { finish = resolve })
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t: key => zh[key], api })
+  try {
+    await click(button(view.container, zh.installAction)); await click(button(view.container, zh.execute))
+    assert.deepEqual(ids, ['plan-id'])
+    const bar = view.container.querySelector('progress')
+    assert.equal(bar.value, 128); assert.equal(bar.max, 1024)
+    await click(button(view.container, zh.cancel))
+    await act(async () => finish(ok({ status: 'busy', effectState: 'none', message: 'Another runtime action is running. Wait for it to settle before planning again.' })))
+    assert.equal(view.container.querySelector('progress'), null)
+    assert.ok(view.container.textContent.includes(zh.resultBusy))
+    assert.doesNotMatch(view.container.textContent, /Another runtime action/)
+    api.installProgress = () => new Promise(resolve => { late = resolve })
+    await click(button(view.container, zh.installAction)); await click(button(view.container, zh.execute))
+    assert.equal(button(view.container, zh.confirmCancel), undefined)
+    assert.equal(view.container.querySelector('progress')?.hasAttribute('value'), false)
+    await act(async () => finish(ok({ status: 'failed', effectState: 'unknown', message: 'spawn EACCES' })))
+    await act(async () => late(ok({ bytes: 999, total: 1024 })))
+    assert.equal(view.container.querySelector('progress'), null)
+    assert.match(view.container.textContent, /spawn EACCES/)
+    assert.ok(view.container.textContent.includes(zh.unknownEffect))
+  } finally { await view.close() }
+})
+
+await test('manual recovery opens only the planned host home and reports a missing or denied launcher', async () => {
+  const api = defaultApi(), calls = [], original = globalThis.fetch
+  api.snapshot = async () => ok(missingSnapshot)
+  api.plan = async action => ok({ action, available: true, id: 'id', installHome: 'C:/DSH Home', details: ['Install into C:/other'] })
+  globalThis.fetch = async (url, init) => { calls.push([url, init.method, JSON.parse(init.body)]); return { ok: false, status: 403 } }
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api })
+  try {
+    await click(button(view.container, en.installAction))
+    assert.equal(calls.length, 0)
+    assert.match(view.container.textContent, /DSH_OPS_NIUBASH_ARCHIVE/)
+    await click(button(view.container, en.openHome))
+    assert.deepEqual(calls, [['open-in-app/open', 'POST', { app: 'explorer', path: 'C:/DSH Home' }]])
+    assert.ok(view.container.textContent.includes(en.openHomeFailed))
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ ok: true }) })
+    await click(button(view.container, en.openHome))
+    assert.equal(view.container.textContent.includes(en.openHomeFailed), false)
+    assert.match(view.container.textContent, /C:\/DSH Home/)
+  } finally { globalThis.fetch = original; await view.close() }
+})
+
+await test('progress polls again and a denied channel does not leave a stale byte count', async () => {
+  const api = defaultApi(), timers = [], original = globalThis.setTimeout
+  let polls = 0, finish
+  api.snapshot = async () => ok(missingSnapshot)
+  api.execute = () => new Promise(resolve => { finish = resolve })
+  api.installProgress = async () => ++polls === 1 ? ok({ bytes: 20, total: 100 }) : { ok: false, error: { message: 'denied' } }
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api })
+  try {
+    await click(button(view.container, en.installAction))
+    globalThis.setTimeout = (fn, ms, ...args) => ms === 500 ? timers.push(fn) : original(fn, ms, ...args)
+    await click(button(view.container, en.execute))
+    assert.equal(view.container.querySelector('progress').value, 20)
+    await act(async () => timers.shift()())
+    assert.equal(polls, 2)
+    assert.equal(view.container.querySelector('progress').hasAttribute('value'), false)
+    assert.ok(view.container.textContent.includes(en.archiveUnavailable))
+    await act(async () => finish(ok({ status: 'cancelled', effectState: 'unknown', message: 'Cancelled.' })))
+    assert.ok(view.container.textContent.includes(en.resultCancelled))
+  } finally { globalThis.setTimeout = original; await view.close() }
+})
+
+await test('runtime receipts distinguish stale, unavailable, unchanged, completed and failed actions in both locales', async () => {
+  for (const locale of [en, zh]) {
+    const api = defaultApi()
+    api.snapshot = async () => ok(missingSnapshot)
+    const view = await mount(DiagnosticsSection, { subject: bundleSubject, t: key => locale[key], api })
+    try {
+      for (const [status, key, message = 'Host detail'] of [
+        ['stale', 'resultStale'], ['unavailable', 'resultUnavailable'], ['no-update', 'resultNone'],
+        ['completed', 'resultInstalled', 'Managed Bash installation completed.'],
+        ['completed', 'resultRemoved', 'Removed the reviewed managed Bash directories.'],
+        ['failed', 'resultInstallFailed', 'Installer failed. Inspect managed Bash status; diagnostic details remain on the host.'],
+      ]) {
+        api.execute = async () => ok({ status, effectState: 'none', message })
+        await click(button(view.container, locale.installAction)); await click(button(view.container, locale.execute))
+        assert.equal(view.container.querySelector('.ops-result p').textContent, locale[key])
+      }
+    } finally { await view.close() }
+  }
+})
+
 await test('the managed-copy row stays hidden while the packaged payload runs', async () => {
   const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api: defaultApi() })
   try {
@@ -458,7 +570,8 @@ await test('an older failed runtime refresh cannot replace a newer successful st
   api.snapshot = () => new Promise((resolve, reject) => pending.push({ resolve, reject }))
   const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api })
   try {
-    await click(button(view.container, en.redetect))
+    assert.equal(button(view.container, en.redetecting).disabled, true)
+    await view.render({ api: { ...api } })
     await act(async () => pending[1].resolve(ok(missingSnapshot)))
     await act(async () => pending[0].reject(new Error('obsolete network failure')))
     assert.equal(view.container.textContent.includes('obsolete network failure'), false)

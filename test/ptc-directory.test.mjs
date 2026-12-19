@@ -8,6 +8,7 @@ import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import { mountPtc } from '../lib/publication/ptc.js'
+import { resolveModeConfig } from '../lib/presets/config.js'
 import { WizardActions } from '../lib/settings/wizard-actions.js'
 import { publicToolName } from '../lib/policy.js'
 import { toolDefinitions, toolExecutable, toolLookup } from '../lib/adapter/dsh/tools-compat.js'
@@ -318,12 +319,42 @@ await test('the OPS baseline remains when the row withholds loading', () => with
     assert.equal(surface.includes('ops_discover_tool'), false, JSON.stringify(surface))
     assert.equal(surface.includes('ops_tool_info'), false)
     assert.equal(toolDefinitions(ctx.get('tools'), owner).some(tool => tool.name === 'read'), false)
-    assert.deepEqual(surface, ['inspect_local_file', 'grep', 'glob', 'write_file', 'edit_file', 'stat', 'result'].map(publicToolName).sort())
+    assert.deepEqual(surface, ['inspect_local_file', 'grep', 'glob', 'write_file', 'edit_file', 'stat', 'remove', 'result'].map(publicToolName).sort())
     assert.doesNotMatch(await text(ctx, owner), /### Available tools/u)
     // An unselected profile tool stays visible instead of vanishing
     // with no directory line to select it by.
     const profile = toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
     assert.ok(profile.includes('webctl_tools'), JSON.stringify(profile))
+  } finally { await shutdown(ctx) }
+}))
+
+await test('the question tool reaches the PTC SDK without overriding host restrictions', () => withTempDir('ptc-ask', async root => {
+  const toolIndexFile = 'questions.json'
+  fs.writeFileSync(path.join(TEST_HOME, toolIndexFile), JSON.stringify({ version: 2, tools: [] }))
+  const { ctx, mint, hostTools } = await setup(root, { toolIndexFile }, { typedDiscovery: true, allows: () => true }, ['other_tool'])
+  try {
+    const unregister = hostTools.register({ name: 'ask_user_question', description: 'Ask the user',
+      parameters: { type: 'object', properties: { questions: { type: 'array', items: { type: 'object' } } } },
+      output: { schema: { type: 'object' }, render: () => [] },
+      execute: async ({ questions: [q] }) => ({ answers: [{ id: q.id, selected: [q.options[0].label] }] }) })
+    const agent = await mint()
+    const question = { id: 'confirm', question: 'Continue?', options: [{ label: 'Yes' }, { label: 'No' }] }
+    const ask = `return await tools.ask_user_question({ questions: [${JSON.stringify(question)}] })`
+    const sdk = (await assemblyFor(ctx, agent)).sections.find(row => row.name === 'tools:sdk').text
+    assert.match(sdk, /\bask_user_question:/)
+    assert.deepEqual(await code(ctx, agent, ask), { answers: [{ id: 'confirm', selected: ['Yes'] }] })
+    const bindings = 'return [typeof tools.ask_user_question, typeof tools.other_tool]'
+    assert.deepEqual(await code(ctx, agent, bindings), ['function', 'undefined'])
+    for (const filter of [{ allow: ['other_tool'] }, { deny: ['ask_user_question'] }]) {
+      const lift = agent.ctx.get('tools').restrict(filter)
+      try { assert.deepEqual(await code(ctx, agent, bindings), ['undefined', 'undefined']) } finally { lift() }
+    }
+    const unguard = hostTools.guard(exec => exec.name === 'ask_user_question' ? 'Questions blocked by host' : undefined)
+    try {
+      assert.match(await code(ctx, agent, ask + '.catch(error => error.message)'), /Questions blocked by host/)
+    } finally { unguard() }
+    unregister()
+    assert.deepEqual(await code(ctx, agent, bindings), ['undefined', 'undefined'])
   } finally { await shutdown(ctx) }
 }))
 
@@ -395,6 +426,45 @@ async function beginTurn(ctx, agent, turn) {
   await turnEvent(ctx, agent, 'user/message', { source: { kind: 'user' }, role: 'user' })
 }
 const finishTurn = (ctx, agent, turn, kind = 'completed') => turnEvent(ctx, agent, 'turn/end', { turn, reason: { kind } })
+
+await test('host pins require a catalog and cannot name transport or OPS bindings', () => {
+  const row = { toolIndexFile: 'tools.json' }
+  for (const value of ['compress', ['run_code'], ['ops_remove'], ['*'], [null], null]) {
+    assert.throws(() => resolveModeConfig({ ...row, pinnedHostTools: value }, 'ops-ptc'), /pinnedHostTools/)
+  }
+  assert.throws(() => resolveModeConfig({ pinnedHostTools: ['compress'] }, 'ops-ptc'), /toolIndexFile/)
+  assert.throws(() => resolveModeConfig({ ...row, pinnedHostTools: ['compress'] }, 'ptc'), /ops-ptc/)
+  assert.deepEqual(resolveModeConfig({ ...row, pinnedHostTools: ['compress', 'compress'] }, 'ops-ptc').pinnedHostTools, ['compress'])
+})
+
+await test('explicit pins follow host targets across turns and agents, never arbitrary names or catalog aliases', () => withTempDir('ptc-pin', async root => {
+  const file = 'pinned.json', name = 'compress', other = 'search_context'
+  const save = target => fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: [
+    { id: 'summary', name: 'Summary', description: 'Summarize text', kind: 'host', target },
+    { id: 'find', name: 'Find', description: 'Find text', kind: 'host', target: other },
+  ] }))
+  save(name)
+  const { ctx, mint, removeProfile } = await setup(root, { toolIndexFile: file, pinnedHostTools: [name, 'not_listed'] },
+    { typedDiscovery: true, allows: () => true, dynamic: true }, [name, other, 'not_listed'])
+  try {
+    const check = agent => code(ctx, agent, 'return [typeof tools.compress, typeof tools.search_context, typeof tools.not_listed].join("/")')
+    const agent = await mint()
+    assert.equal(await check(agent), 'function/undefined/undefined')
+    assert.doesNotMatch(await text(ctx, agent), /- summary:/)
+    await code(ctx, agent, 'return await tools.compress({})')
+    await beginTurn(ctx, agent, 1); await finishTurn(ctx, agent, 1)
+    assert.equal(await check(agent), 'function/undefined/undefined')
+    assert.equal(await check(await mint()), 'function/undefined/undefined')
+    save(other)
+    await ctx.serial('dsh-ops/catalog-saved', path.resolve(TEST_HOME, file))
+    assert.equal(await check(agent), 'undefined/undefined/undefined')
+    save(name)
+    await ctx.serial('dsh-ops/catalog-saved', path.resolve(TEST_HOME, file))
+    assert.equal(await check(agent), 'function/undefined/undefined')
+    removeProfile()
+    assert.equal(await check(agent), 'undefined/undefined/undefined')
+  } finally { await shutdown(ctx) }
+}))
 
 await test('a completed idle turn releases dynamic bindings, preserving discovery and sibling scopes', () => withTempDir('idle', async root => {
   const file = 'idle-probe.json', name = 'weather_probe'

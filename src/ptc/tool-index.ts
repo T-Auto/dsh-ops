@@ -64,7 +64,7 @@ declare module '@deepseek-ai/cordis' {
     'dsh-ops/catalog-saved'(absolute: string): void
   }
 }
-const MAX_ENTRIES = 256
+export const MAX_ENTRIES = 256
 const EXECUTORS = new Set<string>([...FILE_TOOLS, ...PTC_TOOLS])
 
 /** Every executor a catalog entry may name, in the order the registry declares them. */
