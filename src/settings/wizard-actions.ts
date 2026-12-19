@@ -401,6 +401,12 @@ export class WizardActions {
       if (!slots && eligible.length) throw new Error('Catalog is full. Free up space before adding tools.')
       throw new Error('No pending tools')
     }
+    // Configuring an unset row can dispose this context. Verify first on both
+    // save and retry, then ensure the catalog did not change during the probe.
+    const verify = async (document: string | undefined) => {
+      await verifyBindings(this.options.context, check, report)
+      if (readExisting(target.absolute, this.home()) !== document) throw new Error('Catalog changed after saving')
+    }
     this.running = true
     try {
       if (batch.length) {
@@ -439,33 +445,39 @@ export class WizardActions {
         plan.merged = JSON.stringify(doc, null, 2) + '\n'
         if (Buffer.byteLength(plan.merged) > MAX_FILE_BYTES) throw new Error('Catalog too large')
         parseToolIndex(doc, 'maintenance proposal', 'user')
-        const saved = await this.save({ target, configured: current.configured ? current.file : undefined, previous, plan, expires: 0 }, 'merge')
+        const saved = await this.save({ target, configured: current.configured ? current.file : undefined, previous, plan, expires: 0 },
+          'merge', async actual => {
+            for (const name of hosts) {
+              const item = actual.find(entry => entry.kind === 'host' && entry.executor === name)
+              if (item && accepted.has(name)) { check.push(item); report.remaining-- }
+              else report.failed.push(name)
+            }
+            await verify(plan.merged)
+          })
         if (saved.status !== 'written' && saved.status !== 'unchanged') throw new Error(saved.message)
         report.saved = true
-        const raw = readExisting(target.absolute, this.home())
-        if (raw !== plan.merged) throw new Error('Catalog changed after saving')
-        const actual = parseToolIndex(JSON.parse(raw), 'saved catalog', 'user')
-        for (const name of hosts) {
-          const item = actual.find(entry => entry.kind === 'host' && entry.executor === name)
-          if (item && accepted.has(name)) { check.push(item); report.remaining-- }
-          else report.failed.push(name)
+        if (readExisting(target.absolute, this.home()) !== plan.merged) throw new Error('Catalog changed after saving')
+      } else {
+        await verify(previous)
+        if (!current.configured) {
+          const problem = await this.configureRow()
+          if (problem) throw new Error(problem)
+          this.options.context.emit?.('dsh-ops/catalog-saved', catalogEventPath(target.absolute))
         }
       }
-      if (check.length && !current.configured && !report.saved) {
-        const problem = await this.configureRow()
-        if (problem) throw new Error(problem)
-        this.options.context.emit?.('dsh-ops/catalog-saved', catalogEventPath(target.absolute))
-      }
-      await verifyBindings(this.options.context, check, report)
     } catch (error) {
-      report.problem = text(error)
+      // A successful probe cannot certify a catalog the host failed to activate.
+      report.problem = [report.problem, text(error)].filter(Boolean).join('; ')
+      report.success = []
+      report.unverified = []
       report.failed = [...hosts, ...retry].filter((name, i, list) => list.indexOf(name) === i)
     } finally { this.running = false }
     this.failures = new Set(report.failed)
     return report
   }
 
-  private async save(pending: PendingCatalog, mode: 'merge' | 'replace'): Promise<WizardResult> {
+  private async save(pending: PendingCatalog, mode: 'merge' | 'replace',
+    beforeConfigure?: (entries: ReturnType<typeof parseToolIndex>) => Promise<void>): Promise<WizardResult> {
     const { previous, configured, choice, target, plan } = pending
     const { absolute, relative: file } = target
     const state = this.targetState(), home = this.home()
@@ -490,7 +502,9 @@ export class WizardActions {
       }
       const actual = readExisting(absolute, home)
       if (actual !== document) throw new Error('the saved catalog does not match the preview')
-      kept = parseToolIndex(JSON.parse(actual), 'wizard catalog', 'user').length
+      const entries = parseToolIndex(JSON.parse(actual), 'wizard catalog', 'user')
+      kept = entries.length
+      if (beforeConfigure) await beforeConfigure(entries)
     } catch (error) {
       return { status: 'failed', message: 'catalog save or verification failed: ' + text(error), file, ...(backup ? { backup } : {}) }
     }
