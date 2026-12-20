@@ -594,35 +594,41 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               }
             }
             if (lesson === undefined && queuedNotices.length === 0) return decision
-            const createUserMessage = await loadUserMessage()
-            if (stopped || entries.get(agent) !== entry) return decision
-            const messages = [
-              ...(lesson === undefined ? [] : [createUserMessage({
-                source: {
-                  kind: BATCHING_GUIDANCE_SOURCE_KIND,
-                  contributor: BATCHING_GUIDANCE_ID,
-                  revision: BATCHING_GUIDANCE_REVISION,
-                  turn: payload.turn,
-                  step: payload.step,
-                },
-                content: [{ type: 'text', text: lesson }],
-              })]),
-              ...queuedNotices.map(({ category, scopedText }) => createUserMessage({
-                source: {
-                  kind: BATCHING_NOTICE_SOURCE_KIND,
-                  contributor: BATCHING_NOTICE_ID,
-                  revision: BATCHING_GUIDANCE_REVISION,
-                  turn: payload.turn,
-                  step: payload.step,
-                },
-                content: [{ type: 'text', text: scopedText ?? noticeText(category, surfaceFor(agent)) }],
-              })),
-            ]
-            // Count the lesson as taught only once the host commits that exact
-            // message: the session/event latch below observes the durable commit, so
-            // a rejected or cancelled batch teaches again on the next accepted batch.
-            if (lesson !== undefined) entry.lessonId = messages[0]!.id
-            return { ...decision, messages: [...decision.messages, ...messages] }
+            try {
+              const createUserMessage = await loadUserMessage()
+              if (stopped || entries.get(agent) !== entry) return decision
+              const messages = [
+                ...(lesson === undefined ? [] : [createUserMessage({
+                  source: {
+                    kind: BATCHING_GUIDANCE_SOURCE_KIND,
+                    contributor: BATCHING_GUIDANCE_ID,
+                    revision: BATCHING_GUIDANCE_REVISION,
+                    turn: payload.turn,
+                    step: payload.step,
+                  },
+                  content: [{ type: 'text', text: lesson }],
+                })]),
+                ...queuedNotices.map(({ category, scopedText }) => createUserMessage({
+                  source: {
+                    kind: BATCHING_NOTICE_SOURCE_KIND,
+                    contributor: BATCHING_NOTICE_ID,
+                    revision: BATCHING_GUIDANCE_REVISION,
+                    turn: payload.turn,
+                    step: payload.step,
+                  },
+                  content: [{ type: 'text', text: scopedText ?? noticeText(category, surfaceFor(agent)) }],
+                })),
+              ]
+              // Count the lesson as taught only once the host commits that exact
+              // message: the session/event latch below observes the durable commit, so
+              // a rejected or cancelled batch teaches again on the next accepted batch.
+              if (lesson !== undefined) entry.lessonId = messages[0]!.id
+              return { ...decision, messages: [...decision.messages, ...messages] }
+            } catch (error) {
+              // A delivery failure is an optimisation loss, never a turn failure.
+              ctx.logger.warn('dsh-ops: batching guidance delivery failed: ' + String(error))
+              return decision
+            }
           }))
           // The program-shape trigger observes the ROOT run_code call: only there is
           // the whole program text visible. Nested tools.ops_* calls carry a parent

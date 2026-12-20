@@ -7,6 +7,16 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Resolve `@deepseek-ai/dsh-llm` in `loadUserMessage()` from the running host entry and profile layer
+  (matching `loadScopes()`), fixing `ERR_MODULE_NOT_FOUND` in `OPS (PTC)` when `dsh-ops` is installed
+  in a profile tree without a local copy of `@deepseek-ai/dsh-llm`. Also guard batching-guidance
+  delivery in `src/publication/ptc.ts` so a `loadUserMessage()` failure warns and skips the guidance
+  message instead of failing the turn.
+- `loadUserMessage()` 现在与 `loadScopes()` 一致，从运行中的宿主入口与 profile 层解析
+  `@deepseek-ai/dsh-llm`，修复 `dsh-ops` 安装在不含本地 `@deepseek-ai/dsh-llm` 的 profile 目录时
+  `OPS (PTC)` 报 `ERR_MODULE_NOT_FOUND` 的问题。同时为 `src/publication/ptc.ts` 的批量调用引导投递
+  加上异常保护，解析失败时仅记录警告并跳过该引导消息，不再导致整个对话轮次失败。
+
 ## [0.5.11] — [OPS-PTC and catalog maintenance](release-notes/v0.5.11.md)
 
 - Text inspection no longer repeats the last line of the previous page when paging a legacy

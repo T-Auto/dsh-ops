@@ -8,9 +8,35 @@ import type { AtomicApi, BootApi, Context } from './types.js'
 
 export interface CarrierHost { boot: BootApi; yaml: typeof import('yaml'); atomic: AtomicApi }
 
+/** Resolve one package specifier from an anchor file path. */
+function resolveFrom(anchor: string | undefined, specifier: string): string | undefined {
+  if (anchor === undefined) return undefined
+  try { return pathToFileURL(createRequire(anchor).resolve(specifier)).href } catch { return undefined }
+}
+
+/** The copy resolved from the running host's own entry (preferring its real path for symlinked bins). */
+function hostPackageUrl(specifier: string): string | undefined {
+  return resolveFrom(hostEntryAnchor(), specifier) ?? resolveFrom(hostEntry(), specifier)
+}
+
+/** The copy resolved from the profile layer, for hosts that only expose it there. */
+function profilePackageUrl(specifier: string): string | undefined {
+  return resolveFrom(path.join(profileLayer(), 'package.json'), specifier)
+}
+
+/** Chosen once: the running host's module tree does not change inside one process. */
+let userMessageSource: string | undefined
+
 /** Resolve a DSH message constructor only when an admitted message is created. */
 export async function loadUserMessage(): Promise<typeof import('@deepseek-ai/dsh-llm').createUserMessage> {
-  const llm = await import('@deepseek-ai/dsh-llm')
+  if (userMessageSource === undefined) {
+    let bare: string | undefined
+    try { bare = import.meta.resolve('@deepseek-ai/dsh-llm') } catch { bare = undefined }
+    const source = chooseScopeSource(bare, hostPackageUrl('@deepseek-ai/dsh-llm'), profilePackageUrl('@deepseek-ai/dsh-llm'))
+    if (source === undefined) throw new Error('The host provides no @deepseek-ai/dsh-llm to load')
+    userMessageSource = source
+  }
+  const llm = await import(userMessageSource) as typeof import('@deepseek-ai/dsh-llm')
   return llm.createUserMessage
 }
 
@@ -37,18 +63,6 @@ const packageRoot = new URL('../../../', import.meta.url).href
 export function hostEntry(): string | undefined {
   const entry = process.argv[1]
   return entry !== undefined && path.isAbsolute(entry) ? entry : undefined
-}
-
-/** The copy resolved from the host's own entry: the module tree the running process actually uses. */
-function hostScopesUrl(): string | undefined {
-  const entry = hostEntry()
-  if (entry === undefined) return undefined
-  try { return pathToFileURL(createRequire(entry).resolve('@deepseek-ai/dsh-scope')).href } catch { return undefined }
-}
-
-/** The copy resolved from the profile layer, for hosts that only expose it there. */
-function profileScopesUrl(): string | undefined {
-  try { return pathToFileURL(createRequire(path.join(profileLayer(), 'package.json')).resolve('@deepseek-ai/dsh-scope')).href } catch { return undefined }
 }
 
 /** The profile tree this process serves; a copy resolved there may be another bundle's hoist. */
@@ -110,7 +124,7 @@ export async function loadScopes(): Promise<Scopes> {
   if (scopeSource === undefined) {
     let bare: string | undefined
     try { bare = import.meta.resolve('@deepseek-ai/dsh-scope') } catch { bare = undefined }
-    const source = chooseScopeSource(bare, hostScopesUrl(), profileScopesUrl())
+    const source = chooseScopeSource(bare, hostPackageUrl('@deepseek-ai/dsh-scope'), profilePackageUrl('@deepseek-ai/dsh-scope'))
     if (source === undefined) throw new Error('The host provides no @deepseek-ai/dsh-scope to load')
     scopeSource = source
   }
