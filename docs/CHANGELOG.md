@@ -17,6 +17,21 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `OPS (PTC)` 报 `ERR_MODULE_NOT_FOUND` 的问题。同时为 `src/publication/ptc.ts` 的批量调用引导投递
   加上异常保护，解析失败时仅记录警告并跳过该引导消息，不再导致整个对话轮次失败。
 
+- Creating a session no longer re-resolves the sandbox authority of every live session:
+  `mountSessionBash` narrows the `agent/created` and `tools`-injection reconcile to the
+  entry it just attached, and a full pass requested during the same burst still supersedes
+  that narrowing (#1143).
+- A publication answers "does a source exist for my tool" with one `registered(name, scope)`
+  read per ancestor instead of rebuilding the whole tools table, and a publication that holds
+  no grant and has published nothing returns without probing at all. Every `tools/change`
+  used to cost O(publications × tools), which is the first profile entry in #1301.
+- 新建会话不再重新解析每个存活会话的沙箱权限：`mountSessionBash` 把 `agent/created` 与
+  `tools` 注入触发的 reconcile 收窄到刚挂载的那个条目，同一批次里请求的全量通过仍然优先于
+  收窄（#1143）。
+- publication 判断"我的工具来源是否存在"时，改为每个 ancestor 只做一次
+  `registered(name, scope)` 读取，不再重建整张工具表；没有 grant、也没有发布过定义的
+  publication 直接返回、不做任何探测。此前每一次 `tools/change` 都要付
+  O(publications × tools)，正是 #1301 profile 的第一名。
 ## [0.5.11] — [OPS-PTC and catalog maintenance](release-notes/v0.5.11.md)
 
 - Text inspection no longer repeats the last line of the previous page when paging a legacy
