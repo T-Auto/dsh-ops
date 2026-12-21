@@ -104,6 +104,12 @@ With no `toolIndexFile`, the bundled directory controls OPS executors only. Othe
 MCP servers keep their ordinary host bindings, including tools registered mid-session. These
 bindings can add schema tokens to each step and remain subject to all host restrictions.
 
+`ops_discover_tool` searches the directory, not the whole SDK. PTC exposes only `run_code`
+directly. In a program, try `inspect(typeof tools.mcp__local__ping)` with the actual tool name.
+If it returns `function`, call the binding directly without selecting it. For a server with
+`toolLoading: on-demand`, check its `mcp__<serverName>__load_tools` binding first. Saving and
+binding a catalog for the first time in the wizard switches to compact mode below.
+
 Setting `toolIndexFile` opts into a compact, catalog-only profile. The lock stays in place even
 if the configured file cannot be loaded. In this mode:
 
@@ -117,12 +123,9 @@ if the configured file cannot be loaded. In this mode:
   Each install logs the hidden names once, so a tool that disappears is diagnosable instead of
   silent.
 - **Exceptions.** OPS tools, skills, delegation, `create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode` and selected host targets stay visible. Inherited `read`, `write`, `edit`, `glob`, `grep` and `read_image` lose their default exemption. With discovery off, unrelated profile tools remain visible.
-- **A third-party plugin needs a catalog entry.** Its tool is another plugin's registration, so it
-  is neither `ops_` nor official: it stays hidden until an entry describes it and the model
-  selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach
-  and re-checked against the pre-restriction registry on every render, so an entry whose tool
-  unregistered stops being listed and selection refuses it instead of promising a schema the next
-  step cannot publish.
+- **A third-party plugin needs a catalog entry.** A tool stays hidden until catalogued and
+  selected or pinned. A catalogued MCP or plugin tool that registers mid-session can also be
+  selected. Unavailable entries do not count against the search result limit.
 - **What it can lock.** Only inherited names are restrictable. `run_code` is registered in the
   agent's own layer, so it is exempt, and the lock never names it in `deny`.
 - **Failure degrades.** A host without a usable `restrict`/`view`, a refused filter or a failed
@@ -156,11 +159,11 @@ executors:
   one thing the model can read about it.
 - `ops_tool_info` answers the description the scope actually publishes, read from the live tool
   registry, and falls back to the catalog line while the name is not registered.
-- Admission is the attach-time snapshot: `knownHosts` holds every name the scope published when the
-  row attached (minus `run_code`). A host target outside that snapshot is neither listed nor
-  selectable, so a catalog cannot invent a name or resurrect a plugin that was uninstalled. The
-  snapshot is taken before the lock hides anything, so a name the lock later covers stays
-  addressable.
+- `knownHosts` records names visible to this scope when the catalog lock first takes effect
+  (minus `run_code`). New inherited names are checked for visibility in this scope before the
+  lock updates, even if the wizard catalogs them later. A catalog cannot invent registrations
+  or bypass host restrictions. Observing an inherited tool unregister clears pending and active
+  selections. Select it again after reconnection unless it is explicitly pinned.
 
 ## User catalog entries in the prompt (trust policy B)
 
