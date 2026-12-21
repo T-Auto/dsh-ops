@@ -243,6 +243,24 @@ await test('the host projection carries the shared Bash parse contract with and 
   }
 })
 
+await test('Bash describes only the result kinds and timeout behavior available on its jobs binding', () => {
+  for (const jobs of [undefined, jobRegistry()]) {
+    const { definition } = fixture({ jobs })
+    const { timeoutMs, run_in_background } = definition.parameters.properties
+    assert.match(timeoutMs.description, /120000 ms.*600000 ms/)
+    assert.match(definition.description, /status and exitCode/)
+    if (jobs) {
+      assert.equal(run_in_background.type, 'boolean')
+      assert.match(definition.description, /background\/promoted.*jobId/)
+      assert.match(timeoutMs.description, /running job.*job_output.*job_kill/)
+    } else {
+      assert.equal(run_in_background, undefined)
+      assert.doesNotMatch(definition.description + ' ' + timeoutMs.description, /\b(?:jobs?|jobId|job_output|job_kill|background|promoted|run_in_background)\b/i)
+      assert.match(timeoutMs.description, /stops the command/)
+    }
+  }
+})
+
 await test('timeout promotion returns the same job and consumes output exactly once', async () => {
   const jobs = jobRegistry({ promote: true }), f = fixture({ jobs, settle: false })
   const value = await f.definition.execute({ command: 'true', description: 'Promote a long running command', timeoutMs: 1 }, f.exec)
