@@ -112,8 +112,9 @@ interface Entry {
   selectedIndex: Set<string>
   turn?: { id: number; user: boolean; used: Set<string> }
   indexDisposers: Map<string, () => void>
-  /** Names the scope knew when the entry attached: the host entries a catalog may address. */
-  knownHosts?: ReadonlySet<string>
+  /** Names observed in this scope before OPS masked them. Never seeded from catalog data. */
+  knownHosts?: Set<string>
+  inherited?: ReadonlySet<string>
 
   surface?: SurfaceLock
 }
@@ -227,11 +228,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // reads as absent. Liveness must come from the pre-restriction name set instead:
     // a tool the plugin removed is gone there, and one the lock hid is still listed.
     const indexable = (agent: Agent, item: IndexedTool): boolean => item.kind === 'host'
-      // A host entry names a tool another plugin registered. Only a name this
-      // scope actually knew when the row attached may be addressed, so a catalog
-      // cannot invent a target and a removed plugin cannot be resurrected — and the
-      // name must still be registered now, or the entry would be listed and selected
-      // for a tool that is gone.
+      // A catalog may only address a registration observed in this agent's
+      // scoped view before our lock hid it, and it must still exist now.
       ? entries.get(agent)?.knownHosts?.has(item.executor) === true && hostToolKnown(tools, agent, item.executor)
       : pool.has(item.executor as ApiName) && permitted(agent, item.executor as ApiName)
     const loadable = catalog ? [...pool] : plan.loadable
@@ -374,12 +372,12 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         const exact = explicitId === undefined ? entry.index.find(candidate => candidate.id === query.query) : undefined
         const id = explicitId ?? exact?.id
         if (!id) {
-          const matches = searchToolIndex({ entries: entry.index, sourceCount: 1 }, query.query, query.limit)
+          const matches = searchToolIndex({ entries: entry.index, sourceCount: 1 }, query.query, query.limit,
+            item => indexable(entry.agent, item))
           // The declared output shape carries only the four public fields. The trust
           // tag is internal bookkeeping, and the PTC runtime validates this schema
           // strictly (additionalProperties: false), so it must not leak into a result.
-          const listed = matches.filter(item => indexable(entry.agent, item))
-            .map(item => ({ id: item.id, name: item.name, description: item.description, executor: item.executor }))
+          const listed = matches.map(item => ({ id: item.id, name: item.name, description: item.description, executor: item.executor }))
           return { status: 'completed', matches: listed }
         }
         const item = entry.index.find(candidate => candidate.id === id)
@@ -498,13 +496,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       }).map(item => item.id))
       // Publish the snapshot to future and current agents before refreshing any
       // restriction. A restriction change can synchronously trigger another lookup.
-      // On first successful binding capture current profile names before restricting them.
-      if (!lockProfile) {
-        for (const entry of entries.values()) {
-          entry.knownHosts = new Set(visibleNames(tools, entry.agent).filter(name => name !== 'run_code'))
-        }
-        lockProfile = true
-      }
+      lockProfile = true
       pinnedEntries = items.filter(pinned)
       directoryEntries = next
       for (const entry of entries.values()) {
@@ -532,6 +524,35 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       entry.definitions.clear()
       if (errors.length) throw new AggregateError(errors, 'PTC entry cleanup failed')
     }
+    // A late MCP registration is visible through the old mask only until this refresh.
+    // Remember it even if the operator will catalog it in a later batch. Inherited
+    // names include host-denied tools: only the scoped view can establish visibility.
+    const trackHosts = (entry: Entry, inherited: ReadonlySet<string>): void => {
+      const previous = entry.inherited
+      const known = entry.knownHosts ??= new Set<string>()
+      if (previous) {
+        const removed = new Set([...previous].filter(name => !inherited.has(name)))
+        if (removed.size) {
+          for (const name of removed) known.delete(name)
+          // Neither pending nor active selections transfer to a replacement registration.
+          for (const item of entry.index ?? []) if (item.kind === 'host' && removed.has(item.executor)) {
+            entry.pendingIndex.delete(item.id)
+            entry.selectedIndex.delete(item.id)
+            entry.indexDisposers.delete(item.id)
+          }
+        }
+        if (inherited.size === previous.size - removed.size) {
+          if (removed.size) entry.inherited = new Set(inherited)
+          return
+        }
+      }
+      entry.inherited = new Set(inherited)
+      try {
+        for (const name of visibleNames(tools, entry.agent)) {
+          if (name !== 'run_code' && (!previous || (inherited.has(name) && !previous.has(name)))) known.add(name)
+        }
+      } catch { ctx.logger.warn('dsh-ops: could not verify new profile tools; keeping them locked') }
+    }
     const attach = (agent: Agent): Promise<void> => {
       if (stopped || retired.has(agent) || !agent.ctx || !owns(agent)) return Promise.resolve()
       const existing = entries.get(agent)
@@ -543,8 +564,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         entry.fiber = agent.ctx!.plugin({ inject: ['tools'], apply(scoped) { entry.ctx = scoped } })
         await entry.fiber
         if (!owns(agent) || entries.get(agent) !== entry || !entry.ctx) return
-        // A host entry can only address a tool visible before the lock was installed.
-        if (lockProfile) entry.knownHosts = new Set(visibleNames(tools, agent).filter(name => name !== 'run_code'))
         // Count dispatched bindings, including nested PTC calls, never mentions in code.
         entry.disposers.push(agent.ctx!.on('tools/post-execute', async (exec, _result, next) => {
           if (exec.agent === agent) entry.turn?.used.add(exec.name)
@@ -670,10 +689,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               && isPtcScopeSync(tools, activationScope) === true,
           })))
         }
-        if (catalog && gate.dynamic !== false) {
-          publish('discover_tool', discoveryDefinition(execute(entry, 'discover_tool')))
-          publish('tool_info', toolInfoDefinition(execute(entry, 'tool_info')))
-        }
         for (const api of pool) {
           const def = definition(api, execute(entry, api))
           entry.definitions.set(def.name, def)
@@ -694,14 +709,23 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         rotateFiles(entry)
         // Only explicit catalogs restrict third-party tools.
         if (catalog || baseline) {
-          entry.surface = mountSurfaceLock(agent, () => [
-            ...entry.definitions.keys(),
-            ...(pinnedEntries ?? []).filter(item => indexable(agent, item)).map(item => item.executor),
-            ...(entry.index ?? []).filter(item => item.kind === 'host' && entry.selectedIndex.has(item.id))
-              .map(item => item.executor),
-          ], message => ctx.logger.warn(message), hidden => ctx.logger.info(
+          entry.surface = mountSurfaceLock(agent, inherited => {
+            if (lockProfile) trackHosts(entry, inherited)
+            return [
+              ...entry.definitions.keys(),
+              ...(pinnedEntries ?? []).filter(item => indexable(agent, item)).map(item => item.executor),
+              ...(entry.index ?? []).filter(item => item.kind === 'host' && entry.selectedIndex.has(item.id))
+                .map(item => item.executor),
+            ]
+          }, message => ctx.logger.warn(message), hidden => ctx.logger.info(
             'dsh-ops: surface lock hides ' + hidden.length + ' profile tool(s): ' + hidden.join(', ')), () => lockProfile)
           entry.disposers.push(() => entry.surface?.dispose())
+        }
+        // An already-running agent can observe discovery as soon as it is registered.
+        // Never advertise a directory before its host snapshot and mask are ready.
+        if (catalog) {
+          publish('discover_tool', discoveryDefinition(execute(entry, 'discover_tool')))
+          publish('tool_info', toolInfoDefinition(execute(entry, 'tool_info')))
         }
         // The full tier is loader-less (#979 §2); the legacy tiers keep the loader gate.
         if (plan.loader && !catalog) publish('load_sdk', sdkDefinition(loadable, execute(entry, 'load_sdk')))
@@ -881,7 +905,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         // an entry missing from the directory was refused by admission, not by origin.
         const directory = entry.index?.filter(item => indexable(agent, item))
           .map(item => `- ${item.id}${item.name === item.id ? '' : ': ' + item.name} — ${item.description}`).join('\n') ?? ''
-        return rules + 'Use current SDK bindings directly. Search or select with tools.' + publicToolName('discover_tool')
+        return rules + 'Use current SDK bindings directly, including MCP and plugin tools. Search or select extras with tools.' + publicToolName('discover_tool')
           + ' (id:<id>)' + (callable.has(publicToolName('tool_info')) ? ', inspect with tools.' + publicToolName('tool_info') : '')
           + '. Selection takes effect next step if admitted. Unused selections expire after a completed user turn. Check Outcome status before data.'
           + (directory ? '\n\n### Available tools\n' + directory : '')

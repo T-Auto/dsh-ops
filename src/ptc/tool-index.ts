@@ -233,12 +233,20 @@ export function loadToolIndex(config: ToolIndexConfig = {}): ToolIndex {
   }
 }
 
-export function searchToolIndex(index: ToolIndex, query: string, limit = 8): IndexedTool[] {
+export function searchToolIndex(index: ToolIndex, query: string, limit = 8, available?: (entry: IndexedTool) => boolean): IndexedTool[] {
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean)
   if (!terms.length) return []
   const ranked = index.entries.map(entry => {
     const text = (entry.id + ' ' + entry.name + ' ' + entry.description + ' ' + entry.executor).toLocaleLowerCase()
     return { entry, score: terms.reduce((score, term) => score + (text.includes(term) ? 1 : 0), 0) }
   }).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
-  return ranked.slice(0, Math.max(1, Math.min(limit, 16))).map(item => item.entry)
+  // Stop after enough usable matches, not after enough potentially offline targets.
+  const count = Math.max(1, Math.min(limit, 16))
+  const matches: IndexedTool[] = []
+  for (const { entry } of ranked) {
+    if (available && !available(entry)) continue
+    matches.push(entry)
+    if (matches.length >= count) break
+  }
+  return matches
 }

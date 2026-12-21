@@ -72,12 +72,12 @@ export const LOCK_CORE_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
  * reveals its tool on the next step and a withdrawn selection hides it again.
  *
  * @param agent - the agent whose scope is restricted.
- * @param keep - names that must stay visible, re-read on every refresh.
+ * @param keep - derive retained names from the inherited names before updating the mask.
  * @param warn - receives a one-line reason when the lock cannot be installed.
  * @param report - receives the hidden names once per installed or replaced filter.
  * @returns the live lock; disposing it lifts the restriction.
  */
-export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, warn: LockWarn, report?: LockReport, directory: () => boolean = () => true): SurfaceLock {
+export function mountSurfaceLock(agent: Agent, keep: (inherited: ReadonlySet<string>) => Iterable<string>, warn: LockWarn, report?: LockReport, directory: () => boolean = () => true): SurfaceLock {
   let lift: (() => void) | undefined
   let installed: string | undefined
   let disposed = false
@@ -123,7 +123,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
     if (!restrictable) return notice('unavailable (missing tools.view and tools.names)')
-    const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep()])
+    const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep(restrictable)])
     visible.delete(RESERVED)
     const catalogOnly = directory()
     const deny = [...restrictable]

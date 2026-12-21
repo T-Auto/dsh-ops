@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Let explicit `ops-ptc` catalogs discover host-permitted MCP and plugin tools registered mid-session. Clear selections on removal and count only available search matches toward the limit.
+- `ops-ptc` 显式目录现在能发现会话中途注册且宿主允许的 MCP 和插件工具。工具注销时清除选择，搜索结果限额只计算可用条目。
+
 - Resolve `@deepseek-ai/dsh-llm` in `loadUserMessage()` from the running host entry and profile layer
   (matching `loadScopes()`), fixing `ERR_MODULE_NOT_FOUND` in `OPS (PTC)` when `dsh-ops` is installed
   in a profile tree without a local copy of `@deepseek-ai/dsh-llm`. Also guard batching-guidance
