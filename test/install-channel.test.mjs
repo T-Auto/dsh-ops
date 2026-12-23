@@ -17,7 +17,10 @@ import { assert, PACKAGE_ROOT, report, test, withTempDir } from './lib/harness.m
 /** Everything the validator reads: built `lib/`, the gates, payloads and manifests. */
 const PUBLISHED = ['lib', 'scripts', 'locale', 'licenses', 'dsh-plugin.json', 'cordis.patch.yml', 'presets',
   'package.json', 'LICENSE', 'NOTICE', 'README.md', 'README.en.md',
-  'native/Cargo.toml',
+  'native/Cargo.toml', 'native/Cargo.lock',
+  'native/windows-metadata/Cargo.toml', 'native/darwin-metadata/Cargo.toml',
+  ...fs.readdirSync(path.join(PACKAGE_ROOT, 'native', 'crates'))
+    .map((name) => `native/crates/${name}/Cargo.toml`),
   'docs/PROVENANCE.md', 'docs/CHANGELOG.md', 'docs/assets/icon.png']
 
 /** Stage a copy of the package the validator can run against, dependencies included. */
@@ -149,6 +152,50 @@ await test('a worker crate that declares its own version fails the manifest gate
     assert.equal(result.status, 1, result.output)
     assert.match(result.output, /FAIL the worker crate inherits the workspace version instead of declaring its own/u)
     assert.match(result.output, /\[package\] declares version 0\.5\.11; write version\.workspace = true/u)
+  }))
+
+await test('a workspace member that declares its own version fails the manifest gate', () =>
+  withTempDir('install-channel-member-declared', root => {
+    fixture(root)
+    const file = path.join(root, 'native', 'crates', 'ops-files', 'Cargo.toml')
+    const before = fs.readFileSync(file, 'utf8')
+    const after = before.replace(/^version\.workspace = true$/mu, 'version = "0.5.4"')
+    assert.notEqual(after, before, 'the fixture edit must change the member manifest')
+    fs.writeFileSync(file, after)
+    const result = validate(root)
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.output, /FAIL workspace member crates\/ops-files inherits the workspace version instead of declaring its own/u)
+    assert.match(result.output, /\[package\] declares version 0\.5\.4; write version\.workspace = true/u)
+  }))
+
+await test('a member rust-version that differs from the workspace root fails the manifest gate', () =>
+  withTempDir('install-channel-member-rust-version', root => {
+    fixture(root)
+    const file = path.join(root, 'native', 'windows-metadata', 'Cargo.toml')
+    const before = fs.readFileSync(file, 'utf8')
+    const after = before.replace(/^rust-version = "[^"]*"$/mu, 'rust-version = "1.80"')
+    assert.notEqual(after, before, 'the fixture edit must change the member manifest')
+    fs.writeFileSync(file, after)
+    const result = validate(root)
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.output, /FAIL workspace member windows-metadata rust-version matches the workspace root/u)
+    assert.match(result.output, /member "1\.80" vs root /u)
+  }))
+
+await test('a lockfile member version that drifts from package.json fails the manifest gate', () =>
+  withTempDir('install-channel-lock-drift', root => {
+    fixture(root)
+    const file = path.join(root, 'native', 'Cargo.lock')
+    const before = fs.readFileSync(file, 'utf8')
+    const index = before.indexOf('name = "ops-search"')
+    assert.ok(index !== -1, 'the fixture lockfile records ops-search')
+    const after = before.slice(0, index).concat(before.slice(index).replace(/version = "[^"]*"/u, 'version = "0.5.4"'))
+    assert.notEqual(after, before, 'the fixture edit must change the lockfile')
+    fs.writeFileSync(file, after)
+    const result = validate(root)
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.output, /FAIL native\/Cargo\.lock records ops-search at the package version/u)
+    assert.match(result.output, /got \["0\.5\.4"\] vs package /u)
   }))
 
 await test('a missing Rust workspace manifest fails the manifest gate', () =>

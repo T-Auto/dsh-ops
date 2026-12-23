@@ -6,8 +6,9 @@
  * parser from `@dsh-std/manifest` — not with a hand-written check — then asserts
  * the facts this repository can get wrong about itself: the manifest version
  * matching `package.json`, the Rust workspace version in `native/Cargo.toml`
- * matching `package.json` (the single version authority) while the worker crate
- * inherits it, the declared host entry existing, the bundle patch
+ * matching `package.json` (the single version authority) while every Rust
+ * workspace member inherits it and the lockfile records that same version, the
+ * declared host entry existing, the bundle patch
  * existing, the declared tool namespace matching `lib/policy.js`, every
  * prompt section the manifest advertises actually being registered by name, and
  * the display metadata the Plugin Manager reads without activating the plugin
@@ -179,6 +180,90 @@ function cargoLiteralVersion(lines, header) {
   return declared.kind === 'value' ? declared.value : undefined
 }
 
+/**
+ * One literal string field of one Cargo manifest section, such as `name` or
+ * `rust-version` in `[package]`.
+ * @param {string[]} lines - every line of the document.
+ * @param {string} header - the exact TOML table header, such as `[package]`.
+ * @param {string} key - the bare key name.
+ * @returns {string | undefined} the declared value.
+ */
+function cargoStringField(lines, header, key) {
+  const pattern = new RegExp(`^${key}\\s*=\\s*"([^"]*)"$`, 'u')
+  for (const line of tomlSection(lines, header)) {
+    const match = pattern.exec(line)
+    if (match !== null) return match[1]
+  }
+  return undefined
+}
+
+/**
+ * The `[workspace] members` patterns of one Cargo workspace manifest.
+ * @param {string[]} lines - every line of the workspace manifest.
+ * @returns {string[] | undefined} the patterns, or `undefined` when the table or list is absent.
+ */
+function cargoWorkspaceMembers(lines) {
+  const start = lines.findIndex((line) => line.trim() === '[workspace]')
+  if (start === -1) return undefined
+  const next = lines.findIndex((line, index) => index > start && /^\[/u.test(line.trim()))
+  const body = lines.slice(start + 1, next === -1 ? lines.length : next).join('\n')
+  const match = /(?:^|\n)\s*members\s*=\s*\[([^\]]*)\]/u.exec(body)
+  if (match === null) return undefined
+  return [...match[1].matchAll(/"([^"]+)"/gu)].map((entry) => entry[1])
+}
+
+/**
+ * Expand one `[workspace] members` pattern under `native/` into the manifests
+ * it names. Only the exact directory and the trailing `*` wildcard this
+ * repository uses are understood; anything else is returned as an exact path,
+ * so the caller reports it as a missing manifest instead of silently ignoring it.
+ * @param {string} nativeRoot - the absolute `native/` directory.
+ * @param {string} pattern - one member pattern, such as `crates/*`.
+ * @returns {{relative: string, file: string}[]} the member directories and their manifests.
+ */
+function cargoMemberManifests(nativeRoot, pattern) {
+  if (!pattern.endsWith('/*')) {
+    return [{ relative: pattern, file: path.join(nativeRoot, pattern, 'Cargo.toml') }]
+  }
+  const prefix = pattern.slice(0, -2)
+  const directory = path.join(nativeRoot, prefix)
+  if (!fs.existsSync(directory)) return []
+  return fs.readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .map((name) => ({
+      relative: `${prefix}/${name}`,
+      file: path.join(directory, name, 'Cargo.toml'),
+    }))
+}
+
+/**
+ * Every `[[package]]` name and version in one Cargo lockfile.
+ * @param {string} text - the lockfile document.
+ * @returns {Map<string, string[]>} versions per package name, in file order.
+ */
+function cargoLockVersions(text) {
+  const versions = new Map()
+  let name
+  for (const line of text.split(/\r?\n/u)) {
+    const trimmed = line.trim()
+    if (trimmed === '[[package]]') {
+      name = undefined
+      continue
+    }
+    const field = /^(name|version)\s*=\s*"([^"]*)"$/u.exec(trimmed)
+    if (field === null) continue
+    if (field[1] === 'name') {
+      name = field[2]
+      continue
+    }
+    if (name === undefined) continue
+    versions.set(name, [...(versions.get(name) ?? []), field[2]])
+  }
+  return versions
+}
+
 const manifestFile = path.join(PACKAGE_ROOT, 'dsh-plugin.json')
 const packageFile = path.join(PACKAGE_ROOT, 'package.json')
 const manifestText = fs.readFileSync(manifestFile, 'utf8')
@@ -294,6 +379,85 @@ if (cargoLines !== undefined) {
       ? `[package] declares version ${coreDeclared.value}; write version.workspace = true`
       : `[package] version declaration is ${coreDeclared.kind}`,
   )
+
+  // Every member of the workspace follows the same rule as the worker crate: it
+  // writes `version.workspace = true` and never keeps a literal of its own. The
+  // members drifted at 0.5.0 (some at 0.5.0-alpha3) while the package shipped
+  // 0.5.11, because nothing read them; the root check above alone could not see
+  // it. The lockfile is part of the same assertion: a member version recorded
+  // there has to be the package version too, or a `--locked` build goes stale.
+  const rootRustVersion = cargoStringField(cargoLines, '[package]', 'rust-version')
+  check(
+    rootRustVersion !== undefined && rootRustVersion.trim() !== '',
+    'native/Cargo.toml [package] rust-version is declared',
+    `got ${JSON.stringify(rootRustVersion)}`,
+  )
+
+  const workspaceNames = []
+  const rootName = cargoStringField(cargoLines, '[package]', 'name')
+  if (rootName !== undefined) workspaceNames.push(rootName)
+
+  const memberPatterns = cargoWorkspaceMembers(cargoLines)
+  check(
+    Array.isArray(memberPatterns) && memberPatterns.length > 0,
+    'native/Cargo.toml [workspace] declares its member patterns',
+    `got ${JSON.stringify(memberPatterns)}`,
+  )
+  const nativeRoot = path.join(PACKAGE_ROOT, 'native')
+  const memberManifests = (memberPatterns ?? []).flatMap((pattern) => cargoMemberManifests(nativeRoot, pattern))
+  check(
+    memberManifests.length > 0,
+    'the workspace member patterns resolve to at least one crate manifest',
+    `patterns ${JSON.stringify(memberPatterns)} matched no Cargo.toml`,
+  )
+  for (const member of memberManifests) {
+    let memberLines
+    try {
+      memberLines = fs.readFileSync(member.file, 'utf8').split(/\r?\n/u)
+    } catch (error) {
+      check(false, `workspace member ${member.relative} Cargo.toml is readable`, String(error?.message ?? error))
+      continue
+    }
+    const memberDeclared = cargoDeclaredVersion(memberLines, '[package]')
+    check(
+      memberDeclared.kind === 'inherit',
+      `workspace member ${member.relative} inherits the workspace version instead of declaring its own`,
+      memberDeclared.kind === 'value'
+        ? `[package] declares version ${memberDeclared.value}; write version.workspace = true`
+        : `[package] version declaration is ${memberDeclared.kind}`,
+    )
+    const memberName = cargoStringField(memberLines, '[package]', 'name')
+    check(
+      typeof memberName === 'string' && memberName.trim() !== '',
+      `workspace member ${member.relative} declares its package name`,
+      `got ${JSON.stringify(memberName)}`,
+    )
+    if (memberName !== undefined) workspaceNames.push(memberName)
+    const memberRustVersion = cargoStringField(memberLines, '[package]', 'rust-version')
+    check(
+      rootRustVersion !== undefined && memberRustVersion === rootRustVersion,
+      `workspace member ${member.relative} rust-version matches the workspace root`,
+      `member ${JSON.stringify(memberRustVersion)} vs root ${JSON.stringify(rootRustVersion)}`,
+    )
+  }
+
+  let lockVersions
+  try {
+    lockVersions = cargoLockVersions(fs.readFileSync(path.join(nativeRoot, 'Cargo.lock'), 'utf8'))
+  } catch (error) {
+    lockVersions = undefined
+    check(false, 'native/Cargo.lock is readable', String(error?.message ?? error))
+  }
+  if (lockVersions !== undefined) {
+    for (const name of workspaceNames) {
+      const locked = lockVersions.get(name) ?? []
+      check(
+        locked.length === 1 && locked[0] === pkgVersion,
+        `native/Cargo.lock records ${name} at the package version`,
+        `got ${JSON.stringify(locked)} vs package ${pkgVersion}`,
+      )
+    }
+  }
 }
 
 const patch = pkg.dsh?.bundle?.patch
