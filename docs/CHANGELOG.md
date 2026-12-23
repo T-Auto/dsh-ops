@@ -7,6 +7,13 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- The opt-in review snapshot CLI now lives only in `src/cli/review.ts`: its previous `src/review/`
+  modules (command, process runner, merge probe and snapshot builder) are folded into that single
+  module, `src/review/` is removed, and `bin/dsh-ops.mjs` plus `test/review-snapshot.test.mjs` import
+  the new path. The `dsh-ops review snapshot` command, its arguments and its output are unchanged.
+- 审阅快照 CLI 现在只保留在 `src/cli/review.ts`：原先 `src/review/` 下的命令、子进程执行器、合并探测与快照构建
+  模块合并进该单文件，`src/review/` 已删除，`bin/dsh-ops.mjs` 与 `test/review-snapshot.test.mjs` 改为导入新路径。
+  `dsh-ops review snapshot` 命令、参数与输出保持不变。
 - PTC batch-call guidance is split into `src/ptc/teaching.ts` (shipped lesson, sandbox/loader/output
   rewrites and notice text), `src/ptc/analyzer.ts` (static program shape and violations) and
   `src/ptc/latch.ts` (per-turn notices), with `batching-guidance.ts` keeping the established export

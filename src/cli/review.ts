@@ -1,5 +1,69 @@
-import { runCommand, type Runner } from './process.js'
-import { probeMerge } from './merge.js'
+/**
+ * Opt-in review snapshot CLI (`dsh-ops review snapshot`): read-only GitHub
+ * evidence for a PR set. Never used by core tool registration.
+ */
+import { execFile } from 'node:child_process'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { parseArgs } from 'node:util'
+
+export interface CommandResult { code: number | null; stdout: string; stderr: string }
+export interface CommandOptions { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal }
+export type Runner = (file: string, args: string[], options?: CommandOptions) => Promise<CommandResult>
+
+export const runCommand: Runner = (file, args, options = {}) => new Promise(resolve => {
+  execFile(file, args, { ...options, encoding: 'utf8', timeout: 20_000, maxBuffer: 512 * 1024, windowsHide: true },
+    (error, stdout, stderr) => resolve({
+      code: error ? typeof error.code === 'number' ? error.code : null : 0,
+      stdout: String(stdout), stderr: String(stderr || error?.message || '').slice(0, 1000),
+    }))
+})
+
+/** Drop inherited Git command/config overrides while retaining executable lookup. */
+export function isolatedGitEnv(emptyConfig: string): NodeJS.ProcessEnv {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')))
+  return { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_SYSTEM: emptyConfig, GIT_CONFIG_GLOBAL: emptyConfig,
+    GIT_ATTR_NOSYSTEM: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }
+}
+
+export interface MergeProbe { status: 'clean' | 'conflicts' | 'unknown'; tree?: string; files?: string[]; reason?: string }
+const oid = (value: string) => /^[a-f0-9]{40}([a-f0-9]{24})?$/.test(value)
+
+/** Read only the source object store. All generated objects/config live in a disposable bare repo. */
+export async function probeMerge(checkout: string | undefined, base: string, head: string,
+  signal?: AbortSignal, run: Runner = runCommand): Promise<MergeProbe> {
+  if (!checkout) return { status: 'unknown', reason: 'No --checkout supplied; no local merge probe.' }
+  if (!oid(base) || !oid(head)) return { status: 'unknown', reason: 'Exact commit object IDs are unavailable.' }
+  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-ops-review-'))
+  try {
+    const empty = path.join(temporary, 'empty'), bare = path.join(temporary, 'probe.git')
+    await fs.writeFile(empty, '')
+    const env = isolatedGitEnv(empty)
+    const source = await run('git', ['-C', path.resolve(checkout), 'rev-parse', '--path-format=absolute', '--git-common-dir'], { env, signal })
+    const common = source.stdout.trim()
+    if (source.code !== 0 || !path.isAbsolute(common) || /[\r\n]/.test(common)) return { status: 'unknown', reason: 'Cannot locate the checkout object store.' }
+    const template = path.join(temporary, 'template')
+    await fs.mkdir(template)
+    const initialized = await run('git', ['init', '--bare', `--template=${template}`, bare], { env, signal })
+    if (initialized.code !== 0) return { status: 'unknown', reason: initialized.stderr || 'Cannot initialize isolated merge probe.' }
+    await fs.writeFile(path.join(bare, 'objects/info/alternates'), `${path.join(common, 'objects').replaceAll('\\', '/')}\n`)
+    const args = ['--git-dir', bare, '-c', `core.hooksPath=${template}`, '-c', `core.attributesFile=${empty}`]
+    for (const commit of [base, head]) {
+      const present = await run('git', [...args, 'cat-file', '-e', `${commit}^{commit}`], { env, signal })
+      if (present.code !== 0) return { status: 'unknown', reason: `Commit ${commit} is not available locally; no fetch was attempted.` }
+    }
+    const result = await run('git', [...args, 'merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', base, head], { env, signal })
+    if (result.code !== 0 && result.code !== 1) return { status: 'unknown', reason: result.stderr || 'Merge probe unavailable.' }
+    const [tree, ...names] = result.stdout.split('\0')
+    const files = names.filter(Boolean)
+    if (!oid(tree ?? '') || files.length > 100 || files.some(file => file.length > 500)) return { status: 'unknown', reason: 'Merge output exceeded the supported bounds.' }
+    if (result.code === 0 && files.length !== 0) return { status: 'unknown', reason: 'Unexpected clean-merge output.' }
+    return { status: result.code === 0 ? 'clean' : 'conflicts', tree, files }
+  } catch (error) {
+    return { status: 'unknown', reason: String(error instanceof Error ? error.message : error).slice(0, 500) }
+  } finally { await fs.rm(temporary, { recursive: true, force: true }) }
+}
 
 export interface SnapshotInput { repo: string; prs: number[]; base?: string; workflow?: string; checkout?: string }
 const object = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -9,11 +73,11 @@ const sha = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{40}([a-f
 const nodes = (value: unknown) => array(object(value).nodes)
 const more = (value: unknown) => Object.values(object(object(value).pageInfo)).some(value => value === true)
 const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
-number title url state isDraft reviewDecision mergeable mergeStateStatus additions deletions changedFiles headRefOid baseRefOid baseRefName maintainerCanModify
-author{login} headRepository{nameWithOwner}
-files(first:25){nodes{path} pageInfo{hasNextPage}}
-closingIssuesReferences(first:3){pageInfo{hasNextPage} nodes{number url assignees(first:5){nodes{login} pageInfo{hasNextPage}}
-comments(last:10){pageInfo{hasPreviousPage} nodes{author{login} body url}}}}}}}`
+ number title url state isDraft reviewDecision mergeable mergeStateStatus additions deletions changedFiles headRefOid baseRefOid baseRefName maintainerCanModify
+ author{login} headRepository{nameWithOwner}
+ files(first:25){nodes{path} pageInfo{hasNextPage}}
+ closingIssuesReferences(first:3){pageInfo{hasNextPage} nodes{number url assignees(first:5){nodes{login} pageInfo{hasNextPage}}
+ comments(last:10){pageInfo{hasPreviousPage} nodes{author{login} body url}}}}}}}`
 
 export function validateSnapshot(input: SnapshotInput): SnapshotInput & { base: string; workflow: string } {
   if (input.repo.length > 200 || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.repo)) throw new Error('--repo must be owner/name on github.com')
@@ -123,4 +187,19 @@ export function renderSnapshot(value: Awaited<ReturnType<typeof reviewSnapshot>>
     output = JSON.stringify(bounded)
   }
   return output
+}
+
+export async function commandReview(args: string[]): Promise<number> {
+  try {
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
+      repo: { type: 'string' }, prs: { type: 'string' }, base: { type: 'string' }, workflow: { type: 'string' }, checkout: { type: 'string' },
+    } })
+    if (positionals.length !== 1 || positionals[0] !== 'snapshot') throw new Error('Expected review snapshot --repo owner/name --prs 1,2 [--base main] [--checkout path]')
+    const result = await reviewSnapshot({ repo: values.repo ?? '', prs: (values.prs ?? '').split(',').map(Number), base: values.base, workflow: values.workflow, checkout: values.checkout })
+    console.log(renderSnapshot(result))
+    return result.status === 'completed' && Buffer.byteLength(JSON.stringify(result)) <= 64 * 1024 ? 0 : 1
+  } catch (error) {
+    console.log(JSON.stringify({ status: 'failed', error: { code: 'REVIEW_SNAPSHOT_UNAVAILABLE', message: String(error instanceof Error ? error.message : error).slice(0, 500) } }))
+    return 1
+  }
 }
