@@ -19,20 +19,27 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cross-platform-${{ github.ref }}
-  # A pull request that gets a new push supersedes its own earlier run; `main` never cancels,
-  # because a half-built release branch is worse than a queued one.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # One sandbox chain per ref, and never cancelled: the dedicated Windows VM must stay exclusive
+  # and a half-validated merge candidate is worse than a queued one.
+  group: sandbox-${{ github.ref }}
+  cancel-in-progress: false
 # Every job in this file is a gate: each one is in `ci-required`'s `needs`, and
 # `scripts/check-workflows.mjs` asserts that no job can opt out (`EXPECTED_NON_BLOCKING` is
 # empty). A job that is not deterministic enough to gate a merge does not belong in this workflow.
 #
 # Toolchains come from `.github/actions/setup`: the Rust version is read from
 # `native/rust-toolchain.toml`, so no workflow states it.
+#
+# Windows is never executed on the host. The host only runs trusted orchestration: checkout, the
+# sandbox actions, and artifact transfer. The Windows leg runs on the dedicated self-hosted
+# `dsh-ops-sandbox` label, starts the Hyper-V sandbox first, and executes every build, test and
+# package command through `Invoke-Command -VMName` inside the VM's isolated I: volume. There is
+# no hosted-runner fallback and no opting out.
 jobs:
   # One gate, four shipped targets. Per-leg budgets are measured, not guessed: Windows and Intel
-  # take 9-14 minutes, the others about 4. A red leg is a real defect (DACL handling, Niubash
-  # execution, the pack consumer), so every leg blocks the merge.
+  # take 9-14 minutes on the hosted image, the others about 4. The isolated Windows VM adds a
+  # snapshot restore, boot and output copy, so its timeout has more headroom. A red leg is a real
+  # defect (DACL handling, Niubash execution, the pack consumer), so every leg blocks the merge.
   validate:
     name: validate (${{ matrix.target }})
     strategy:
@@ -45,26 +52,39 @@ jobs:
           - { runner: ubuntu-24.04, target: linux-x64, timeout: 20, worker_target: x86_64-unknown-linux-musl }
           - { runner: macos-latest, target: darwin-arm64, timeout: 20 }
           - { runner: macos-15-intel, target: darwin-x64, timeout: 30 }
-          - { runner: windows-latest, target: win32-x64, timeout: 30 }
+          - { runner: [self-hosted, windows, dsh-ops-sandbox], target: win32-x64, timeout: 45 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
-      # Loaded runners get explicit deadline headroom; failures are never retried. The clean
-      # Windows consumer includes cold artifact setup and frozen payload preparation, so this
-      # matches the full-payload suite watchdog; production command limits remain unchanged.
+      # Failures are never retried. The Windows VM path includes cold artifact setup and frozen
+      # payload preparation, so this matches the full-payload suite watchdog; production command
+      # limits remain unchanged.
       DSH_OPS_SUITE_TIMEOUT_MS: '300000'
     steps:
       - uses: actions/checkout@v7
         with:
           # The provenance regression verifies exact blobs from the pinned 0.3.1 commit.
           fetch-depth: 0
+      # On Windows this is the first non-checkout step. It claims the dedicated VM, restores the
+      # clean snapshot, starts it and copies the checkout one-way into the isolated I: volume.
+      - name: Start isolated Windows sandbox
+        id: sandbox
+        if: matrix.target == 'win32-x64'
+        uses: ./.github/actions/windows-sandbox/start
+        with:
+          snapshot: clean-ci
+          run-id: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          disk-root: 'I:\'
+          repo-source: ${{ github.workspace }}
       - uses: ./.github/actions/setup
+        if: matrix.target != 'win32-x64'
         with:
           rust-targets: ${{ matrix.worker_target }}
       - name: Linux ACL test dependencies
-        if: runner.os == 'Linux'
+        if: matrix.target == 'linux-x64'
         run: sudo apt-get update && sudo apt-get install -y acl
       - name: Install locked dependencies
+        if: matrix.target != 'win32-x64'
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
       # The gate, not `npm run verify`: it runs the same suites with `DSH_OPS_REQUIRE_RUNTIME=1`
       # on POSIX (a runtime-absence skip is a failure, not a pass), refuses any skip outside this
@@ -74,34 +94,52 @@ jobs:
       # using the pinned Bash payload installed by npm ci (or DSH_OPS_TEST_BASH).
       # Build success is not behaviour.
       - name: Functional gate (skips, suite inventory, packed artifact)
+        if: matrix.target != 'win32-x64'
         shell: bash
         env:
           WORKER_TARGET: ${{ matrix.worker_target }}
         run: node scripts/verify-gate.mjs --skip-install --target ${{ matrix.target }} ${WORKER_TARGET:+--worker-target "$WORKER_TARGET"}
       - name: Assert the Linux worker is statically linked
-        if: runner.os == 'Linux'
+        if: matrix.target == 'linux-x64'
         shell: bash
         run: file runtime/linux-x64/dsh-ops-worker | grep -Eq 'statically linked|static-pie linked'
-      # The UNC enumeration path needs a real UNC share. The Windows runner's
-      # system drive is reachable through the C$ administrative share, so the
-      # otherwise opt-in Rust regression runs in CI instead of staying local-only.
-      - name: UNC directory regression
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path 'C:\dsh-ops-unc' | Out-Null
-          $env:DSH_OPS_UNC_TEST_ROOT = '\\localhost\C$\dsh-ops-unc'
-          cargo test --locked --manifest-path native/Cargo.toml -p ops-search unc_directory -- --ignored --nocapture
+      # The whole Windows gate, including the UNC regression (a fresh local SMB share inside the
+      # VM's I: volume), runs in one isolated step. Only declared runtime outputs are copied back.
+      - name: Run the Windows gate inside the isolated VM
+        if: matrix.target == 'win32-x64'
+        uses: ./.github/actions/windows-sandbox/exec
+        with:
+          vm-instance: ${{ steps.sandbox.outputs.vm-instance }}
+          run-id: ${{ steps.sandbox.outputs.run-id }}
+          script: .github/actions/windows-sandbox/steps/ci-validate.ps1
+          exports: |
+            repo/runtime/win32-x64=runtime/win32-x64
       - name: Check shell payload platform filtering
-        if: runner.os != 'Windows'
+        if: matrix.target != 'win32-x64'
         shell: bash
         run: node -e "const fs=require('fs');for(const n of ['bash','pwsh'])if(fs.existsSync('node_modules/@dsh-ops/'+n+'-win32-x64'))throw Error('Windows shell installed on POSIX')"
       - uses: actions/upload-artifact@v7
+        if: matrix.target != 'win32-x64'
         with:
           name: native-${{ matrix.target }}
           path: runtime/${{ matrix.target }}/
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@v7
+        if: matrix.target == 'win32-x64'
+        with:
+          name: native-${{ matrix.target }}
+          path: ${{ steps.sandbox.outputs.output-root }}/runtime/${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 7
+      # Always runs, including after a failed start or failed gate. Cleanup failure is a red job
+      # and never masks the earlier failure; it only stops and resets the controlled VM.
+      - name: Clean up isolated Windows sandbox
+        if: always() && matrix.target == 'win32-x64'
+        uses: ./.github/actions/windows-sandbox/cleanup
+        with:
+          vm-instance: ${{ steps.sandbox.outputs.vm-instance }}
+          run-id: ${{ steps.sandbox.outputs.run-id }}
 
   # The tools trial: one platform is enough, because it exercises the tool surface itself rather
   # than the platform. It is a gate: a published tool that cannot be called is a broken release.
@@ -131,28 +169,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # The plugin still declares Node ^22.19 || >=24, so keep its lower-bound lane.
-  node-floor:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      DSH_OPS_SUITE_TIMEOUT_MS: '300000'
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # The provenance regression verifies exact blobs from the pinned 0.3.1 commit.
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-        with:
-          node-version: '22.19'
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
-      - name: Functional gate (skips, suite inventory, packed artifact)
-        shell: bash
-        run: node scripts/verify-gate.mjs --skip-install
-
-  # DSH 0.2.3-alpha.2 requires Node ^24.22.3 || >=26.13.1. Keep this as a distinct
-  # blocking lane so the legacy Node floor remains covered independently.
+  # The declared runtime floor is Node ^24.22.3 || >=26.13.1. Keep the lower bound as a distinct
+  # blocking lane so the Node floor remains covered independently of the default Node 24 runner.
   alpha2-node-floor:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -186,6 +204,9 @@ jobs:
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
       - name: Check workflow structure
         run: node scripts/check-workflows.mjs
+      - name: Check the sandbox lint has positive and negative fixtures
+        shell: bash
+        run: DSH_HOME=$(mktemp -d) node test/workflow-sandbox.test.mjs
 
   # The size gate: no tracked code file may cross a thousand lines. It needs no
   # dependencies and no Rust — `git ls-files` and the repository's own script are
@@ -207,6 +228,7 @@ jobs:
   # `cfg(target_os = "macos")` compile to nothing on Linux, so a Linux-only clippy never saw them
   # (it missed an `unreachable_code` error that only exists on macOS). `cargo clippy --target`
   # type-checks without linking, so the foreign targets need no extra runners and no C toolchain.
+  # The setup action owns every target install; no workflow installs targets by hand.
   rust-lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -238,7 +260,7 @@ jobs:
   ci-required:
     name: CI required
     if: always()
-    needs: [validate, tools-trial, node-floor, alpha2-node-floor, workflow-lint, source-size, rust-lint]
+    needs: [validate, tools-trial, alpha2-node-floor, workflow-lint, source-size, rust-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
