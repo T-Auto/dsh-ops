@@ -12,7 +12,9 @@ import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
-import { createProgramLatch, opsRules, analyzeProgram, violationsOf, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
+import { createProgramLatch } from '../lib/ptc/latch.js'
+import { analyzeProgram, violationsOf } from '../lib/ptc/analyzer.js'
+import { opsRules, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/teaching.js'
 
 /** The editable guidance file shipped at the package root, outside the build output. */
 const GUIDANCE_FILE = path.join(PACKAGE_ROOT, 'prompts', 'batching-guidance.md')

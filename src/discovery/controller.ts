@@ -294,13 +294,10 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       const result = await next()
       // The registry renders its PTC-only section only for a declared step, while
-      // this retirement check may ride on an assembly with no step at all. The
-      // synchronous root answer names the presentation on both dialects that have
-      // one; a legacy host without it keeps the section probe.
-      const ptcNow = isPtcScopeSync(tools, context.scope as Agent)
-      const ptcPresentation = ptcNow === undefined
-        ? result.sections.some(section => section.name === 'tools:ptc-only' && Boolean(section.text.trim()))
-        : ptcNow === true
+      // this retirement check may ride on an assembly with no step at all. Read
+      // the selected root synchronously: on DSH 0.3.0 a scope selects either the
+      // native or the PTC root, with no legacy section probe to fall back to.
+      const ptcPresentation = isPtcScopeSync(tools, context.scope as Agent)
       if (!isPresentationProbe(context) && ptcPresentation) {
         const entry = entries.get(context.scope as Agent)
         if (entry) {

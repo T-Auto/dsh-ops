@@ -103,7 +103,7 @@ await test('a restriction that announces itself synchronously cannot recurse', a
   const kept = new Set()
   let lock
   const fake = {
-    view: () => ({ restrictableNames: new Set(['webctl_tools', 'codeidx_tools']) }),
+    names: () => ({ restrictable: new Set(['webctl_tools', 'codeidx_tools']) }),
     restrict({ deny }) {
       installs.push([...deny])
       // Exactly what dsh-tools does: announce synchronously, then return the disposer.
@@ -129,7 +129,7 @@ await test('a refused restriction degrades to no lock and says so once', async (
   const warnings = []
   const reports = []
   const fake = {
-    view: () => ({ restrictableNames: new Set(['webctl_tools', 'codeidx_tools']) }),
+    names: () => ({ restrictable: new Set(['webctl_tools', 'codeidx_tools']) }),
     restrict() { throw new Error('restriction refused by the host') },
   }
   const agent = { id: 'lock-refused', ctx: { get: name => name === 'tools' ? fake : undefined } }
@@ -175,7 +175,7 @@ await test('missing name views, empty filters and failed cleanup are diagnosed',
   lock.refresh()
   lock.dispose()
   assert.equal(warnings.length, 3)
-  assert.match(warnings[0], /missing tools.view and tools.names/)
+  assert.match(warnings[0], /missing tools.names/)
   assert.match(warnings[1], /no inherited tools/)
   assert.match(warnings[2], /cleanup failed/)
 })
