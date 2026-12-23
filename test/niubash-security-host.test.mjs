@@ -15,9 +15,7 @@ import FileSystem from '@deepseek-ai/dsh-fs-local'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { assert, test, report, skipSuite, scenarioDir, waitFor } from './lib/harness.mjs'
 import { shutdown, workingDirectoryOver } from './lib/host.mjs'
-import { niubashPreparedRoot } from '../lib/niubash/runtime.js'
-import { verifyNiubashTree } from '../lib/cli/niubash-payload.js'
-import { reclaimPreparedNiubash } from '../lib/niubash/prepared-cache.js'
+import { NIUBASH_EXECUTION_DIRECTORIES, verifyNiubashTree } from '../lib/cli/niubash-payload.js'
 import { resolveShells } from '../lib/shells/resolve.js'
 import { pathToFileURL } from 'node:url'
 const consumerRoot = process.env.DSH_OPS_NIUBASH_CONSUMER
@@ -33,8 +31,8 @@ verifyNiubashTree(path.dirname(file))
 const root = scenarioDir('niu-host-中文'), outside = scenarioDir('niu-outside')
 const bash = consumerRoot ? resolveShells({}, { bundleRoot: consumerRoot }).bash : resolveShells({ bashPath: file }).bash
 assert.equal(bash.available, true, bash.detail)
-// Selection names the payload; the first command prepares this version-keyed copy.
-const preparedFile = path.join(niubashPreparedRoot(), 'niu.exe')
+// Selection names the installation tree; commands execute that exact executable in place.
+const installRoot = path.dirname(file)
 const ctx = new Context()
 ctx.logger.level = 0
 ctx.provide('workingDirectory', workingDirectoryOver(root))
@@ -61,34 +59,26 @@ const node = code => {
 }
 const ok = value => { assert.equal(value.exitCode, 0, JSON.stringify(value)); assert.equal(value.status, 'completed', JSON.stringify(value)); return value }
 try {
-  await test('deprecated execution-root configuration creates no per-call trees', async () => {
+  await test('deprecated execution-root configuration creates nothing and the installation tree is used directly', async () => {
     const configured = path.join(root, 'exec-root-sentinel')
     fs.mkdirSync(configured)
+    const home = process.env.DSH_HOME
+    assert.equal(typeof home, 'string', 'suite runs with an isolated DSH_HOME')
     const previous = process.env.DSH_OPS_EXEC_ROOT
     process.env.DSH_OPS_EXEC_ROOT = configured
     try {
       const command = node("process.stdout.write(process.env.NIU_ROOT)")
-      const otherPin = path.join(path.dirname(path.dirname(preparedFile)), '0'.repeat(64))
-      const otherStage = `${otherPin}.stage-live`
-      // Host A's first command prepares H1; preparation is lazy, so selection alone leaves nothing to retire.
-      ok(await call('true'))
-      assert.ok(fs.existsSync(preparedFile), 'the first command prepared H1')
-      fs.mkdirSync(otherPin)
-      fs.writeFileSync(path.join(otherPin, 'keep'), 'host B')
-      // Host B's successful H2 selection retires H1 between host A's commands.
-      reclaimPreparedNiubash(otherPin)
-      fs.mkdirSync(otherStage)
-      assert.equal(fs.existsSync(preparedFile), false, 'host B retired the selected H1 tree')
       const first = ok(await call(command)).stdout.text
-      assert.ok(fs.existsSync(preparedFile), 'host A recovered H1 from its selected source before spawn')
-      assert.equal(fs.readFileSync(path.join(otherPin, 'keep'), 'utf8'), 'host B', 'per-call recovery does not retire H2')
-      assert.ok(fs.existsSync(otherStage), 'per-call recovery does not touch another pin being built')
+      assert.equal(fs.realpathSync.native(first), fs.realpathSync.native(path.join(installRoot, 'winuxcmd')),
+        'the command runs the installation tree named by selection')
+      assert.equal(fs.existsSync(path.join(home, 'dsh-ops/shells/niubash-prepared')), false,
+        'no DSH_HOME prepared runtime is created')
       const second = ok(await call(command)).stdout.text
-      assert.equal(first, second, 'consecutive calls reuse the prepared runtime')
+      assert.equal(first, second, 'consecutive calls use the same installation tree')
       const concurrent = await Promise.all([call(command), call(command)])
-      assert.deepEqual(concurrent.map(value => ok(value).stdout.text), [first, first], 'concurrent calls execute the same prepared payload, not private trees')
-      assert.equal(fs.realpathSync.native(first), fs.realpathSync.native(path.join(path.dirname(preparedFile), 'winuxcmd')))
-      assert.deepEqual(fs.readdirSync(configured), [], 'deprecated root is not used for new execution trees')
+      assert.deepEqual(concurrent.map(value => ok(value).stdout.text), [first, first],
+        'concurrent calls execute the same installation tree, not private trees')
+      assert.deepEqual(fs.readdirSync(configured), [], 'deprecated root is not used for execution trees')
     } finally {
       if (previous === undefined) delete process.env.DSH_OPS_EXEC_ROOT
       else process.env.DSH_OPS_EXEC_ROOT = previous
@@ -102,11 +92,9 @@ try {
     const native = ok(await call(node("process.stdout.write(JSON.stringify({cwd:process.cwd(),root:process.env.NIU_ROOT}))")))
     const data = JSON.parse(native.stdout.text)
     assert.equal(fs.realpathSync.native(data.cwd), fs.realpathSync.native(root))
-    assert.notEqual(data.root, path.join(path.dirname(file), 'winuxcmd'))
-    assert.equal(path.basename(data.root), 'winuxcmd')
-    assert.match(path.basename(path.dirname(data.root)), /^[a-f0-9]{64}$/u)
-    assert.equal(path.basename(path.dirname(path.dirname(data.root))), 'niubash-prepared')
-    assert.equal(fs.existsSync(data.root), true, 'prepared runtime survives settlement')
+    assert.equal(fs.realpathSync.native(data.root), fs.realpathSync.native(path.join(installRoot, 'winuxcmd')),
+      'the native child sees the installation tree as NIU_ROOT')
+    assert.equal(fs.existsSync(data.root), true, 'the installation tree stays usable after settlement')
   })
   await test('workspace in/out and read-only effects are confined for shell and native child', async () => {
     ok(await call('printf allowed > allowed.txt'))
@@ -125,16 +113,18 @@ try {
     setMode('workspace-write')
     ok(await call('printf restored > restored.txt'))
   })
-  await test('consecutive and concurrent confined calls preserve prepared payload size and mtime', async () => {
+  await test('consecutive and concurrent confined calls preserve installation payload files', async () => {
     const snapshot = directory => {
       const entries = []
       const visit = base => {
         for (const item of fs.readdirSync(base, { withFileTypes: true })) {
           const target = path.join(base, item.name)
+          const relative = path.relative(directory, target).split(path.sep).join('/')
+          if (NIUBASH_EXECUTION_DIRECTORIES.some(name => relative === name || relative.startsWith(`${name}/`))) continue
           if (item.isDirectory()) visit(target)
           else {
             const stat = fs.statSync(target)
-            entries.push([path.relative(directory, target), stat.size, stat.mtimeMs])
+            entries.push([relative, stat.size, stat.mtimeMs])
           }
         }
       }
@@ -142,9 +132,7 @@ try {
       return entries.sort((a, b) => a[0].localeCompare(b[0]))
     }
     ok(await call('true'))
-    const prepared = path.dirname(preparedFile)
-    const sourceBefore = snapshot(path.dirname(file))
-    const preparedBefore = snapshot(prepared)
+    const payloadBefore = snapshot(installRoot)
     for (const mode of ['read-only', 'workspace-write']) {
       setMode(mode)
       for (let n = 0; n < 2; n++) assert.equal(ok(await call('printf repeated')).stdout.text, 'repeated')
@@ -161,26 +149,27 @@ try {
       const crossSession = await Promise.all([call('printf original'), siblingTool.execute({ description: 'Verify concurrent session',
         command: 'printf sibling', workdir: root }, { agent: siblingAgent, signal: new AbortController().signal })])
       assert.deepEqual(crossSession.map(value => ok(value).stdout.text), ['original', 'sibling'])
-      assert.deepEqual(snapshot(prepared), preparedBefore, `${mode}: prepared payload is unchanged`)
-      assert.deepEqual(snapshot(path.dirname(file)), sourceBefore, `${mode}: source is unchanged`)
+      assert.deepEqual(snapshot(installRoot), payloadBefore, `${mode}: installation payload files are unchanged`)
+      assert.equal(fs.existsSync(path.join(process.env.DSH_HOME, 'dsh-ops/shells/niubash-prepared')), false,
+        `${mode}: no DSH_HOME runtime copy was created`)
     }
     setMode('workspace-write')
   })
-  await test('restricted native children cannot modify the source or the prepared payload', async () => {
+  await test('restricted native children cannot modify the installation payload', async () => {
     for (const mode of ['read-only', 'workspace-write']) {
       setMode(mode)
-      for (const target of ['source', 'prepared']) {
-        const command = node(`const fs=require('fs'),path=require('path');const file=${target === 'source' ? 'JSON_SOURCE' : "path.join(process.env.NIU_ROOT,'usr/bin/cat.exe')"};try{fs.appendFileSync(file,'BAD');process.stdout.write('MUTATED')}catch(e){process.stdout.write('DENIED')}`.replace('JSON_SOURCE', JSON.stringify(path.join(path.dirname(file), 'niu.exe'))))
+      for (const target of ['executable', 'face']) {
+        const command = node(`const fs=require('fs'),path=require('path');const file=${target === 'executable' ? 'JSON_SOURCE' : "path.join(process.env.NIU_ROOT,'usr/bin/cat.exe')"};try{fs.appendFileSync(file,'BAD');process.stdout.write('MUTATED')}catch(e){process.stdout.write('DENIED')}`.replace('JSON_SOURCE', JSON.stringify(path.join(installRoot, 'niu.exe'))))
         assert.equal(ok(await call(command)).stdout.text, 'DENIED', `${mode} ${target}`)
       }
-      verifyNiubashTree(path.dirname(file))
+      verifyNiubashTree(installRoot)
     }
     setMode('workspace-write')
   })
-  await test('external cat and awk resolve inside the reusable prepared payload', async () => {
+  await test('external cat and awk resolve inside the installation tree', async () => {
     const resolved = JSON.parse(ok(await call(node(`const fs=require('fs'),path=require('path');const find=name=>process.env.PATH.split(path.delimiter).map(dir=>path.join(dir,name+'.exe')).find(file=>fs.existsSync(file));process.stdout.write(JSON.stringify({cat:find('cat'),awk:find('awk')}))`))).stdout.text)
-    assert.match(resolved.cat, /niubash-prepared.*winuxcmd.*cat/i)
-    assert.match(resolved.awk, /niubash-prepared.*winuxcmd.*awk/i)
+    assert.equal(fs.realpathSync.native(resolved.cat), fs.realpathSync.native(path.join(installRoot, 'winuxcmd', 'usr', 'bin', 'cat.exe')))
+    assert.equal(fs.realpathSync.native(resolved.awk), fs.realpathSync.native(path.join(installRoot, 'winuxcmd', 'usr', 'bin', 'awk.exe')))
     // Explicit external invocation bypasses the rubash builtin without introducing a
     // nested synchronous Node launcher (which has its own host sandbox constraints).
     const value = ok(await call('printf EXTERNAL_CAT | "$NIU_ROOT/usr/bin/cat.exe"'))
@@ -266,8 +255,10 @@ try {
     ok(await call('printf full > full.txt', { workdir: outside }))
     assert.equal(fs.readFileSync(path.join(outside, 'full.txt'), 'utf8'), 'full')
   })
-  await test('the real frozen payload remains byte-identical after execution', async () => {
-    verifyNiubashTree(path.dirname(file)); assert.equal(fs.existsSync(path.join(path.dirname(file), 'winuxcmd/dev')), false)
+  await test('the real frozen payload files remain byte-identical after direct execution', async () => {
+    verifyNiubashTree(installRoot)
+    assert.equal(fs.existsSync(path.join(process.env.DSH_HOME, 'dsh-ops/shells/niubash-prepared')), false,
+      'direct execution never prepares a DSH_HOME runtime copy')
   })
 } finally { await shutdown(ctx) }
 report('niubash-security-host')

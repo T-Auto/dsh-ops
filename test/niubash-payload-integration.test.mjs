@@ -51,20 +51,22 @@ await test('default provision uses fixed Niubash home, verifies reuse, rejects c
   verifyNiubashTree(target)
   const inventory = managedBashInventory()
   assert.equal(inventory.find(entry => entry.backend === 'niubash')?.owned, true)
+  const bundled = path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH, 'niu.exe')
   const selected = selectBashRuntime('niubash', { platform: 'win32', arch: 'x64' })
   assert.equal(selected.clear, true)
   assert.equal(selected.engine, 'niubash')
-  assert.equal(selected.file, path.join(target, 'niu.exe'), 'managed selection names the provisioned payload')
+  assert.equal(selected.file, fs.existsSync(bundled) ? bundled : undefined, 'managed selection names the plugin installation tree, never the DSH_HOME copy')
+  assert.notEqual(selected.file, path.join(target, 'niu.exe'))
+  if (selected.file !== undefined) assert.match(selected.restriction, /verified|sandbox/i)
   assert.equal(fs.existsSync(path.join(process.env.DSH_HOME, 'dsh-ops/shells/niubash-prepared')), false, 'selection prepares nothing')
-  assert.match(selected.restriction, /verified|sandbox/i)
   assert.equal(removeManagedBash().action, 'preview'); assert.equal(fs.existsSync(target), true)
   removeManagedBash({ yes: true })
   assert.equal(fs.existsSync(target), false); assert.deepEqual(managedBashInventory(), [])
-  // The choice itself never throws: with no copy left it either reports the packaged
-  // payload or states that none is installed, instead of pinning a stale path.
+  // The choice itself never throws: it reports the packaged installation tree or
+  // states that none is installed, instead of pinning the removed DSH_HOME copy.
   const afterRemoval = selectBashRuntime('niubash', { platform: 'win32', arch: 'x64' })
   assert.equal(afterRemoval.clear, true)
-  assert.ok(afterRemoval.file === undefined || /niu\.exe$/i.test(afterRemoval.file))
+  assert.equal(afterRemoval.file, fs.existsSync(bundled) ? bundled : undefined)
   if (afterRemoval.file === undefined) assert.match(afterRemoval.detail, /bash-runtime install/)
   } finally {
     if (savedHome === undefined) delete process.env.DSH_HOME
@@ -92,25 +94,22 @@ await test('npm pack carries every frozen file; consumer verifies and runs Niuba
   const executable = verifyNiubashTree(deployed)
   if (process.platform === 'win32') {
     const { prepareNiubash, selectNiubash } = await import('../lib/niubash/runtime.js')
-    const sourceLinks = fs.statSync(executable).nlink
     assert.equal(selectNiubash(executable), executable)
-    const selected = await prepareNiubash(executable, '', new AbortController().signal)
-    assert.notEqual(selected.file, executable, 'the package source is not executed directly')
-    assert.equal(fs.statSync(executable).nlink, sourceLinks, 'preparation does not hardlink the source executable')
-    const before = fs.statSync(selected.file)
+    const before = fs.statSync(executable)
     for (let n = 0; n < 2; n++) {
       const execution = await prepareNiubash(executable, '', new AbortController().signal)
-      assert.equal(execution.file, selected.file, 'consecutive calls reuse one prepared runtime')
+      assert.equal(execution.file, executable, 'the installed package executable is used directly, not copied')
       assert.deepEqual(Object.keys(execution).sort(), ['env', 'file'], 'execution has no per-call lifecycle')
+      assert.equal(execution.env.NIU_ROOT, path.join(deployed, 'winuxcmd'))
       const run = spawnSync(execution.file, ['-c', "printf 'niu-ok\n'; printf '2\n' | awk '{print $1+1}'; printf packed | cat"], { cwd: root, env: { ...process.env, ...execution.env }, encoding: 'utf8', timeout: 30000, windowsHide: true })
       assert.equal(run.status, 0, `${run.stdout}
 ${run.stderr}`)
       assert.match(run.stdout, /niu-ok/); assert.match(run.stdout, /3/); assert.match(run.stdout, /packed/)
-      const after = fs.statSync(selected.file)
+      const after = fs.statSync(executable)
       assert.equal(after.size, before.size)
       assert.equal(after.mtimeMs, before.mtimeMs)
-      assert.equal(fs.existsSync(selected.file), true, 'settlement retains the prepared runtime')
     }
+    assert.equal(fs.existsSync(path.join(root, 'consumer', 'package', 'dsh-ops/shells/niubash-prepared')), false, 'no DSH_HOME runtime copy is created')
     verifyNiubashTree(deployed)
   }
 }))

@@ -254,7 +254,7 @@ await test('ops_bash turns a missing executable into the remedy its source deser
   // single line sent all of them to "repair the profile installation", which is
   // the wrong move for a configured path and for a system bash.
   const bundled = await runFor('bundled')
-  assert.equal(bundled.value.error, `${head}The bundled bash left the profile after it was resolved; restore the profile's dependencies, or run \`dsh-ops provision-shells --bash\` to fetch the pinned copy from upstream releases instead.`)
+  assert.equal(bundled.value.error, `${head}The bundled bash left the profile after it was resolved; restore the profile's dependencies so the plugin installation carries its complete payload again.`)
   assert.equal(bundled.value.timedOut, false)
   assert.deepEqual(bundled.value.stdout, { text: '', truncated: false })
   assert.deepEqual(bundled.value.stderr, { text: '', truncated: false })
@@ -264,7 +264,7 @@ await test('ops_bash turns a missing executable into the remedy its source deser
   assert.equal(provisioned.value.error, `${head}The provisioned copy under this DSH_HOME is gone; run \`dsh-ops provision-shells --bash\` again to reinstall the pinned upstream copy.`)
 
   const config = await runFor('config')
-  assert.equal(config.value.error, `${head}The configured bashPath no longer exists; point bashPath at a real executable, or clear it and run \`dsh-ops provision-shells --bash\`.`)
+  assert.equal(config.value.error, `${head}The configured bashPath no longer exists; point bashPath at a real executable, or clear it so the plugin uses its bundled payload.`)
 
   const errors = [bundled.value.error, provisioned.value.error, config.value.error]
   assert.equal(new Set(errors).size, 3, 'one wording per source')

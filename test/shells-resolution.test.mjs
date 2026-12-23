@@ -325,7 +325,7 @@ await test('a package the registry never carried and a broken tree get different
   await withTempDir('shells-cause-missing', async (dir) => {
     missing = detailFor(dir, { install: false, binary: false })
     assert.match(missing, /Niubash.*missing/)
-    assert.ok(missing.includes('provision-shells --bash'), missing)
+    assert.ok(missing.includes('Reinstall the plugin package'), missing)
     assert.equal(/\brepair(s|ing)?\b/u.test(missing), false, missing)
   })
 
@@ -333,7 +333,7 @@ await test('a package the registry never carried and a broken tree get different
   await withTempDir('shells-cause-corrupt', async (dir) => {
     corrupt = detailFor(dir, { install: true, binary: false })
     assert.match(corrupt, /Niubash.*missing/)
-    assert.ok(corrupt.includes('provision-shells --bash'), corrupt)
+    assert.ok(corrupt.includes('Reinstall the plugin package'), corrupt)
   })
 
   assert.equal(missing, corrupt, 'legacy npm package state cannot change the native-backend remedy')

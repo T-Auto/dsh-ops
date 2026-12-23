@@ -22,7 +22,13 @@ export const niubashFileHash = (file: string) => digest(fs.readFileSync(file))
 const files: Readonly<Record<string, string>> = manifest.files
 const sizes: Readonly<Record<string, number>> = manifest.sizes
 
-/** Digest of the compiled inventory, also the version key of the prepared runtime. */
+/** argv0 faces the installation tree must carry beside winuxcmd.exe; generated once from the pin. */
+export const NIUBASH_GENERATED_FACES: readonly string[] = Object.freeze(
+  NIUBASH_FACES.map(niubashFacePath).filter(name => !Object.hasOwn(files, name)),
+)
+const WINUXCMD_SIZE: number = sizes[NIUBASH_WINUXCMD]
+
+/** Digest of the compiled inventory; also the legacy prepared-cache version key used only by offline cleanup. */
 export const NIUBASH_MANIFEST_SHA256 = createHash('sha256')
   .update(JSON.stringify({ directories: manifest.directories, files, sizes })).digest('hex')
 
@@ -138,39 +144,49 @@ export function expectNiubashFile(directory: string, name: string, size: number)
 export function inspectNiubashTree(directory: string): string {
   noLinks(directory)
   for (const [name, size] of Object.entries(sizes)) expectNiubashFile(directory, name, size)
+  // The generated argv0 faces are part of the installation tree; execution resolves
+  // external commands through them, so a tree without them is incomplete.
+  for (const name of NIUBASH_GENERATED_FACES) expectNiubashFile(directory, name, WINUXCMD_SIZE)
   return path.join(directory, manifest.executable)
 }
 
 /**
- * Installation verification: rehash every byte of a pristine tree against the compiled inventory
- * and reject anything the inventory does not name. Used where bytes enter or leave this machine,
- * never on the mount or command path (see {@link inspectNiubashTree}).
+ * Installation verification: rehash every byte of a pristine tree against the compiled inventory,
+ * require the generated argv0 faces, and reject anything else except shell-written state
+ * directories. Used where bytes enter or leave this machine, never on the command path (see
+ * {@link inspectNiubashTree}).
  */
 export function verifyNiubashTree(directory: string) {
   noLinks(directory)
   const seenFiles = new Set<string>()
+  const seenFaces = new Set<string>()
+  const generatedFaces = new Set(NIUBASH_GENERATED_FACES)
   const walk = (relative: string) => {
     for (const entry of fs.readdirSync(path.join(directory, relative), { withFileTypes: true })) {
       const name = relative ? `${relative}/${entry.name}` : entry.name
       const file = path.join(directory, name)
       if (entry.isDirectory()) {
-        if (!manifest.directories.includes(name) && !NIUBASH_EXECUTION_DIRECTORIES.includes(name)) throw Error(`Unknown Niubash directory: ${name}`)
+        // State directories are written by the shell at run time; a directly used
+        // installation tree acquires them and their contents are never payload.
+        if (NIUBASH_EXECUTION_DIRECTORIES.includes(name)) continue
+        if (!manifest.directories.includes(name)) throw Error(`Unknown Niubash directory: ${name}`)
         walk(name)
       }
       // pnpm may hardlink package members into its store; byte hashes remain the trust anchor.
       else if (!entry.isFile() || fs.lstatSync(file).isSymbolicLink()) throw Error(`Unsafe Niubash tree member: ${name}`)
       else if (name === NIUBASH_RECEIPT) continue
       else {
-        // Trees older releases ran in place may still carry faces; they hash as winuxcmd.exe.
-        const original = Object.hasOwn(files, name) ? name : NIUBASH_FACES.some(face => name === niubashFacePath(face)) ? NIUBASH_WINUXCMD : undefined
+        const original = Object.hasOwn(files, name) ? name : generatedFaces.has(name) ? NIUBASH_WINUXCMD : undefined
         if (original === undefined || fs.statSync(file).size !== sizes[original] || niubashFileHash(file) !== files[original]) throw Error(`Niubash tree checksum mismatch: ${name}`)
         if (Object.hasOwn(files, name)) seenFiles.add(name)
+        if (generatedFaces.has(name)) seenFaces.add(name)
       }
     }
   }
   walk('')
   // npm omits empty directories; required parents are enforced by the complete file inventory.
   if (seenFiles.size !== Object.keys(files).length) throw Error('Incomplete Niubash payload tree')
+  if (seenFaces.size !== generatedFaces.size) throw Error('Incomplete Niubash payload tree: generated argv0 faces are missing')
   assertProvenanceReceipt(JSON.parse(fs.readFileSync(path.join(directory, NIUBASH_RECEIPT), 'utf8')))
   return path.join(directory, manifest.executable)
 }
@@ -189,6 +205,14 @@ export function stageNiubashArchive(archive: string, target: string) {
   try {
     for (const directory of manifest.directories) fs.mkdirSync(path.join(scratch, directory), { recursive: true })
     for (const [name, bytes] of contents) fs.writeFileSync(path.join(scratch, name.slice(manifest.prefix.length)), bytes)
+    // Materialize the argv0 faces at installation/packaging time: the plugin runs
+    // this tree directly, so no command may have to copy or link them later.
+    const winuxcmd = path.join(scratch, NIUBASH_WINUXCMD)
+    for (const name of NIUBASH_GENERATED_FACES) {
+      const face = path.join(scratch, name)
+      fs.mkdirSync(path.dirname(face), { recursive: true })
+      try { fs.linkSync(winuxcmd, face) } catch { fs.copyFileSync(winuxcmd, face) }
+    }
     fs.writeFileSync(path.join(scratch, NIUBASH_RECEIPT), `${JSON.stringify({
       version: 1, backend: 'niubash', upstreamVersion: manifest.upstreamVersion,
       archive: manifest.archive, url: manifest.url, archiveSha256: manifest.archiveSha256,

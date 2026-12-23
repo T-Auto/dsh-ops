@@ -132,11 +132,10 @@ export interface BashSelectionOptions extends BashRuntimeOptions { path?: string
  */
 export function selectBashRuntime(source: BashSelectionSource, options: BashSelectionOptions = {}): BashSelection {
   const platform = options.platform ?? process.platform
-  const env = options.env ?? process.env
   if (source === 'niubash') {
-    // Clearing `bashPath` is the choice: the ladder then prefers the provisioned
-    // copy and falls back to the payload shipped inside the package.
-    const resolved = niubashCandidates(PACKAGE_ROOT, env).map(candidate => {
+    // Clearing `bashPath` is the choice: the ladder uses the payload shipped inside
+    // the plugin installation and never a DSH_HOME copy.
+    const resolved = niubashCandidates(PACKAGE_ROOT).map(candidate => {
       try { return selectNiubash(candidate.file) } catch { return undefined }
     }).find(file => file !== undefined)
     return { source, clear: true, engine: 'niubash',

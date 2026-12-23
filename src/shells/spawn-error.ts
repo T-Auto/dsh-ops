@@ -55,12 +55,11 @@ const SYSTEM_BASH_SPAWN_REMEDY = 'The system bash this deployment fell back to i
  */
 const BASH_SPAWN_REMEDY: Readonly<Record<string, string>> = Object.freeze({
   bundled: "The bundled bash left the profile after it was resolved; restore the profile's "
-    + 'dependencies, or run `dsh-ops provision-shells --bash` to fetch the pinned copy from '
-    + 'upstream releases instead.',
+    + 'dependencies so the plugin installation carries its complete payload again.',
   provisioned: 'The provisioned copy under this DSH_HOME is gone; run '
     + '`dsh-ops provision-shells --bash` again to reinstall the pinned upstream copy.',
   config: 'The configured bashPath no longer exists; point bashPath at a real executable, or '
-    + 'clear it and run `dsh-ops provision-shells --bash`.',
+    + 'clear it so the plugin uses its bundled payload.',
   path: SYSTEM_BASH_SPAWN_REMEDY,
   'well-known': SYSTEM_BASH_SPAWN_REMEDY,
 })

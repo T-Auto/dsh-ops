@@ -105,9 +105,8 @@ await test('actual npm pack hashes, provenance and SHA256SUMS describe repaired 
     assert.equal(selectNiubash(executable), executable, 'selection names the packaged payload')
     const signal = new AbortController().signal
     const prepared = await prepareNiubash(executable, '', signal)
-    assert.notEqual(prepared.file, executable, 'the first command prepares a separate runtime without mutating the package')
-    assert.equal(path.basename(path.dirname(path.dirname(prepared.file))), 'niubash-prepared')
-    assert.equal((await prepareNiubash(executable, '', signal)).file, prepared.file, 'later commands reuse the version-keyed runtime')
+    assert.equal(prepared.file, executable, 'the installed package executable is executed directly, never copied')
+    assert.equal((await prepareNiubash(executable, '', signal)).file, prepared.file, 'later commands use the same installation tree')
     assert.equal(verifyNiubashTree(path.join(consumer, NIUBASH_PACKAGE_PATH)), executable)
     assert.equal(packed.sha256, await sha256File(packed.path))
     assert.equal(packed.bytes, fs.statSync(packed.path).size)

@@ -1,4 +1,5 @@
 /** Full access projects straight through; confinement is a confined-mode fact (#581). */
+import fs from 'node:fs'
 import path from 'node:path'
 import { startSessionBash } from '../lib/shells/session-execution.js'
 import { NIUBASH_PACKAGE_PATH } from '../lib/cli/niubash-payload.js'
@@ -9,7 +10,9 @@ if (process.platform !== 'win32') skipSuite('shells-full-access-confinement', 'r
 
 await test('full access spawns directly and never confines; confined modes route through confine', async () => {
   await withTempDir('niu-full-access', async root => {
-    const source = syntheticNiubashTree(path.join(root, 'package', NIUBASH_PACKAGE_PATH))
+    // The installation tree stays outside the session workspace, as a real install does.
+    const workspace = path.join(root, 'workspace'); fs.mkdirSync(workspace, { recursive: true })
+    const source = syntheticNiubashTree(path.join(root, 'payload', NIUBASH_PACKAGE_PATH))
     const scenarios = [
       { label: 'the Niubash runtime', file: path.join(source, 'niu.exe') },
       { label: 'a plain bash payload', file: path.join(root, 'bash.exe') },
@@ -17,7 +20,7 @@ await test('full access spawns directly and never confines; confined modes route
     for (const { label, file } of scenarios) {
       let argv0, confineCalls = 0, spawnCalls = 0
       const run = mode => {
-        const policy = { mode, workspaceRoot: root }
+        const policy = { mode, workspaceRoot: workspace }
         const agent = { id: 'niu-full-access', session: { id: 'niu-full-access', header: { cwd: root } } }
         const ctx = {
           get(name) {
@@ -43,7 +46,7 @@ await test('full access spawns directly and never confines; confined modes route
       assert.equal(full.status, 'completed', `${label}: ${JSON.stringify(full)}`)
       assert.equal(spawnCalls, 1, `${label}: full access spawned once`)
       assert.equal(confineCalls, 0, `${label}: full access never asks the sandbox to confine`)
-      if (file.endsWith('niu.exe')) assert.equal(path.basename(argv0), 'niu.exe', `${label}: the prepared runtime executes`)
+      if (file.endsWith('niu.exe')) assert.equal(argv0, file, `${label}: the installation executable executes directly`)
       else assert.equal(argv0, file, `${label}: the configured payload executes unchanged`)
       // A confined mode must pass through the sandbox before the spawn; a plain bash.exe
       // that is not the supported MSYS payload is refused by confinedBash instead, which is

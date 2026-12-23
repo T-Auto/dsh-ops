@@ -2,7 +2,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { PACKAGE_ROOT } from './harness.mjs'
-import { NIUBASH_PACKAGE_PATH, NIUBASH_PIN, stageNiubashArchive, verifyNiubashTree } from '../../lib/cli/niubash-payload.js'
+import { NIUBASH_GENERATED_FACES, NIUBASH_PACKAGE_PATH, NIUBASH_PIN, stageNiubashArchive, verifyNiubashTree } from '../../lib/cli/niubash-payload.js'
+import { NIUBASH_WINUXCMD } from '../../lib/niubash/faces.js'
 
 export const NIUBASH_MODULES = ['niubash/runtime.js', 'niubash/faces.js', 'niubash/prepared-cache.js',
   'niubash/seal.js', 'cli/niubash-payload.js', 'cli/niubash-payload-manifest.json']
@@ -23,6 +24,13 @@ export function syntheticNiubashTree(target) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, '')
     fs.truncateSync(file, size)
+  }
+  // A complete installation tree carries the generated argv0 faces beside winuxcmd.exe.
+  const winuxcmd = path.join(target, NIUBASH_WINUXCMD)
+  for (const name of NIUBASH_GENERATED_FACES) {
+    const face = path.join(target, name)
+    fs.mkdirSync(path.dirname(face), { recursive: true })
+    try { fs.linkSync(winuxcmd, face) } catch { fs.copyFileSync(winuxcmd, face) }
   }
   return target
 }

@@ -31,6 +31,7 @@ export function startSessionBash({ ctx, bash, active }: { ctx: ShellContext; bas
       signal.throwIfAborted()
       assertAuthority()
       try {
+        // The selected Niubash installation tree is executed in place; no per-call copy is prepared.
         const runtime = native ? await prepareNiubash(bash.file, dshEnv.PATH ?? dshEnv.Path ?? process.env.PATH, signal,
           { workspaceRoot: typeof policy.workspaceRoot === 'string' ? policy.workspaceRoot : undefined, mode: policy.mode })
           : policy.mode === 'danger-full-access' ? { file: bash.file } : confinedBash(bash.file, { source: bash.source })
