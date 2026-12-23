@@ -23,6 +23,9 @@ type HostTools = Omit<ToolsService, 'register' | 'setHosts'> & {
   readonly registrations?: { getAll?(scope?: object): readonly ToolDefinition[] }
   names?(scope?: object): ToolNameView | undefined
   selectRoot?(scope?: object): SelectedToolRootLike | undefined
+  /** Whole-catalog readers used by host implementations that predate the selected root. */
+  definitions?(scope?: object, stepOrSet?: unknown): readonly ToolDefinition[]
+  executable?(name: string, scope?: object, stepOrSet?: unknown): ToolDefinition | undefined
 }
 
 interface SelectedToolRootLike {
@@ -252,6 +255,7 @@ export function isPtcScopeSync(tools: unknown, scope?: object): boolean {
 export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: ToolStepOrSet): readonly ToolDefinition[] {
   const candidate = asTools(tools)
   if (!candidate) throw missingRead('the tool registry')
+  if (typeof candidate.definitions === 'function') return candidate.definitions(scope, stepOrSet)
   if (stepOrSet !== undefined) {
     const step = stepOrSet
     if (step.agent !== undefined && step.agent !== scope) return []
@@ -277,14 +281,18 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
 export function toolLookup(tools: unknown, name: string, scope?: object): ToolDefinition | undefined {
   const candidate = asTools(tools)
   if (!candidate) throw missingRead('registered()')
-  if (typeof candidate.registered !== 'function') throw missingRead('registered()')
-  return candidate.registered(name, scope)
+  if (typeof candidate.registered === 'function') return candidate.registered(name, scope)
+  if (typeof candidate.get === 'function') return candidate.get(name, scope)
+  throw missingRead('registered()')
 }
 
 /** Resolve the executable tool definition for `name` in `scope` and optional step. */
 export function toolExecutable(tools: unknown, name: string, scope?: object, stepOrSet?: ToolStepOrSet): ToolDefinition | undefined {
   const candidate = asTools(tools)
   if (!candidate) throw missingRead('registered()')
+  if (typeof candidate.registered !== 'function' && typeof candidate.executable === 'function') {
+    return candidate.executable(name, scope, stepOrSet)
+  }
   if (stepOrSet !== undefined) {
     const step = stepOrSet
     if (step.agent !== undefined && step.agent !== scope) return undefined
@@ -310,7 +318,11 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
 export function toolCatalog(tools: unknown): readonly ToolDefinition[] {
   const candidate = asTools(tools)
   if (!candidate) throw missingRead('the tool catalog')
-  return candidate.getAll()
+  if (typeof candidate.definitions === 'function') return candidate.definitions()
+  if (typeof candidate.setHosts === 'function' && typeof candidate.getAll === 'function') return candidate.getAll()
+  if (typeof candidate.registrations?.getAll === 'function') return candidate.registrations.getAll()
+  if (typeof candidate.getAll === 'function') return candidate.getAll()
+  throw missingRead('the tool catalog')
 }
 
 /**

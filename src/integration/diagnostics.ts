@@ -22,6 +22,8 @@ import { loadScopes } from '../host/service.js'
 export interface Diagnostic {
   preset?: string
   state: 'not-selected' | 'disabled' | 'ready' | 'degraded'
+  /** The host version an operator may check; version probing is not performed at runtime. */
+  runtimeVersion: string
   tools: string[]
   issues: { code: string; message: string }[]
   external: { name: string; state: 'disabled' | 'unavailable' | 'active' | 'pending' | 'available' }[]
@@ -95,7 +97,7 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
       : admitted.get(name)?.output === provider.capability.definition.output ? 'active' : pending?.has(provider.token) ? 'pending' : 'available' }
   })
   return { preset: presetOf(ctx, agent), state: !selected ? 'not-selected' : config?.enabled === false ? 'disabled' : issues.length ? 'degraded' : 'ready',
-    tools: [...names].sort(), issues, external }
+    runtimeVersion: 'unknown', tools: [...names].sort(), issues, external }
 }
 
 /**

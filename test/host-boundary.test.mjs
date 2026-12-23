@@ -3,7 +3,7 @@ import path from 'node:path'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
-import { buildToolStepSnapshot, isPtcScopeSync, noteMaskedNames, registerConditional, toolDefinitions, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
+import { buildToolStepSnapshot, isMissingToolReader, isPtcScopeSync, noteMaskedNames, registerConditional, toolCatalog, toolDefinitions, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
 
 const source = path.join(PACKAGE_ROOT, 'src')
 const host = path.join(source, 'host')
@@ -164,6 +164,16 @@ await test('registerConditional gates admission through the host inclusion view'
     undo()
     assert.equal(toolLookup(tools, 'conditional_tool', a), undefined)
   } finally { await shutdown(ctx) }
+})
+
+await test('catalog readers distinguish a missing reader from a failing one', () => {
+  assert.throws(() => toolCatalog({}), error => isMissingToolReader(error))
+  assert.throws(() => toolCatalog({ getAll() { throw new Error('offline') } }), /offline/u)
+  const definition = tool('catalog_tool')
+  assert.deepEqual(toolCatalog({ definitions: () => [definition] }), [definition])
+  assert.deepEqual(toolCatalog({ registrations: { getAll: () => [definition] }, getAll: () => [] }), [definition])
+  assert.deepEqual(toolCatalog({ setHosts() {}, getAll: () => [definition] }), [definition])
+  assert.deepEqual(toolDefinitions({ definitions: () => [definition] }), [definition])
 })
 
 report('host-boundary')
