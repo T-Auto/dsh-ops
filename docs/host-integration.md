@@ -14,13 +14,9 @@ DSH `0.2.3-alpha.4` depends on Cordis `~4.2.0-alpha.3`, so the optional peer now
 
 ### Packaged worker checks for 0.5.9
 
-On Linux x64, we installed the same candidate tarball on `0.2.3-alpha.3`, `0.2.3-alpha.4`, `0.3.0-rc.3`, `0.3.0-rc.4` using the official CLI and separate disposable DSH homes under the system temp directory. Set `disabled: true` on `agent-preset-registry` in the test headless profile only to exercise the OPS Standard fallback. After building the checkout, run the [smoke script](../scripts/host-smoke.mjs) from its root.
+On Linux x64, we installed the same candidate tarball on `0.2.3-alpha.3`, `0.2.3-alpha.4`, `0.3.0-rc.3`, `0.3.0-rc.4` using the official CLI and separate disposable DSH homes under the system temp directory. Set `disabled: true` on `agent-preset-registry` in the test headless profile only to exercise the OPS Standard fallback.
 
-```sh
-node scripts/host-smoke.mjs "$DSH_BIN" "$DSH_HOME"
-```
-
-The script uses a local Messages stub. Each host sent 26 tools in its main request, including five `ops_*` tools. The packaged worker read a random marker via `ops_inspect_local_file`, with `complete=false`, `worker-limit` and `failed=0`. All four runs exited 0. Coverage is limited to these headless turns. Two alpha.3 registry fixtures separately check admission and registration identity. #1254 restores both to the release gate, superseding their exclusion under TASK-0143.
+The check used a local Messages stub. Each host sent 26 tools in its main request, including five `ops_*` tools. The packaged worker read a random marker via `ops_inspect_local_file`, with `complete=false`, `worker-limit` and `failed=0`. All four runs exited 0. Coverage is limited to these headless turns. Two alpha.3 registry fixtures separately check admission and registration identity. #1254 restores both to the release gate, superseding their exclusion under TASK-0143.
 
 ### Earlier rc.1 checks
 

@@ -1,6 +1,6 @@
 # CI
 
-Four workflows, one gate — and every merge-gating job is a real gate. This page is the map: what
+Three workflows, one gate — and every merge-gating job is a real gate. This page is the map: what
 runs, what actually blocks a merge, how to reproduce any of it locally, and the repository settings
 that make the gate real. The intent is that a reviewer can trust a green PR without re-running
 anything by hand, and that a red check is never something to "read and ignore".
@@ -12,7 +12,6 @@ anything by hand, and that a red check is never something to "read and ignore".
 | `ci.yml` — **Cross-platform validation** | `push: main`, `pull_request` (no filters), `merge_group`, manual dispatch | **Yes** (via the single `CI required` check) | The functional gate on Linux x64, macOS arm64, macOS Intel and Windows x64, plus the Node floor, the source size gate, workflow lint, Rust lint and the tool trial |
 | `sync-master.yml` — **Sync master with main** | `push: main`, manual dispatch | No | Fast-forwards the `master` mirror; fast-forward only, so a divergent `master` fails loudly |
 | `release.yml` — **Release** | `push: v*` tags, manual dispatch | No (but it publishes) | Builds the four declared targets, gates them, and publishes the GitHub Release. Nothing here runs on a branch or a pull request. `release.yml` is **active**: v0.5.0 was published by it |
-| `benchmark-gates.yml` — **Opt-in OPS acceptance benchmarks** | manual dispatch, monthly schedule | No | Real-host acceptance gates (dispatch) and the tool-level bench smoke (also monthly). A benchmark is a measurement; it never gates a merge |
 
 `sync-master.yml` is not a gate and never touches `main`. It exists so the `master` mirror cannot go
 stale by accident.
@@ -31,9 +30,8 @@ stale by accident.
 
 There are **no non-blocking jobs in `ci.yml`**. The former `continue-on-error` legs (Windows, Intel,
 tools-trial) are gates: their red runs were real defects — DACL handling, Niubash execution, the pack
-consumer — and a gate that "reads" a red leg is a gate that merges broken Windows code. The one job
-that is not deterministic enough to gate a merge (the bench smoke) lives in `benchmark-gates.yml`,
-where it is dispatched or scheduled monthly and where failing it never holds a PR.
+consumer — and a gate that "reads" a red leg is a gate that merges broken Windows code. Every job
+in every workflow is a gate; there is no non-blocking measurement job.
 
 The set of blocking jobs is stated once, in `scripts/check-workflows.mjs` (`EXPECTED_BLOCKING`).
 Adding a job to `ci.yml` without classifying it fails `workflow-lint`; so does a `needs` list that
@@ -84,9 +82,8 @@ the run logs. Cache rules:
   saved and writes nothing, so a feature branch cannot evict the entries the next merge needs. A
   pull request after a lockfile change compiles the changed dependencies once; the push to `main`
   that follows saves the new entry.
-- `release.yml` and the benchmark workflow pass `cache: 'false'`: shipped bytes and measured numbers
-  are never produced from a restored artifact, and the scheduled smoke could never hit an entry only
-  pushes write.
+- `release.yml` passes `cache: 'false'`: shipped bytes are never produced from a restored artifact,
+  and a dispatch would never hit an entry only pushes write.
 - The exclusions match crate names by prefix (`ops-*`, `dsh-ops-*`), so `workflow-lint` fails if
   `native/Cargo.lock` gains a local crate outside them.
 
@@ -110,9 +107,8 @@ cargo +1.97.1 fmt --all --check --manifest-path native/Cargo.toml
 cargo +1.97.1 clippy --workspace --all-targets --locked --manifest-path native/Cargo.toml \
   --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc --target aarch64-apple-darwin -- -D warnings
 
-# The bench smoke (a measurement; never a merge gate)
+# The tool trial (a gate in CI)
 node scripts/tools-trial.mjs
-node test/run.mjs bench
 ```
 
 ### Windows local gate: short temp root and npm metadata prewarm
@@ -243,9 +239,8 @@ A pull request whose head is a branch of this repository runs immediately and ne
    The verdict reads `needs` itself, so there is no second list to edit.
 3. Run `node scripts/check-workflows.mjs` locally — it fails until the two agree.
 
-A job that genuinely cannot gate a merge (a measurement) does not belong in `ci.yml`: put it in a
-non-gating workflow. There is currently exactly one such job, the bench smoke in
-`benchmark-gates.yml`.
+A job that genuinely cannot gate a merge does not belong in `ci.yml`. Every current workflow is a
+gate; there is no non-blocking measurement workflow.
 
 ## When it is red
 
@@ -259,9 +254,6 @@ start there before changing a timeout, widening a skip list, or re-running a det
   `scripts/check-workflows.mjs` covers the structural half of what it does (triggers, permissions,
   job shape, the aggregate-check wiring, the release guards). Expression-level type checking is not
   covered.
-- **Benchmarks are measurements.** The bench smoke and the acceptance gates cannot produce a
-  performance verdict on a shared runner; they print medians as evidence and assert only
-  deterministic outcomes. Making a timing threshold a merge gate would block PRs on runner noise.
 - **One native concurrency window is still open.** `linux-protocol`'s "concurrent replaces of one
   file are atomic" has failed on `macos-latest` in unrelated runs (#163). It is a real window in the
   native publication path (#168), not a test defect; a stress reproduction is the prerequisite for

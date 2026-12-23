@@ -24,7 +24,7 @@ capabilities.
    in CI over every git-tracked `.js .mjs .cjs .ts .mts .cts .rs .ps1 .sh .py .cpp .h .hpp .cc` file
    outside `node_modules/ native/target/ runtime/ licenses/ docs/ dist/`. When a file approaches the
    limit, split it into modules and group them in a folder (see `src/shells/`,
-   `scripts/lib/build/`, `bench/lib/fixtures/`). Do not raise the limit or add exclusions.
+   `scripts/lib/build/`, `src/capabilities/`). Do not raise the limit or add exclusions.
 2. **A PR adds at most ~1000 implementation lines** (tests and byte-identical moves excluded) and
    touches only the files its issue names. Large work is split into slices on a staging branch
    (for 0.4.0: `release/0.4.0`).
@@ -43,7 +43,6 @@ capabilities.
 | `src/components/<name>/` | One directory per DSH component row (`shell`, `file`, `ptc`, `panel`, `tui`, `hide-official`, …): entry, `package.json`, `locale/`, `icon.png` |
 | `native/` | Rust worker (`dsh-ops-worker`); one JSON request on stdin, one JSON result on stdout, spawned per call through the host subprocess/sandbox |
 | `test/` | One `*.test.mjs` file = one suite = one process; shared helpers in `test/lib/` (never named `*.test.mjs`) |
-| `bench/` | Repository-only benchmarks; never shipped, never part of the default gate |
 | `scripts/`, `bin/` | Gate, manifest validation, packaging, CLI |
 | `docs/` | Bilingual docs: every document exists in English and Chinese |
 

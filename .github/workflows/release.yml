@@ -151,8 +151,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # Included benchmark tests verify the pinned historical baseline, and the tag guard
-          # compares the tag's resolved commit with the commit this run builds.
+          # The tag guard compares the tag's resolved commit with the commit this run builds.
           fetch-depth: 0
 
       # The gate job's own host build is test-only (the staged release runtimes stay the cold

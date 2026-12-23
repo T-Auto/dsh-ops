@@ -38,7 +38,6 @@ await test('the catalogue counts in the current docs match the registry', () => 
 await test('the current token and byte budget matches the measured gate including joined-read help', () => {
   assert.match(read('docs/discovery.md'), /289 tokens \/ 1302 bytes/u)
   assert.match(read('docs/工具发现.md'), /289 tokens \/ 1302 字节/u)
-  assert.match(read('docs/benchmark-gates.md'), /289 tokens \/ 1,302 bytes/u)
   assert.match(read('docs/discovery.md'), /261 tokens \/ 1196 bytes/u)
   assert.match(read('docs/工具发现.md'), /261 tokens \/ 1196 字节/u)
   assert.doesNotMatch(read('docs/discovery.md'), /241 tokens/u)

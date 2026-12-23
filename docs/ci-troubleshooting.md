@@ -135,19 +135,18 @@ workflow, never in the lint.
 | `validate covers exactly the four shipped targets` / `every validate leg bounds its own runtime` / `hands its matrix target to the gate` | a platform leg was dropped from the matrix, lost its `timeout`, or the gate no longer gets `--target` (so a wrong runner would not be refused) | restore the leg or the `--target ${{ matrix.target }}` argument |
 | `the Linux leg tests the musl worker that is published` | `worker_target` was removed, so the suites test only the glibc build | restore `worker_target: x86_64-unknown-linux-musl` |
 | `clippy covers the Linux, Windows and macOS code paths` | a `--target` was dropped from the clippy step | restore it; code behind `cfg(windows)` / `cfg(target_os = "macos")` is otherwise never linted |
-| `no blocking job sets continue-on-error` | a gate opted out | remove `continue-on-error`, or (only for a measurement) move the job to `benchmark-gates.yml` |
+| `no blocking job sets continue-on-error` | a gate opted out | remove `continue-on-error` |
 | `"CI required" runs even when a dependency fails` | lost `if: always()` | restore it |
 | `native/rust-toolchain.toml pins a channel` / `installs Rust through the setup action, not rustup directly` / `does not pin a cargo version by hand` / `reads the Rust channel from native/rust-toolchain.toml and never spells the version` | a workflow or the setup action names a Rust version instead of reading it from the toml | install via `uses: ./.github/actions/setup`; change the version only in `native/rust-toolchain.toml` |
 | `.github/actions/setup/action.yml: …` (cache) | the cache saves on an event other than a push, lost its job/OS/arch scope, drifted between its saving and restore-only step, moved the toolchain hash out of the fixed key prefix, or started storing workspace artifacts or a local crate outside `ops-*`/`dsh-ops-*` | restore the property named in the message; they exist so a PR cannot evict `main`'s cache and one job's cache cannot be served to another |
 | `release.yml: refuses a tag that was force-moved …` / `requires a green CI required check` / `runs the same verify-gate` / `checks the release closure` / `publishing is append-only` | a release guard was deleted or renamed | restore the step (grep the step name in `release.yml`); the lint is the only thing that notices these disappear |
 | `release.yml: the gate may read the tagged commit's check runs` | lost `checks: read` | restore the job permission |
-| `benchmark-gates.yml: carries the bench smoke` / `schedules the measurement monthly` | the measurement job moved or the schedule was removed | restore it in `benchmark-gates.yml`; it must not be in `ci.yml` |
 | `does not ask for write-all` / `does not use pull_request_target` | security invariant | remove it; an escaped workflow should be redesigned, not exempted |
 
 ### 3.2 `source-size` — `scripts/check-file-size.mjs`
 
 A tracked code file exceeded 1000 lines. Split it into modules (the repo already does this in
-`src/shells/`, `scripts/lib/build/`, `bench/lib/fixtures/`). Do not raise the limit and do not add an
+`src/shells/`, `scripts/lib/build/`, `src/capabilities/`). Do not raise the limit and do not add an
 exclusion. Run `node scripts/check-file-size.mjs` locally for the list.
 
 ### 3.3 `rust-lint` — formatting and clippy
@@ -353,14 +352,6 @@ The aggregate prints one line per blocking job. A red here means one of those li
 line is `success`, the workflow wiring is broken (see §3.1, `needs`/loop assertions).
 
 If `CI required` says `skipped` for a job because the workflow was cancelled, re-run.
-
-### 3.10 The bench smoke (`benchmark-gates.yml`)
-
-It is a measurement, never a merge gate: it runs on dispatch and monthly, and a red smoke does not
-block anything. When it fails, the evidence is in `benchmark-gates.json` / `bench-smoke-*-report`.
-It asserts deterministic outcomes only (corpus builds and is removed, the same worker answers
-identically twice, every query lands on `MATCH` or a declared `EXPECTED_*`); it never asserts a
-duration. Do not turn its timings into a gate — a shared runner's timing is noise.
 
 ## 4. Release path (`release.yml`)
 

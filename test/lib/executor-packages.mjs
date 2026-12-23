@@ -4,7 +4,7 @@
  * DSH 0.3 renamed `dsh-tool-executor-native`/`-ptc` to
  * `dsh-tool-registry-native`/`-ptc` and replaced the executor classes with
  * registries. Hosts before that split ship the executor packages instead. The
- * helpers below accept either generation so the fixtures and benchmarks keep
+ * helpers below accept either generation so the fixtures keep
  * running against both declared dependency lines.
  *
  * @module dsh-ops/test/executor-packages
