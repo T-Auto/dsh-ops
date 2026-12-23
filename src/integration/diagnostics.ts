@@ -18,8 +18,8 @@ import { publicationError } from '../publication/reentry.js'
 import { acquire } from '../publication/registrar.js'
 import type { PublicationLease } from '../publication/registrar.js'
 import { buildToolStepSnapshot, getTools, toolDefinitions } from '../host/tool-registry.js'
-import { loadScopes, runtimeVersion, type RuntimeVersion } from '../host/service.js'
-export interface Diagnostic extends RuntimeVersion {
+import { loadScopes } from '../host/service.js'
+export interface Diagnostic {
   preset?: string
   state: 'not-selected' | 'disabled' | 'ready' | 'degraded'
   tools: string[]
@@ -95,7 +95,7 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
       : admitted.get(name)?.output === provider.capability.definition.output ? 'active' : pending?.has(provider.token) ? 'pending' : 'available' }
   })
   return { preset: presetOf(ctx, agent), state: !selected ? 'not-selected' : config?.enabled === false ? 'disabled' : issues.length ? 'degraded' : 'ready',
-    tools: [...names].sort(), issues, external, ...await runtimeVersion(ctx) }
+    tools: [...names].sort(), issues, external }
 }
 
 /**

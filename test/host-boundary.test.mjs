@@ -40,7 +40,7 @@ await test('host layer exists and exposes only the fixed 0.3.0 host modules', ()
 })
 
 await test('no host layer source carries legacy version or dual-dialect markers', () => {
-  const forbidden = /tools-compat|host-floor|runtime-version|isAlpha3Tools|chooseScopeSource|setExecutor|selectBaseRoot|ctx\.root|\balpha2\b|\balpha3\b|Cordis 4\.1|\bdefinitions\s*\(|\bexecutable\s*\(/gu
+  const forbidden = /tools-compat|host-floor|runtime-version|runtimeVersion|getDshRuntimeVersion|pluginPackages|dsh-app-boot|isAlpha3Tools|chooseScopeSource|setExecutor|selectBaseRoot|ctx\.root|\balpha2\b|\balpha3\b|Cordis 4\.1|\bdefinitions\s*\(|\bexecutable\s*\(/gu
   const offenders = hostFiles.flatMap(file =>
     [...fs.readFileSync(file, 'utf8').matchAll(forbidden)].map(match => `${path.relative(PACKAGE_ROOT, file)}:${match[0]}`))
   assert.deepEqual(offenders, [])
@@ -59,7 +59,7 @@ await test('host layer uses only the fixed 0.3.0 native host API names', () => {
   const allowed = new Set([
     'cordis', 'cordis-plugin-loader', 'dsh-agent', 'dsh-fs', 'dsh-llm', 'dsh-session', 'dsh-settings',
     'dsh-system-prompt', 'dsh-sandbox-policy', 'dsh-subprocess', 'dsh-typert-protocol', 'dsh-tools', 'dsh-sandbox',
-    'dsh-client-ui-plugin-manager', 'dsh-client-ui-slots', 'dsh-app-boot', 'dsh-atomic-write', 'dsh-tool-registry-ptc',
+    'dsh-client-ui-plugin-manager', 'dsh-client-ui-slots', 'dsh-atomic-write', 'dsh-tool-registry-ptc',
     'dsh-tool-registry-native', 'dsh-working-directory', 'dsh-scope', 'dsh-client-ui-primitives', 'dsh-api-gateway',
     'dsh-client-locale', 'dsh-client-ui-renderer', 'dsh-config-editor', 'dsh-typert-registry',
   ])
@@ -98,10 +98,26 @@ await test('no source outside host imports DSH values or legacy adapter symbols'
   })
   const legacy = files.flatMap(file => {
     const text = fs.readFileSync(file, 'utf8')
-    return [...text.matchAll(/adapter\/dsh|isAlpha3Tools|tools-compat|host-floor|runtime-version|ctx\.root|selectBaseRoot/gu)].map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[0]}`)
+    return [...text.matchAll(/adapter\/dsh|isAlpha3Tools|tools-compat|host-floor|runtime-version|runtimeVersion|getDshRuntimeVersion|pluginPackages|ctx\.root|selectBaseRoot/gu)].map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[0]}`)
   })
   assert.deepEqual(offenders, [])
   assert.deepEqual(legacy, [])
+})
+
+await test('no source probes or reports the running host version', () => {
+  // Preset registration loads the host's patch parser through app-boot; that
+  // product feature is allowed to name the package but must never probe a version.
+  const appBootResolver = path.join(source, 'presets', 'ops-ptc', 'register.ts')
+  const forbidden = /runtimeVersion|getDshRuntimeVersion|pluginPackages|dsh-app-boot/gu
+  const offenders = files.filter(file => file !== appBootResolver).flatMap(file => {
+    const text = fs.readFileSync(file, 'utf8')
+    return [...text.matchAll(forbidden)].map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[0]}`)
+  })
+  assert.deepEqual(offenders, [])
+  const resolver = fs.readFileSync(appBootResolver, 'utf8')
+  assert.doesNotMatch(resolver, /runtimeVersion|getDshRuntimeVersion|pluginPackages/gu)
+  assert.doesNotMatch(resolver, /import\(\s*['"]@deepseek-ai\/dsh-app-boot['"]\s*\)/gu,
+    'host boot is resolved through the host anchor, never a literal bare import')
 })
 
 await test('isPtcScopeSync follows the selected registry root', async () => {

@@ -6,6 +6,16 @@ import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
 const source = path.join(PACKAGE_ROOT, 'src')
 const host = path.join(source, 'host')
 
+function sourceFiles(directory) {
+  const files = []
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const file = path.join(directory, entry.name)
+    if (entry.isDirectory()) files.push(...sourceFiles(file))
+    else if (/\.(?:ts|tsx)$/u.test(entry.name)) files.push(file)
+  }
+  return files
+}
+
 await test('all host-facing DSH imports converge through the project host layer', () => {
   const offenders = []
   const upstream = /^\s*(?:import|export)\s+(?:type\s+)?(?:[^;]*?\s+from\s+)?(['"])(@deepseek-ai\/[^'"]+)\1|^\s*import\s*\(\s*(['"])(@deepseek-ai\/[^'"]+)\3\s*\)/gmu
@@ -36,6 +46,27 @@ await test('the host keeps scope and message discovery lazy', () => {
   assert.match(text, /import\('@deepseek-ai\/dsh-llm'\)/u)
   assert.doesNotMatch(text, /^import .*dsh-scope/m)
   assert.doesNotMatch(text, /^import .*dsh-llm/m)
+})
+
+await test('the host layer never probes or reports the running host version', () => {
+  assert.equal(fs.existsSync(path.join(host, 'runtime-version.ts')), false)
+  const files = [
+    path.join(host, 'service.ts'),
+    path.join(host, 'types.ts'),
+    path.join(source, 'integration', 'diagnostics.ts'),
+  ]
+  const forbidden = /runtimeVersion|getDshRuntimeVersion|pluginPackages|dsh-app-boot/gu
+  const offenders = files.flatMap(file => {
+    const text = fs.readFileSync(file, 'utf8')
+    return [...text.matchAll(forbidden)].map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[0]}`)
+  })
+  assert.deepEqual(offenders, [])
+  const dynamicAppBoot = sourceFiles(source).flatMap(file => {
+    const text = fs.readFileSync(file, 'utf8')
+    return [...text.matchAll(/import\(\s*['"]@deepseek-ai\/dsh-app-boot['"]\s*\)/gu)]
+      .map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[0]}`)
+  })
+  assert.deepEqual(dynamicAppBoot, [], 'no source may dynamically import app-boot')
 })
 
 /**

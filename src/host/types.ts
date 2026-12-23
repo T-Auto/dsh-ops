@@ -49,7 +49,6 @@ export type {
   PluginsSubject,
 } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 export type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
-export type { ProfileContext } from '@deepseek-ai/dsh-app-boot'
 export type { PtcToolRegistry, PtcToolRegistryOptions } from '@deepseek-ai/dsh-tool-registry-ptc'
 export type { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
 export type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
@@ -62,6 +61,4 @@ import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc'
 
-export type BootApi = Pick<typeof import('@deepseek-ai/dsh-app-boot'),
-  'loadProfileDirectory' | 'composeEntries' | 'readProfilePatches' | 'resolveBundleDir' | 'loadOverlayPatches' | 'readProfilePlugins'>
 export type AtomicApi = Pick<typeof import('@deepseek-ai/dsh-atomic-write'), 'withFileLock' | 'writeFileAtomic'>

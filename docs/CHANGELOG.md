@@ -13,11 +13,14 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   working-directory, sandbox-policy, tool-definition and client-control bindings live beside it.
   The old `src/adapter/dsh` compatibility layer, dual-dialect tool-registry branches, activation-time
   host version gates and root double-reads are removed, and every product import now consumes `src/host`.
+  Diagnostics no longer probe or report a runtime version: `engines.dsh` is the only compatibility
+  declaration, and the host loader enforces it.
 - 宿主绑定已收敛到 `src/host` 并直接使用 DSH 0.3.0 原生宿主接口：工具注册表边界读取当前
   Native/PTC 根与按 scope 的注册视图，按 scope 记录 masked names，并通过宿主的 inclusion 视图
   条件包含工具；工作目录、sandbox policy、工具定义和客户端控件绑定也移动到同一层。旧的
   `src/adapter/dsh` 兼容层、双方言工具注册表分支、激活期宿主版本门和 root 双读已删除，所有产品
-  导入都改为消费 `src/host`。
+  导入都改为消费 `src/host`。诊断不再探测或报告运行时版本：`engines.dsh` 是唯一的兼容性声明，
+  由宿主加载器负责判定。
 - Resolve `@deepseek-ai/dsh-llm` in `loadUserMessage()` from the running host entry and profile layer
   (matching `loadScopes()`), fixing `ERR_MODULE_NOT_FOUND` in `OPS (PTC)` when `dsh-ops` is installed
   in a profile tree without a local copy of `@deepseek-ai/dsh-llm`. Also guard batching-guidance
