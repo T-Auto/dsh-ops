@@ -5,7 +5,9 @@
  * Validates the package-root `dsh-plugin.json` with the pinned Community v0.15
  * parser from `@dsh-std/manifest` — not with a hand-written check — then asserts
  * the facts this repository can get wrong about itself: the manifest version
- * matching `package.json`, the declared host entry existing, the bundle patch
+ * matching `package.json`, the Rust workspace version in `native/Cargo.toml`
+ * matching `package.json` (the single version authority) while the worker crate
+ * inherits it, the declared host entry existing, the bundle patch
  * existing, the declared tool namespace matching `lib/policy.js`, every
  * prompt section the manifest advertises actually being registered by name, and
  * the display metadata the Plugin Manager reads without activating the plugin
@@ -131,6 +133,58 @@ function addresses(key, subpath) {
   return new RegExp(`^${pattern}$`, 'u').test(subpath)
 }
 
+/**
+ * The comment and blank lines of one manifest section, without the header row.
+ * @param {string[]} lines - every line of the document.
+ * @param {string} header - the exact TOML table header, such as `[workspace.package]`.
+ * @returns {string[]} the body lines, in document order.
+ */
+function tomlSection(lines, header) {
+  const start = lines.findIndex((line) => line.trim() === header)
+  if (start === -1) return []
+  const next = lines.findIndex((line, index) => index > start && /^\[/u.test(line.trim()))
+  return lines.slice(start + 1, next === -1 ? lines.length : next)
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#'))
+}
+
+/**
+ * The single `version` a Cargo manifest section declares, as written. A dotted
+ * key (`version.workspace = true`) is a reference, not a declaration, and comes
+ * back as `{ kind: 'inherit' }`: a crate that follows the workspace must not
+ * also claim a version of its own.
+ * @param {string[]} lines - every line of the document.
+ * @param {string} header - the exact TOML table header, such as `[package]`.
+ * @returns {{kind: 'value', value: string} | {kind: 'inherit'} | {kind: 'duplicate'} | {kind: 'absent'}} what the section declares.
+ */
+function cargoDeclaredVersion(lines, header) {
+  const entries = tomlSection(lines, header)
+    .map((line) => {
+      const literal = /^version\s*=\s*"([^"]*)"$/u.exec(line)
+      return {
+        value: literal === null ? undefined : literal[1],
+        inherit: literal === null && /^version\s*\.\s*workspace\s*=\s*true$/u.test(line),
+      }
+    })
+    .filter((entry) => entry.value !== undefined || entry.inherit)
+  if (entries.some((entry) => entry.inherit)) return { kind: 'inherit' }
+  if (entries.length === 0) return { kind: 'absent' }
+  if (entries.length > 1) return { kind: 'duplicate' }
+  return { kind: 'value', value: entries[0].value }
+}
+
+/**
+ * The literal `version` string of one Cargo manifest section, or `undefined`
+ * when the section writes none (a missing section included).
+ * @param {string[]} lines - every line of the document.
+ * @param {string} header - the exact TOML table header, such as `[workspace.package]`.
+ * @returns {string | undefined} the declared value.
+ */
+function cargoLiteralVersion(lines, header) {
+  const declared = cargoDeclaredVersion(lines, header)
+  return declared.kind === 'value' ? declared.value : undefined
+}
+
 const manifestFile = path.join(PACKAGE_ROOT, 'dsh-plugin.json')
 const packageFile = path.join(PACKAGE_ROOT, 'package.json')
 const manifestText = fs.readFileSync(manifestFile, 'utf8')
@@ -205,6 +259,46 @@ if (projection !== undefined) {
     projection.metadata.version === pkg.version,
     'the host projection carries the package version',
     `projection ${projection.metadata.version}`,
+  )
+}
+
+// The Rust workspace declares the plugin version too — the worker crate reads
+// `[workspace.package] version` through `version.workspace = true` so its
+// `--version` reports the package version. That copy has drifted before
+// (0.5.4 beside 0.5.11), because nothing read it at build time. `package.json`
+// stays the single authority: the Cargo copy may only repeat it, and the
+// assertion below fails on any difference.
+const cargoManifest = path.join(PACKAGE_ROOT, 'native', 'Cargo.toml')
+const pkgVersion = typeof pkg.version === 'string' ? pkg.version : ''
+check(
+  pkgVersion.trim() !== '',
+  'package.json.version is a non-empty string and is the single version authority',
+  `got ${JSON.stringify(pkg.version)}`,
+)
+let cargoLines
+try {
+  cargoLines = fs.readFileSync(cargoManifest, 'utf8').split(/\r?\n/u)
+} catch (error) {
+  cargoLines = undefined
+  check(false, 'native/Cargo.toml is readable', String(error?.message ?? error))
+}
+if (cargoLines !== undefined) {
+  const workspaceDeclared = cargoDeclaredVersion(cargoLines, '[workspace.package]')
+  const workspaceVersion = cargoLiteralVersion(cargoLines, '[workspace.package]')
+  const coreDeclared = cargoDeclaredVersion(cargoLines, '[package]')
+  check(
+    workspaceVersion !== undefined && workspaceVersion === pkgVersion && pkgVersion.trim() !== '',
+    'native/Cargo.toml [workspace.package] version matches package.json',
+    workspaceDeclared.kind === 'value'
+      ? `workspace ${workspaceVersion} vs package ${pkgVersion}`
+      : `workspace version declaration is ${workspaceDeclared.kind}`,
+  )
+  check(
+    coreDeclared.kind === 'inherit',
+    'the worker crate inherits the workspace version instead of declaring its own',
+    coreDeclared.kind === 'value'
+      ? `[package] declares version ${coreDeclared.value}; write version.workspace = true`
+      : `[package] version declaration is ${coreDeclared.kind}`,
   )
 }
 

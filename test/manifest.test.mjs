@@ -46,6 +46,25 @@ await test('the parser rejects a manifest whose version it does not implement', 
   assert.throws(() => parseManifest(broken, { source: 'dsh-plugin.json' }))
 })
 
+await test('the Rust workspace reads the package version and never declares one of its own', () => {
+  const cargo = fs.readFileSync(path.join(PACKAGE_ROOT, 'native', 'Cargo.toml'), 'utf8')
+  const section = (header) => {
+    const lines = cargo.split(/\r?\n/u)
+    const start = lines.findIndex((line) => line.trim() === header)
+    if (start === -1) return []
+    const next = lines.findIndex((line, index) => index > start && /^\[/u.test(line.trim()))
+    return lines.slice(start + 1, next === -1 ? lines.length : next).map((line) => line.trim())
+  }
+  // `package.json.version` is the single authority; the Cargo workspace repeats it
+  // for the worker's `--version` (`test/tui-native.test.mjs` holds the worker to it).
+  const declared = section('[workspace.package]').filter((line) => line.startsWith('version'))
+  assert.deepEqual(declared, [`version = "${pkg.version}"`])
+  // The crate follows the workspace instead of carrying the stale 0.5.4 copy:
+  // one inherited version key, and no literal version beside it.
+  const packageVersionKeys = section('[package]').filter((line) => /^version(?:\s*=|\.)/u.test(line))
+  assert.deepEqual(packageVersionKeys, ['version.workspace = true'])
+})
+
 await test('$schema is an absolute URI matching the pinned manifest version', () => {
   assert.match(raw.$schema, /^https:\/\/raw\.githubusercontent\.com\/T-Auto\/dsh-std\/[0-9a-f]{40}\//)
   assert.match(raw.$schema, /dsh-plugin-0\.15\.schema\.json$/)
