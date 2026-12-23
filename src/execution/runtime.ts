@@ -1,5 +1,4 @@
 /** Runtime discovery is installation-relative; explicit selections never silently fall back. */
-import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,26 +30,20 @@ function readJson(file: string, what: string, shown: string): Record<string, unk
     throw new Error(`Native worker ${what} at ${shown} is not valid JSON (${(error as Error)?.name ?? 'unknown'})`)
   }
 }
-/** Shared receipt check for delegated packaged payloads, including the payload digest. */
-export function verifyPackagedWorker(file: string, packageRoot: string, platform: string, arch: string): string {
-  const receipt = readJson(path.join(path.dirname(file), 'provenance.json'), 'provenance receipt',
-    path.posix.join('runtime', `${platform}-${arch}`, 'provenance.json'))
-  const version = readJson(path.join(packageRoot, 'package.json'), 'package manifest', 'package.json').version
-  const digest = createHash('sha256').update(fs.readFileSync(file)).digest('hex')
-  if (!fs.statSync(file).isFile() || receipt.target !== `${platform}-${arch}` || receipt.version !== version
-    || receipt.executable !== workerName(platform) || receipt.sha256 !== digest) throw new Error('Native worker provenance mismatch.')
-  return digest
-}
 /**
- * Runtime selection checks only the receipt's identity fields. The payload digest is verified
- * when the runtime is staged, never by reading the whole worker binary on every resolution.
+ * Check a packaged payload's receipt identity and return the build-time payload digest.
+ * Runtime selection and continuation identity use only the receipt: the payload digest is
+ * verified when the runtime is staged, never by reading the whole worker binary on every
+ * resolution or WSL read.
  */
-function verifyPackagedReceipt(file: string, packageRoot: string, platform: string, arch: string): void {
+export function verifyPackagedReceipt(file: string, packageRoot: string, platform: string, arch: string): string {
   const receipt = readJson(path.join(path.dirname(file), 'provenance.json'), 'provenance receipt',
     path.posix.join('runtime', `${platform}-${arch}`, 'provenance.json'))
   const version = readJson(path.join(packageRoot, 'package.json'), 'package manifest', 'package.json').version
   if (!fs.statSync(file).isFile() || receipt.target !== `${platform}-${arch}` || receipt.version !== version
-    || receipt.executable !== workerName(platform)) throw new Error('Native worker provenance mismatch.')
+    || receipt.executable !== workerName(platform)
+    || typeof receipt.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.sha256)) throw new Error('Native worker provenance mismatch.')
+  return receipt.sha256
 }
 /**
  * Resolve the worker without throwing, for a caller that has to *report* an

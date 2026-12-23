@@ -3,7 +3,7 @@
  * corrected ad-hoc `D-platform` / `D2-platform` probes in
  * `dsh-ops-boundary-report.md`.
  *
- * The suite drives this checkout's own resolver (`lib/ptc/runtime.js`) and the
+ * The suite drives this checkout's own resolver (`lib/execution/runtime.js`) and the
  * declarations beside it, not an installed copy, so it describes the tree that
  * is about to be published rather than whatever happens to be installed on the
  * machine running the gate.
@@ -12,15 +12,18 @@
  *
  * - The platform gate refuses a foreign target by name and names the supported
  *   set; it is not a truthiness check on `process.platform`.
- * - A runtime directory is trusted only when `provenance.json` matches the
- *   worker byte-for-byte: a tampered worker, a forged receipt and a missing
- *   receipt are all refused, and a foreign-only `runtime/` is never a
+ * - Runtime selection trusts a `runtime/` directory only through
+ *   `provenance.json`'s identity fields (target, version, executable); its
+ *   digest is a build-time payload identifier, so resolving never re-reads or
+ *   hashes the worker binary. A receipt identity mismatch and a missing
+ *   receipt are still refused, and a foreign-only `runtime/` is never a
  *   cross-platform substitute.
  * - The three declaration layers agree: `package.json` `os`, the resolver's
  *   `PLATFORMS`, and `dsh-plugin.json`'s `contributes['x-components']` row for
  *   the merged component. This is the corrected form of probe D11, which searched
  *   the manifest for the literal string `linux-x64` and so always failed.
- * - The staged worker for this host hashes to exactly the digest in its receipt.
+ * - The staged worker for this host hashes to exactly the digest in its receipt
+ *   (the build-time integrity check; runtime resolution does not recompute it).
  *
  * Platform. All of it runs on win32 as well: the resolver is plain JavaScript,
  * and the fixtures use Node paths and a synthetic worker rather than the real

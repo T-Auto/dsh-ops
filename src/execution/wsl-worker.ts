@@ -4,7 +4,7 @@ import { performance } from 'node:perf_hooks'
 import type { SubprocessRuntime } from '../host/types.js'
 import type { WorkerInvokeConfig } from './boundary.js'
 import { record } from './boundary.js'
-import { PACKAGE_ROOT, verifyPackagedWorker } from './runtime.js'
+import { PACKAGE_ROOT, verifyPackagedReceipt } from './runtime.js'
 import type { RuntimeOptions } from './runtime.js'
 import { exchange } from './transport.js'
 import { workerEnvelope } from './protocol.js'
@@ -34,7 +34,9 @@ export async function tryWslRead(subprocess: SubprocessRuntime, file: string, en
     || path.resolve(file).toLowerCase() !== packaged.toLowerCase()) return fallback()
   const payload = path.join(packageRoot, 'runtime', 'linux-x64', 'dsh-ops-worker')
   let digest: string
-  try { digest = verifyPackagedWorker(payload, packageRoot, 'linux', 'x64') } catch { return fallback() }
+  // The receipt carries the build-time payload digest. Reusing it keeps cursor identity
+  // stable without reading or hashing the whole Linux payload on every WSL read.
+  try { digest = verifyPackagedReceipt(payload, packageRoot, 'linux', 'x64') } catch { return fallback() }
   const identity = cursorIdentity(root.distro, digest), inner = pinned ? unwrapCursor(continuation, identity) : undefined
   if (pinned && !inner) return fail('SEARCH_STALE', 'The WSL continuation belongs to another distribution, payload or path policy.')
   const files = tool === 'read_files' && Array.isArray(args.files) ? args.files : undefined
@@ -57,24 +59,16 @@ export async function tryWslRead(subprocess: SubprocessRuntime, file: string, en
     if (!sameAuthority()) { authorityLost = true; throw new Error('Host authority changed') }
   }
   // One fixed /bin/sh -c preparation call (#576): the script text is a constant
-  // and every data value — one drive root per argument, the payload path last —
-  // travels as a positional parameter, so no Windows path can alter the command
-  // shape. The script maps each drive through wslpath, prints win<TAB>linux
-  // pairs, and ends with sha256sum over the mapped payload; a refused mapping
-  // exits 9 and a refused digest 8, so a failed preparation never masquerades
-  // as partial output.
+  // and every data value — one drive root per argument — travels as a positional
+  // parameter, so no Windows path can alter the command shape. The script maps
+  // each drive through wslpath and prints win<TAB>linux pairs; a refused mapping
+  // exits 9, so a failed preparation never masquerades as partial output. It
+  // never hashes the payload: the receipt already carries the build-time digest.
   const prepareScript = [
-    'i=0',
     'for a in "$@"',
     'do',
-    '  i=$((i+1))',
     '  m=$(/usr/bin/wslpath -u "$a") || exit 9',
-    '  if [ "$i" -eq "$#" ]',
-    '  then',
-    '    /usr/bin/sha256sum -- "$m" || exit 8',
-    '  else',
-    "    printf '%s\\t%s\\n' \"$a\" \"$m\"",
-    '  fi',
+    "  printf '%s\\t%s\\n' \"$a\" \"$m\"",
     'done',
     'exit 0',
   ].join('\n')
@@ -88,11 +82,11 @@ export async function tryWslRead(subprocess: SubprocessRuntime, file: string, en
   try {
     // Mount mappings are live authority, not a cache keyed only by a drive letter.
     const driveRoots = [...new Set(paths.map(value => windowsDrive(String(value))).filter((value): value is string => Boolean(value)))]
-    const merged = await run(['/bin/sh', '-c', prepareScript, 'dsh-ops', ...driveRoots.map(drive => `${drive}\\`), payload])
+    const merged = await run(['/bin/sh', '-c', prepareScript, 'dsh-ops', ...driveRoots.map(drive => `${drive}\\`)])
     const lines = merged.split('\n').filter(line => line.length > 0)
-    if (lines.length !== driveRoots.length + 1) throw new Error('WSL drive mapping unavailable')
+    if (lines.length !== driveRoots.length) throw new Error('WSL drive mapping unavailable')
     const drives = new Map<string, string>()
-    for (const line of lines.slice(0, -1)) {
+    for (const line of lines) {
       const at = line.indexOf('\t')
       if (at <= 0) throw new Error('WSL drive mapping unavailable')
       const drive = windowsDrive(line.slice(0, at)), mapped = line.slice(at + 1)
@@ -101,7 +95,7 @@ export async function tryWslRead(subprocess: SubprocessRuntime, file: string, en
     }
     if (drives.size !== driveRoots.length) throw new Error('WSL drive mapping unavailable')
     const worker = linuxPath(payload, root.distro, drives)
-    if (!worker || !lines[lines.length - 1].startsWith(`${digest} `)) throw new Error('WSL payload mismatch')
+    if (!worker) throw new Error('WSL payload mapping unavailable')
     const convert = (value: string): string => {
       const mapped = linuxPath(value, root.distro, drives)
       if (!mapped) throw new Error('WSL authority mapping unavailable')
