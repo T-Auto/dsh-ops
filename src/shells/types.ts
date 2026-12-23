@@ -1,10 +1,10 @@
 /** Typed OPS shell boundary; host classes are borrowed through services, never imported as values. */
 import type { OpsErrorPayload } from '../kernel/outcome.js'
-import type { ToolDefinition, ToolRunContext } from '../adapter/dsh/types.js'
-import type { JsonSchemaNode } from '../adapter/dsh/types.js'
-import type { SandboxExecutionPolicy, SandboxProvider } from '../adapter/dsh/types.js'
-import type { SandboxPolicyService } from '../adapter/dsh/types.js'
-import type { SubprocessRuntime, SubprocessOutputReader } from '../adapter/dsh/types.js'
+import type { ToolDefinition, ToolRunContext } from '../host/types.js'
+import type { JsonSchemaNode } from '../host/types.js'
+import type { SandboxExecutionPolicy, SandboxProvider } from '../host/types.js'
+import type { SandboxPolicyService } from '../host/types.js'
+import type { SubprocessRuntime, SubprocessOutputReader } from '../host/types.js'
 
 export type ShellCall = Partial<Pick<ToolRunContext, 'agent' | 'callId' | 'rootCallId' | 'signal' | 'token' | 'parent'>>
 export type ShellPolicy = SandboxExecutionPolicy

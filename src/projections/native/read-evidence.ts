@@ -1,7 +1,7 @@
-import type { Agent } from '../../adapter/dsh/types.js'
-import type { GenerateOptions } from '../../adapter/dsh/types.js'
-import type { Session } from '../../adapter/dsh/types.js'
-import type { ToolExecution } from '../../adapter/dsh/types.js'
+import type { Agent } from '../../host/types.js'
+import type { GenerateOptions } from '../../host/types.js'
+import type { Session } from '../../host/types.js'
+import type { ToolExecution } from '../../host/types.js'
 import { exactJson } from './read-observation.js'
 import type { ReadObservation } from './read-observation.js'
 

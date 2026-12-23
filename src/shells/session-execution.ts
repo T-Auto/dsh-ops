@@ -1,7 +1,7 @@
 /** Resolve and confine every invocation using the current session authority. */
 import path from 'node:path'
 import { sameAuthority } from '../authority-paths.js'
-import type { ConfinedArgv } from '../adapter/dsh/types.js'
+import type { ConfinedArgv } from '../host/types.js'
 import type { ShellContext, ShellCall, ShellPolicy, ExecutionOptions, ShellExecution, ShellResult } from './types.js'
 import { bashToolDefinition, withBashStatus } from './tool.js'
 import { confinedBash } from '../bash-ipc.js'

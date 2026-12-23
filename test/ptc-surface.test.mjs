@@ -4,7 +4,7 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep } from './lib/executor.mjs'
 import { definitionsOf } from './lib/tools-service.mjs'
 import { assert, test, report } from './lib/harness.mjs'
-import { registerConditional } from '../lib/adapter/dsh/tools-compat.js'
+import { registerConditional } from '../lib/host/tool-registry.js'
 import { surfaceOf, surfaceNames, visibleNames } from '../lib/surface.js'
 const tool = name => ({ name, description: `fixture ${name}`, parameters: { type: 'object', properties: {} },
   output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
@@ -14,7 +14,7 @@ await test('one public definition read supplies names and identity without schem
   try {
     tools.register(tool('alpha')); tools.register(tool('beta'))
     let reads = 0
-    const publicOnly = { definitions(scope, toolSet) { reads++; return definitionsOf(tools, scope, toolSet) } }
+    const publicOnly = { registrations: { getAll(scope) { reads++; return definitionsOf(tools, scope) } } }
     const before = surfaceOf(publicOnly)
     assert.equal(reads, 1)
     assert.deepEqual(surfaceNames(before), ['alpha', 'beta'])
@@ -84,7 +84,7 @@ await test('registered definitions and admitted definitions are explicitly diffe
 await test('names containing separators round-trip without inventing registrations', () => {
   for (const name of ['one\u0000two', 'one\u0001two', 'one\\0two', 'one\\1two']) {
     const definitions = [tool(name)]
-    const registry = { definitions: () => definitions }
+    const registry = { registrations: { getAll: () => definitions } }
     assert.deepEqual(surfaceNames(surfaceOf(registry)), [name])
     assert.deepEqual(visibleNames(registry), [name])
   }

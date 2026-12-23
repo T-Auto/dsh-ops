@@ -1,6 +1,6 @@
 import { CatalogReminder, type SessionList } from './catalog-reminder.js'
-import type { Context, PluginDetailProps } from '../adapter/dsh/types.js'
-import type {} from '../adapter/dsh/types.js'
+import type { Context, PluginDetailProps } from '../host/types.js'
+import type {} from '../host/types.js'
 import { useSyncExternalStore } from 'react'
 import { RUNTIME_REMOTE } from '../settings/runtime-contract.js'
 import type { BashSource, RuntimeAction, RuntimeRemote } from '../settings/runtime-contract.js'

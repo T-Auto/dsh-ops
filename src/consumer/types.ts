@@ -1,5 +1,5 @@
 /** Unified consumer plan shared by built-in and externally mounted presets. */
-import type { Agent } from '../adapter/dsh/types.js'
+import type { Agent } from '../host/types.js'
 import type { ResolvedConfig } from '../config.js'
 import type { DiscoveryConfig } from '../discovery/config.js'
 import type { PtcConfig } from '../ptc/config.js'

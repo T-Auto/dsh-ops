@@ -9,8 +9,8 @@
  * deployment (headless/SDK), which this plugin treats as the built-in Standard
  * composition so OPS keeps working there.
  */
-import type { Context } from '../adapter/dsh/types.js'
-import type { Agent } from '../adapter/dsh/types.js'
+import type { Context } from '../host/types.js'
+import type { Agent } from '../host/types.js'
 
 interface PresetRegistry { composedPreset(ctx: Context): string | undefined }
 interface SessionProjections { stateOf(session: unknown, key: string): unknown }

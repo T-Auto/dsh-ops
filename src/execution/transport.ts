@@ -1,5 +1,5 @@
 /** Bounded worker transport shared by fixed-file and confined execution policies. */
-import type { SubprocessRuntime } from '../adapter/dsh/types.js'
+import type { SubprocessRuntime } from '../host/types.js'
 import { record } from './boundary.js'
 export interface WorkerExchange {
   exitCode: number | null

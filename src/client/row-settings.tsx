@@ -6,7 +6,7 @@
  * loader — see `row-form.tsx`.
  */
 import { useEffect, useState } from 'react'
-import { Switch } from '../adapter/dsh/browser.js'
+import { Switch } from '../host/browser.js'
 import type { SettingsProps } from './forms.js'
 import { companionStatus } from './detail.js'
 import type { PluginInstaller } from './detail.js'

@@ -1,5 +1,5 @@
 /** One assembly path: consumers supply policy, publishers own registration and execution. */
-import type { Agent, Context } from '../adapter/dsh/types.js'
+import type { Agent, Context } from '../host/types.js'
 import { resolveShells } from '../shells.js'
 import { mountSessionBash } from '../session-shells.js'
 import { mountWorkspacePreparation } from '../workspace-preparation.js'
@@ -14,7 +14,7 @@ import { mountJobWaitGuidance } from '../shells/job-wait-guidance.js'
 import { mountSpillRetention } from '../shells/spill-retention-runtime.js'
 import { spillRetentionConfig } from '../shells/spill-retention.js'
 import type { ConsumerPlan } from './types.js'
-import { toolLookup } from '../adapter/dsh/tools-compat.js'
+import { toolLookup } from '../host/tool-registry.js'
 
 export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
   const { gate, core } = plan

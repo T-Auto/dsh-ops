@@ -9,7 +9,7 @@
  * does nothing.
  */
 import { readFileSync } from 'node:fs'
-import type { Context } from '../adapter/dsh/types.js'
+import type { Context } from '../host/types.js'
 
 let merged: boolean | undefined
 let mounting = false

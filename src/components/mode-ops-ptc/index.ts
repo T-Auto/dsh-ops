@@ -1,5 +1,5 @@
 /** One enhanced built-in preset. The row publishes OPS only for sessions of that preset. */
-import type { Context } from '../../adapter/dsh/types.js'
+import type { Context } from '../../host/types.js'
 import { applyMode } from '../../presets/builtin.js'
 import { modeConfigForm } from '../../presets/config.js'
 import { retired as retiredLegacyRow } from '../../settings/legacy.js'

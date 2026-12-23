@@ -1,8 +1,8 @@
-/** A registered-but-unselected pool API must point at the loader, not a dead end (#968). */
+﻿/** A registered-but-unselected pool API must point at the loader, not a dead end (#968). */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { mountPtc } from '../lib/publication/ptc.js'
 import { publishedDefinition } from '../lib/publication/registrar.js'
-import { toolDefinitions, toolLookup } from '../lib/adapter/dsh/tools-compat.js'
+import { toolDefinitions, toolLookup } from '../lib/host/tool-registry.js'
 import { publicToolName } from '../lib/policy.js'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'

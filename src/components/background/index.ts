@@ -5,7 +5,7 @@
  * Existing profiles still carry this row, so it keeps loading: it accepts any config without
  * validating it, publishes nothing, and says once that the row can be deleted.
  */
-import type { Context } from '../../adapter/dsh/types.js'
+import type { Context } from '../../host/types.js'
 import { retired as retiredLegacyRow } from '../../settings/legacy.js'
 export const name = "dsh-ops-background"
 export const REMOVED_MESSAGE = "dsh-ops: the dsh-ops/background component (FastCtx background jobs) was removed in this version; it publishes no tools. Delete this row from the profile configuration."

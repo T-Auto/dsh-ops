@@ -5,7 +5,7 @@
  * opt-in features. Every switch is addressed by a path (`[section, key]`) so the
  * three opt-in switches can share one card while still writing their own section.
  */
-import type { SettingsPathOpView } from '../adapter/dsh/types.js'
+import type { SettingsPathOpView } from '../host/types.js'
 import type { Translator } from './locales.js'
 
 /** A key of the OPS locale namespace. */

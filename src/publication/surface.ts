@@ -1,6 +1,6 @@
 /** Dual-version definition readers. Registry diagnostics and step admission stay distinct. */
-import type { ToolDefinition } from '../adapter/dsh/types.js'
-import { toolDefinitions, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
+import type { ToolDefinition } from '../host/types.js'
+import { toolDefinitions, type ToolStepOrSet } from '../host/tool-registry.js'
 
 const identities = new WeakMap<object, number>()
 let sequence = 0

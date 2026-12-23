@@ -1,5 +1,5 @@
 /** Stable opt-in preset entry. Consumers share the same assembler as built-in presets. */
-import type { Agent, Context } from '../adapter/dsh/types.js'
+import type { Agent, Context } from '../host/types.js'
 import { mountConsumer } from '../consumer/mount.js'
 import { replacementTargets } from '../consumer/replacements.js'
 import { resolveIntegrationConfig, type IntegrationOptions, type IntegrationConfig } from '../consumer/options.js'

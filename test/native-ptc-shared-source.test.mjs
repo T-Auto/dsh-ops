@@ -1,4 +1,4 @@
-/** Real consumers, one stat registration and official Node PTC execution. */
+﻿/** Real consumers, one stat registration and official Node PTC execution. */
 import fs from 'node:fs'
 import path from 'node:path'
 import * as toolApi from '@deepseek-ai/dsh-tools'
@@ -11,7 +11,7 @@ import { mountNative } from '../lib/publication/native.js'
 import { mountPtc } from '../lib/publication/ptc.js'
 import { PTC_LOADABLE_TOOLS } from '../lib/ptc/config.js'
 import { acquireSharedFile, SHARED_FILE_APIS } from '../lib/publication/scope-owner.js'
-import { toolDefinitions, toolExecutable, toolLookup } from '../lib/adapter/dsh/tools-compat.js'
+import { toolDefinitions, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
 import { definition as nativeDefinition } from '../lib/projections/native/contract.js'
 import { definition as ptcDefinition } from '../lib/projections/ptc/contract.js'
 import { resolveConfig } from '../lib/config.js'

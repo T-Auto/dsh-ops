@@ -1,6 +1,6 @@
 import { parseMaintenance, type MaintenanceReport, type MaintenanceRequest } from './maintenance-contract.js'
 /** Shared strict descriptors for operator-only settings actions; no host value imports. */
-import type { InvocationDescriptor, RemoteResult, TypertCodec } from '../adapter/dsh/types.js'
+import type { InvocationDescriptor, RemoteResult, TypertCodec } from '../host/types.js'
 import { parseWizardChoice, parseWizardDecision } from './wizard-contract.js'
 import type { WizardRemote } from './wizard-contract.js'
 export const RUNTIME_ACTIONS = ['install-bash', 'remove-bash', 'upgrade-pwsh'] as const

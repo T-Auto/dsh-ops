@@ -1,4 +1,4 @@
-import type { TranslateNS } from '../adapter/dsh/types.js'
+import type { TranslateNS } from '../host/types.js'
 export const en = {
   ptcFilesRequired: 'Typed PTC requires file capabilities; use resident tools to control startup APIs.',
   shellOffClears: 'Turning Bash off preserves its executor settings and suspends host-shell hiding until re-enabled.',
@@ -399,7 +399,7 @@ export const zh: Record<keyof typeof en, string> = {
   wizardTargetUnset: '保存后将使用 ops-tools.user.json 作为工具目录。如果文件已存在，可以先核对差异。',
   wizardDiscarded: '已拒绝 {count} 条提议。',
 }
-// Same specifier as the TranslateNS import in `../adapter/dsh/types.js`: the
+// Same specifier as the TranslateNS import in `../host/types.js`: the
 // renderer and locale packages augment `@deepseek-ai/dsh-client-ui-slots/client`,
 // so the dictionary keys and the consuming type meet on one module.
 declare module '@deepseek-ai/dsh-client-ui-slots/client' { interface LocaleNamespaceMap { dshOps: keyof typeof en } }

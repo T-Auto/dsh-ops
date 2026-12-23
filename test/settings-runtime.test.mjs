@@ -288,7 +288,7 @@ await test('the installed wizard RPCs preview and merge through the owner gatewa
     ctx.provide('remoteAccess', { decide: () => ({ kind: 'allow' }) })
     ctx.provide('llm', { listProviders: () => [{ id: 'p' }], listModels: async () => [{ id: 'm' }],
       async *stream() { calls++; yield { type: 'text-delta', text: JSON.stringify({ tools: [item('fresh')] }) } } })
-    ctx.provide('tools', { definitions: () => [{ name: 'fresh' }] })
+    ctx.provide('tools', { getAll: () => [{ name: 'fresh' }] })
     ctx.on('dsh-ops/catalog-saved', path => refreshed.push(path))
     await ctx.plugin(Registry); await ctx.plugin(Subprocess, {}); await ctx.plugin(Gateway, {})
     await ctx.plugin({ apply: inner => mountRuntimeSettings(inner, { config: () => ({ 'ops-ptc': { toolIndexFile: file } }) }) })

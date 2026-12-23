@@ -90,7 +90,7 @@ await test('an independent scope failure stays visible alongside a settings refu
   const llm = model()
   const wizard = new WizardActions({
     context: { plugin() { throw new Error('scope unavailable') } }, env: { DSH_HOME: home }, config: () => ({}),
-    tools: () => ({ definitions: () => [probe] }), llm: () => llm,
+    tools: () => ({ getAll: () => [probe] }), llm: () => llm,
     settings: () => ({ async update() { throw new Error('settings refused') } }),
   })
   const result = await wizard.maintain({ route, revision: wizard.maintenanceTarget().revision, draft: 'Organize' }, new AbortController().signal)
@@ -106,7 +106,7 @@ await test('an edit during scope creation prevents activation of a different cat
   let updates = 0
   const wizard = new WizardActions({
     context: { plugin() { fs.writeFileSync(absolute, 'edited'); throw new Error('scope interrupted') } },
-    env: { DSH_HOME: home }, config: () => ({}), tools: () => ({ definitions: () => [probe] }), llm: () => llm,
+    env: { DSH_HOME: home }, config: () => ({}), tools: () => ({ getAll: () => [probe] }), llm: () => llm,
     settings: () => ({ async update() { updates++ } }),
   })
   const result = await wizard.maintain({ route, revision: wizard.maintenanceTarget().revision, draft: 'Organize' }, new AbortController().signal)

@@ -1,5 +1,5 @@
 /** Legacy Loader entry; the generic controller is kept separate from preset policy. */
-import type { Context, Agent } from '../adapter/dsh/types.js'
+import type { Context, Agent } from '../host/types.js'
 import { modeOf } from '../presets/detect.js'
 import { enabledModes, onModesChange } from '../presets/registry.js'
 import { residentTools } from '../presets/defaults.js'

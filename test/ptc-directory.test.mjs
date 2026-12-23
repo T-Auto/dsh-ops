@@ -11,7 +11,7 @@ import { mountPtc } from '../lib/publication/ptc.js'
 import { resolveModeConfig } from '../lib/presets/config.js'
 import { WizardActions } from '../lib/settings/wizard-actions.js'
 import { publicToolName } from '../lib/policy.js'
-import { toolDefinitions, toolExecutable, toolLookup } from '../lib/adapter/dsh/tools-compat.js'
+import { toolDefinitions, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
 import { renderSdkDirectory } from '../lib/projections/ptc/directory.js'
 import { assert, test, report, TEST_HOME, waitFor, withTempDir } from './lib/harness.mjs'
 import { toolInfoDefinition } from '../lib/projections/ptc/tool-info.js'
@@ -406,7 +406,7 @@ await test('one maintenance call produces a selectable PTC binding without invok
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
       } }
     const wizard = new WizardActions({ context: ctx, llm: () => llm, config: () => ({ 'ops-ptc': { toolIndexFile: file } }),
-      tools: () => ({ definitions: () => [{ name: 'webctl_tools', description: 'Find pages' }] }) })
+      tools: () => ({ getAll: () => [{ name: 'webctl_tools', description: 'Find pages' }] }) })
     const { revision } = wizard.maintenanceTarget()
     assert.equal(calls, 0)
     const report = await wizard.maintain({ route, revision, draft: 'Organize' }, new AbortController().signal)

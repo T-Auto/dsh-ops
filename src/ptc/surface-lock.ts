@@ -13,8 +13,8 @@
  *
  * @module dsh-ops/ptc/surface-lock
  */
-import type { Agent } from '../adapter/dsh/types.js'
-import { toolNameView } from '../adapter/dsh/tools-compat.js'
+import type { Agent } from '../host/types.js'
+import { toolNameView } from '../host/tool-registry.js'
 import { TOOL_PREFIX } from '../policy.js'
 
 /** The restriction surface this module needs; narrowed because the host ships no types for it. */
