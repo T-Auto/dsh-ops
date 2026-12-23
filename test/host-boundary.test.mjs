@@ -40,7 +40,7 @@ await test('host layer exists and exposes only the fixed 0.3.0 host modules', ()
 })
 
 await test('no host layer source carries legacy version or dual-dialect markers', () => {
-  const forbidden = /tools-compat|host-floor|runtime-version|isAlpha3Tools|chooseScopeSource|setExecutor|selectBaseRoot|ctx\.root|\balpha2\b|\balpha3\b|Cordis 4\.1/gu
+  const forbidden = /tools-compat|host-floor|runtime-version|isAlpha3Tools|chooseScopeSource|setExecutor|selectBaseRoot|ctx\.root|\balpha2\b|\balpha3\b|Cordis 4\.1|\bdefinitions\s*\(|\bexecutable\s*\(/gu
   const offenders = hostFiles.flatMap(file =>
     [...fs.readFileSync(file, 'utf8').matchAll(forbidden)].map(match => `${path.relative(PACKAGE_ROOT, file)}:${match[0]}`))
   assert.deepEqual(offenders, [])
@@ -166,14 +166,18 @@ await test('registerConditional gates admission through the host inclusion view'
   } finally { await shutdown(ctx) }
 })
 
-await test('catalog readers distinguish a missing reader from a failing one', () => {
+await test('catalog readers require the 0.3 root view and never dispatch to legacy readers', () => {
   assert.throws(() => toolCatalog({}), error => isMissingToolReader(error))
   assert.throws(() => toolCatalog({ getAll() { throw new Error('offline') } }), /offline/u)
+  assert.throws(() => toolCatalog({ definitions: () => [] }), error => isMissingToolReader(error))
   const definition = tool('catalog_tool')
-  assert.deepEqual(toolCatalog({ definitions: () => [definition] }), [definition])
-  assert.deepEqual(toolCatalog({ registrations: { getAll: () => [definition] }, getAll: () => [] }), [definition])
-  assert.deepEqual(toolCatalog({ setHosts() {}, getAll: () => [definition] }), [definition])
-  assert.deepEqual(toolDefinitions({ definitions: () => [definition] }), [definition])
+  assert.deepEqual(toolCatalog({ getAll: () => [definition] }), [definition])
+  assert.deepEqual(toolCatalog({ registrations: { getAll: () => [definition] }, getAll: () => [] }), [],
+    'the catalog reads the root view, not the registration view')
+  assert.deepEqual(toolDefinitions({ getAll: () => [definition] }), [definition])
+  assert.throws(() => toolDefinitions({ definitions: () => [definition] }), error => isMissingToolReader(error))
+  assert.throws(() => toolLookup({ get: () => definition }, 'catalog_tool'), error => isMissingToolReader(error))
+  assert.throws(() => toolExecutable({ executable: () => definition }, 'catalog_tool'), error => isMissingToolReader(error))
 })
 
 report('host-boundary')

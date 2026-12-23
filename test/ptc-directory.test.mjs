@@ -1,4 +1,4 @@
-﻿import fs from 'node:fs'
+import fs from 'node:fs'
 import path from 'node:path'
 import { admissionCarrier, selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 /** Real host/PTC loader integration; no native file operation is exercised here. */
@@ -406,7 +406,7 @@ await test('one maintenance call produces a selectable PTC binding without invok
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
       } }
     const wizard = new WizardActions({ context: ctx, llm: () => llm, config: () => ({ 'ops-ptc': { toolIndexFile: file } }),
-      tools: () => ({ definitions: () => [{ name: 'webctl_tools', description: 'Find pages' }] }) })
+      tools: () => ({ getAll: () => [{ name: 'webctl_tools', description: 'Find pages' }] }) })
     const { revision } = wizard.maintenanceTarget()
     assert.equal(calls, 0)
     const report = await wizard.maintain({ route, revision, draft: 'Organize' }, new AbortController().signal)

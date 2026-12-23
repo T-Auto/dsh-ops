@@ -49,9 +49,9 @@ await test('a name-only read matches the schemas() projection for every scope sh
   }
 }))
 
-await test('the name-only reader uses the public definitions contract', () => withRegistry(async ({ tools, key }) => {
+await test('the name-only reader uses the public 0.3 root view', () => withRegistry(async ({ tools, key }) => {
   const projected = schemasOf(tools, key).map(schema => schema.name)
-  const publicReader = { definitions: scope => definitionsOf(tools, scope) }
+  const publicReader = { getAll: scope => definitionsOf(tools, scope) }
   assert.deepEqual(visibleNames(publicReader, key), projected)
 }))
 

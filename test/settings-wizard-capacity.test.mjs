@@ -29,7 +29,7 @@ function setup(home, tools, names, stamps = {}) {
   const wizard = new WizardActions({
     context: { get: () => undefined }, env: { DSH_HOME: home }, llm: () => llm,
     config: () => ({ 'ops-ptc': { toolIndexFile: 'tools.json' } }),
-    tools: () => ({ definitions: () => names.map(name => ({ name, description: 'Tool' })) }),
+    tools: () => ({ getAll: () => names.map(name => ({ name, description: 'Tool' })) }),
   })
   const preview = () => wizard.maintenanceTarget()
   const send = retry => wizard.maintain({ route, draft: 'Organize', revision: preview().revision, retry }, new AbortController().signal)

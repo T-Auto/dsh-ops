@@ -19,7 +19,7 @@ const model = (chunks) => ({ calls: [], providers: [{ id: 'prov', name: 'Provide
   async listModels() { return [{ id: 'model-a', name: 'Model A' }, { id: 'model-b' }] },
   stream(options) { this.calls.push(options); return (async function* () { for (const chunk of chunks) yield chunk })() },
 })
-const tools = (...names) => ({ definitions: () => names.map(name => ({ name, description: name + ' does things. More text.' })) })
+const tools = (...names) => ({ getAll: () => names.map(name => ({ name, description: name + ' does things. More text.' })) })
 const settings = () => ({ written: [], async update(namespace, value) { this.written.push({ namespace, value }) } })
 const host = (home, overrides = {}) => new WizardActions({
   context: { get: () => undefined }, env: { DSH_HOME: home },
@@ -48,15 +48,12 @@ await test('wizard RPCs accept only declared arguments without a caller signal',
 
 await test('registry failures stop the wizard before a model call', () => withTempDir('wizard-registry', async root => {
   const llm = model([])
-  // A missing reader is "unavailable"; a reader that is present but throws is a
-  // failed enumeration. Both dialects must make that distinction: legacy
-  // definitions(), the alpha.3 registered view, and the 0.3 public root view.
+  // A missing reader is "unavailable"; a 0.3 root reader that is present but
+  // throws is a failed enumeration.
   const registries = [
     [{}, 'unavailable'],
     [{ getAll() { throw new Error('offline') } }, 'failed'],
-    [{ definitions() { throw new Error('offline') } }, 'failed'],
-    [{ registered() {}, registrations: { getAll() { throw new Error('offline') } } }, 'failed'],
-    [{ setHosts() {}, registered() {}, getAll() { throw new Error('offline') } }, 'failed'],
+    [{ setHosts() {}, getAll() { throw new Error('offline') } }, 'failed'],
   ]
   for (const [registry, status] of registries) {
     const wizard = host(root, { llm: () => llm, tools: () => registry })
@@ -78,17 +75,13 @@ await test('the dropdown lists every route the host offers and the row catalog p
   assert.equal(listed.selected, undefined, 'nothing is remembered before the first run')
 }))
 
-for (const version of ['legacy', 'alpha3', 'v030']) await test(`${version} enumerates the profile and writes a validated catalog`, () => withTempDir('wizard-run', async root => {
+await test('the 0.3 root view enumerates the profile and writes a validated catalog', () => withTempDir('wizard-run', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
   const llm = model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }])
   const store = settings()
-  const { definitions } = tools('webctl_tools', 'office_tools')
-  const registry = {
-    legacy: { definitions },
-    alpha3: { registered() {}, registrations: { getAll: definitions }, getAll: () => [] },
-    v030: { setHosts() {}, registered() {}, getAll: definitions, get registrations() { throw new Error('private') } },
-  }[version]
+  const { getAll } = tools('webctl_tools', 'office_tools')
+  const registry = { setHosts() {}, registered() {}, getAll, get registrations() { throw new Error('private') } }
   const wizard = host(home, { llm: () => llm, tools: () => registry, settings: () => store })
   const result = await wizard.run({ provider: 'prov', model: 'model-a' })
   assert.equal(result.status, 'written', JSON.stringify(result))
@@ -573,7 +566,7 @@ await test('whole plugin batches, manual sends, and changed definitions', () => 
     sent.push(items.length)
     return proposal(items.map(({ index }) => ({ ...label, index, description: 'Round ' + sent.length })))
   }
-  const wizard = host(home, { llm: () => llm, tools: () => ({ definitions: () => defs }) })
+  const wizard = host(home, { llm: () => llm, tools: () => ({ getAll: () => defs }) })
   const send = async count => {
     const { revision, batchSize } = wizard.maintenanceTarget()
     assert.equal(batchSize, count)
