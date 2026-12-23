@@ -17,6 +17,7 @@ import { assert, PACKAGE_ROOT, report, test, withTempDir } from './lib/harness.m
 /** Everything the validator reads: built `lib/`, the gates, payloads and manifests. */
 const PUBLISHED = ['lib', 'scripts', 'locale', 'licenses', 'dsh-plugin.json', 'cordis.patch.yml', 'presets',
   'package.json', 'LICENSE', 'NOTICE', 'README.md', 'README.en.md',
+  'native/Cargo.toml',
   'docs/PROVENANCE.md', 'docs/CHANGELOG.md', 'docs/assets/icon.png']
 
 /** Stage a copy of the package the validator can run against, dependencies included. */
@@ -86,6 +87,47 @@ await test('an unrelated install-time hook is refused by the same rule', () =>
     assert.equal(result.status, 1, result.output)
     assert.match(result.output, /declares no install-time lifecycle hook/u)
     assert.match(result.output, /found preinstall/u)
+  }))
+
+/** Rewrite the fixture's Rust workspace manifest, keeping every other line. */
+function withCargoManifest(root, edit) {
+  const file = path.join(root, 'native', 'Cargo.toml')
+  fs.writeFileSync(file, edit(fs.readFileSync(file, 'utf8')))
+}
+
+// The version of the Rust workspace follows `package.json.version`, and the
+// validator is what holds that copy in step: before it did, `dsh-ops-core` sat at
+// 0.5.4 while the package shipped 0.5.11, and the worker's `--version` disagreed
+// with `test/tui-native.test.mjs`. Each case below is a way to restore the drift.
+await test('a workspace version that differs from package.json fails the manifest gate', () =>
+  withTempDir('install-channel-cargo-version', root => {
+    fixture(root)
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+    withCargoManifest(root, text => text.replace(/version = "[^"]*"/u, 'version = "0.0.0"'))
+    const result = validate(root)
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.output, /FAIL native\/Cargo\.toml \[workspace\.package\] version matches package\.json/u)
+    assert.match(result.output, /workspace 0\.0\.0 vs package /u)
+    assert.ok(result.output.includes(`vs package ${pkg.version}`), result.output)
+  }))
+
+await test('a worker crate that declares its own version fails the manifest gate', () =>
+  withTempDir('install-channel-cargo-declared', root => {
+    fixture(root)
+    withCargoManifest(root, text => text.replace('version.workspace = true', 'version = "0.5.11"'))
+    const result = validate(root)
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.output, /FAIL the worker crate inherits the workspace version instead of declaring its own/u)
+    assert.match(result.output, /\[package\] declares version 0\.5\.11; write version\.workspace = true/u)
+  }))
+
+await test('a missing Rust workspace manifest fails the manifest gate', () =>
+  withTempDir('install-channel-cargo-missing', root => {
+    fixture(root)
+    fs.rmSync(path.join(root, 'native', 'Cargo.toml'))
+    const result = validate(root)
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.output, /FAIL native\/Cargo\.toml is readable/u)
   }))
 
 report('install-channel')
