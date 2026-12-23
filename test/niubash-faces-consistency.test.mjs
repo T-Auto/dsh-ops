@@ -1,19 +1,19 @@
 /**
  * The Niubash face list must match what winuxcmd actually implements (#966, #973).
  *
- * A face the multi-call binary cannot dispatch still becomes an argv0 stub on
- * the prepared PATH: the stub shadows a system command (jq, link) with an entry
+ * A face the multi-call binary cannot dispatch would still become an argv0 stub
+ * in the installation tree: it shadows a system command (jq, link) with an entry
  * that only answers "command not found". Two contracts are pinned here: the
- * static list names no unimplemented applet, every generated face dispatches
- * for real inside winuxcmd, and a prepared cache that still carries a stale
- * face is retired and rebuilt instead of being reused (#966 cache upgrade).
+ * static list names no unimplemented applet, the staging step materializes
+ * exactly the declared faces, and every generated face dispatches for real
+ * inside winuxcmd (#966, #973).
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 import { NIUBASH_FACES, niubashFacePath } from '../lib/niubash/faces.js'
-import { NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
+import { NIUBASH_GENERATED_FACES, NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
 
 await test('the face list names no applet winuxcmd cannot dispatch', () => {
   // Measured against the frozen payload: winuxcmd answers "command not found"
@@ -44,22 +44,22 @@ await test('every generated face dispatches inside winuxcmd, not to command-not-
   assert.deepEqual(missing, [], 'each generated face must be a real winuxcmd applet')
 })
 
-await test('a prepared cache carrying a stale face is retired and rebuilt, not reused', () => withTempDir('faces-cache-upgrade', async root => {
+await test('the installation tree carries exactly the declared faces; a missing face is not selectable', () => withTempDir('faces-install-tree', async root => {
   if (!live) {
-    console.log('  note: no staged payload on this host; the cache-upgrade probe needs the frozen tree')
+    console.log('  note: no staged payload on this host; the installation-tree probe needs the frozen tree')
     return
   }
-  const { prepareNiubashVersion } = await import('../lib/niubash/runtime.js')
-  const source = base
-  const target = path.join(root, 'prepared')
-  await prepareNiubashVersion(source, target)
-  const staleFace = path.join(target, 'winuxcmd', 'usr', 'bin', 'jq.exe')
-  const winuxcmdCopy = path.join(target, 'winuxcmd', 'usr', 'bin', 'winuxcmd.exe')
-  // Simulate a cache written by a face list that still declared jq (#966).
-  fs.copyFileSync(winuxcmdCopy, staleFace)
-  // Reuse must not bless the stale stub: it shadows the system jq.
-  await prepareNiubashVersion(source, target)
-  assert.equal(fs.existsSync(staleFace), false, 'a face the list no longer declares must not survive a cache reuse')
+  const { selectNiubash } = await import('../lib/niubash/runtime.js')
+  const target = path.join(root, 'install')
+  fs.cpSync(base, target, { recursive: true, dereference: false })
+  const bin = path.join(target, 'winuxcmd', 'usr', 'bin')
+  const missing = NIUBASH_GENERATED_FACES.filter(name => !fs.existsSync(path.join(target, name)))
+  assert.deepEqual(missing, [], 'staging must materialize every generated argv0 face in the installation tree')
+  assert.equal(fs.existsSync(path.join(bin, 'jq.exe')), false, 'no stale face the list does not declare')
+  assert.equal(fs.existsSync(path.join(bin, 'link.exe')), false)
+  fs.unlinkSync(path.join(target, NIUBASH_GENERATED_FACES[0]))
+  assert.throws(() => selectNiubash(path.join(target, 'niu.exe')), /EXECUTOR_UNAVAILABLE:.*Incomplete Niubash payload/,
+    'a tree without its generated faces must not be selected')
 }))
 
 await test('the face list carries the applets the frozen winuxcmd implements, not only its original shims', () => {
@@ -93,49 +93,43 @@ await test('the face list is the advertised applet inventory plus the external u
     'the face list may only add the external utility faces on top of the applet inventory')
 })
 
-await test('the prepared runtime actually runs the applets the list now declares', () => withTempDir('faces-live-commands', async root => {
+await test('the installation tree actually runs the applets the list declares', () => withTempDir('faces-live-commands', async root => {
   if (!live) {
     console.log('  note: no staged payload on this host; the live command probe needs the frozen tree')
     return
   }
-  const { prepareNiubashVersion } = await import('../lib/niubash/runtime.js')
-  const target = path.join(root, 'prepared')
-  await prepareNiubashVersion(base, target)
+  const { prepareNiubash } = await import('../lib/niubash/runtime.js')
+  const target = path.join(root, 'install')
+  fs.cpSync(base, target, { recursive: true, dereference: false })
+  const runtime = await prepareNiubash(path.join(target, 'niu.exe'), '', new AbortController().signal)
+  assert.equal(runtime.file, path.join(target, 'niu.exe'), 'the installation tree is executed directly, never copied')
   const bin = path.join(target, 'winuxcmd', 'usr', 'bin')
   const work = path.join(root, 'work')
   fs.mkdirSync(work)
   fs.writeFileSync(path.join(work, 'allowed.txt'), 'allowed\n')
-  // Mirror the plugin's own runtime contract (src/niubash/runtime.ts:152): the
-  // payload's bash takes NIU_ROOT/WINUXCMD_PATH/PATH from these variables and
-  // ignores an inherited `Path`, so the probe must clear every case variant and
-  // name the tree under test — otherwise it silently tests another prepared tree.
+  // The payload's bash takes NIU_ROOT/WINUXCMD_PATH/PATH from the production
+  // runtime environment and ignores an inherited `Path`; clear every case variant
+  // so the probe cannot silently test another tree.
   const own = ['PATH', 'NIU_ROOT', 'NIU_SHELL', 'WINUXCMD_PATH', 'NIU_SKIP_WINUXCMD_ACTIVATION']
   const envFor = (inherited = '') => {
     const env = { ...process.env }
     for (const key of Object.keys(env)) if (own.includes(key.toUpperCase())) delete env[key]
-    return {
-      ...env,
-      NIU_ROOT: path.join(target, 'winuxcmd'),
-      WINUXCMD_PATH: path.join(target, 'winuxcmd', 'usr', 'bin', 'winuxcmd.exe'),
-      NIU_SKIP_WINUXCMD_ACTIVATION: '1',
-      PATH: [target, path.join(target, 'bin'), bin, path.join(target, 'winuxcmd', 'bin'), inherited]
-        .filter(Boolean).join(path.delimiter),
-    }
+    return { ...env, ...runtime.env, PATH: [runtime.env.PATH, inherited].filter(Boolean).join(path.delimiter) }
   }
-  // A real command sees the prepared faces first, exactly like the plugin's PATH.
+  // A real command sees the installation tree's faces first, exactly like the plugin's PATH.
   const run = command => spawnSync(path.join(bin, 'bash.exe'), ['-c', command], {
     cwd: work, timeout: 30000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
     env: envFor(),
   })
   const help = run('wpm --help')
-  assert.equal(help.status, 0, `wpm must dispatch inside the prepared runtime: ${help.stderr}`)
+  assert.equal(help.status, 0, `wpm must dispatch inside the installation tree: ${help.stderr}`)
   assert.equal(run("printf 'alpha\\nbeta\\n' | egrep '^be'").stdout.trim(), 'beta', 'egrep must be a real face')
   assert.equal(run('find allowed.txt -exec test -f {} \\; -print').stdout.trim(), 'allowed.txt',
     'find -exec must reach the external test face')
   assert.equal(run("printf 'EXT_ENV' | xargs env printf '%s'").stdout, 'EXT_ENV',
     'xargs must reach the external env face')
   for (const name of ['wpm', 'egrep', 'pgrep', 'envsubst']) {
-    assert.equal(fs.existsSync(path.join(bin, `${name}.exe`)), true, `${name} must be materialized on the prepared PATH`)
+    assert.equal(fs.existsSync(path.join(bin, `${name}.exe`)), true, `${name} must be materialized in the installation tree`)
   }
   // Nothing may shadow the caller's jq: no stub exists, and a caller PATH entry wins.
   for (const name of ['jq', 'link']) {
@@ -150,7 +144,7 @@ await test('the prepared runtime actually runs the applets the list now declares
     cwd: work, timeout: 30000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
     env: envFor(caller),
   })
-  assert.equal(shadow.stdout.trim(), 'JQ_FROM_CALLER_PATH', 'the prepared PATH must not shadow a caller jq')
+  assert.equal(shadow.stdout.trim(), 'JQ_FROM_CALLER_PATH', 'the installation PATH must not shadow a caller jq')
 }))
 
 report('niubash-faces-consistency')

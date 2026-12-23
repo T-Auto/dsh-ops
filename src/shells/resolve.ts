@@ -13,11 +13,13 @@
  * rungs). The other half of the contract — `publishShellTools`, called inside
  * one `ctx.effect` during mount — lives in `lib/shells/publish.js`.
  *
- * The bash rung's order is explicit config, the provisioned copy, the plugin's
- * own copy, then — only while the deployment allows a system shell — `PATH`
- * and the well-known install locations. On POSIX the machine's own bash IS the
- * rung (see `lib/shells/pins.js` for why there is no pinned POSIX payload), so
- * that gate is skipped there.
+ * On Windows the rung is the pinned Niubash tree shipped inside the plugin
+ * installation (or an explicit absolute bashPath); it never prepares or selects
+ * a DSH_HOME copy. The generic MSYS ladder (explicit config, provisioned copy,
+ * bundled copy, then — only while the deployment allows a system shell — `PATH`
+ * and the well-known install locations) remains for non-Niubash configurations.
+ * On POSIX the machine's own bash IS the rung (see `lib/shells/pins.js` for why
+ * there is no pinned POSIX payload), so that gate is skipped there.
  *
  * @module dsh-ops/shells/resolve
  */
@@ -205,7 +207,7 @@ export function resolveShells(config: ShellConfig | undefined, options: ShellRes
   if (platform === 'win32') {
     const candidates = config?.bashPath !== undefined
       ? (isNiubashExecutable(config.bashPath) ? [{ file: config.bashPath, source: 'config' }] : [])
-      : arch === 'x64' ? niubashCandidates(bundleRoot, env).filter(candidate => {
+      : arch === 'x64' ? niubashCandidates(bundleRoot).filter(candidate => {
         try { fs.lstatSync(path.dirname(candidate.file)); return true }
         catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT' }
       }) : []
@@ -221,7 +223,7 @@ export function resolveShells(config: ShellConfig | undefined, options: ShellRes
       }
     }
     if (config?.bashPath === undefined) return { bash: { available: false, source: 'missing',
-      detail: 'Pinned complete Niubash v1.5.0 is missing or unsupported. Run dsh-ops provision-shells --bash to restore it, or configure an explicit absolute bashPath. No automatic Git Bash or system shell fallback.' }, pwsh }
+      detail: 'Pinned complete Niubash v1.5.0 is missing or unsupported in the plugin installation. Reinstall the plugin package, or configure an explicit absolute bashPath. No automatic Git Bash or system shell fallback.' }, pwsh }
   }
   const bashBundled = bundledShell({ kind: 'bash', ...probe })
   return {

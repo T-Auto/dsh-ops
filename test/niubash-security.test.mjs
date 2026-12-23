@@ -43,7 +43,8 @@ await test('a selected incomplete Niubash cannot silently fall back; custom Bash
     assert.equal(result.available, false); assert.equal(result.source, 'config')
     const provisioned = path.join(home, 'dsh-ops', 'shells', 'niubash'); fs.mkdirSync(provisioned, { recursive: true })
     result = resolveShells({}, options).bash
-    assert.equal(result.available, false); assert.equal(result.source, 'provisioned')
+    assert.equal(result.available, false); assert.equal(result.source, 'bundled', 'an incomplete installation tree fails closed')
+    assert.equal(fs.existsSync(provisioned), true, 'a DSH_HOME copy is never selected')
     fs.rmSync(tree, { recursive: true }); fs.rmSync(provisioned, { recursive: true })
     result = resolveShells({ allowSystemShellFallback: true }, options).bash
     assert.equal(result.available, false); assert.equal(result.source, 'missing')

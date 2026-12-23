@@ -1,4 +1,5 @@
 /** A shared MSYS section failure reports as the runtime failure it is (#409). */
+import fs from 'node:fs'
 import path from 'node:path'
 import { startSessionBash } from '../lib/shells/session-execution.js'
 import { NIUBASH_PACKAGE_PATH } from '../lib/cli/niubash-payload.js'
@@ -9,8 +10,10 @@ if (process.platform !== 'win32') skipSuite('shells-msys-shared-section', 'requi
 
 await test('a CreateFileMapping shared-section failure is EXECUTOR_UNAVAILABLE, never a denial', async () => {
   await withTempDir('niu-section', async root => {
-    const source = syntheticNiubashTree(path.join(root, 'package', NIUBASH_PACKAGE_PATH))
-    const policy = { mode: 'workspace-write', workspaceRoot: root }
+    // The installation tree stays outside the session workspace, as a real install does.
+    const workspace = path.join(root, 'workspace'); fs.mkdirSync(workspace, { recursive: true })
+    const source = syntheticNiubashTree(path.join(root, 'payload', NIUBASH_PACKAGE_PATH))
+    const policy = { mode: 'workspace-write', workspaceRoot: workspace }
     const agent = { id: 'niu-section', session: { id: 'niu-section', header: { cwd: root } } }
     // msys-2.0.dll prints exactly "CreateFileMapping %W, %E.  Terminating." with %E as
     // "Win32 error %d": a restricted token cannot reopen a per-user section an unrestricted
