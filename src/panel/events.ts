@@ -2,7 +2,7 @@
 import { object, field, finite } from './types.js'
 import { PANEL_DEFAULTS } from './config.js'
 import type { Row, PanelConfig, Usage, UsageBucket, CaptureEvent, CoreBucket } from './types.js'
-/** The four core usage buckets in `bench/run.schema.json` order, and the optional ones. */
+/** The four core usage buckets, in provider order, and the optional ones. */
 const USAGE_BUCKETS: readonly CoreBucket[] = Object.freeze(['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'])
 const OPTIONAL_BUCKETS: readonly UsageBucket[] = Object.freeze(['reasoningTokens', 'totalTokens'])
 

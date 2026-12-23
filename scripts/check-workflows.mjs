@@ -42,7 +42,7 @@ function checkPluginBuild(file, jobs, ids) {
     for (const command of commands) {
       if (/^\s*npm run (?:build|verify(?::release)?)(?:\s|$)/.test(command)
           || /^\s*node scripts\/verify-gate\.mjs(?:\s|$)/.test(command)) built = true
-      const consumesPlugin = /^\s*(?:node (?:bin\/|scripts\/(?:tools-trial|validate-manifest|build-platform-packages)\.mjs|test\/run\.mjs|bench\/cli\.mjs)|npm run (?:build:|stage:|check:ptc-runtime|validate:manifest))/.test(command)
+      const consumesPlugin = /^\s*(?:node (?:bin\/|scripts\/(?:tools-trial|validate-manifest|build-platform-packages)\.mjs|test\/run\.mjs)|npm run (?:build:|stage:|check:ptc-runtime|validate:manifest))/.test(command)
       if (consumesPlugin && !built) premature.push(command.trim())
     }
     check(built, `${file}: job ${id} builds the plugin directly or through verification`)
@@ -237,12 +237,6 @@ if (release) {
   check(!/--clobber/.test(publishRuns), 'release.yml: publishing is append-only (no --clobber)')
   check(/checks:\s*read/.test(text), 'release.yml: the gate may read the tagged commit\'s check runs')
 }
-
-// The bench smoke is a measurement, not a merge gate: it lives in the benchmark workflow and runs
-// on a schedule. Keeping it there is what makes `ci.yml` free of non-blocking jobs.
-const bench = workflows.get('benchmark-gates.yml')
-check(bench?.doc.jobs?.['bench-smoke'] !== undefined, 'benchmark-gates.yml: carries the bench smoke')
-check(bench?.doc.on?.schedule !== undefined, 'benchmark-gates.yml: schedules the measurement monthly')
 
 for (const note of notes) console.log(`  ok   ${note}`)
 if (failures.length > 0) {

@@ -1,6 +1,6 @@
 # Executor construction compatibility record (DSH 0.3.0-alpha.1, revalidated on 0.3.0-rc.1)
 
-Task: TASK-0079. Scope: `test/` and `bench/` only. Production code, `package.json`,
+Task: TASK-0079. Scope: `test/` and the auxiliary benchmark tree only. Production code, `package.json`,
 `package-lock.json`, and `prepareStep` are unchanged.
 
 > **Version scope.** The constructor and registry contract below was measured on
@@ -47,8 +47,8 @@ only a package-specifier rename.
 | 5 | `test/lib/prompt-injection-host.mjs` | `import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'`; `ctx.plugin(NativeExecutor)` | `nativeTools as NativeTools` from `executor-packages.mjs`; `ctx.plugin(NativeTools)` | Same plugin, resolved for either package generation. |
 | 6 | `test/niubash-security-host.test.mjs` | `import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'`; plugin list contains `NativeExecutor` | `nativeTools as NativeTools` from `executor-packages.mjs`; plugin list contains `NativeTools` | Same mount point; 0.3 installs the native registry root instead of the native executor. |
 | 7 | `test/ptc.test.mjs` (two real-host setups) | `ctx.plugin(await import('@deepseek-ai/dsh-tool-executor-native'), {})` | `ctx.plugin(NativeTools, {})` with `NativeTools` imported from `executor-packages.mjs` | Removes the hard-coded legacy package from both host boots. |
-| 8 | `bench/gates/host.mjs` | `import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'`; `ctx.plugin(NativeExecutor, {})` | `nativeTools as NativeTools` from `../../test/lib/executor-packages.mjs`; `ctx.plugin(NativeTools, {})` | Benchmark host now boots against either installed generation. |
-| 9 | `bench/v5-run.mjs` | `import * as PtcExecutor from '@deepseek-ai/dsh-tool-executor-ptc'`; `ctx.plugin(PtcExecutor, {})` | `ptcTools as PtcTools` from `../test/lib/executor-packages.mjs`; `ctx.plugin(PtcTools, {})` | Same PTC plugin, resolved for either package generation. |
+| 8 | auxiliary host harness (removed with the benchmark tree) | `import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'`; `ctx.plugin(NativeExecutor, {})` | `nativeTools as NativeTools` from `../../test/lib/executor-packages.mjs`; `ctx.plugin(NativeTools, {})` | The harness booted against either installed generation. |
+| 9 | auxiliary run harness (removed with the benchmark tree) | `import * as PtcExecutor from '@deepseek-ai/dsh-tool-executor-ptc'`; `ctx.plugin(PtcExecutor, {})` | `ptcTools as PtcTools` from `../test/lib/executor-packages.mjs`; `ctx.plugin(PtcTools, {})` | Same PTC plugin, resolved for either package generation. |
 | 10 | `test/batching-examples.test.mjs`, `test/docx-host.test.mjs`, `test/file-sdk-render.test.mjs`, `test/pdf-host.test.mjs`, `test/ptc-sdk.test.mjs`, `test/ptc-schema.test.mjs`, `test/ptc-outcome.test.mjs`, `test/table-host.test.mjs` | `import { jsonSchemaToTs } from '@deepseek-ai/dsh-tool-executor-ptc'` or `import { renderToolsSdk } from '@deepseek-ai/dsh-tool-executor-ptc'` | same named imports from `test/lib/executor-packages.mjs`, which re-exports them from the installed PTC package | The utilities themselves are unchanged; only the package that owns them moved. |
 
 `test/preset-registration.test.mjs` is deliberately not touched: it exercises
@@ -96,8 +96,8 @@ overlaid only in that copy; nothing outside the task worktree was edited.
   `jsonSchemaToTs` export.
 - A helper-load probe on the 0.3 copy resolved
   `NativeToolRegistry`/`PtcToolRegistry` and imported `host.mjs`,
-  `agent-loop.mjs`, `prompt-injection-host.mjs`, and `bench/gates/host.mjs`
-  successfully. `bench/v5-run.mjs` was checked syntactically.
+  `agent-loop.mjs`, `prompt-injection-host.mjs`, and the auxiliary host harness
+  successfully. The auxiliary run harness was checked syntactically.
 - A fallback probe against the pre-0.3 `node_modules` resolved
   `NativeToolExecutor`, `PtcExecutor`, `jsonSchemaToTs`, and `renderToolsSdk`
   through the same helper, so the legacy dependency line still loads.

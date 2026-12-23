@@ -16,6 +16,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `@deepseek-ai/dsh-llm`，修复 `dsh-ops` 安装在不含本地 `@deepseek-ai/dsh-llm` 的 profile 目录时
   `OPS (PTC)` 报 `ERR_MODULE_NOT_FOUND` 的问题。同时为 `src/publication/ptc.ts` 的批量调用引导投递
   加上异常保护，解析失败时仅记录警告并跳过该引导消息，不再导致整个对话轮次失败。
+- Remove the repository-only benchmark suite and its references: the `bench/` tree, its 24 `test/bench-*.test.mjs` suites, `.github/workflows/benchmark-gates.yml`, the six `npm run bench:*` scripts, the `bench/` entries in `.gitignore`, `scripts/host-smoke.mjs`, and the ten benchmark documents. Hard references in `test/resident-tools.test.mjs`, `test/docs-facts.test.mjs`, `test/ops-panel-collect.test.mjs` and `scripts/check-workflows.mjs` are decoupled, so tests, lint and CI no longer depend on the benchmark repository.
+- 移除仅存在于仓库的 benchmark 套件及其全部引用：`bench/` 目录、24 个 `test/bench-*.test.mjs` 套件、`.github/workflows/benchmark-gates.yml`、6 条 `npm run bench:*` script、`.gitignore` 中的 `bench/` 条目、`scripts/host-smoke.mjs` 以及 10 篇 benchmark 文档；`test/resident-tools.test.mjs`、`test/docs-facts.test.mjs`、`test/ops-panel-collect.test.mjs` 与 `scripts/check-workflows.mjs` 中的硬引用已解耦，测试、lint 与 CI 不再依赖 benchmark 仓库。
 
 ## [0.5.11] — [OPS-PTC and catalog maintenance](release-notes/v0.5.11.md)
 

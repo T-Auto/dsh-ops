@@ -13,7 +13,7 @@ const TOOL_NAME_LIMIT = 64
 const PREVIEW_CHARS = 120
 /** Recent call ids that job records can resolve to a named tool. */
 const CALL_NAME_LIMIT = 2_048
-/** The four core usage buckets in `bench/run.schema.json` order, and the optional ones. */
+/** The four core usage buckets, in provider order, and the optional ones. */
 const USAGE_BUCKETS: readonly CoreBucket[] = Object.freeze(['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'])
 const OPTIONAL_BUCKETS: readonly UsageBucket[] = Object.freeze(['reasoningTokens', 'totalTokens'])
 

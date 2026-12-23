@@ -110,16 +110,15 @@ gh api -X POST repos/T-Auto/dsh-ops/actions/runs/<run-id>/approve
 | `clippy covers the Linux, Windows and macOS code paths` | clippy 步骤少了某个 `--target` | 恢复；否则 `cfg(windows)` / `cfg(target_os = "macos")` 后的代码永远不会被 lint |
 | `native/rust-toolchain.toml pins a channel` / `installs Rust through the setup action, not rustup directly` / `does not pin a cargo version by hand` / `reads the Rust channel from native/rust-toolchain.toml and never spells the version` | workflow 或 setup action 写死了 Rust 版本，而不是从 toml 读取 | 通过 `uses: ./.github/actions/setup` 安装；版本只改 `native/rust-toolchain.toml` |
 | `.github/actions/setup/action.yml: …`（缓存） | 缓存在 push 以外的事件上保存、丢了 job/系统/架构作用域、保存步骤与只恢复步骤不一致、工具链哈希移出了 key 的固定前缀，或开始存工作区产物 / `ops-*`、`dsh-ops-*` 之外的本地 crate | 恢复消息里点名的属性；它们保证 PR 不会挤掉 `main` 的缓存、一个 job 的缓存不会被另一个 job 取到 |
-| `no blocking job sets continue-on-error` | 有门禁「退出」了 | 去掉 `continue-on-error`；只有测量类 job 才应移到 `benchmark-gates.yml` |
+| `no blocking job sets continue-on-error` | 有门禁「退出」了 | 去掉 `continue-on-error` |
 | `"CI required" runs even when a dependency fails` | 丢了 `if: always()` | 加回来 |
 | `release.yml: refuses a tag that was force-moved …` / `requires a green CI required check` / `runs the same verify-gate` / `checks the release closure` / `publishing is append-only` | 发布守卫被删除或改名 | 按名字找回 step；删掉这些守卫只有 lint 会发现 |
 | `release.yml: the gate may read the tagged commit's check runs` | 丢了 `checks: read` | 恢复 job 权限 |
-| `benchmark-gates.yml: carries the bench smoke` / `schedules the measurement monthly` | 测量 job 位置或 schedule 被改 | 放回 `benchmark-gates.yml`；它不能回到 `ci.yml` |
 | `does not ask for write-all` / `does not use pull_request_target` | 安全不变量 | 去掉；越权 workflow 应重设计，而不是豁免 |
 
 ### 3.2 `source-size` — `scripts/check-file-size.mjs`
 
-某个被 git 跟踪的代码文件超过 1000 行。拆模块（仓库里已有 `src/shells/`、`scripts/lib/build/`、`bench/lib/fixtures/` 的先例）。不要提上限、不要加排除。本地 `node scripts/check-file-size.mjs` 会列出文件。
+某个被 git 跟踪的代码文件超过 1000 行。拆模块（仓库里已有 `src/shells/`、`scripts/lib/build/`、`src/capabilities/` 的先例）。不要提上限、不要加排除。本地 `node scripts/check-file-size.mjs` 会列出文件。
 
 ### 3.3 `rust-lint` — 格式与 clippy
 
@@ -259,10 +258,6 @@ tar 模式修复会把兄弟文件 rename 覆盖打包后的 tarball；Windows �
 ### 3.9 `CI required`
 
 聚合 job 会逐行打印每个阻塞 job 的结果。这里红说明某一行不是 `success`，没有别的失败要查。如果每行都是 `success` 而聚合仍红，是 workflow 接线坏了（见 §3.1 的 `needs`/失败循环断言）。某 job 因 run 被取消而 `skipped`，重跑即可。
-
-### 3.10 bench smoke（`benchmark-gates.yml`）
-
-它是测量，永远不是合并门禁：只按 dispatch 与每月 schedule 跑，红也不挡任何东西。失败时证据在 `benchmark-gates.json` / `bench-smoke-*-report`。它只断言确定性结果（corpus 能建能删、同一 worker 两次回答一致、每个查询落在 `MATCH` 或声明的 `EXPECTED_*`），从不断言时长。不要把它的耗时变成门禁——共享 runner 的时序就是噪音。
 
 ## 4. 发布链路（`release.yml`）
 

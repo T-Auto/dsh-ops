@@ -13,8 +13,8 @@ on:
   # whose required checks passed there. Without this trigger the workflow simply never runs for a
   # queued group, so enabling a merge queue would silently un-gate every merge.
   merge_group:
-  # The bench smoke lives in `benchmark-gates.yml`: it is a measurement, never a merge gate, so it
-  # is dispatched (or scheduled monthly) there instead of riding along on every PR.
+  # This workflow is trigger-only for manual re-runs; there is no separate measurement job to
+  # dispatch here.
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,8 +25,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Every job in this file is a gate: each one is in `ci-required`'s `needs`, and
 # `scripts/check-workflows.mjs` asserts that no job can opt out (`EXPECTED_NON_BLOCKING` is
-# empty). A job that is not deterministic enough to gate a merge does not belong in this workflow —
-# the benchmark smoke is the one such job and it lives in `benchmark-gates.yml`.
+# empty). A job that is not deterministic enough to gate a merge does not belong in this workflow.
 #
 # Toolchains come from `.github/actions/setup`: the Rust version is read from
 # `native/rust-toolchain.toml`, so no workflow states it.
