@@ -45,7 +45,6 @@ type WizardDefinitions = readonly { name: string; description?: string }[]
 export interface WizardToolRegistry {
   definitions?(): WizardDefinitions
   getAll?(): WizardDefinitions
-  setHosts?: unknown
   registered?: unknown
   registrations?: { getAll?(): WizardDefinitions }
 }

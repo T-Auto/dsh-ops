@@ -10,6 +10,7 @@ import { LEGACY_FASTCTX_KEYS, resolveConfig, type ResolvedConfig } from '../conf
 import { parsePtcConfig, type DisclosurePolicy, type PtcConfig } from '../ptc/config.js'
 import { editable, settingsConfig, type Field } from '../settings/schema.js'
 import { configObject } from '../settings/schema.js'
+import { MODE_PLANS } from './defaults.js'
 import type { ModeId } from './types.js'
 
 /** Maximum UTF-8 byte length accepted for `ops-ptc` `personaSuffix`. */
@@ -64,8 +65,6 @@ export const MODE_CONFIG_KEYS: readonly string[] = Object.freeze([
 const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools'])
 /** Keys that configure the `ops-ptc` preset declaration rather than this row's own surface. */
 const PRESET_KEYS = new Set(['instructionFileCandidates', 'personaSuffix', 'compactionThresholdRatio', 'compactionRetries'])
-/** The mode rows that own a PTC publication surface, hence the disclosure policy. */
-export const PTC_POLICY_MODES: readonly ModeId[] = Object.freeze(['ptc', 'ops-ptc'])
 /** Boolean switches and gates, each supplying its own default below. */
 const SWITCH_KEYS = new Set(['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools', 'batchingGuidance', 'batchingTelemetry'])
 
@@ -152,19 +151,21 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
       throw new Error(`unknown key(s) ${JSON.stringify(key)}; accepted keys are ${MODE_CONFIG_KEYS.map(entry => JSON.stringify(entry)).join(', ')}`)
     }
   }
-  for (const key of ['toolIndexFile', 'pinnedHostTools']) {
-    if (Object.hasOwn(raw, key) && mode !== undefined && mode !== 'ops-ptc') throw new Error(`${key} applies to the ops-ptc row only`)
-  }
-  // The preset keys belong to the declaration this row registers, so a row that
-  // registers no preset must not accept them and silently do nothing.
-  for (const key of PRESET_KEYS) {
-    if (Object.hasOwn(raw, key) && mode !== undefined && mode !== 'ops-ptc') {
-      throw new Error(`${key} applies to the ops-ptc row only`)
+  const plan = mode === undefined ? undefined : MODE_PLANS[mode]
+  // The directory keys and preset declaration belong to the mode whose plan
+  // publishes the JSON directory, so a row without that surface must not accept
+  // them and silently do nothing.
+  if (plan !== undefined && !plan.directory) {
+    for (const key of ['toolIndexFile', 'pinnedHostTools']) {
+      if (Object.hasOwn(raw, key)) throw new Error(`${key} applies to the ops-ptc row only`)
+    }
+    for (const key of PRESET_KEYS) {
+      if (Object.hasOwn(raw, key)) throw new Error(`${key} applies to the ops-ptc row only`)
     }
   }
   // The disclosure policy names a PTC publication tier: a row without a PTC
   // surface must fail loud instead of silently carrying the key.
-  if (Object.hasOwn(raw, 'disclosurePolicy') && mode !== undefined && !PTC_POLICY_MODES.includes(mode)) {
+  if (Object.hasOwn(raw, 'disclosurePolicy') && plan !== undefined && !plan.ptc) {
     throw new Error('disclosurePolicy applies to PTC rows only (ptc, ops-ptc)')
   }
   const core = Object.fromEntries(Object.entries(raw).filter(([key]) => !PTC_KEYS.has(key) && !SWITCH_KEYS.has(key) && !PRESET_KEYS.has(key)))
@@ -188,8 +189,9 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
     compactionRetries: parseCompactionRetries(raw.compactionRetries),
     bash, hidePwsh: sw('hidePwsh', true),
     hideOfficialTools: sw('hideOfficialTools', true), dynamicTools: sw('dynamicTools', true),
-    residentTools: mode !== 'minimal' && sw('residentTools', true),
-    batchingGuidance: sw('batchingGuidance', mode === 'ops-ptc'), batchingTelemetry: sw('batchingTelemetry', false) }
+    residentTools: (plan?.residentTools ?? true) && sw('residentTools', true),
+    batchingGuidance: sw('batchingGuidance', plan?.defaultBatchingGuidance ?? false),
+    batchingTelemetry: sw('batchingTelemetry', false) }
 }
 
 /**
@@ -198,13 +200,14 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
  * @returns field descriptors for the row settings form.
  */
 export function modeFields(mode: ModeId): Record<string, Field> {
+  const plan = MODE_PLANS[mode]
   // The compact directory preset has exactly one meaningful switch: whether the
   // JSON directory is published. Other keys stay YAML-only.
-  if (mode === 'ops-ptc') return { dynamicTools: editable('boolean', 'Publish the JSON tool directory to this mode.') }
+  if (plan.settings === 'directory') return { dynamicTools: editable('boolean', 'Publish the JSON tool directory to this mode.') }
   // Minimal has no resident file surface; enhanced presets expose its switch.
   // Other accepted keys stay YAML-only to keep the settings page small.
   return {
-    ...(mode === 'minimal' ? {} : { residentTools: editable('boolean', 'Publish baseline file tools independently of dynamic loading.') }),
+    ...(plan.residentTools ? { residentTools: editable('boolean', 'Publish baseline file tools independently of dynamic loading.') } : {}),
     bash: editable('boolean', 'Publish Bash for authorized sessions.'),
     hidePwsh: editable('boolean', 'Hide the official Windows shell while Bash is available; enabled by default.'),
     hideOfficialTools: editable('boolean', 'Hide the official file tools this mode replaces.'),

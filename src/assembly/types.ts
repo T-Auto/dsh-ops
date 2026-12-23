@@ -6,8 +6,6 @@ import type { PtcConfig } from '../ptc/config.js'
 import type { FileToolName } from '../capabilities/registry.js'
 
 export interface ConsumerGate {
-  /** PTC modes with one exact-name selector instead of load_sdk. */
-  typedDiscovery?: boolean
   allows(agent: Agent): boolean
   watch?(notify: () => void): () => void
 }
@@ -25,6 +23,8 @@ export interface ConsumerPlan {
   readonly discovery: boolean
   readonly native: DiscoveryConfig
   readonly ptc: PtcConfig
+  /** Publish the JSON tool directory instead of the typed SDK loader. */
+  readonly directory: boolean
   readonly replaceOfficial: boolean
   readonly replacementTargets: ReadonlyMap<string, string>
   readonly section: string | null

@@ -1,6 +1,6 @@
 /** Conditional guidance after an observed delay; never changes execution or results. */
 import type { Agent, Context } from '../host/types.js'
-import type { ConsumerGate } from '../consumer/types.js'
+import type { ConsumerGate } from '../assembly/types.js'
 import { BASH_TOOL } from '../policy.js'
 import { registerSystemSection } from '../prompt-injection/index.js'
 import { toolLookup } from '../host/tool-registry.js'
