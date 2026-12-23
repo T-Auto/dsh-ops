@@ -6,11 +6,11 @@
  * loader — see `row-form.tsx`.
  */
 import { useEffect, useState } from 'react'
-import { Switch } from '../host/browser.js'
+import { Switch } from '../../host/browser.js'
 import type { SettingsProps } from './forms.js'
 import { companionStatus } from './detail.js'
 import type { PluginInstaller } from './detail.js'
-import type { RuntimeRemote } from '../settings/runtime-contract.js'
+import type { RuntimeRemote } from '../../settings/runtime-contract.js'
 import { useRuntime } from './runtime.js'
 import { RowForm } from './row-form.js'
 import type { SwitchBinding } from './row-form.js'

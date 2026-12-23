@@ -1,6 +1,6 @@
 /** Capture configuration and safe workspace-relative storage paths. */
 import path from 'node:path'
-import { dshHome } from '../paths.js'
+import { dshHome } from '../../paths.js'
 import { object } from './types.js'
 import type { PanelConfig, PanelPaths } from './types.js'
 /** Document format tag; a reader must reject a tag it does not know. */

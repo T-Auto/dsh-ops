@@ -1,5 +1,5 @@
-import { createActivityStore } from '../lib/tui/activity.js'
-import { activityView, ACTIVITY_FILTERS } from '../lib/tui/panel.js'
+import { createActivityStore } from '../lib/ui/tui/activity.js'
+import { activityView, ACTIVITY_FILTERS } from '../lib/ui/tui/panel.js'
 import { call, result } from './lib/activity-events.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 

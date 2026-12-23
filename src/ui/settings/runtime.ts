@@ -7,7 +7,7 @@
  * never overwrite a newer one.
  */
 import { useEffect, useRef, useState } from 'react'
-import type { RuntimeAction, RuntimePlan, RuntimeRemote, RuntimeResult, RuntimeSnapshot } from '../settings/runtime-contract.js'
+import type { RuntimeAction, RuntimePlan, RuntimeRemote, RuntimeResult, RuntimeSnapshot } from '../../settings/runtime-contract.js'
 import { errorText } from './forms.js'
 
 /** What a mounted runtime surface can read and ask the Host to do. */

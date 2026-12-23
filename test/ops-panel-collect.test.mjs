@@ -16,8 +16,8 @@ import { createHash } from 'node:crypto'
 import {
   PANEL_FORMAT, createPanelCollector, fitDocument, foldRecords, panelPaths,
   parseAppendLog, projectEvent, resolvePanelConfig, safeSessionId,
-} from '../lib/panel/collect.js'
-import { renderPanelHtml } from '../lib/panel/render.js'
+} from '../lib/ui/panel/collect.js'
+import { renderPanelHtml } from '../lib/ui/panel/render.js'
 import * as panel from '../lib/components/panel/index.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const { apply } = legacyComponent(panel)

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { WizardTarget } from '../settings/wizard-contract.js'
+import type { WizardTarget } from '../../settings/wizard-contract.js'
 import type { Translator } from './locales.js'
 import { Maintenance, BatchSummary } from './maintenance.js'
-import type { RuntimeRemote } from '../settings/runtime-contract.js'
+import type { RuntimeRemote } from '../../settings/runtime-contract.js'
 
 // The optional conversation package supplies this slot on Web hosts.
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {

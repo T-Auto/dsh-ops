@@ -6,8 +6,8 @@
  * renders nothing instead of inventing a green status. A disabled bundle or row
  * renders nothing at all, matching the proposal in issue #462.
  */
-import type { PluginDetailProps } from '../host/types.js'
-import type { DefaultPresetResult, RuntimeRemote, RuntimeResult, RuntimeSnapshot } from '../settings/runtime-contract.js'
+import type { PluginDetailProps } from '../../host/types.js'
+import type { DefaultPresetResult, RuntimeRemote, RuntimeResult, RuntimeSnapshot } from '../../settings/runtime-contract.js'
 import { useEffect, useState } from 'react'
 import { DownloadProgress, ManualInstall } from './install-progress.js'
 import { useRuntime } from './runtime.js'

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { InstallProgress, RuntimeRemote } from '../settings/runtime-contract.js'
+import type { InstallProgress, RuntimeRemote } from '../../settings/runtime-contract.js'
 import type { Translator } from './locales.js'
 
 /** No byte estimate until the CLI has actually written the pinned archive. */

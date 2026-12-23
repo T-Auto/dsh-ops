@@ -1,5 +1,5 @@
 /** Host events that used to be captured by type alone now carry the fields a reader needs. */
-import { foldRecords, parseAppendLog, projectEvent } from '../lib/panel/collect.js'
+import { foldRecords, parseAppendLog, projectEvent } from '../lib/ui/panel/collect.js'
 import { BASH_TOOL, publicToolName } from '../lib/policy.js'
 import { assert, report, test } from './lib/harness.mjs'
 const project = (type, data) => projectEvent({ type, seq: 1, time: 1_000, data })

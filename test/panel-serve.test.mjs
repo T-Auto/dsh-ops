@@ -4,8 +4,8 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { JSDOM } from 'jsdom'
 import { createPanelServer, defaultPanelDirectory, inspectPanelDirectory, listenPanel } from '../lib/cli/panel.js'
-import { PANEL_FORMAT } from '../lib/panel/collect.js'
-import { renderPanelHtml } from '../lib/panel/render.js'
+import { PANEL_FORMAT } from '../lib/ui/panel/collect.js'
+import { renderPanelHtml } from '../lib/ui/panel/render.js'
 import { PACKAGE_ROOT, assert, report, test, withTempDir } from './lib/harness.mjs'
 
 const CLI = path.join(PACKAGE_ROOT, 'bin', 'dsh-ops.mjs')

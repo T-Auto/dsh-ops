@@ -1,8 +1,8 @@
 /** Maintenance is a draft, with no provider call or implicit write. */
 import { JSDOM } from 'jsdom'
 import { assert, test, report } from './lib/harness.mjs'
-import { en, zh } from '../lib/client/locales.js'
-import { WizardCard } from '../lib/client/wizard.js'
+import { en, zh } from '../lib/ui/settings/locales.js'
+import { WizardCard } from '../lib/ui/settings/wizard.js'
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' })
 for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'MouseEvent']) globalThis[name] = dom.window[name]
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator })
@@ -163,7 +163,7 @@ await test('only opening the legacy wizard enumerates models, without a provider
   await card.close()
 })
 await test('only a blank active OPS PTC session prompts, skip applies to this session only', async () => {
-  const { CatalogReminder } = await import('../lib/client/catalog-reminder.js')
+  const { CatalogReminder } = await import('../lib/ui/settings/catalog-reminder.js')
   Object.defineProperty(document, 'hidden', { value: false, configurable: true })
   const dialog = window.HTMLDialogElement.prototype
   dialog.showModal = function () { this.open = true }
@@ -196,7 +196,7 @@ await test('only a blank active OPS PTC session prompts, skip applies to this se
   await act(async () => root.unmount())
 })
 await test('reused blank rechecks once on re-retain, even when the tab is hidden', async () => {
-  const { CatalogReminder } = await import('../lib/client/catalog-reminder.js')
+  const { CatalogReminder } = await import('../lib/ui/settings/catalog-reminder.js')
   const container = document.createElement('div'), root = createRoot(container)
   const listeners = new Set()
   const row = { blank: true, retainedBy: { mainView: 1 }, projectionValues: { agentPreset: 'ops-ptc' } }
