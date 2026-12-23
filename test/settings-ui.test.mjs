@@ -3,9 +3,9 @@ import { JSDOM } from 'jsdom'
 import { assert, test, report } from './lib/harness.mjs'
 import { profileFixture } from './lib/settings-profile.mjs'
 import { shutdown } from './lib/host.mjs'
-import { en, zh } from '../lib/client/locales.js'
-import { RowForm } from '../lib/client/row-form.js'
-import { DiagnosticsSection } from '../lib/client/detail.js'
+import { en, zh } from '../lib/ui/settings/locales.js'
+import { RowForm } from '../lib/ui/settings/row-form.js'
+import { DiagnosticsSection } from '../lib/ui/settings/detail.js'
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' })
 for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'MouseEvent']) globalThis[name] = dom.window[name]
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator })

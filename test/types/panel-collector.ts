@@ -1,6 +1,6 @@
 import fs from 'node:fs'
-import { createPanelCollector, fitDocument, foldRecords, parseAppendLog, projectEvent, resolvePanelConfig } from '../../src/panel/collect.js'
-import type { CaptureEvent, PanelIO } from '../../src/panel/types.js'
+import { createPanelCollector, fitDocument, foldRecords, parseAppendLog, projectEvent, resolvePanelConfig } from '../../src/ui/panel/collect.js'
+import type { CaptureEvent, PanelIO } from '../../src/ui/panel/types.js'
 
 declare const raw: unknown
 const config = resolvePanelConfig(raw)

@@ -7,9 +7,9 @@
  * @module dsh-ops/client/legacy-wizard
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { RuntimeRemote } from '../settings/runtime-contract.js'
-import type { WizardCatalog, WizardDecision, WizardDiscard, WizardPreview, WizardResult } from '../settings/wizard-contract.js'
-import type { ProposedTool } from '../settings/wizard-parse.js'
+import type { RuntimeRemote } from '../../settings/runtime-contract.js'
+import type { WizardCatalog, WizardDecision, WizardDiscard, WizardPreview, WizardResult } from '../../settings/wizard-contract.js'
+import type { ProposedTool } from '../../settings/wizard-parse.js'
 import type { Translator } from './locales.js'
 
 /** One sentence per outcome; a failure keeps the host's own words. */

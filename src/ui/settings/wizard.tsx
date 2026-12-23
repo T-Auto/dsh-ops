@@ -1,6 +1,6 @@
-import type { WizardTarget } from '../settings/wizard-contract.js'
+import type { WizardTarget } from '../../settings/wizard-contract.js'
 import { useEffect, useRef, useState } from 'react'
-import type { RuntimeRemote } from '../settings/runtime-contract.js'
+import type { RuntimeRemote } from '../../settings/runtime-contract.js'
 import { LegacyWizard } from './legacy-wizard.js'
 import { Maintenance } from './maintenance.js'
 import type { Translator } from './locales.js'

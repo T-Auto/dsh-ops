@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process'
 import { Writable, PassThrough } from 'node:stream'
 import { assert, test, report, skipSuite, TEST_HOME, PACKAGE_ROOT, waitFor, tick } from './lib/harness.mjs'
 import { NativeFileTools } from '../lib/file/runtime.js'
-import { createActivityStore } from '../lib/tui/activity.js'
+import { createActivityStore } from '../lib/ui/tui/activity.js'
 
 if (!process.env.DSH_OPS_TUI_ROOT || !process.env.DSH_OPS_TUI_WORKER) {
   const reason = 'set DSH_OPS_TUI_ROOT and DSH_OPS_TUI_WORKER (an explicitly source-built native worker)'

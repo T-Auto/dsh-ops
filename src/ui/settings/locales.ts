@@ -1,4 +1,4 @@
-import type { TranslateNS } from '../host/types.js'
+import type { TranslateNS } from '../../host/types.js'
 export const en = {
   ptcFilesRequired: 'Typed PTC requires file capabilities; use resident tools to control startup APIs.',
   shellOffClears: 'Turning Bash off preserves its executor settings and suspends host-shell hiding until re-enabled.',

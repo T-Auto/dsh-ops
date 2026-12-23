@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { RuntimeRemote } from '../settings/runtime-contract.js'
-import type { WizardModel, WizardTarget } from '../settings/wizard-contract.js'
-import type { MaintenanceReport } from '../settings/maintenance-contract.js'
+import type { RuntimeRemote } from '../../settings/runtime-contract.js'
+import type { WizardModel, WizardTarget } from '../../settings/wizard-contract.js'
+import type { MaintenanceReport } from '../../settings/maintenance-contract.js'
 import type { Translator } from './locales.js'
 
 interface Props { api: RuntimeRemote; target: WizardTarget; t: Translator; close(): void }

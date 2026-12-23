@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { Config as MergedConfig } from '../lib/settings/merged.js'
-import { disclosureOps, executorOps } from '../lib/client/row-schema.js'
+import { disclosureOps, executorOps } from '../lib/ui/settings/row-schema.js'
 import { parse } from 'yaml'
 import { profileFixture } from './lib/settings-profile.mjs'
 // These suites exercise the pre-merge component modules directly.

@@ -12,7 +12,7 @@ import { BASH_TOOL } from "../lib/policy.js";
 import { startBashJob } from "../lib/shells/jobs.js";
 import { mountSessionBash } from "../lib/session-shells.js";
 import { resolveShells } from "../lib/shells.js";
-import { createPanelCollector, parseAppendLog, resolvePanelConfig } from "../lib/panel/collect.js";
+import { createPanelCollector, parseAppendLog, resolvePanelConfig } from "../lib/ui/panel/collect.js";
 import { bootHost, shutdown } from "./lib/host.mjs";
 import { executeCall, selectExecutor } from "./lib/executor.mjs";
 import { assert, test, report, waitFor, withTempDir } from "./lib/harness.mjs";

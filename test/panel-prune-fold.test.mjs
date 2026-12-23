@@ -1,6 +1,6 @@
 /** A host-pruned result must read as one row, and must be counted once. */
-import { projectEvent } from '../lib/panel/events.js'
-import { foldRecords, parseAppendLog } from '../lib/panel/fold.js'
+import { projectEvent } from '../lib/ui/panel/events.js'
+import { foldRecords, parseAppendLog } from '../lib/ui/panel/fold.js'
 import { BASH_TOOL } from '../lib/policy.js'
 import { assert, test, report } from './lib/harness.mjs'
 
