@@ -416,7 +416,9 @@ await test('the ops_bash argument guard and its schema cannot drift apart', asyn
     const definition = bashToolDefinition({ file: bash, source: 'config', subprocess: service })
 
     assert.deepEqual(Object.keys(definition.parameters.properties), [...BASH_ARGUMENTS])
-    assert.equal(definition.parameters.additionalProperties, false)
+    // `defineTool` compiles the implicit open object root (no additionalProperties
+    // key); the guard above is what still refuses an undeclared argument by name.
+    assert.equal(Object.hasOwn(definition.parameters, 'additionalProperties'), false)
     // Neither input is `required`: exactly one of command/script_path must be
     // present, which a JSON Schema `required` list cannot express. The guard
     // deliberately does not add a required-check the schema does not state.
