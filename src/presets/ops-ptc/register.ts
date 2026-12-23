@@ -17,8 +17,8 @@ import { readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { Context } from '../../adapter/dsh/types.js'
-import { hostEntry, hostEntryAnchor, profileLayer, sameModule, service } from '../../adapter/dsh/host.js'
+import type { Context } from '../../host/types.js'
+import { hostEntry, hostEntryAnchor, profileLayer, sameModule, service } from '../../host/service.js'
 
 /** Diagnostic prefix the host prints for this package's patch loads. */
 const BIN_NAME = 'dsh-ops'

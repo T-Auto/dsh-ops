@@ -1,9 +1,9 @@
 /** Retained pre-single-row component behavior; never part of the current composition root. */
-import type { Context } from '../adapter/dsh/types.js'
-import type { Agent } from '../adapter/dsh/types.js'
-import type { ResolvedToolSet } from '../adapter/dsh/types.js'
-import type {} from '../adapter/dsh/types.js'
-import type {} from '../adapter/dsh/types.js'
+import type { Context } from '../host/types.js'
+import type { Agent } from '../host/types.js'
+import type { ResolvedToolSet } from '../host/types.js'
+import type {} from '../host/types.js'
+import type {} from '../host/types.js'
 import { resolveConfig } from '../config.js'
 import { mountConfigUpdates, updatedConfig } from '../config-updates.js'
 import { SECTION_ORDERS, TOOLING_SECTION, BASH_TOOL, publicToolName, hostShellRefusal, renderToolingPolicy } from '../policy.js'
@@ -19,7 +19,7 @@ import { mountWorkspacePreparation } from '../workspace-preparation.js'
 import { safeDispose, safeDisposeAll } from '../teardown.js'
 import { mountResultLifecycle } from '../kernel/result-lifecycle.js'
 import { publicationRegistration } from '../publication/reentry.js'
-import { executionToolStep, getTools, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, type ToolStepOrSet } from '../host/tool-registry.js'
 
 type ResolvedConfig = ReturnType<typeof resolveConfig>
 type Component = 'shell' | 'file'

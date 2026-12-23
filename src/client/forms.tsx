@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { ConfigPageForm, PluginConfigViewProps } from '../adapter/dsh/types.js'
-import type { SettingsPathOpView } from '../adapter/dsh/types.js'
+import type { ConfigPageForm, PluginConfigViewProps } from '../host/types.js'
+import type { SettingsPathOpView } from '../host/types.js'
 import type { Translator } from './locales.js'
 export type SettingsProps = PluginConfigViewProps & { t: Translator }
 export const errorText = (value: unknown): string => value instanceof Error ? value.message : String(value)

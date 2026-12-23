@@ -1,0 +1,169 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { createScope } from '@deepseek-ai/dsh-scope'
+import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
+import { bootHost, shutdown } from './lib/host.mjs'
+import { buildToolStepSnapshot, isPtcScopeSync, noteMaskedNames, registerConditional, toolDefinitions, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
+
+const source = path.join(PACKAGE_ROOT, 'src')
+const host = path.join(source, 'host')
+
+function sourceFiles(directory) {
+  const files = []
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const file = path.join(directory, entry.name)
+    if (entry.isDirectory()) files.push(...sourceFiles(file))
+    else if (/\.(?:ts|tsx)$/u.test(entry.name)) files.push(file)
+  }
+  return files
+}
+
+const files = sourceFiles(source)
+const hostFiles = files.filter(file => file.startsWith(host + path.sep))
+
+function dshSpecifiers(text) {
+  return [...text.matchAll(/['"](@deepseek-ai\/[^'"]+)['"]/gu)].map(match => match[1])
+}
+
+const tool = name => ({
+  name,
+  description: `fixture ${name}`,
+  parameters: { type: 'object', properties: {} },
+  output: { schema: { type: 'object' }, render: () => [] },
+  execute: async () => ({ name }),
+})
+
+await test('host layer exists and exposes only the fixed 0.3.0 host modules', () => {
+  const expected = ['browser.ts', 'policy.ts', 'service.ts', 'tool-definition.ts', 'tool-registry.ts', 'types.ts', 'workdir.ts']
+  const actual = fs.readdirSync(host, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name).sort()
+  assert.deepEqual(actual, expected)
+})
+
+await test('no host layer source carries legacy version or dual-dialect markers', () => {
+  const forbidden = /tools-compat|host-floor|runtime-version|isAlpha3Tools|chooseScopeSource|setExecutor|selectBaseRoot|ctx\.root|\balpha2\b|\balpha3\b|Cordis 4\.1/gu
+  const offenders = hostFiles.flatMap(file =>
+    [...fs.readFileSync(file, 'utf8').matchAll(forbidden)].map(match => `${path.relative(PACKAGE_ROOT, file)}:${match[0]}`))
+  assert.deepEqual(offenders, [])
+})
+
+await test('host layer is the only source that imports DSH values runtime-side', () => {
+  const offenders = files.filter(file => !file.startsWith(host + path.sep)).flatMap(file => {
+    const text = fs.readFileSync(file, 'utf8')
+    return [...text.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\s+from\s+)?['"](@deepseek-ai\/[^'"]+)['"]/gu)]
+      .map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[1]}`)
+  })
+  assert.deepEqual(offenders, [])
+})
+
+await test('host layer uses only the fixed 0.3.0 native host API names', () => {
+  const allowed = new Set([
+    'cordis', 'cordis-plugin-loader', 'dsh-agent', 'dsh-fs', 'dsh-llm', 'dsh-session', 'dsh-settings',
+    'dsh-system-prompt', 'dsh-sandbox-policy', 'dsh-subprocess', 'dsh-typert-protocol', 'dsh-tools', 'dsh-sandbox',
+    'dsh-client-ui-plugin-manager', 'dsh-client-ui-slots', 'dsh-app-boot', 'dsh-atomic-write', 'dsh-tool-registry-ptc',
+    'dsh-tool-registry-native', 'dsh-working-directory', 'dsh-scope', 'dsh-client-ui-primitives', 'dsh-api-gateway',
+    'dsh-client-locale', 'dsh-client-ui-renderer', 'dsh-config-editor', 'dsh-typert-registry',
+  ])
+  const offenders = hostFiles.flatMap(file =>
+    dshSpecifiers(fs.readFileSync(file, 'utf8'))
+      .map(spec => spec.slice('@deepseek-ai/'.length).split('/')[0])
+      .filter(name => !allowed.has(name))
+      .map(name => `${path.relative(PACKAGE_ROOT, file)} -> @deepseek-ai/${name}`))
+  assert.deepEqual(offenders, [])
+})
+
+await test('host layer does not introduce legacy root double reads', () => {
+  const offenders = hostFiles.flatMap(file => {
+    const text = fs.readFileSync(file, 'utf8')
+    return [...text.matchAll(/ctx\.root\b|\(ctx as \{ root\?: unknown \}\)\.root|Cordis 4\.1/gu)]
+      .map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[0]}`)
+  })
+  assert.deepEqual(offenders, [])
+})
+
+await test('the adapter is gone and the host layer is consumed by product source', () => {
+  const adapter = path.join(source, 'adapter', 'dsh')
+  assert.equal(fs.existsSync(adapter), false, 'src/adapter/dsh must be removed')
+  const outside = files.filter(file => !file.startsWith(host + path.sep))
+  assert.ok(outside.some(file => /from ['"][^'"]*host(?:\/|\.js)/u.test(fs.readFileSync(file, 'utf8'))), 'host layer needs source consumers')
+  for (const name of ['tool-registry', 'service', 'types', 'browser']) {
+    assert.ok(outside.some(file => fs.readFileSync(file, 'utf8').includes(`host/${name}.js`)), `host/${name}.js needs a source consumer`)
+  }
+})
+
+await test('no source outside host imports DSH values or legacy adapter symbols', () => {
+  const offenders = files.filter(file => !file.startsWith(host + path.sep)).flatMap(file => {
+    const text = fs.readFileSync(file, 'utf8')
+    return [...text.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\s+from\s+)?['"](@deepseek-ai\/[^'"]+)['"]/gu)]
+      .map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[1]}`)
+  })
+  const legacy = files.flatMap(file => {
+    const text = fs.readFileSync(file, 'utf8')
+    return [...text.matchAll(/adapter\/dsh|isAlpha3Tools|tools-compat|host-floor|runtime-version|ctx\.root|selectBaseRoot/gu)].map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[0]}`)
+  })
+  assert.deepEqual(offenders, [])
+  assert.deepEqual(legacy, [])
+})
+
+await test('isPtcScopeSync follows the selected registry root', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const agent = { id: 'scope-ptc', session: { id: 'scope-ptc', header: { cwd: process.cwd() } } }
+    agent.ctx = createScope(ctx, agent).ctx
+    assert.equal(isPtcScopeSync(tools, agent), false, 'the native root is not a PTC root')
+    assert.equal(isPtcScopeSync(tools, undefined), false)
+    const ptcRoot = { renderSdk: () => '', register: () => () => {}, include: () => () => {}, get: () => undefined, getAll: () => [] }
+    let removeRoot
+    await agent.ctx.plugin({ inject: ['tools'], apply(inner) { removeRoot = inner.tools.setRoot(ptcRoot) } })
+    assert.equal(isPtcScopeSync(tools, agent), true, 'a PTC root is detected from the selected scope')
+    assert.equal(isPtcScopeSync(tools, undefined), false, 'another scope keeps its own root')
+    removeRoot()
+    assert.equal(isPtcScopeSync(tools, agent), false, 'removing the root clears the answer')
+  } finally { await shutdown(ctx) }
+})
+
+await test('noteMaskedNames projects the mask of one scope from a captured step', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const a = { id: 'mask-a', session: { id: 'mask-a', header: { cwd: process.cwd() } } }
+    const b = { id: 'mask-b', session: { id: 'mask-b', header: { cwd: process.cwd() } } }
+    a.ctx = createScope(ctx, a).ctx
+    b.ctx = createScope(ctx, b).ctx
+    await a.ctx.plugin({ inject: ['tools'], apply(inner) { inner.tools.register(tool('masked_tool')) } })
+    await b.ctx.plugin({ inject: ['tools'], apply(inner) { inner.tools.register(tool('masked_tool')) } })
+    const stepA = buildToolStepSnapshot(tools, a)
+    const stepB = buildToolStepSnapshot(tools, b)
+    assert.deepEqual(toolDefinitions(tools, a, stepA).map(item => item.name), ['masked_tool'])
+    noteMaskedNames(tools, a, ['masked_tool'])
+    assert.deepEqual(toolDefinitions(tools, a, stepA), [], 'the masked scope follows its own decision')
+    assert.deepEqual(toolDefinitions(tools, b, stepB).map(item => item.name), ['masked_tool'], 'another scope is unaffected')
+    noteMaskedNames(tools, a, [])
+    assert.deepEqual(toolDefinitions(tools, a, stepA).map(item => item.name), ['masked_tool'])
+  } finally { await shutdown(ctx) }
+})
+
+await test('registerConditional gates admission through the host inclusion view', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const a = { id: 'cond-a', session: { id: 'cond-a', header: { cwd: process.cwd() } } }
+    const b = { id: 'cond-b', session: { id: 'cond-b', header: { cwd: process.cwd() } } }
+    a.ctx = createScope(ctx, a).ctx
+    b.ctx = createScope(ctx, b).ctx
+    let active = false
+    let undo
+    await a.ctx.plugin({ inject: ['tools'], apply(inner) {
+      undo = registerConditional(inner.tools, tool('conditional_tool'), {
+        whenSync: scope => scope === a && active && isPtcScopeSync(tools, scope) === false,
+      })
+    } })
+    assert.equal(toolLookup(tools, 'conditional_tool', a)?.name, 'conditional_tool', 'registration identity stays readable')
+    assert.equal(toolExecutable(tools, 'conditional_tool', a), undefined, 'an unselected tool is not admitted')
+    assert.equal(toolExecutable(tools, 'conditional_tool', b), undefined, 'a sibling scope never sees it')
+    active = true
+    assert.equal(toolExecutable(tools, 'conditional_tool', a)?.name, 'conditional_tool')
+    assert.equal(toolDefinitions(tools, b).some(item => item.name === 'conditional_tool'), false)
+    undo()
+    assert.equal(toolLookup(tools, 'conditional_tool', a), undefined)
+  } finally { await shutdown(ctx) }
+})
+
+report('host-boundary')

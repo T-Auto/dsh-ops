@@ -1,9 +1,9 @@
-/** Replacement declarations share the source's exact DSH step admission. */
+﻿/** Replacement declarations share the source's exact DSH step admission. */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { mountReplacements } from '../lib/publication/replacements.js'
 import { acquire } from '../lib/publication/registrar.js'
 import { OFFICIAL_REPLACEMENTS } from '../lib/official-tool-catalog.js'
-import { toolDefinitions, toolExecutable, toolLookup } from '../lib/adapter/dsh/tools-compat.js'
+import { toolDefinitions, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, wait, waitFor } from './lib/harness.mjs'
 import { admissionCarrier, captureStep, prepareStep, executeCall } from './lib/executor.mjs'

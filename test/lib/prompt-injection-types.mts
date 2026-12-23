@@ -1,4 +1,4 @@
-import type { Agent, Context } from '../../lib/adapter/dsh/types.js'
+﻿import type { Agent, Context } from '../../lib/host/types.js'
 import { registerSystemSection, registerStepTailProvider } from 'dsh-ops/prompt-injection'
 declare const ctx: Context, agent: Agent
 registerSystemSection(ctx, agent, { id: 'literal', revision: '1', text: '{{literal}}' })

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The ops-ptc preset is a runtime registration, not a bundle row.
  *
  * The host registry is the only owner of preset declarations, so this suite
@@ -57,7 +57,7 @@ function fakeAppBoot(nodeModules, marker) {
  */
 function installedDshOps(dir) {
   const packageDir = path.join(dir, 'installation', 'node_modules', 'dsh-ops')
-  for (const relative of ['package.json', 'lib/adapter/dsh/host.js', 'lib/presets/ops-ptc/register.js']) {
+  for (const relative of ['package.json', 'lib/host/service.js', 'lib/host/workdir.js', 'lib/presets/ops-ptc/register.js']) {
     fs.mkdirSync(path.join(packageDir, path.dirname(relative)), { recursive: true })
     fs.copyFileSync(path.join(PACKAGE_ROOT, relative), path.join(packageDir, relative))
   }

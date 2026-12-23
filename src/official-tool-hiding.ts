@@ -2,7 +2,7 @@
  * Only explicit reviewed selections are masked. Missing selected counterparts
  * block the affected scope and restore its official tools until readiness returns.
  */
-import type { Context, ToolGuard } from './adapter/dsh/types.js'
+import type { Context, ToolGuard } from './host/types.js'
 import type { OfficialReplacement } from './official-tool-catalog.js'
 import { nativeProviders } from './publication/providers.js'
 import { isPresentationProbe } from './publication/presentation.js'
@@ -14,7 +14,7 @@ import { safeDispose } from './teardown.js'
 import { retired as retiredLegacyRow } from './settings/legacy.js'
 import { publicationLeaseError, publicationLeaseState, publicationRegistration } from './publication/reentry.js'
 import { ownsPublication } from './publication/registrar.js'
-import { executionToolStep, getTools, isAlpha3Tools, toolDefinitions, toolExecutable, toolLookup, type ToolStepOrSet } from './adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, toolDefinitions, toolExecutable, toolLookup, type ToolStepOrSet } from './host/tool-registry.js'
 
 interface Entry { context: Context; lifts: (() => void)[]; cleanupError?: string; error?: string; reported?: string
   /** Set only when this scope's restrictions were registered and verified this pass. */
@@ -49,8 +49,7 @@ export function apply(root: Context, raw?: unknown): void {
     // 0.3 host type no longer declares `executable`, so probing it on the raw
     // host object is a compile error on the newer pinned types.
     const tools = getTools(ctx)!
-    const alpha3 = isAlpha3Tools(tools)
-    const requiredApis = alpha3 ? ['registered', 'restrict', 'guard'] as const : ['schemas', 'get', 'restrict', 'guard', 'executable'] as const
+    const requiredApis = ['get', 'getAll', 'register', 'restrict', 'guard'] as const
     const apiError = requiredApis.filter(api => typeof (tools as unknown as Record<string, unknown>)[api] !== 'function')
     const fail = (message: string): void => ctx.logger?.error?.(message)
     const clear = (entry: Entry): boolean => {

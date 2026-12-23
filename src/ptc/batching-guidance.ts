@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Agent, SandboxMode } from '../adapter/dsh/types.js'
+import type { Agent, SandboxMode } from '../host/types.js'
 import { publicToolName } from '../policy.js'
 import { literalShellFileWork } from './shell-file-work.js'
 

@@ -1,11 +1,11 @@
 /** Source-layer publication only; no provider or projection policy lives here. */
-import type { Agent, Context, ToolDefinition, ToolRunContext, ToolActivationContext } from '../adapter/dsh/types.js'
+import type { Agent, Context, ToolDefinition, ToolRunContext, ToolActivationContext } from '../host/types.js'
 import type { Outcome } from '../kernel/outcome.js'
-import { loadScopes } from '../adapter/dsh/host.js'
+import { loadScopes } from '../host/service.js'
 import { publicationReady, publicationRegistration } from './reentry.js'
-import { rootOf } from '../adapter/dsh/root.js'
+import { rootOf } from '../host/service.js'
 import { onToolChange } from './changes.js'
-import { assertToolDialect, executionToolStep, registerConditional, toolDefinitions, toolExecutable } from '../adapter/dsh/tools-compat.js'
+import { assertToolsService, executionToolStep, registerConditional, toolDefinitions, toolExecutable } from '../host/tool-registry.js'
 
 export interface PublicationGrant {
   readonly consumer: object
@@ -151,7 +151,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   // One named dialect check before anything is published: an unrecognizable
   // service must fail here, not as a TypeError inside sourceExists that finish()
   // rethrows as `AggregateError('Publication lifecycle cleanup failed')` (#1084).
-  const tools = assertToolDialect(availableTools)
+  const tools = assertToolsService(availableTools)
   const service: object = (tools as unknown as Record<symbol, object | undefined>)[SERVICE_ORIGINAL] ?? tools
   const found = definitionCaches.get(service)
   const cache: DefinitionsCache = found ?? { scoped: new WeakMap() }

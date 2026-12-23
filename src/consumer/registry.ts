@@ -1,9 +1,9 @@
 /** Explicit preset bindings, isolated by Cordis root and host scope ancestry. */
-import type { Context, Agent } from '../adapter/dsh/types.js'
-import { loadScopes } from '../adapter/dsh/host.js'
+import type { Context, Agent } from '../host/types.js'
+import { loadScopes } from '../host/service.js'
 import { presetOf } from './identity.js'
 import type { IntegrationConfig } from './options.js'
-import { rootOf } from '../adapter/dsh/root.js'
+import { rootOf } from '../host/service.js'
 interface Binding { config: IntegrationConfig; scope?: object; active: boolean }
 interface State { bindings: Binding[]; listeners: Set<() => void>; chain(scope: object): object[] }
 const states = new WeakMap<object, State>()

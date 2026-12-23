@@ -1,4 +1,4 @@
-/** Actual publication controllers, real scoped registry, one held host refusal. */
+﻿/** Actual publication controllers, real scoped registry, one held host refusal. */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { mountSessionBash } from '../lib/session-shells.js'
 import { mountNative } from '../lib/publication/native.js'
@@ -11,7 +11,7 @@ import { registerNativeProvider, claimPtcSurface } from '../lib/publication/prov
 import { resolveConfig } from '../lib/config.js'
 import { BASH_TOOL, publicToolName } from '../lib/policy.js'
 import { bootHost, registryDefinitions, shutdown } from './lib/host.mjs'
-import { toolLookup } from '../lib/adapter/dsh/tools-compat.js'
+import { toolLookup } from '../lib/host/tool-registry.js'
 import { prepareStep } from './lib/executor.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 

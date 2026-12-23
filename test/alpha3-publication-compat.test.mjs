@@ -21,7 +21,7 @@ import { mountNative } from '../lib/publication/native.js'
 import { registerNativeProvider } from '../lib/publication/providers.js'
 import { mountDiscovery } from '../lib/discovery/controller.js'
 import { publicToolName } from '../lib/policy.js'
-import { buildToolStepSnapshot } from '../lib/adapter/dsh/tools-compat.js'
+import { buildToolStepSnapshot, toolExecutable } from '../lib/host/tool-registry.js'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { legacyComponent } from './lib/legacy-component.mjs'
 
@@ -229,7 +229,8 @@ await test('registrar publishedDefinition tracks un-entitled alpha.3 conditional
       dispatch: async () => ({ status: 'completed', ok: true }),
       presentSync: () => entitled && syncPresent,
     })
-    assert.equal(host.tools.registered(globName, agent), undefined, 'unselected binding is hidden from tools.registered')
+    assert.equal(toolExecutable(host.tools, globName, agent), undefined, 'unselected binding is not admitted')
+    assert.equal(host.tools.registered(globName, agent)?.name, globName, 'the public 0.3 registry keeps conditional identity readable')
     const liveDef = publishedDefinition(ctx, agent, globName)
     assert.ok(liveDef, 'publishedDefinition still locates the live conditional registration')
 
@@ -301,7 +302,8 @@ await test('replacements hides glob/grep in alpha.3 on-demand PTC before ops_loa
     await ctx.serial('agent/created', { agent })
     await waitFor(() => host.tools.registered('glob', agent) === undefined && host.tools.registered('read', agent) === undefined,
       { timeoutMs: 3000, what: 'alpha.3 PTC replacements restrict read, glob, and grep even when glob/grep are unselected' })
-    assert.equal(host.tools.registered(publicToolName('glob'), agent), undefined)
+    assert.equal(host.tools.registered(publicToolName('glob'), agent)?.name, publicToolName('glob'), 'the unselected conditional keeps its registration identity on the public 0.3 registry')
+    assert.equal(toolExecutable(host.tools, publicToolName('glob'), agent), undefined, 'the unselected conditional is not admitted')
     assert.equal(host.tools.registered(publicToolName('inspect_local_file'), agent)?.name, publicToolName('inspect_local_file'))
 
     await checkAssembly(ctx, host, agent,
@@ -441,7 +443,7 @@ await test('publication on an unrecognizable tools service rejects with one name
     const outcome = await acquire(ctx, undefined, publicToolName('glob'), canonical).then(() => undefined, error => error)
     assert.ok(outcome instanceof Error, 'publication rejects on a host it cannot bridge')
     assert.equal(outcome instanceof AggregateError, false, 'the failure is not a lifecycle AggregateError')
-    assert.match(outcome.message, /neither the alpha\.3 registry .* nor the legacy definition API/)
+    assert.match(outcome.message, /tools service is unavailable or incomplete/)
   } finally { await ctx.fiber.dispose() }
 })
 

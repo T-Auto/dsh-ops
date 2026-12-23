@@ -1,7 +1,7 @@
 /** Shared per-scope host registry mask for DSH 0.3 Native scopes. */
-import type { Agent, ToolDefinition } from '../adapter/dsh/types.js'
-import type { ToolInclusionRegistry } from '../adapter/dsh/tools-compat.js'
-import { getTools } from '../adapter/dsh/tools-compat.js'
+import type { Agent, ToolDefinition } from '../host/types.js'
+import type { ToolInclusionRegistry } from '../host/tool-registry.js'
+import { getTools } from '../host/tool-registry.js'
 import { publicationLeaseState, publicationOwnerLive, publicationRegistration } from './reentry.js'
 
 export interface HostMaskContext {

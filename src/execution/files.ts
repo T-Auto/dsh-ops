@@ -1,10 +1,10 @@
 /** Native file worker bridge. The host owns path resolution and DSH authority. */
-import type { Context } from '../adapter/dsh/types.js'
-import type { SubprocessRuntime } from '../adapter/dsh/types.js'
-import type { SandboxPolicyService } from '../adapter/dsh/types.js'
-import type { ToolRunContext } from '../adapter/dsh/types.js'
-import type { FileSystem, FsTarget, FsInfo, FsObservation } from '../adapter/dsh/types.js'
-import type { SandboxExecutionPolicy } from '../adapter/dsh/types.js'
+import type { Context } from '../host/types.js'
+import type { SubprocessRuntime } from '../host/types.js'
+import type { SandboxPolicyService } from '../host/types.js'
+import type { ToolRunContext } from '../host/types.js'
+import type { FileSystem, FsTarget, FsInfo, FsObservation } from '../host/types.js'
+import type { SandboxExecutionPolicy } from '../host/types.js'
 import type { EffectState } from '../kernel/outcome.js'
 import type { WorkerInvokeConfig } from './boundary.js'
 import { record, errorText } from './boundary.js'
@@ -23,9 +23,9 @@ import { withCallBudget, CallBudgetError } from '../kernel/call-budget.js'
 import { InvocationDeadlineError } from '../lifecycle/invocations.js'
 import { withResultSession } from '../kernel/result-lifecycle.js'
 import { resultStorage } from '../kernel/result-storage.js'
-import { resolveSessionDirectory } from '../adapter/dsh/working-directory.js'
+import { resolveSessionDirectory } from '../host/service.js'
 import { tryWslRead } from './wsl-worker.js'
-import { rootOf } from '../adapter/dsh/root.js'
+import { rootOf } from '../host/service.js'
 
 export { resolveWorker }
 

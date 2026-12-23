@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Dual-dialect reads of the DSH `tools` service for fixtures.
  *
  * DSH 0.2.x enumerates a scope's definitions with
@@ -12,14 +12,14 @@
  * — the single fixture reader the 0114 fixture convergence introduced — plus the
  * conditional registrations our bridge keeps in the registered-but-unadmitted
  * state. Step-scoped admission, lookups and callability delegate to
- * `lib/adapter/dsh/tools-compat.js`, which owns the dialect decision and throws
+ * `lib/host/tool-registry.js`, which owns the dialect decision and throws
  * when the host exposes no reader at all: a fixture must not turn a missing read
  * into an empty definition list.
  *
  * @module dsh-ops/test/tools-service
  */
 import { projectToolSchema } from '@deepseek-ai/dsh-tools'
-import { toolConditionalDefinitions, toolDefinitions, toolExecutable, toolLookup } from '../../lib/adapter/dsh/tools-compat.js'
+import { toolConditionalDefinitions, toolDefinitions, toolExecutable, toolLookup } from '../../lib/host/tool-registry.js'
 import { registryDefinitions } from './host.mjs'
 
 /**

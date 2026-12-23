@@ -1,17 +1,16 @@
 /**
- * Targeted dual-version regressions for the tool-service contracts the five
- * legacy-diagnostics fixes rely on.
+ * DSH 0.3.0 tool-service contract regressions for the host boundary and the
+ * product call sites routed through it.
  *
- * The 0.2 host keeps step admission behind `resolve`/`definitions`/`executable`;
- * the 0.3 registry exposes only scoped `get`/`getAll`. These checks pin that the
- * adapter — and the call sites routed through it — never reach for a legacy
- * reader on a step-based host, and keep the legacy admission path intact.
+ * The target registry exposes scoped `get`/`getAll` plus its registered view.
+ * It has no `resolve`, `definitions` or `executable` readers; accidental reads
+ * fail loudly instead of degrading admission to an empty answer.
  *
  * @module dsh-ops/test/tools-contract-compat
  */
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { getTools, toolDefinitions, toolExecutable, toolLookup, toolNameView } from '../lib/adapter/dsh/tools-compat.js'
+import { getTools, toolDefinitions, toolExecutable, toolLookup, toolNameView } from '../lib/host/tool-registry.js'
 import { diagnose } from '../lib/integration/diagnostics.js'
 import { assert, test, report } from './lib/harness.mjs'
 
@@ -25,36 +24,7 @@ const tool = name => ({
 
 const agentFixture = () => ({ id: 'contract-agent', session: { id: 'contract-session', header: { cwd: process.cwd() } } })
 
-await test('legacy hosts keep step admission through tools.resolve and tools.definitions', async () => {
-  const agent = agentFixture()
-  const admitted = [tool('read'), tool('glob')]
-  const calls = []
-  const toolSet = { admitted, view: () => new Map(admitted.map(def => [def.name, def])), dispose() { calls.push('dispose') } }
-  const legacy = {
-    register() { return () => {} },
-    restrict() { return () => {} },
-    guard() { return () => {} },
-    resolve(context) { calls.push(['resolve', context]); return Promise.resolve(toolSet) },
-    definitions(scope, set) { calls.push(['definitions', scope, set]); return set === toolSet ? admitted : admitted.slice(0, 1) },
-    executable(name, scope, set) { calls.push(['executable', name, scope, set]); return set === toolSet ? admitted.find(def => def.name === name) : undefined },
-    get(name) { calls.push(['get', name]); return admitted.find(def => def.name === name) },
-  }
-  assert.equal(getTools({ get: name => name === 'tools' ? legacy : undefined }), legacy)
-  assert.equal(toolLookup(legacy, 'read', agent), admitted[0])
-  assert.deepEqual(toolDefinitions(legacy, agent, toolSet), admitted, 'the exact step set is forwarded to definitions')
-  assert.equal(toolExecutable(legacy, 'glob', agent, toolSet), admitted[1], 'the exact step set is forwarded to executable')
-  assert.equal(toolExecutable(legacy, 'glob', agent), undefined, 'without a step, conditional admission stays unavailable')
-
-  const ctx = new Context(); ctx.logger.level = 0
-  ctx.provide('tools', legacy)
-  const diag = await diagnose(ctx, agent)
-  assert.equal(diag.issues.some(issue => issue.code === 'ADMISSION_UNAVAILABLE'), false, 'the legacy admission path reports no admission failure')
-  assert.deepEqual(diag.tools, ['glob', 'read'])
-  assert.ok(calls.some(call => Array.isArray(call) && call[0] === 'resolve'), 'diagnostics still resolves a step set on a legacy host')
-  assert.ok(calls.some(call => Array.isArray(call) && call[0] === 'definitions' && call[2] === toolSet), 'diagnostics still reads the resolved set')
-})
-
-await test('step-based hosts never read legacy resolve/executable on diagnostics and admission paths', async () => {
+await test('the 0.3 registry never reads legacy resolve/executable on diagnostics and admission paths', async () => {
   const read = tool('read')
   const registered = name => name === read.name ? read : undefined
   const base = {
@@ -93,26 +63,22 @@ await test('step-based hosts never read legacy resolve/executable on diagnostics
   assert.ok(diag.tools.includes('read'), 'step-based admission lists scoped registrations')
 })
 
-await test('a legacy host without executable names the missing reader instead of reporting no callable tool', () => {
-  const read = tool('read')
-  const host = { definitions: () => [read], get: () => read, register() { return () => {} }, restrict() { return () => {} } }
+await test('a tools service without a registered view names the missing reader', () => {
+  const host = { getAll: () => [], register() { return () => {} }, include() { return () => {} } }
   // Fail closed, but say which reader is missing: an undefined answer would read
   // as "this scope may not call anything" and hide a host contract gap.
-  assert.throws(() => toolExecutable(host, 'read', {}, undefined), /does not expose executable\(\)/)
-  assert.throws(() => toolExecutable(host, 'read', {}), /does not expose executable\(\)/)
+  assert.throws(() => toolExecutable(host, 'read', {}), /does not expose registered\(\)/)
+  assert.throws(() => toolLookup(host, 'read', {}), /does not expose registered\(\)/)
+  assert.equal(getTools({ get: name => name === 'tools' ? host : undefined }), host)
 })
 
-await test('a published name view without restrictable names is missing, never an empty set', () => {
-  // `view()`/`names()` may exist while the member a caller needs does not. An
-  // empty set would read as "nothing is restrictable" and let a lock silently
-  // install an empty filter; the adapter must say the view is unavailable.
-  assert.equal(toolNameView({ view: () => ({}) }), undefined)
-  assert.equal(toolNameView({ names: () => ({}) }), undefined)
+await test('toolNameView reads only the 0.3 names view and preserves missing members', () => {
   const known = new Set(['read'])
+  assert.equal(toolNameView({ view: () => ({ knownNames: known }) }), undefined,
+    'the removed view() reader is not consulted')
+  assert.equal(toolNameView({ names: () => ({}) }), undefined)
   assert.deepEqual(toolNameView({ names: () => ({ known }) }), { known }, 'a known-only view stays readable')
-  assert.deepEqual(toolNameView({ view: () => ({ knownNames: known }) }), { known },
-    'a view that publishes only knownNames is read whole, with no fabricated restrictable set')
-  assert.deepEqual(toolNameView({ view: () => ({ restrictableNames: known }) }), { restrictable: known })
+  assert.deepEqual(toolNameView({ names: () => ({ restrictable: known }) }), { restrictable: known })
 })
 
 report('tools-contract-compat')

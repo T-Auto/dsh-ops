@@ -1,5 +1,5 @@
 /** Stable Native discovery definitions with next-step conditional admission. */
-import type { Agent, Context, Fiber, ToolDefinition } from '../adapter/dsh/types.js'
+import type { Agent, Context, Fiber, ToolDefinition } from '../host/types.js'
 import { resolveDiscoveryConfig } from '../config.js'
 import { NativeFileTools } from '../projections/native/runtime.js'
 import { ownScopes } from '../publication/ownership.js'
@@ -23,7 +23,7 @@ import { observeSelection } from './observations.js'
 import { acquireSharedFile, isSharedFileApi } from '../publication/scope-owner.js'
 import type { PublicationLease } from '../publication/registrar.js'
 import { publicationReady, publicationRegistration } from '../publication/reentry.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup } from '../host/tool-registry.js'
 
 export interface DiscoveryGate {
   allows(agent: Agent): boolean
@@ -143,7 +143,7 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         file.entitled = undefined
         file.revoke = file.lease.grant({ consumer: entry, agent, token: {}, entitled,
           dispatch: async () => undefined,
-          present: async activation => activation.agent === agent && entries.get(agent) === entry
+          present: async (activation: import('../host/types.js').ToolActivationContext) => activation.agent === agent && entries.get(agent) === entry
             && permitted(agent, api) && !await activationIsPtc(prompt, activation, tools),
           presentSync: activationScope => activationScope === agent && entries.get(agent) === entry
             && permitted(agent, api) && isPtcScopeSync(tools, activationScope) === false,
@@ -175,7 +175,7 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         }
       } }
       const dispose = publicationRegistration(entry.ctx, () => registerConditional(getTools(entry.ctx) ?? tools, definition, {
-        when: async activation => activation.agent === agent
+        when: async (activation: import('../host/types.js').ToolActivationContext) => activation.agent === agent
           && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && !await activationIsPtc(prompt, activation, tools),
         whenSync: activationScope => activationScope === agent
           && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && isPtcScopeSync(tools, activationScope) === false,

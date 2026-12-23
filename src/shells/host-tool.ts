@@ -1,7 +1,7 @@
 // Adapted from @deepseek-ai/dsh-tool-bash 0.2.0-rc.2 (MIT). See licenses/deepseek-harness/LICENSE.
 /** Host-compatible consumer over an OPS-owned executor; host services stay scoped and borrowed. */
-import type { ToolDefinition } from '../adapter/dsh/types.js'
-import type { JsonSchemaNode } from '../adapter/dsh/types.js'
+import type { ToolDefinition } from '../host/types.js'
+import type { JsonSchemaNode } from '../host/types.js'
 import type { ShellContext, ShellBase, ShellCall, ShellPolicy, CreateShellExecution, StartShell, ShellExecution, ShellJobs, HostBashResult, HostShellDefinition } from './types.js'
 import { errorMessage } from './types.js'
 import { BashArgumentError, isBashArgumentError } from './argument-error.js'
@@ -12,7 +12,7 @@ import { createJsonDigestProjection } from './json-digest.js'
 import { BASH_PARSE_CONTRACT, bashOperationDescription } from './prompt.js'
 
 import { bashPresentationMeta, presentBashCall, presentBashResult } from './presentation.js'
-import type { DirectoryBasis } from '../adapter/dsh/working-directory.js'
+import type { DirectoryBasis } from '../host/service.js'
 
 export const HOST_MAX_BASH_TIMEOUT_MS = 600_000
 

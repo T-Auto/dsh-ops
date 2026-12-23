@@ -1,5 +1,5 @@
 /** Built-in defaults are plans for the same assembler used by external presets. */
-import type { Context, Agent } from '../adapter/dsh/types.js'
+import type { Context, Agent } from '../host/types.js'
 import { mountConsumer } from '../consumer/mount.js'
 import type { ConsumerGate } from '../consumer/types.js'
 import { replacementTargets as consumerTargets } from '../consumer/replacements.js'

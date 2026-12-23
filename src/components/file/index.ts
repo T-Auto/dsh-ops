@@ -1,4 +1,4 @@
-import type { Context } from '../../adapter/dsh/types.js'
+import type { Context } from '../../host/types.js'
 import { applyComponent } from '../../index.js'
 import { retired as retiredLegacyRow } from '../../settings/legacy.js'
 export { Config } from '../../settings/file-config.js'

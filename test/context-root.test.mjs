@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { rootOf } from '../lib/adapter/dsh/root.js'
+import { rootOf } from '../lib/host/service.js'
 import { acquireResultAdmission } from '../lib/publication/result-admission.js'
 import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
 
@@ -16,11 +16,6 @@ const strictContext = (root, extra = {}) => new Proxy({ ...extra, [ROOT]: root }
 await test('rootOf resolves the Cordis 4.2 symbol root without touching undeclared properties', () => {
   const root = {}
   assert.equal(rootOf(strictContext(root)), root)
-})
-
-await test('rootOf keeps the Cordis 4.1 root property', () => {
-  const root = {}
-  assert.equal(rootOf({ root }), root)
 })
 
 await test('rootOf treats a context with no root as its own root', () => {

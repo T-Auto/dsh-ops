@@ -1,7 +1,7 @@
 /** Optional data-only WSL reads. No shell, cache writer, runtime download or arbitrary program. */
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
-import type { SubprocessRuntime } from '../adapter/dsh/types.js'
+import type { SubprocessRuntime } from '../host/types.js'
 import type { WorkerInvokeConfig } from './boundary.js'
 import { record } from './boundary.js'
 import { PACKAGE_ROOT, verifyPackagedWorker } from './runtime.js'

@@ -7,6 +7,17 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Host bindings now converge in `src/host` on the DSH 0.3.0 native host APIs: the tool-registry
+  boundary reads the selected Native/PTC roots and scoped registrations directly, records masked
+  names per scope and conditionally includes tools through the host's inclusion view, while the
+  working-directory, sandbox-policy, tool-definition and client-control bindings live beside it.
+  The old `src/adapter/dsh` compatibility layer, dual-dialect tool-registry branches, host version
+  probes and root double-reads are removed, and every product import now consumes `src/host`.
+- 宿主绑定已收敛到 `src/host` 并直接使用 DSH 0.3.0 原生宿主接口：工具注册表边界读取当前
+  Native/PTC 根与按 scope 的注册视图，按 scope 记录 masked names，并通过宿主的 inclusion 视图
+  条件包含工具；工作目录、sandbox policy、工具定义和客户端控件绑定也移动到同一层。旧的
+  `src/adapter/dsh` 兼容层、双方言工具注册表分支、宿主版本探测和 root 双读已删除，所有产品
+  导入都改为消费 `src/host`。
 - Resolve `@deepseek-ai/dsh-llm` in `loadUserMessage()` from the running host entry and profile layer
   (matching `loadScopes()`), fixing `ERR_MODULE_NOT_FOUND` in `OPS (PTC)` when `dsh-ops` is installed
   in a profile tree without a local copy of `@deepseek-ai/dsh-llm`. Also guard batching-guidance

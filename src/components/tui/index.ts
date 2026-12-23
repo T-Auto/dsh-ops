@@ -1,6 +1,6 @@
 /** Optional read-only panel. Missing tuiPanels leaves only this component pending. */
-import type { Context } from '../../adapter/dsh/types.js'
-import type {} from '../../adapter/dsh/types.js'
+import type { Context } from '../../host/types.js'
+import type {} from '../../host/types.js'
 import type { AttentionLevel } from '../../tui/attention.js'
 import { createActivityStore, resolveActivityConfig } from '../../tui/activity.js'
 import { createOpsPanel } from '../../tui/panel.js'

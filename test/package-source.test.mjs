@@ -49,7 +49,7 @@ await test('npm pack includes compiled host code and native sources, never host 
     'native/crates/ops-documents/src/pdf_container.rs', 'native/crates/ops-documents/src/pdf_container_tests.rs',
     'licenses/documents/THIRD-PARTY-NOTICES.txt']
   for (const name of required) assert.ok(files.includes(name), `missing source-build dependency: ${name}`)
-  for (const name of ['lib/adapter/dsh/host.js', 'lib/adapter/dsh/types.js']) assert.ok(files.includes(name), `adapter resource missing: ${name}`)
+  for (const name of ['lib/host/service.js', 'lib/host/types.js']) assert.ok(files.includes(name), `host resource missing: ${name}`)
   assert.ok(files.includes('lib/integration/index.js'), 'public integration entry missing')
   assert.ok(files.includes('lib/integration/config.js'), 'public integration config missing')
   assert.ok(files.includes('lib/integration/diagnostics.js'), 'public diagnostics entry missing')

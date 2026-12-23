@@ -11,12 +11,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { rootOf } from '../lib/adapter/dsh/root.js'
+import { rootOf } from '../lib/host/service.js'
 import {
-  assertToolDialect,
+  assertToolsService,
   buildToolStepSnapshot,
   executionToolStep,
-  isAlpha3Tools,
   isPtcScopeSync,
   registerConditional,
   toolConditionalDefinitions,
@@ -24,7 +23,7 @@ import {
   toolExecutable,
   toolLookup,
   toolRestrictableNames,
-} from '../lib/adapter/dsh/tools-compat.js'
+} from '../lib/host/tool-registry.js'
 import { surfaceOf, visibleNames } from '../lib/publication/surface.js'
 import { nativeProviders } from '../lib/publication/providers.js'
 import { activationIsPtc, inspectPresentation, isNativePresentation } from '../lib/publication/presentation.js'
@@ -134,64 +133,38 @@ function alpha3MockTools({ ptc = false, onQueryDuringInclude, modern = false } =
   return tools
 }
 
-await test('tools-compat distinguishes alpha.3 vs legacy APIs and checks PTC root cycle-safely', () => {
-  const legacyDef = tool('alpha')
-  const legacy = {
-    definitions: (_s, set) => set ? set.list : [legacyDef],
-    executable: (n, _s, set) => (set ? set.list : [legacyDef]).find(d => d.name === n),
-    get: n => (n === 'alpha' ? legacyDef : undefined),
-    view: () => ({ restrictableNames: new Set(['legacy_only']) }),
-    register: (def, opts) => () => ({ def, opts }),
-  }
-  assert.equal(isAlpha3Tools(legacy), false)
-  assert.equal(isPtcScopeSync(legacy, {}), undefined)
-  assert.equal(toolLookup(legacy, 'alpha', {}), legacyDef)
-  assert.equal(toolDefinitions(legacy, {}).length, 1)
-  assert.equal(toolExecutable(legacy, 'alpha', {}), legacyDef)
-  assert.deepEqual([...(toolRestrictableNames(legacy, {}) ?? [])], ['legacy_only'])
-  assert.equal(buildToolStepSnapshot(legacy, {}), undefined)
-
+await test('0.3 scope selection is synchronous and conditional tools stay per-scope', () => {
   const ptcTools = alpha3MockTools({
     ptc: true,
+    modern: true,
     onQueryDuringInclude: reg => reg.getAll({ id: 'probe-scope' }),
   })
   const opsName = publicToolName('read_files')
   const opsDef = tool(opsName)
   const scope = { id: 'agent' }
-  assert.equal(isAlpha3Tools(ptcTools), true)
-  assert.equal('setHosts' in ptcTools, false, 'alpha.3 exposes no later setHosts identity API')
-  const modernTools = alpha3MockTools({ modern: true })
-  assert.equal(isAlpha3Tools(modernTools), true)
-  assert.equal('setHosts' in modernTools, true, '0.3 exposes setHosts to distinguish registered identity')
   assert.equal(isPtcScopeSync(ptcTools, scope), true)
-  assert.equal(isPtcScopeSync(alpha3MockTools({ ptc: false }), scope), false)
-  assert.equal(ptcTools.get(opsName, scope), undefined, 'PTC get() intentionally omits ops_*')
+  assert.equal(isPtcScopeSync(alpha3MockTools({ ptc: false, modern: true }), scope), false)
 
-  // whenSync relies on isPtcScopeSync without re-entering registered/getAll -> no inclusion cycle.
   let active = true
   const undo = registerConditional(ptcTools, opsDef, {
     whenSync: s => active && s === scope && isPtcScopeSync(ptcTools, s) === true,
   })
   assert.equal(toolLookup(ptcTools, opsName, scope), opsDef)
   assert.equal(toolDefinitions(ptcTools, scope).some(d => d.name === opsName), true)
-  assert.equal(ptcTools.registered(opsName), opsDef, 'the unscoped legacy view remains enumerable')
-  assert.equal(ptcTools.registered(opsName, { id: 'sibling' }), undefined, 'a sibling scope cannot see the conditional binding')
+  assert.equal(toolExecutable(ptcTools, opsName, { id: 'sibling' }), undefined, 'a sibling scope cannot admit the conditional binding')
 
   const snap = buildToolStepSnapshot(ptcTools, scope)
   assert.ok(snap && snap.declares(ptcTools.runCodeDef))
   assert.equal(toolExecutable(ptcTools, opsName, scope, snap), opsDef)
   const staleStep = { agent: scope, declarations: [], declares: () => false }
-  assert.equal(toolExecutable(ptcTools, opsName, scope, staleStep), undefined, 'declaredBy rejects stale step')
+  assert.equal(toolExecutable(ptcTools, opsName, scope, staleStep), undefined, 'declaredBy rejects a stale step')
   assert.deepEqual(toolDefinitions(ptcTools, scope, staleStep), [])
 
   active = false
-  assert.equal(toolLookup(ptcTools, opsName, scope), undefined)
-  assert.equal(ptcTools.registered(opsName), opsDef, 'unscoped names remain enumerable while the binding is unselected')
-  assert.equal(toolConditionalDefinitions(ptcTools, scope).includes(opsDef), false)
+  assert.equal(toolExecutable(ptcTools, opsName, scope), undefined)
   assert.equal(executionToolStep({ toolStep: snap }), snap)
   undo()
 })
-
 await test('0.3 registered-but-unadmitted definitions remain separate from alpha.3 admission', () => {
   const tools = alpha3MockTools({ modern: true })
   const def = tool(publicToolName('read_files'))
@@ -381,22 +354,14 @@ await test('session-shells checks restrictable names via tools.names(scope).rest
   await ctx.fiber.dispose()
 })
 
-await test('assertToolDialect names both surfaces instead of failing as a TypeError', () => {
-  // Both real dialects pass through unchanged.
-  const legacy = { definitions: () => [], executable: () => undefined, register: () => () => {} }
-  const alpha3 = alpha3MockTools({ ptc: false })
-  assert.equal(assertToolDialect(legacy), legacy)
-  assert.equal(assertToolDialect(alpha3), alpha3)
-  // A surface naming neither dialect is the #1084 shape: the old registrar called
-  // tools.definitions() here, sourceExists threw a TypeError, and finish() rethrew
-  // it as AggregateError('Publication lifecycle cleanup failed'). It must now be
-  // one named error that says which surfaces the build bridges.
-  const unrecognizable = { register: () => () => {} }
-  assert.throws(() => assertToolDialect(unrecognizable), /neither the alpha\.3 registry/)
-  assert.throws(() => assertToolDialect(undefined), /neither the alpha\.3 registry/)
+await test('assertToolsService rejects an incomplete tools service before publication', () => {
+  const host = alpha3MockTools({ ptc: false, modern: true })
+  assert.equal(assertToolsService(host), host)
+  const incomplete = { register: () => () => {} }
+  assert.throws(() => assertToolsService(incomplete), /tools service is unavailable or incomplete/)
+  assert.throws(() => assertToolsService(undefined), /tools service is unavailable or incomplete/)
   let thrown
-  try { assertToolDialect(unrecognizable) } catch (error) { thrown = error }
-  assert.equal(thrown instanceof AggregateError, false, 'a dialect mismatch is never a lifecycle AggregateError')
+  try { assertToolsService(incomplete) } catch (error) { thrown = error }
+  assert.equal(thrown instanceof AggregateError, false, 'an incomplete service is never a lifecycle AggregateError')
 })
-
 report('alpha3-tools-compat')

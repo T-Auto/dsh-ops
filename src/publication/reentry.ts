@@ -1,6 +1,6 @@
 /** Registry writes share one refusal window across all rows in a host root. */
-import type { Context } from '../adapter/dsh/types.js'
-import { rootOf } from '../adapter/dsh/root.js'
+import type { Context } from '../host/types.js'
+import { rootOf } from '../host/service.js'
 import { unwrapListenerFailure } from './changes.js'
 
 const REFUSAL = 'session append cannot reenter while another append is being published'

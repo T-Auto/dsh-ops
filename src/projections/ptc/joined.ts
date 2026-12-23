@@ -1,4 +1,4 @@
-import type { ToolDefinition } from '../../adapter/dsh/types.js'
+import type { ToolDefinition } from '../../host/types.js'
 import { record, type JsonValue } from './outcome.js'
 
 /** Only replace complete physical lines. A ranged suffix is not a byte-exact file image. */

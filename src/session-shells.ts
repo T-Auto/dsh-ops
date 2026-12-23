@@ -1,7 +1,7 @@
 /** Plugin-owned bash layers; permission changes never mutate the shared registry. */
 import path from 'node:path'
-import type { Context, Fiber } from './adapter/dsh/types.js'
-import type { Agent } from './adapter/dsh/types.js'
+import type { Context, Fiber } from './host/types.js'
+import type { Agent } from './host/types.js'
 import type { ResolvedConfig } from './config.js'
 import type { ShellResolution } from './shells/paths.js'
 import type { HostShellDefinition, ShellJobs, ShellResult } from './shells/types.js'
@@ -14,8 +14,8 @@ import { hostBashDefinition } from './shells/host-tool.js'
 import { withToolChange } from './publication/changes.js'
 import { publicationLeaseError, publicationLeaseState, publicationReady, publicationRegistration } from './publication/reentry.js'
 import { startSessionBash } from './shells/session-execution.js'
-import { resolveSessionDirectory } from './adapter/dsh/working-directory.js'
-import { getTools, toolLookup, toolRestrictableNames } from './adapter/dsh/tools-compat.js'
+import { resolveSessionDirectory } from './host/service.js'
+import { getTools, toolLookup, toolRestrictableNames } from './host/tool-registry.js'
 
 /**
  * Whether a session workspace is written in a Windows form.

@@ -1,7 +1,7 @@
 /** Scoped Native file publication. Callers supply policy; this controller owns lifecycle. */
-import type { Context, Fiber } from '../adapter/dsh/types.js'
-import type { Agent } from '../adapter/dsh/types.js'
-import type {} from '../adapter/dsh/types.js'
+import type { Context, Fiber } from '../host/types.js'
+import type { Agent } from '../host/types.js'
+import type {} from '../host/types.js'
 import { NativeFileTools } from '../projections/native/runtime.js'
 import { registerNativeProviderAtScope, nativeProviderReady } from './providers.js'
 import { resolveWorker } from '../execution/files.js'
@@ -16,7 +16,7 @@ import { acquireSharedFile, isSharedFileApi } from './scope-owner.js'
 import type { PublicationGate } from './types.js'
 import { publicationError, publicationReady, publicationRegistration } from './reentry.js'
 import type { PublicationLease } from './registrar.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, type ToolStepOrSet } from '../host/tool-registry.js'
 
 type ResidentName = Parameters<NativeFileTools['definition']>[0]
 
@@ -74,7 +74,7 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
         entry.disposers.push(() => lease.dispose())
         lease.grant({ consumer: entry, agent, token: {}, entitled: true,
           dispatch: async () => undefined,
-          present: async activation => activation.agent === agent && cover(agent) && !await activationIsPtc(prompt, activation, tools),
+          present: async (activation: import('../host/types.js').ToolActivationContext) => activation.agent === agent && cover(agent) && !await activationIsPtc(prompt, activation, tools),
           presentSync: activationScope => activationScope === agent && cover(agent) && isPtcScopeSync(tools, activationScope) === false })
         leases.push(lease)
         entry.owned.add(publicToolName(api))
@@ -94,7 +94,7 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
       if (definitions.length) {
         const dispose = registerNativeProviderAtScope(entry.ctx, scope, definitions, tool => {
           const remove = publicationRegistration(entry.ctx!, () => registerConditional(getTools(entry.ctx!) ?? tools, tool, {
-            when: async activation => activation.agent === agent && cover(agent)
+            when: async (activation: import('../host/types.js').ToolActivationContext) => activation.agent === agent && cover(agent)
               && !await activationIsPtc(prompt, activation, tools),
             whenSync: activationScope => activationScope === agent && cover(agent)
               && isPtcScopeSync(tools, activationScope) === false,

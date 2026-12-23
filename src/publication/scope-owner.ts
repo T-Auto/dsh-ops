@@ -1,10 +1,10 @@
 /** The agent's scoped context outlives all publication consumer leases. */
-import type { Agent, ToolDefinition } from '../adapter/dsh/types.js'
+import type { Agent, ToolDefinition } from '../host/types.js'
 import type { FileToolName } from '../capabilities/registry.js'
 import { definition } from '../projections/ptc/contract.js'
 import { publicToolName } from '../policy.js'
 import { acquire } from './registrar.js'
-import { loadScopes } from '../adapter/dsh/host.js'
+import { loadScopes } from '../host/service.js'
 
 // PTC metadata is cached from the static API contract, not runtime closures.
 // Legacy acquisition is retained for isolated contract tests; production uses the shared source.
