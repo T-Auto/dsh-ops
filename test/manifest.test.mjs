@@ -47,12 +47,12 @@ await test('the parser rejects a manifest whose version it does not implement', 
 
 await test('the Rust workspace reads the package version and never declares one of its own', () => {
   const cargo = fs.readFileSync(path.join(PACKAGE_ROOT, 'native', 'Cargo.toml'), 'utf8')
-  const section = (header) => {
-    const lines = cargo.split(/\r?\n/u)
-    const start = lines.findIndex((line) => line.trim() === header)
+  const lines = cargo.split(/\r?\n/u)
+  const section = (header, document = lines) => {
+    const start = document.findIndex((line) => line.trim() === header)
     if (start === -1) return []
-    const next = lines.findIndex((line, index) => index > start && /^\[/u.test(line.trim()))
-    return lines.slice(start + 1, next === -1 ? lines.length : next).map((line) => line.trim())
+    const next = document.findIndex((line, index) => index > start && /^\[/u.test(line.trim()))
+    return document.slice(start + 1, next === -1 ? document.length : next).map((line) => line.trim())
   }
   // `package.json.version` is the single authority; the Cargo workspace repeats it
   // for the worker's `--version` (`test/tui-native.test.mjs` holds the worker to it).
@@ -62,6 +62,40 @@ await test('the Rust workspace reads the package version and never declares one 
   // one inherited version key, and no literal version beside it.
   const packageVersionKeys = section('[package]').filter((line) => /^version(?:\s*=|\.)/u.test(line))
   assert.deepEqual(packageVersionKeys, ['version.workspace = true'])
+
+  // Every member of the workspace inherits the same version: the members drifted
+  // together at 0.5.0 (some at 0.5.0-alpha3) while the package shipped 0.5.11.
+  const memberPatterns = section('[workspace]')
+    .find((line) => line.startsWith('members'))
+    .match(/"([^"]+)"/gu)
+    .map((quoted) => quoted.slice(1, -1))
+  const memberDirectories = memberPatterns.flatMap((pattern) => {
+    if (!pattern.endsWith('/*')) return [pattern]
+    const directory = path.join(PACKAGE_ROOT, 'native', pattern.slice(0, -2))
+    return fs.readdirSync(directory, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.posix.join(pattern.slice(0, -2), entry.name))
+  })
+  assert.ok(memberDirectories.length >= 12, `expected every workspace member, got ${memberDirectories.join(', ')}`)
+  const lock = fs.readFileSync(path.join(PACKAGE_ROOT, 'native', 'Cargo.lock'), 'utf8')
+  const rootRustVersion = section('[package]').filter((line) => line.startsWith('rust-version'))
+  assert.equal(rootRustVersion.length, 1, 'the worker crate declares its rust-version')
+  const names = ['dsh-ops-core']
+  for (const member of memberDirectories) {
+    const memberLines = fs.readFileSync(path.join(PACKAGE_ROOT, 'native', member, 'Cargo.toml'), 'utf8').split(/\r?\n/u)
+    const memberVersionKeys = section('[package]', memberLines).filter((line) => line.startsWith('version'))
+    assert.deepEqual(memberVersionKeys, ['version.workspace = true'], `${member} must inherit its version`)
+    assert.deepEqual(
+      section('[package]', memberLines).filter((line) => line.startsWith('rust-version')),
+      rootRustVersion,
+      `${member} must keep the workspace rust-version`,
+    )
+    names.push(section('[package]', memberLines).find((line) => line.startsWith('name')).slice('name = "'.length, -1))
+  }
+  for (const name of names) {
+    const block = lock.split('[[package]]').find((entry) => entry.includes(`name = "${name}"`))
+    assert.ok(block !== undefined && block.includes(`version = "${pkg.version}"`), `Cargo.lock must lock ${name} at ${pkg.version}`)
+  }
 })
 
 await test('$schema is an absolute URI matching the pinned manifest version', () => {
