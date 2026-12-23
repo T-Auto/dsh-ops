@@ -137,7 +137,7 @@ await test('current authority narrows configured names; unavailable policy does 
     const agent = await mint()
     agent.session.mode = 'read-only'; await ctx.serial('session/event', agent.session, { type: 'sandbox/mode' })
     // #997: a configured name the current authority forbids answers a permission
-    // refusal, not a pool refusal â€?and it never points back at the loader.
+    // refusal, not a pool refusal â€” and it never points back at the loader.
     const forbidden = (await load(ctx, agent, ['write_file'])).error
     assert.equal(forbidden.code, 'POLICY_DENIED')
     assert.ok(!forbidden.message.includes('ops_load_sdk'), 'a permission refusal never points at the loader')
@@ -146,7 +146,7 @@ await test('current authority narrows configured names; unavailable policy does 
     state.available = false
     // A host that wraps provider failures keeps its ToolActivationError; the 0.3
     // registry surfaces the same failure unwrapped. Each dialect keeps its own
-    // exact shape â€?the wrapper name is asserted where it is part of the contract,
+    // exact shape â€” the wrapper name is asserted where it is part of the contract,
     // and never relaxed to a bare text match. Neither may publish the stale SDK.
     const legacyActivation = typeof ctx.get('tools').resolve === 'function'
     await assert.rejects(() => text(ctx, agent), error => legacyActivation
@@ -259,7 +259,7 @@ await test('a validated user catalog entry is listed once, without paying for a 
     // A user entry is one validated printable line, so it may be listed: the model
     // learns the tool exists and what it is for without paying for its schema. The
     // catalog parser is what keeps that line from forging structure or instructions.
-    assert.match(guidance, /- zz-probe: zz probe entry â€?zz-inject-probe description/u)
+    assert.match(guidance, /- zz-probe: zz probe entry â€” zz-inject-probe description/u)
     // ... while the bundled entries must still render (no empty-directory regression).
     assert.match(guidance, /### Available tools/u)
     assert.match(guidance, /- inspect: /u)
@@ -297,7 +297,7 @@ await test('a corrupt user catalog degrades to the bundled directory instead of 
   const catalogs = path.join(TEST_HOME, 'catalogs')
   fs.mkdirSync(catalogs, { recursive: true })
   fs.writeFileSync(path.join(catalogs, 'broken.json'), '{"version": 1, "tools": [')
-  // D2: before the fallback the mount resolved but published nothing â€?the row
+  // D2: before the fallback the mount resolved but published nothing â€” the row
   // disappeared with no visible error, which is why degrading is the honest fix.
   const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/broken.json' }, { directory: true, resident: false, allows: () => true, dynamic: true })
   try {
@@ -479,7 +479,7 @@ await test('a completed idle turn releases dynamic bindings, preserving discover
     const has = agent => code(ctx, agent, 'return typeof tools.weather_probe')
     const base = await visible(ctx, a)
     const initial = await text(ctx, a)
-    assert.match(initial, /weather_probe â€?Read the forecast/u)
+    assert.match(initial, /weather_probe â€” Read the forecast/u)
     assert.doesNotMatch(initial, /weather_probe: weather_probe/u)
     await beginTurn(ctx, a, 1)
     for (const id of [name, 'alias', 'read']) assert.equal((await select(a, id)).status, 'completed')
@@ -534,7 +534,7 @@ await test('a host catalog entry is described but stays behind the lock until se
     assert.ok((await visible(ctx, owner)).includes('ops_stat'))
     // Described, not published: the directory line is how the model learns it exists,
     // and paying for its schema before the model asks is the cost the lock removes.
-    assert.match(await text(ctx, owner), /- webctl: Web fetch and search â€?Fetch and search web pages/u)
+    assert.match(await text(ctx, owner), /- webctl: Web fetch and search â€” Fetch and search web pages/u)
     assert.equal(profile().includes('webctl_tools'), false, JSON.stringify(profile()))
     const receipt = await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:webctl'});`)
     assert.equal(receipt.status, 'completed', JSON.stringify(receipt))
@@ -658,7 +658,7 @@ await test('the first wizard save refreshes the mounted directory without remoun
     assert.equal((await info()).data?.executor, 'fresh_tools', 'the existing agent sees the new index immediately')
     for (const agent of [a, b, await mint()]) {
       const directory = await text(ctx, agent)
-      assert.match(directory, /- fresh â€?fresh fixture/u)
+      assert.match(directory, /- fresh â€” fresh fixture/u)
       assert.doesNotMatch(directory, /- (stat|local-info): /u)
       assert.equal((await direct(ctx, agent, publicToolName('tool_info'), { id: 'local-info' })).error.code, 'NOT_FOUND')
       assert.ok(await callable(ctx, agent, 'stat'))
@@ -695,7 +695,7 @@ await test('replacing the directory revokes removed selections and preserves sta
     const wizard = catalogWizard(ctx, file, proposed)
     const result = await wizard.run(route)
     assert.equal(result.status, 'preview', JSON.stringify(result))
-    assert.doesNotMatch(await text(ctx, owner), /- new â€?new fixture/u)
+    assert.doesNotMatch(await text(ctx, owner), /- new â€” new fixture/u)
     const saved = await wizard.apply({ id: result.preview.id, mode: 'replace' })
     assert.equal(saved.status, 'written', JSON.stringify(saved))
     assert.equal(profile().includes('old_tools'), false)
@@ -705,7 +705,7 @@ await test('replacing the directory revokes removed selections and preserves sta
     assert.equal((await direct(ctx, owner, publicToolName('tool_info'), { id: 'old' })).error.code, 'NOT_FOUND')
     assert.ok((await discover('new_tools')).data.matches.some(item => item.id === 'new'))
     assert.match(await text(ctx, owner), /- writer: /u)
-    assert.doesNotMatch(await text(ctx, reader), /- writer: |[-] old â€?/u)
+    assert.doesNotMatch(await text(ctx, reader), /- writer: |[-] old â€” /u)
     assert.equal(await callable(ctx, owner, 'grep'), true, 'losing an alias keeps the other selection')
     assert.equal(await callable(ctx, owner, 'stat'), false, 'a refresh is not a step boundary')
     await step(ctx, owner)
@@ -714,7 +714,7 @@ await test('replacing the directory revokes removed selections and preserves sta
     assert.equal((await discover('id:new')).status, 'completed')
     await step(ctx, owner)
     assert.deepEqual(await code(ctx, owner, 'return await tools.new_tools({});'), {})
-    assert.doesNotMatch(await text(ctx, await mint()), /- old â€?|[-] pending â€?/u)
+    assert.doesNotMatch(await text(ctx, await mint()), /- old â€” |[-] pending â€” /u)
   } finally { await shutdown(ctx) }
 }))
 
@@ -731,7 +731,7 @@ await test('a different catalog, a failed reload and a reused ID never transfer 
     fs.writeFileSync(absolute, '{')
     ctx.emit('dsh-ops/catalog-saved', path.join(TEST_HOME, 'another.json'))
     assert.throws(() => ctx.emit('dsh-ops/catalog-saved', absolute))
-    assert.match(await text(ctx, a), /- old â€?old fixture/u)
+    assert.match(await text(ctx, a), /- old â€” old fixture/u)
     save({ ...hostEntry('other'), id: 'old' })
     ctx.emit('dsh-ops/catalog-saved', absolute)
     await step(ctx, b)
@@ -750,11 +750,11 @@ await test('a default catalog becomes visible only after its settings binding su
     const wizard = catalogWizard(ctx, undefined, [hostEntry('default')], { config: () => ({}),
       settings: () => ({ async update() { if (++attempts === 1) throw new Error('unavailable') } }) })
     assert.equal((await wizard.run(route)).status, 'failed')
-    assert.doesNotMatch(await text(ctx, agent), /- default â€?default fixture/u)
+    assert.doesNotMatch(await text(ctx, agent), /- default â€” default fixture/u)
     assert.equal((await wizard.run(route)).status, 'unchanged')
     assert.equal(attempts, 2)
     for (const current of [agent, await mint()]) {
-      assert.match(await text(ctx, current), /- default â€?default fixture/u)
+      assert.match(await text(ctx, current), /- default â€” default fixture/u)
       assert.equal(await code(ctx, current, 'return typeof tools.default_tools;'), 'undefined')
     }
   } finally { await shutdown(ctx) }
@@ -775,7 +775,7 @@ await test('a wizard save through an aliased home refreshes the same physical ca
     const result = await wizard.run(route)
     assert.equal(result.status, 'written', JSON.stringify(result))
     assert.deepEqual(events, [absolute])
-    assert.match(await text(ctx, agent), /- fresh â€?fresh fixture/u)
+    assert.match(await text(ctx, agent), /- fresh â€” fresh fixture/u)
   } finally { await shutdown(ctx) }
 }))
 
