@@ -10,7 +10,7 @@
  */
 import { Context } from '@deepseek-ai/cordis'
 import { assert, test, report } from './lib/harness.mjs'
-import { apply } from '../lib/components/download-guard/index.js'
+import { apply } from '../lib/download-guard/mount.js'
 
 const TEMPLATE = 'aria2c -x16 -s16 -o {file} {url}'
 const CMD = 'curl -o out.iso https://example.test/a.iso'

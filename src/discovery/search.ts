@@ -1,6 +1,6 @@
 import { DISCOVERY_TERMS } from '../capabilities/discovery.js'
 import { ranked } from './ranking.js'
-import { migrateRawName } from '../compat/alias.js'
+import { migrateRawName } from '../settings/alias.js'
 import { TOOL_PREFIX, publicToolName } from '../policy.js'
 import type { DiscoverableName } from './config.js'
 

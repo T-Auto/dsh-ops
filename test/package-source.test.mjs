@@ -24,18 +24,15 @@ await test('npm pack includes compiled host code and native sources, never host 
     assert.throws(() => parseNpmPackReport(JSON.stringify([changed]), 'invalid pack metadata', manifest), /invalid npm pack report/u)
   }
   const files = entry.files.map(file => file.path)
-  const required = ['lib/ptc/sdk.d.ts', 'lib/index.js', 'lib/policy.js', 'lib/components/panel/index.js',
-    'lib/components/panel/package.json', 'lib/components/panel/icon.png', 'lib/panel/panel.html',
-    'lib/components/tui/dsh-plugin.json',
-    'lib/components/mode-minimal/index.js', 'lib/components/mode-minimal/package.json', 'lib/components/mode-minimal/icon.png',
-    'lib/components/mode-standard/index.js', 'lib/components/mode-standard/locale/en.json', 'lib/components/mode-standard/locale/zh.json',
-    'lib/components/mode-ptc/index.js', 'lib/components/mode-ops-ptc/index.js',
-    'lib/components/mode-ops-ptc/package.json', 'catalogs/ops-tools.json',
-    'lib/components/mode-cordis/index.js',
+  const required = ['lib/ptc/sdk.d.ts', 'lib/index.js', 'lib/policy.js',
+    'lib/ui/panel/mount.js', 'lib/ui/panel/collect.js', 'lib/ui/panel/panel.html',
+    'lib/ui/tui/mount.js', 'lib/ui/tui/activity.js', 'lib/ui/tui/panel.js',
+    'lib/ui/settings/index.js', 'lib/ui/settings/row-form.js', 'lib/ui/settings/row-schema.js',
+    'lib/client.js', 'catalogs/ops-tools.json',
     'presets/ops-ptc.patch.yml',
     'lib/settings/merged.js', 'lib/settings/schema.js', 'lib/settings/runtime-host.js',
-    'lib/modes/plan.js', 'lib/modes/apply.js', 'lib/modes/detect.js', 'lib/publication/replacements.js',
-    'lib/publication/native.js', 'lib/file/native/render.js', 'lib/ptc/projection/schema.js',
+    'lib/presets/defaults.js', 'lib/presets/builtin.js', 'lib/presets/detect.js', 'lib/publication/replacements.js',
+    'lib/publication/native.js', 'lib/projections/native/render.js', 'lib/projections/ptc/schema.js',
     'native/Cargo.toml', 'native/Cargo.lock', 'native/src/lib.rs',
     'native/windows-metadata/Cargo.toml', 'native/windows-metadata/src/lib.rs',
     'native/darwin-metadata/Cargo.toml', 'native/darwin-metadata/src/lib.rs',
@@ -51,8 +48,12 @@ await test('npm pack includes compiled host code and native sources, never host 
   for (const name of required) assert.ok(files.includes(name), `missing source-build dependency: ${name}`)
   for (const name of ['lib/host/service.js', 'lib/host/types.js']) assert.ok(files.includes(name), `host resource missing: ${name}`)
   assert.ok(files.includes('lib/integration/index.js'), 'public integration entry missing')
-  assert.ok(files.includes('lib/integration/config.js'), 'public integration config missing')
   assert.ok(files.includes('lib/integration/diagnostics.js'), 'public diagnostics entry missing')
+  assert.equal(files.some(name => name.startsWith('lib/components/')), false, 'retired component rows must not ship')
+  assert.equal(files.some(name => name.startsWith('lib/modes/')), false, 'retired mode forwarders must not ship')
+  assert.equal(files.some(name => name.startsWith('lib/file/')), false, 'retired file forwarders must not ship')
+  assert.equal(files.some(name => name.startsWith('lib/legacy/')), false, 'retired legacy host must not ship')
+  assert.equal(files.some(name => name.startsWith('lib/compat/')), false, 'retired compat forwarders must not ship')
   assert.ok(files.includes('lib/discovery/providers.js'), 'external provider implementation missing')
   assert.equal(files.some(name => name.startsWith('src/')), false, 'host source must not ship beside compiled lib/')
   assert.equal(files.some(name => /^native\/(?:target[^/]*|(?:windows|darwin)-metadata\/target)\//u.test(name)), false)

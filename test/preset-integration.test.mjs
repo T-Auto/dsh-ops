@@ -9,8 +9,9 @@ import { integration, resolveIntegrationConfig, diagnose } from 'dsh-ops/integra
 import { PTC_LOADABLE_TOOLS } from '../lib/ptc/config.js'
 import { publicToolName } from '../lib/policy.js'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
-import * as Standard from '../lib/components/mode-standard/index.js'
-import * as DiscoveryModule from '../lib/components/discovery/index.js'
+import { modeRow } from './lib/mode-row.mjs'
+const Standard = modeRow('standard')
+import * as DiscoveryModule from '../lib/discovery/index.js'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
 import { executableOf, lookupOf, schemaNamesOf, isRegistryHost } from './lib/tools-service.mjs'

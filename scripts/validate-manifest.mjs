@@ -21,7 +21,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { componentChecks, defaultChecks } from './lib/catalogue-checks.mjs'
+import { componentChecks } from './lib/catalogue-checks.mjs'
 import { parse as parseYaml } from 'yaml'
 import {
   IN_PROCESS_TOOLS,
@@ -32,14 +32,8 @@ import {
   renderToolingPolicy,
 } from '../lib/policy.js'
 import { CAPABILITIES, NATIVE_FILE_TOOLS } from '../lib/capabilities/registry.js'
-import { resolvePtcConfig } from '../lib/ptc/index.js'
-import { resolveTuiConfig } from '../lib/components/tui/index.js'
-import { resolvePanelConfig } from '../lib/components/panel/index.js'
-import { PTC_API_TOOLS, definition } from '../lib/ptc/contract.js'
-import { resolveConfig, resolveDiscoveryConfig } from '../lib/config.js'
+import { PTC_API_TOOLS, definition } from '../lib/projections/ptc/contract.js'
 import { resolveMergedConfig } from '../lib/settings/merged.js'
-import { COMPONENTS, componentEntry, componentEnabled } from '../lib/components/defaults.js'
-import { resolveHidingConfig } from '../lib/official-tool-hiding.js'
 import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot'
 import { composeBundle } from './lib/compose-bundle.mjs'
 
@@ -610,10 +604,10 @@ const claims = JSON.stringify(single?.platforms)
 check(claims === '["win32","linux","darwin"]', 'the row serves the declared platform matrix')
 check(!components.some(component => component.id === 'dsh-ops-background'),
   'the removed background component is no longer declared')
-check(claims === '["win32","linux","darwin"]' && fs.existsSync(path.join(PACKAGE_ROOT, 'lib/panel/panel.html')),
+check(claims === '["win32","linux","darwin"]' && fs.existsSync(path.join(PACKAGE_ROOT, 'lib/ui/panel/panel.html')),
   'the single row carries panel capture on the declared targets (static files, no platform payload)')
 /** The viewer is runtime output, so the template itself has to be in the package. */
-const panelTemplate = 'lib/panel/panel.html'
+const panelTemplate = 'lib/ui/panel/panel.html'
 check(
   fs.existsSync(path.join(PACKAGE_ROOT, panelTemplate)) && (pkg.files ?? []).some((entry) => publishes(entry, panelTemplate)),
   'the panel viewer template ships inside the published package',
@@ -680,11 +674,9 @@ check(
   'engines.dsh and the legacy DSH peer declare the same compatibility range',
 )
 check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches supported DSH hosts')
-// Exercise the full supported interval and published prerelease tuples.
+// Exercise the full supported interval: the 0.3.0 release-candidate line through
+// its stable release, with build metadata, and nothing outside it.
 for (const version of [
-  '0.2.3-0', '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.2.3',
-  '0.2.4-alpha.1', '0.2.4', '0.2.99-beta.2', '0.2.99',
-  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-alpha.2', '0.3.0-beta.1',
   '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1',
   '0.3.0-rc.3', '0.3.0-rc.3+build.1', '0.3.0-rc.4', '0.3.0-rc.4+build.1', '0.3.0', '0.3.0+build.42',
 ]) {
@@ -692,16 +684,37 @@ for (const version of [
 }
 for (const version of [
   '0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0',
-  '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.2+build.42', '0.3.1-0', '0.3.1',
-  '0.3.1+build.42', '0.4.0-0', '0.4.0', '1.0.0',
+  '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.2+build.42', '0.2.3-0', '0.2.3', '0.2.4', '0.2.99',
+  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.0',
+  '0.3.1-0', '0.3.1-rc.0', '0.3.1-rc.1', '0.3.1', '0.3.1+build.42', '0.4.0-0', '0.4.0', '1.0.0',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }
-for (const component of [...COMPONENTS, 'background']) {
-  const resource = pkg.exports?.[`./${component}/icon`]
-  check(typeof resource === 'string' && fs.existsSync(path.join(PACKAGE_ROOT, resource)),
-    `the ${component} icon is exported for subpath metadata readers`)
+/** Row subpath exports are gone: the package root is the only component entry. */
+const rowNames = ['shell', 'file', 'background', 'ptc', 'panel', 'tui', 'discovery', 'download-guard', 'hide-official',
+  'mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']
+for (const row of rowNames) {
+  const exported = Object.keys(pkg.exports ?? {}).some(key => key === `./${row}` || key.startsWith(`./${row}/`))
+  check(!exported, `the retired component row ${row} is no longer exported`)
 }
+check(!Object.keys(pkg.exports ?? {}).some(key => key.startsWith('./adapter/')),
+  'the retired adapter subpath is no longer exported')
+/** The removed component row modules and compatibility forwarders stay deleted. */
+for (const directory of ['components', 'legacy', 'compat', 'modes', 'file', 'adapter']) {
+  check(!fs.existsSync(path.join(PACKAGE_ROOT, 'src', directory)), `the retired source directory src/${directory} is removed`)
+}
+const sourceFiles = []
+const collectSources = (directory) => {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const from = path.join(directory, entry.name)
+    if (entry.isDirectory()) collectSources(from)
+    else if (entry.isFile() && /\.[cm]?[jt]sx?$/u.test(entry.name)) sourceFiles.push(from)
+  }
+}
+collectSources(path.join(PACKAGE_ROOT, 'src'))
+const forwarders = sourceFiles.filter(file => /^\s*export \* from /mu.test(fs.readFileSync(file, 'utf8')))
+check(forwarders.length === 0, 'src/ carries no pure export-star forwarder',
+  forwarders.map(file => path.relative(PACKAGE_ROOT, file)).join(', '))
 
 for (const line of notes) console.log(line)
 if (failures.length > 0) {

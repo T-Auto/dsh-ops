@@ -11,10 +11,11 @@ export { resolveHidingConfig } from './config.js'
 import { OFFICIAL_REPLACEMENTS } from './official-tool-catalog.js'
 import { surfaceOf, visibleNames } from './publication/surface.js'
 import { safeDispose } from './teardown.js'
-import { retired as retiredLegacyRow } from './settings/legacy.js'
+import { retired as retiredLegacyRow } from './settings/legacy-rows.js'
 import { publicationLeaseError, publicationLeaseState, publicationRegistration } from './publication/reentry.js'
 import { ownsPublication } from './publication/registrar.js'
 import { executionToolStep, getTools, toolDefinitions, toolExecutable, toolLookup, type ToolStepOrSet } from './host/tool-registry.js'
+import { configObject, editable, settingsConfig } from './settings/schema.js'
 
 interface Entry { context: Context; lifts: (() => void)[]; cleanupError?: string; error?: string; reported?: string
   /** Set only when this scope's restrictions were registered and verified this pass. */
@@ -28,6 +29,9 @@ interface Plan { deny: string[]; failure?: string }
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export const name = 'dsh-ops-hide-official'
+export const Config = settingsConfig(value => resolveHidingConfig(configObject(value)), {
+  replaceTools: editable('array', 'Official read/search tools explicitly selected for replacement.', { type: 'string' }),
+})
 /** The host's reserved PTC transport: the only tool a collapsed scope may call. */
 const RUN_CODE = 'run_code'
 /** Cordis FiberState.ACTIVE: the fiber can register effects again after a restart. */

@@ -58,25 +58,25 @@ await test('rebuild removes retired modules and assets while preserving every as
     fixture(root)
     write(root, 'src/index.ts', 'export const enabled = true\n')
     write(root, 'src/retired.ts', 'export default false\n')
-    write(root, 'src/panel/retired.html', '<p>retired</p>\n')
+    write(root, 'src/ui/panel/retired.html', '<p>retired</p>\n')
     const assets = {
-      'components/panel/package.json': Buffer.from('{"type":"module"}\n'),
-      'components/panel/locale/en-US.json': Buffer.from('{"name":"Panel"}\r\n'),
-      'components/panel/icon.png': Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 255]),
-      'components/tui/dsh-plugin.json': Buffer.from('{"id":"dsh-ops/tui"}\n'),
-      'panel/panel.html': Buffer.from('<!doctype html>\r\n<p>面板</p>\r\n'),
+      'ui/panel/package.json': Buffer.from('{"type":"module"}\n'),
+      'ui/panel/locale/en-US.json': Buffer.from('{"name":"Panel"}\r\n'),
+      'ui/panel/icon.png': Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 255]),
+      'ui/tui/dsh-plugin.json': Buffer.from('{"id":"dsh-ops/tui"}\n'),
+      'ui/panel/panel.html': Buffer.from('<!doctype html>\r\n<p>面板</p>\r\n'),
     }
     for (const [name, bytes] of Object.entries(assets)) write(root, `src/${name}`, bytes)
     const initial = build(root)
     assert.equal(initial.status, 0, initial.output)
     assert.ok(fs.existsSync(path.join(root, 'lib/retired.js')))
-    assert.ok(fs.existsSync(path.join(root, 'lib/panel/retired.html')))
+    assert.ok(fs.existsSync(path.join(root, 'lib/ui/panel/retired.html')))
     fs.unlinkSync(path.join(root, 'src/retired.ts'))
-    fs.unlinkSync(path.join(root, 'src/panel/retired.html'))
+    fs.unlinkSync(path.join(root, 'src/ui/panel/retired.html'))
     write(root, 'lib/obsolete/nested.txt', 'old build output')
     const rebuilt = build(root)
     assert.equal(rebuilt.status, 0, rebuilt.output)
-    for (const name of ['retired.js', 'panel/retired.html', 'obsolete']) {
+    for (const name of ['retired.js', 'ui/panel/retired.html', 'obsolete']) {
       assert.equal(fs.existsSync(path.join(root, 'lib', name)), false, `stale output remains: ${name}`)
     }
     for (const [name, bytes] of Object.entries(assets)) {
@@ -89,13 +89,13 @@ await test('compiler errors fail the build with diagnostics and no stale or part
   withTempDir('source-build-error', root => {
     fixture(root)
     write(root, 'src/index.ts', "export const count: number = 'wrong type'\n")
-    write(root, 'src/panel/panel.html', '<p>must not be published</p>\n')
+    write(root, 'src/ui/panel/panel.html', '<p>must not be published</p>\n')
     write(root, 'lib/index.js', 'export const count = 42\n')
     const result = build(root)
     assert.notEqual(result.status, 0, result.output)
     assert.match(result.output, /error TS2322/u)
     assert.equal(fs.existsSync(path.join(root, 'lib/index.js')), false)
-    assert.equal(fs.existsSync(path.join(root, 'lib/panel/panel.html')), false)
+    assert.equal(fs.existsSync(path.join(root, 'lib/ui/panel/panel.html')), false)
   }))
 
 await test('unimported JavaScript source fails packaging instead of silently disappearing', () =>

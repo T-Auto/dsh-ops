@@ -3,9 +3,9 @@ import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getEncoding } from 'js-tiktoken'
-import * as fileModule from '../lib/components/file/index.js'
+import { applyComponent } from './lib/retired-rows.mjs'
 import { publicToolName } from '../lib/policy.js'
-import { NativeFileTools } from '../lib/file/runtime.js'
+import { NativeFileTools } from '../lib/projections/native/runtime.js'
 import { NATIVE_FILE_TOOLS, NATIVE_RESIDENT_FILE_TOOLS } from '../lib/capabilities/registry.js'
 import { DISCOVERABLE_TOOLS } from '../lib/discovery/config.js'
 import { bashToolDefinition } from '../lib/shells/tool.js'
@@ -14,8 +14,7 @@ import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
 import { bootDiscoveryHost, mintDiscoveryAgent, discoveryNextStep } from './lib/discovery.mjs'
 import { shutdown, registryNames } from './lib/host.mjs'
 import { definitionsOf, schemaNamesOf } from './lib/tools-service.mjs'
-import { legacyComponent } from './lib/legacy-component.mjs'
-const file = legacyComponent(fileModule)
+const file = { name: 'file-fixture', apply(ctx, config) { applyComponent(ctx, config, 'file') } }
 
 const READ = publicToolName('read_files'), DISCOVER = publicToolName('discover_tools')
 const DIRECTORY = 'Find on-demand tools with '

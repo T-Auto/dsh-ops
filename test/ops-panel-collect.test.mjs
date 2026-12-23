@@ -18,7 +18,7 @@ import {
   parseAppendLog, projectEvent, resolvePanelConfig, safeSessionId,
 } from '../lib/ui/panel/collect.js'
 import { renderPanelHtml } from '../lib/ui/panel/render.js'
-import * as panel from '../lib/components/panel/index.js'
+import * as panel from '../lib/ui/panel/mount.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const { apply } = legacyComponent(panel)
 import { assert, report, test, waitFor, withTempDir } from './lib/harness.mjs'
@@ -554,7 +554,7 @@ await test('a real Cordis host mounts the row and the events reach the sink', as
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'dsh-ops-panel-host-'))
   try {
     const { ctx } = await bootHost({ withTools: false, withSystemPrompt: false })
-    const module = await import('../lib/components/panel/index.js')
+    const module = await import('../lib/ui/panel/mount.js')
     assert.equal(module.name, 'dsh-ops-panel')
     const silent = await ctx.plugin(legacyComponent(module), { capture: false })
     const session = sessionFixture(directory, 'host-silent')

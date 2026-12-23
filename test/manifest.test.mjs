@@ -18,7 +18,6 @@ import {
   renderToolingPolicy,
 } from '../lib/policy.js'
 import { CAPABILITIES, NATIVE_FILE_TOOLS } from '../lib/capabilities/registry.js'
-import { COMPONENTS, componentEnabled, componentEntry } from '../lib/components/defaults.js'
 import { assert, PACKAGE_ROOT, report, test } from './lib/harness.mjs'
 
 const manifestFile = path.join(PACKAGE_ROOT, 'dsh-plugin.json')
@@ -191,8 +190,8 @@ await test('the bundle patch inserts exactly the one row and no removed FastCtx 
   // No entry overrides another bundle's row: the old default-preset override would
   // leave a selected preset dangling whenever this bundle is disabled.
   assert.deepEqual(patch.filter((entry) => entry.id !== undefined), [])
-  // Every legacy entry stays exported so profiles that still name the old row keep loading.
-  for (const legacy of ['shell', 'file', 'ptc', 'hide-official', 'background']) assert.ok(pkg.exports[`./${legacy}`], legacy)
+  // Retired component rows are no longer exported: the package root is the only entry.
+  for (const legacy of ['shell', 'file', 'ptc', 'hide-official', 'background']) assert.equal(pkg.exports[`./${legacy}`], undefined, legacy)
 })
 
 await test('the declared host entry is the shipped module', () => {
@@ -223,18 +222,20 @@ await test('the card icon is a self-contained PNG with bounded dimensions', () =
   assert.ok(icon.length <= 256 * 1024)
 })
 
-await test('the icon and all component entries are shipped in the package whitelist', () => {
+await test('the icon and locale documents are shipped in the package whitelist', () => {
   assert.ok(pkg.files.includes('docs/assets/icon.png'))
-  for (const component of COMPONENTS) {
-    const directory = path.join(PACKAGE_ROOT, 'lib', 'components', component)
-    assert.ok(fs.existsSync(path.join(directory, 'index.js')))
-    assert.ok(pkg.exports[`./${component}`])
-    const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'))
-    assert.equal(path.isAbsolute(manifest.icon), false)
-    const iconFile = fs.realpathSync(path.resolve(directory, manifest.icon))
-    const relative = path.relative(fs.realpathSync(directory), iconFile)
-    assert.ok(relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative), `${component}: icon must stay inside its manifest directory`)
-    assert.ok(fs.statSync(iconFile).isFile() && fs.statSync(iconFile).size <= 256 * 1024)
+  assert.ok(pkg.files.includes('locale'))
+  assert.ok(pkg.files.includes('lib'))
+  for (const file of ['docs/assets/icon.png', 'locale/en.json', 'locale/zh.json']) {
+    assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, file)), file)
+    const icon = file === 'docs/assets/icon.png'
+    assert.equal(fs.statSync(path.join(PACKAGE_ROOT, file)).size <= 256 * 1024, true, file)
+    if (icon) assert.deepEqual(fs.readFileSync(path.join(PACKAGE_ROOT, file)).subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  }
+  // The removed component rows must not be resurrected as compiled directories.
+  for (const legacy of ['shell', 'file', 'ptc', 'hide-official', 'background', 'panel', 'tui', 'discovery',
+    'download-guard', 'mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']) {
+    assert.equal(fs.existsSync(path.join(PACKAGE_ROOT, 'lib', 'components', legacy)), false, legacy)
   }
 })
 
@@ -244,7 +245,8 @@ await test('the display manifest declares the one row, enabled by default', asyn
   assert.equal(components[0].entry, 'dsh-ops')
   assert.equal(components[0].defaultEnabled, true)
   assert.ok(Array.isArray(components[0].tools) && components[0].tools.length > 0)
-  for (const component of COMPONENTS) {
+  for (const component of ['shell', 'file', 'ptc', 'hide-official', 'background', 'panel', 'tui', 'discovery',
+    'download-guard', 'mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']) {
     assert.equal(components.some((entry) => entry.id === `dsh-ops-${component}`), false, `${component} must not be advertised as a row`)
   }
   // The per-feature defaults moved into the bundle config, which the host reads as

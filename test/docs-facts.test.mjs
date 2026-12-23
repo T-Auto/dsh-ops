@@ -8,8 +8,10 @@ import { publicToolName } from '../lib/policy.js'
 import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
 
 const read = name => fs.readFileSync(path.join(PACKAGE_ROOT, name), 'utf8')
+// The rewrite blueprint is historical planning material that deliberately names
+// pre-rename tools and retired files; it is not current user-facing docs.
 const docs = fs.readdirSync(path.join(PACKAGE_ROOT, 'docs'))
-  .filter(name => name.endsWith('.md') && name !== 'CHANGELOG.md')
+  .filter(name => name.endsWith('.md') && name !== 'CHANGELOG.md' && name !== 'rewrite-plan.md')
   .map(name => 'docs/' + name)
 const CURRENT_DOCS = [...docs, 'README.md', 'README.en.md']
 // Derived from the catalogue, never hand-copied: a renamed or added tool must move these numbers.

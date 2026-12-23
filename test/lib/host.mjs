@@ -10,11 +10,8 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { TOOL_PREFIX } from '../../lib/policy.js'
-import { PACKAGE_ROOT } from './harness.mjs'
-import { legacyComponent } from './legacy-component.mjs'
+import { applyComponent } from './retired-rows.mjs'
 import { nativeTools as NativeTools, ptcTools as PtcTools } from './executor-packages.mjs'
 
 /**
@@ -66,21 +63,17 @@ export async function bootHost({ withTools = true, withSystemPrompt = true, keep
 }
 
 /**
- * Load a fresh instance of the legacy global file component.
+ * Load a fresh instance of the retired global file fixture.
  *
- * The package root now publishes a per-preset mode instead of a global surface
- * (it is the optional client-carrier row), so these helpers mount the retained
- * legacy file module: its kernel semantics — global publication, read dedup,
- * worker lifecycle — are what the shared fixtures below still verify.
- * The test-only wrapper opts in only during the synchronous apply guard.
- * A fresh module graph per mount keeps module-level state from leaking between
- * scenarios, at the cost of one import per call.
- * @param {string} [tag] - a cache-busting tag.
+ * The package root now publishes a per-preset mode instead of a global surface,
+ * so the shared fixtures below keep an explicit test-only root publisher for
+ * the kernel semantics they verify: global publication, read dedup and worker
+ * lifecycle. The fixture lives only in `test/lib/retired-rows.mjs`.
+ * @param {string} [tag] - kept for callers that request a fresh instance.
  * @returns {Promise<{apply: Function, name: string}>} the plugin module.
  */
-export async function loadPlugin(tag = `${Date.now()}-${Math.random()}`) {
-  const file = pathToFileURL(path.join(PACKAGE_ROOT, 'lib', 'components', 'file', 'index.js')).href
-  return legacyComponent(await import(`${file}?tag=${tag}`))
+export async function loadPlugin(_tag) {
+  return { name: 'dsh-ops-file-fixture', apply(ctx, config) { applyComponent(ctx, config, 'file') } }
 }
 
 /**

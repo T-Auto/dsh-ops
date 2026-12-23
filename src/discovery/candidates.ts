@@ -1,7 +1,7 @@
 /** One ranked candidate pool for built-in and externally provided Native capabilities. */
 import { nativeCatalog } from './catalog.js'
 import { publicToolName, TOOL_PREFIX } from '../policy.js'
-import { migrateRawName } from '../compat/alias.js'
+import { migrateRawName } from '../settings/alias.js'
 import type { DiscoverableName } from './config.js'
 import type { Provider } from './providers.js'
 import { ranked } from './ranking.js'
