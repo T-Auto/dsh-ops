@@ -213,6 +213,33 @@ export function bashToolDescription() {
 }
 
 /**
+ * Drop optional fields filled with `null` or `undefined` placeholders before
+ * `defineTool` validates the arguments.
+ *
+ * The command inputs and budgets have always treated `null` and an explicit
+ * `undefined` like an omitted field: adapters that pad every optional key must
+ * not turn a real command or script into "both inputs" or fail on a defaulted
+ * budget. `defineTool` checks the declared scalar types and JSON losslessness
+ * before its body runs, so it rejects both placeholders outright. Normalizing
+ * them at this boundary keeps the published parameter schema strict. Every
+ * other value stays verbatim for that validation and for
+ * `resolveBashInvocation`'s per-argument diagnosis.
+ * @param {unknown} args - the model arguments.
+ * @returns {unknown} the same arguments without accepted empty placeholders.
+ */
+function dropOptionalEmptyPlaceholders(args: unknown): unknown {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return args
+  const record = args as Record<string, unknown>
+  let normalized: Record<string, unknown> | undefined
+  for (const key of ['command', 'script_path', 'timeoutMs', 'graceMs']) {
+    if (record[key] !== null && record[key] !== undefined) continue
+    normalized ??= { ...record }
+    delete normalized[key]
+  }
+  return normalized ?? args
+}
+
+/**
  * Validate and read the arguments of one `ops_bash` call.
  *
  * The definition is built through the DSH 0.3.0 `defineTool` pipeline, whose
@@ -366,7 +393,7 @@ export function bashToolDefinition({ file, source, subprocess, prepareArgv, env 
     parameters: base.parameters as LegacyShellDefinition['parameters'],
     async execute(args: unknown, exec: Parameters<ToolDefinition['execute']>[1]) {
       try {
-        return await validatedExecute(args, exec)
+        return await validatedExecute(dropOptionalEmptyPlaceholders(args), exec)
       } catch (error) {
         // `defineTool` refuses a non-object body or a wrongly typed field with the
         // generic host INVALID_ARGS text before the body runs. Re-running the

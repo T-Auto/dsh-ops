@@ -301,6 +301,18 @@ await test('ops_bash requires exactly one command input', async () => {
 })
 
 await test('ops_bash accepts empty optional input placeholders without discarding real inputs', async () => {
+  // Omission is the reference: each empty placeholder must produce the same
+  // argv as leaving that optional command input out.
+  const omittedArgv = {}
+  for (const script of [false, true]) {
+    const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
+    settle()
+    const definition = bashToolDefinition({ file: 'bash', source: 'config', subprocess: service })
+    const args = script ? { script_path: 'test.sh' } : { command: 'echo ok' }
+    const value = await definition.execute(args)
+    assert.equal(value.error, undefined)
+    omittedArgv[script] = specs[0].argv
+  }
   for (const placeholder of ['', '   ', null, undefined]) {
     for (const script of [false, true]) {
       const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
@@ -310,9 +322,23 @@ await test('ops_bash accepts empty optional input placeholders without discardin
         : { command: 'echo ok', script_path: placeholder }
       const value = await definition.execute(args)
       assert.equal(value.error, undefined)
-      assert.deepEqual(specs[0].argv, script ? ['bash', 'test.sh'] : ['bash', '-c', 'echo ok'])
+      assert.deepEqual(specs[0].argv, omittedArgv[script])
     }
   }
+  // Omitted and null/undefined budgets are the same defaulted call.
+  const budgets = []
+  for (const placeholder of [undefined, null]) {
+    const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
+    settle()
+    const definition = bashToolDefinition({ file: 'bash', source: 'config', subprocess: service })
+    const args = placeholder === undefined ? { command: 'echo ok' }
+      : { command: 'echo ok', timeoutMs: placeholder, graceMs: placeholder }
+    const value = await definition.execute(args)
+    assert.equal(value.error, undefined)
+    assert.equal(value.timeoutMs, DEFAULT_BASH_TIMEOUT_MS)
+    budgets.push({ argv: specs[0].argv, graceMs: specs[0].graceMs })
+  }
+  assert.deepEqual(budgets[1], budgets[0])
   const { service, specs, settle } = fakeSubprocess()
   settle()
   const definition = bashToolDefinition({ file: 'bash', source: 'config', subprocess: service })
@@ -322,6 +348,8 @@ await test('ops_bash accepts empty optional input placeholders without discardin
     { command: false, script_path: 'test.sh' },
     { command: '', script_path: '' },
     { command: null, script_path: null },
+    { command: 'echo ok', timeoutMs: 'soon' },
+    { command: 'echo ok', run_in_background: true },
   ]) await assert.rejects(() => definition.execute(args), /invalid/)
   assert.equal(specs.length, 0)
 })
