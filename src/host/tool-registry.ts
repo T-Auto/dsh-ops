@@ -15,10 +15,8 @@ import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import type { Context, PtcToolRegistryOptions, ToolActivationContext, ToolDefinition, ToolRegistry, ToolsService } from './types.js'
 
 /** The members of the DSH 0.3.0 tools service this boundary reads. */
-type HostTools = Omit<ToolsService, 'register' | 'setHosts'> & {
+type HostTools = Omit<ToolsService, 'register'> & {
   register(definition: ToolDefinition, options?: ToolConditionalOptions): () => void
-  /** DSH 0.3.0 host registry selection; callers stage their own registry shape. */
-  setHosts(registry: unknown): () => void
   registered?(name: string, scope?: object): ToolDefinition | undefined
   readonly registrations?: { getAll?(scope?: object): readonly ToolDefinition[] }
   names?(scope?: object): ToolNameView | undefined

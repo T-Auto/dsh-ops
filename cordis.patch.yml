@@ -18,38 +18,26 @@
           hidePwsh: true
           hideOfficialTools: true
           dynamicTools: true
+        # Spill retention keeps its code defaults (30 days, 256 MiB, sweep on);
+        # the merged configuration supplies them, so a section names only a
+        # deliberate deviation.
         minimal:
           enabled: true
-          spillRetentionDays: 30
-          spillTotalBudgetMiB: 256
-          spillSweepEnabled: true
         standard:
           enabled: true
           residentTools: true
-          spillRetentionDays: 30
-          spillTotalBudgetMiB: 256
-          spillSweepEnabled: true
         ptc:
           enabled: true
           residentTools: true
-          spillRetentionDays: 30
-          spillTotalBudgetMiB: 256
-          spillSweepEnabled: true
         # OPS PTC publishes only the JSON directory first and keeps the external
         # batching guidance on. Other modes keep the key absent (default false).
         ops-ptc:
           enabled: true
           residentTools: true
           batchingGuidance: true
-          spillRetentionDays: 30
-          spillTotalBudgetMiB: 256
-          spillSweepEnabled: true
         cordis:
           enabled: true
           residentTools: true
-          spillRetentionDays: 30
-          spillTotalBudgetMiB: 256
-          spillSweepEnabled: true
         discovery:
           enabled: true
         # Inert until template is set; off by default so an install that never

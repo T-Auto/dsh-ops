@@ -29,7 +29,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { presetOf } from '../../lib/consumer/identity.js'
+import { presetOf } from '../../lib/assembly/identity.js'
 import { modeOf } from '../../lib/presets/detect.js'
 import { MODE_IDS } from '../../lib/presets/types.js'
 import { resolveMergedConfig } from '../../lib/settings/merged.js'

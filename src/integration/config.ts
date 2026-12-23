@@ -1,2 +1,2 @@
 /** Compatibility path; use the current responsibility-based module internally. */
-export * from '../consumer/options.js'
+export * from '../assembly/options.js'

@@ -43,7 +43,7 @@ async function setup(root, { native = false, config = {}, real = false, catalog 
   const mountFile = target => mountNativeCatalogue(target, { binaryPath: WORKER, required: true })
   if (native) await mountFile(ctx)
   const component = await ctx.plugin(catalog ? { apply(inner) {
-    mountPtc(inner, { binaryPath: WORKER, required: true, ...config }, { typedDiscovery: true, resident: false, allows: () => true })
+    mountPtc(inner, { binaryPath: WORKER, required: true, ...config }, { directory: true, resident: false, allows: () => true })
   } } : ptc, { binaryPath: WORKER, required: true, ...config })
   async function agent(mode = 'ptc', parent) {
     const id = 'sdk-' + ++serial
@@ -112,7 +112,7 @@ await test('real host SDK stays lean without Native file row and activates reque
       // cache-only preparation API (test/result-storage-cache-prep.test.mjs pins that
       // fail-closed contract). Narrowing only this window keeps both true. Without the put,
       // page receives an undefined id and the host runtime rejects the call as "binding
-      // arguments must be lossless JSON" â€” a symptom that hides the real refusal.
+      // arguments must be lossless JSON" â€?a symptom that hides the real refusal.
       owner.session.mode = 'workspace-write'
       const nextCall = await code(ctx, owner, `const stat = await tools.ops_stat({path:'note.txt'});
         const batch = await tools.ops_batch({action:'plan',operations:[{op:'copy',path:'note.txt',to:'copy.txt'}]});
@@ -319,7 +319,7 @@ await test('registry and prompt notifications never spend an admission probe wit
       for (let i = 0; i < 4; i++) await tick()
       probes.clear()
       // A registration the host reports without naming a scope moves this scope's surface
-      // â€” the new name is visible in it â€” but cannot move the presentation mode, which
+      // â€?the new name is visible in it â€?but cannot move the presentation mode, which
       // only `presentAs` moves. The republish must still happen; the verdict must not cost
       // an assembly to confirm what no registry event can have changed.
       await ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) {

@@ -116,7 +116,8 @@ await test('replacement targets map each mode to the tools it hides, platform by
   assert.equal(MODE_IDS.includes('ops-ptc'), true)
   assert.equal(MODE_PRESET['ops-ptc'], 'ops-ptc')
   assert.deepEqual(residentTools('ops-ptc'), [])
-  assert.deepEqual(MODE_PLANS['ops-ptc'], { ...MODE_PLANS.ptc, shell: true, typedDiscovery: true, section: 'ops-ptc' })
+  assert.deepEqual(MODE_PLANS['ops-ptc'], { ...MODE_PLANS.ptc, shell: true, shellOnPosix: true, hidePwsh: false,
+    directory: true, replacementsController: false, defaultBatchingGuidance: true, settings: 'directory', section: 'ops-ptc' })
   assert.equal(publishesBash('ops-ptc', true, true, 'linux'), true, 'POSIX OPS PTC opts into system Bash')
   assert.equal(publishesBash('ops-ptc', true, true, 'win32'), true, 'Windows OPS PTC keeps its Niubash lane')
   assert.equal(publishesBash('ops-ptc', true, false, 'win32'), false, 'bash:false disables Windows OPS PTC Bash too')

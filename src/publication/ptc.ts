@@ -122,8 +122,8 @@ export interface PtcGate {
   guidance?: boolean
   resident?: boolean
   dynamic?: boolean
-  /** Replace the loader with exact-name typed discovery. */
-  typedDiscovery?: boolean
+  /** Replace the SDK loader with the JSON tool directory and exact-name discovery. */
+  directory?: boolean
   /** Deliver the one-time lesson and program-shape notices as user messages. */
   batching?: boolean
   /** Emit one structured line per delivered notice; observation only, never context. */
@@ -171,12 +171,12 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // Leave profile tools to the host unless a custom directory was explicitly set.
     // Check the configured path, not the parsed contents: an unreadable or malformed
     // custom catalog must not accidentally expose previously restricted tools.
-    const catalog = gate.typedDiscovery === true && gate.dynamic !== false
+    const catalog = gate.directory === true && gate.dynamic !== false
     let lockProfile = catalog && config.toolIndexFile !== undefined
     const full = plan.full
     // OPS PTC has a stable SDK baseline even when its optional directory is off.
     // Explicit residentTools:false retains the directory-only contract.
-    const baseline = gate.typedDiscovery === true && gate.resident !== false
+    const baseline = gate.directory === true && gate.resident !== false
     const extras = new Set<ApiName>(['grep', 'glob', 'edit_file', 'write_file', 'stat', 'remove'])
     const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
     if (baseline) {
@@ -312,7 +312,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         outputMode: outputModeFromInstructions(ctx.get('ptcRuntime')?.executionInstructions ?? ''),
       }
     }
-    const scopedRules = gate.typedDiscovery === true && gate.batching === true && gate.guidance !== false
+    const scopedRules = gate.directory === true && gate.batching === true && gate.guidance !== false
     const shapeLatch = createProgramLatch(surfaceFor, scopedRules)
 
     /** Point a declared-but-unselected pool API at the loader; undefined when loading cannot help (#968). */
