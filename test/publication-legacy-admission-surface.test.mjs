@@ -1,4 +1,4 @@
-﻿/** The retained file row must advertise admitted tools, not registered-but-unadmitted ones (#934). */
+/** The retained file row must advertise admitted tools, not registered-but-unadmitted ones (#934). */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { applyComponent } from './lib/retired-rows.mjs'
 import { assert, test, report, waitFor } from './lib/harness.mjs'

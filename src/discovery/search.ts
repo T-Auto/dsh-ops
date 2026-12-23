@@ -1,4 +1,4 @@
-﻿import { DISCOVERY_TERMS } from '../capabilities/discovery.js'
+import { DISCOVERY_TERMS } from '../capabilities/discovery.js'
 import { ranked } from './ranking.js'
 import { migrateRawName } from '../settings/alias.js'
 import { TOOL_PREFIX, publicToolName } from '../policy.js'

@@ -1,4 +1,4 @@
-﻿import type { ToolDefinition } from '../../host/types.js'
+import type { ToolDefinition } from '../../host/types.js'
 import { SDK_CAPABILITIES } from '../../capabilities/sdk.js'
 import { publicToolName } from '../../policy.js'
 import { migrateRawNames } from '../../settings/alias.js'
@@ -26,6 +26,6 @@ export function requestedApis(args: unknown, allowed: readonly ApiName[]): ApiNa
   // A model that learnt the pre-rename vocabulary still names a real API; migrate before
   // validating so the request loads the renamed tool instead of failing on spelling.
   const requested = migrateRawNames(input.tools as string[])
-  for (const name of requested) if (typeof name !== 'string' || !allowed.includes(name as ApiName)) return 'API is not in this scope鈥檚 allowed pool: ' + String(name)
+  for (const name of requested) if (typeof name !== 'string' || !allowed.includes(name as ApiName)) return 'API is not in this scope’s allowed pool: ' + String(name)
   return [...new Set(requested)] as ApiName[]
 }

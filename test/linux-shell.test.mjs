@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The shell component on a POSIX host: the machine's own bash, and nothing unrestricted.
  *
  * This is the POSIX rung of `dsh-ops/shell`. Windows uses its pinned Niubash payload;
@@ -194,7 +194,7 @@ await test('a confined mode is refused rather than run unrestricted', async () =
       }
       assert.ok(definition, 'a confined session with a provider must still see ops_bash')
       const value = await definition.execute({ description: 'Check invalid confinement refuses execution', command: 'echo no' }, { agent, signal: new AbortController().signal })
-      // The refusal arrives as an error envelope rather than a thrown exception 鈥?the plugin's
+      // The refusal arrives as an error envelope rather than a thrown exception — the plugin's
       // documented shape, and the same one Windows gets (#44 status stamping). What matters here is
       // that the host sandbox was consulted and that the command did not run.
       assert.match(String(value.error), /EXECUTOR_UNAVAILABLE|SANDBOX_UNAVAILABLE/, `an unusable confinement result must be refused: ${JSON.stringify(value)}`)

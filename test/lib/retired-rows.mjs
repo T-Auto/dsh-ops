@@ -1,4 +1,4 @@
-﻿/**
+/**
  * TEST ONLY: root-level file and shell fixtures for the retired component rows.
  *
  * The single row now publishes file and Bash tools through the per-preset

@@ -1,4 +1,4 @@
-﻿/** One ranked candidate pool for built-in and externally provided Native capabilities. */
+/** One ranked candidate pool for built-in and externally provided Native capabilities. */
 import { nativeCatalog } from './catalog.js'
 import { publicToolName, TOOL_PREFIX } from '../policy.js'
 import { migrateRawName } from '../settings/alias.js'

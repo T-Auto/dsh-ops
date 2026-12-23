@@ -1,4 +1,4 @@
-﻿import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
+import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 /** Real pinned-host declaration accounting, not a tokenizer or an LLM benchmark. */
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'

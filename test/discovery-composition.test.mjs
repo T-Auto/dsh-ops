@@ -1,4 +1,4 @@
-﻿import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
+import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createScope } from '@deepseek-ai/dsh-scope'

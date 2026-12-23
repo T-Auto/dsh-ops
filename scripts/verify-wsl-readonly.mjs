@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /** Explicit real Windows/WSL acceptance. Requires both branch-built packaged workers; never skips. */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
