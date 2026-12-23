@@ -3,10 +3,10 @@ import { Context } from '@deepseek-ai/cordis'
 import { createHash } from 'node:crypto'
 import { CAPABILITIES, NATIVE_FILE_TOOLS, NATIVE_RESIDENT_FILE_TOOLS, FILE_CAPABILITIES, PTC_CAPABILITIES, SHELL_CAPABILITIES, capability, capabilitiesFor } from '../lib/capabilities/registry.js'
 import { FILE_TOOLS, FILE_MUTATIONS, IN_PROCESS_TOOLS, BASH_TOOL, publicToolName } from '../lib/policy.js'
-import { definition as fileDefinition, PARAMETERS as fileParameters, DESCRIPTIONS as fileDescriptions } from '../lib/file/contract.js'
-import { definition as ptcDefinition, PTC_TOOLS, PARAMETERS as ptcParameters, DESCRIPTIONS as ptcDescriptions } from '../lib/ptc/contract.js'
+import { definition as fileDefinition, PARAMETERS as fileParameters, DESCRIPTIONS as fileDescriptions } from '../lib/projections/native/contract.js'
+import { definition as ptcDefinition, PTC_TOOLS, PARAMETERS as ptcParameters, DESCRIPTIONS as ptcDescriptions } from '../lib/projections/ptc/contract.js'
 import { DISCOVERABLE_TOOLS } from '../lib/discovery/config.js'
-import { NativeFileTools } from '../lib/file/runtime.js'
+import { NativeFileTools } from '../lib/projections/native/runtime.js'
 import { BASH_TOOL_NAME } from '../lib/shells/constants.js'
 import { assert, test, report } from './lib/harness.mjs'
 
@@ -84,9 +84,11 @@ await test('create-only help names the required literal instead of suggesting an
 
 await test('native registration consumes the catalogue while execute values stay unchanged', async () => {
   const registered = [], disposed = []
-  const runtime = new NativeFileTools({ ctx: Object.assign(new Context(), { tools: { register(definition) {
+  const ctx = new Context()
+  ctx.provide('tools', { register(definition) {
     registered.push(definition); return () => disposed.push(definition.name)
-  } } }), config: { workerPath: 'fixture-worker' } })
+  } })
+  const runtime = new NativeFileTools({ ctx, config: { workerPath: 'fixture-worker' } })
   assert.deepEqual(await runtime.start(), NATIVE_FILE_TOOLS.map(publicToolName))
   assert.deepEqual(registered.map(item => item.name), NATIVE_FILE_TOOLS.map(publicToolName))
   const canonical = { status: 'completed', items: [{ path: '/file', line: 1, text: 'text' }], complete: false }

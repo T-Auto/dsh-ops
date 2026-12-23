@@ -7,6 +7,35 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- The retired component row modules and compatibility forwarders are gone: `src/components/`,
+  `src/legacy/`, `src/compat/`, `src/modes/`, `src/file/`, `src/panel/`, `src/tui/` and `src/client/`
+  are removed, and `package.json` now exports only the package root plus the non-row contracts
+  (`./client`, `./policy`, `./prompt-injection`, `./ptc-sdk`, `./integration`, `./locale/*.json` and
+  `./package.json`). A saved profile row naming a retired specifier is skipped by the Loader without
+  failing boot; old tool-name aliases and the `lean-ptc` section migration still apply on load. The
+  panel template now lives at `src/ui/panel/panel.html`, and the browser entry and its stylesheet are
+  composed from `src/ui/settings/` into the unchanged `lib/client.js` artifact.
+- The single row now installs the `shellPolicy: "deny-host-shell"` gate itself, so its per-agent
+  restriction and pre-execute refusal survive the removal of the legacy shell row.
+- `engines.dsh` and `peerDependencies["@deepseek-ai/dsh"]` are both
+  `>=0.3.0-rc.1 <0.3.1-0`. This is the SemVer spelling of the blueprint's 0.3.0 RC1-intent: the
+  literal `rc1` comparator would exclude the published `rc.1` through `rc.4` release candidates, and
+  `<0.3.1` would still admit `0.3.1-0`. The declared range accepts `0.3.0-rc.1` through `0.3.0-rc.4`,
+  the stable `0.3.0` and build-metadata spellings, and rejects `0.2.x`, alpha/beta/`rc.0`, and the
+  whole `0.3.1` line.
+- 旧组件行模块与兼容转发已清除：删除 `src/components/`、`src/legacy/`、`src/compat/`、`src/modes/`、
+  `src/file/`、`src/panel/`、`src/tui/` 与 `src/client/`；`package.json` 只再导出包根与非行公共契约
+  （`./client`、`./policy`、`./prompt-injection`、`./ptc-sdk`、`./integration`、`./locale/*.json` 与
+  `./package.json`）。旧 profile 中写着已退役行名的条目会被 Loader 跳过，不会导致启动失败；旧工具名
+  别名与 `lean-ptc` 分区迁移仍在加载时生效。面板模板改为 `src/ui/panel/panel.html`，浏览器入口与
+  样式由 `src/ui/settings/` 构建成路径不变的 `lib/client.js`。
+- 单行现在自己安装 `shellPolicy: "deny-host-shell"` 门禁，旧 shell 行删除后按 agent 屏蔽与
+  pre-execute 拒绝行为仍保留。
+- `engines.dsh` 与 `peerDependencies["@deepseek-ai/dsh"]` 均为 `>=0.3.0-rc.1 <0.3.1-0`。这是蓝图
+  “0.3.0 RC1 起且仅限 0.3.0 周期”意图的 SemVer 写法：字面 `rc1` 比较符会排除已发布的
+  `rc.1` 至 `rc.4`，而 `<0.3.1` 仍会接受 `0.3.1-0`。新范围接受 `0.3.0-rc.1` 至 `0.3.0-rc.4`、
+  稳定 `0.3.0` 及 build 元数据写法，拒绝 `0.2.x`、alpha/beta/`rc.0` 与整条 `0.3.1` 线。
+
 - The opt-in review snapshot CLI now lives only in `src/cli/review.ts`: its previous `src/review/`
   modules (command, process runner, merge probe and snapshot builder) are folded into that single
   module, `src/review/` is removed, and `bin/dsh-ops.mjs` plus `test/review-snapshot.test.mjs` import

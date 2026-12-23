@@ -1,5 +1,5 @@
 import { Context, Service } from '@deepseek-ai/cordis'
-import * as sidebarModule from '../lib/components/tui/index.js'
+import * as sidebarModule from '../lib/ui/tui/mount.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const sidebar = legacyComponent(sidebarModule)
 import { createActivityStore } from '../lib/ui/tui/activity.js'
@@ -118,15 +118,6 @@ await test('retention options are independently validated, with no shell configu
   for (const config of [null, [], { required: false }, { maxSessions: 0 }, { recentLimit: 65 }]) {
     assert.throws(() => sidebar.resolveTuiConfig(config))
   }
-})
-await test('the component admission manifest is separate and grants no operation capability', async () => {
-  const { readFile } = await import('node:fs/promises')
-  const { parseManifest } = await import('@dsh-std/manifest')
-  const manifest = parseManifest(await readFile(new URL('../lib/components/tui/dsh-plugin.json', import.meta.url), 'utf8'))
-  assert.equal(manifest.id, 'dsh-ops-tui')
-  assert.deepEqual(manifest.requires.contracts, [])
-  assert.deepEqual(manifest.permissions, [])
-  assert.deepEqual(manifest.subscriptions, [])
 })
 await test('badges aggregate accepted settlements across sessions, survive eviction, and never affect tools', async () => {
   const ctx = newRoot()

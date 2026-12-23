@@ -6,9 +6,10 @@ import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
-import * as Ptc from '../lib/components/mode-ptc/index.js'
-import * as Standard from '../lib/components/mode-standard/index.js'
-import * as OpsPtc from '../lib/components/mode-ops-ptc/index.js'
+import { modeRow } from './lib/mode-row.mjs'
+const Ptc = modeRow('ptc')
+const Standard = modeRow('standard')
+const OpsPtc = modeRow('ops-ptc')
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'

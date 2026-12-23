@@ -1,6 +1,6 @@
-import { ConfigError } from '../config-error.js'
+﻿import { ConfigError } from '../config-error.js'
 import { DISCOVERY_TERMS } from '../capabilities/discovery.js'
-import { migrateRawNames } from '../compat/alias.js'
+import { migrateRawNames } from '../settings/alias.js'
 
 export type DiscoverableName = keyof typeof DISCOVERY_TERMS
 export interface DiscoveryConfig {

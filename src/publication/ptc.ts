@@ -25,9 +25,11 @@ import { disclosurePlan } from '../ptc/disclosure.js'
 import { ownPtcScopes } from '../ptc/ownership.js'
 import {
   BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_GUIDANCE_SOURCE_KIND, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND,
-  createProgramLatch, loadBatchingGuidance, noticeText, opsRules, outputModeFromInstructions, renderBatchingGuidance,
-} from '../ptc/batching-guidance.js'
-import type { BatchingCategory, GuidanceSurface } from '../ptc/batching-guidance.js'
+  loadBatchingGuidance, noticeText, opsRules, outputModeFromInstructions, renderBatchingGuidance,
+} from '../ptc/teaching.js'
+import type { GuidanceSurface } from '../ptc/teaching.js'
+import { createProgramLatch } from '../ptc/latch.js'
+import type { BatchingCategory } from '../ptc/latch.js'
 import { InvocationLifetime, InvocationNotStarted } from '../lifecycle/invocations.js'
 import { monitoredInvoke } from '../execution/monitored.js'
 import { failure, resolveWorker } from '../execution/jobs.js'
@@ -38,7 +40,7 @@ import { mountResultLifecycle } from '../kernel/result-lifecycle.js'
 import { activationIsPtc, inspectPresentation, isPresentationProbe } from './presentation.js'
 import { visibleNames } from './surface.js'
 import { publicationRegistration, publicationReady } from './reentry.js'
-import { retired as retiredLegacyRow } from '../settings/legacy.js'
+import { retired as retiredLegacyRow } from '../settings/legacy-rows.js'
 import { emitToolChange, withToolChange } from './changes.js'
 import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup, type ToolStepOrSet } from '../host/tool-registry.js'
 export { resolvePtcConfig } from '../config.js'

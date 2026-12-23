@@ -339,9 +339,10 @@ execution. See [sidebar limits](tui-panel.md#limits).
 
 The bundle no longer inserts separate `mode-*`, `discovery`, `compat`, `panel`, `tui`, `shell`,
 `file`, `ptc`, `hide-official` or `background` rows. Delete saved overrides after migrating their
-values to the single row; OPS never rewrites the profile automatically. Retained legacy component
-modules warn and stay inert under the merged bundle. `dsh-ops/compat` was removed with the old
-compatibility switch; use `hideOfficialTools: false` / `replaceOfficial: false` and `hidePwsh: false`.
+values to the single row; OPS never rewrites the profile automatically. Those retired row specifiers
+are no longer exported, so a saved override naming one is skipped by the Loader without failing
+boot. `dsh-ops/compat` was removed with the old compatibility switch; use `hideOfficialTools: false`
+/ `replaceOfficial: false` and `hidePwsh: false`.
 
 Old FastCtx keys remain type-checked for saved configuration migration only; they do not enable an
 old executor. `configUpdateVersion` is a migration marker, not a capability switch. `shellPolicy`,

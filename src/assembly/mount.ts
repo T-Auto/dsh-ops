@@ -15,6 +15,7 @@ import { mountSpillRetention } from '../shells/spill-retention-runtime.js'
 import { spillRetentionConfig } from '../shells/spill-retention.js'
 import type { ConsumerPlan } from './types.js'
 import { toolLookup } from '../host/tool-registry.js'
+import { installHostShellDenial } from './host-shell.js'
 
 export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
   const { gate, core } = plan
@@ -38,6 +39,7 @@ export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
     const bashResolution = shells.bash
     bashUnavailable = !bashResolution.available
     ctx.inject(['tools'], inner => mountSessionBash(inner, core, shells, gate))
+    if (core.shellPolicy === 'deny-host-shell') ctx.inject(['tools'], inner => installHostShellDenial(inner, core))
     if (core.promptPolicy) ctx.inject(['tools', 'systemPrompt'], inner => {
       mountJobWaitGuidance(inner, plan.id, gate)
       let active = true

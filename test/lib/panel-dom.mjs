@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { JSDOM, VirtualConsole } from 'jsdom'
 
-const html = fs.readFileSync(new URL('../../lib/panel/panel.html', import.meta.url), 'utf8')
+const html = fs.readFileSync(new URL('../../lib/ui/panel/panel.html', import.meta.url), 'utf8')
 
 export function deferred() {
   let resolve, reject

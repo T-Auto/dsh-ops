@@ -110,7 +110,7 @@ await test('the page forwards an optional Switch title under exact optional prop
   const root = fs.mkdtempSync(path.join(PACKAGE_ROOT, '.tmp-switch-title-'))
   try {
     const browser = path.relative(root, path.join(PACKAGE_ROOT, 'lib/host/browser.js')).replaceAll('\\', '/')
-    const rowForm = path.relative(root, path.join(PACKAGE_ROOT, 'lib/client/row-form.js')).replaceAll('\\', '/')
+    const rowForm = path.relative(root, path.join(PACKAGE_ROOT, 'lib/ui/settings/row-form.js')).replaceAll('\\', '/')
     const header = `import { Switch } from '${browser}'\nimport type { SwitchBinding } from '${rowForm}'\ndeclare const title: string | undefined\nconst binding: SwitchBinding = Switch\n`
     const accepted = compile(root, 'accepted.ts', `${header}binding({ checked: true, label: 'x', title, onChange() {} })\n`
       + `Switch({ checked: true, label: 'x', title, onChange() {} })\n`)

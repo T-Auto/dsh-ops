@@ -1,4 +1,4 @@
-/** One-time per-row update self-check and owning-row persistence through the profile config editor.
+﻿/** One-time per-row update self-check and owning-row persistence through the profile config editor.
  *
  * Regression guard for #91/#108: the marker must reach the profile *patch* layer
  * via `configEditor.edit()`, never `EntryTree.write()`. That whole-tree
@@ -33,7 +33,7 @@ function fixture(config, { name = 'dsh-ops/shell', failEdit = false, noEditor = 
     if (failEdit) throw new Error('read-only profile')
     // `edit()` re-reads the row under the profile lock and hands *that* value to the
     // callback. `authoritative` lets a test make it differ from the row as the
-    // scheduler saw it — the window these cases exist to pin.
+    // scheduler saw it 鈥?the window these cases exist to pin.
     const current = structuredClone(authoritative ?? target.options.config ?? {})
     const next = change(current, {})
     target.options.config = next
@@ -199,7 +199,7 @@ await test('each component owns its marker, and concurrent config edits are pres
 })
 await test('real component mount migrates before publication and preserves manual opt-in after restart', async () => {
   const { bootHost, shutdown, scopedToolNames } = await import('./lib/host.mjs')
-  const { applyComponent } = await import('../lib/index.js')
+  const { applyComponent } = await import('./lib/retired-rows.mjs')
   const { createScope } = await import('@deepseek-ai/dsh-scope')
   const { ctx } = await bootHost()
   const snapshots = [], effective = []

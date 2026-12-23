@@ -16,8 +16,9 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { countSchemaReads, definitionsOf, schemasOf } from './lib/tools-service.mjs'
-import { applyComponent } from '../lib/index.js'
-import { visibleNames } from '../lib/surface.js'
+import { resolveConfig } from '../lib/config.js'
+import { installHostShellDenial } from '../lib/assembly/host-shell.js'
+import { visibleNames } from '../lib/publication/surface.js'
 
 /** A registered tool whose schema is big enough that a deep copy is measurable. */
 const tool = name => ({
@@ -83,20 +84,15 @@ await test('the host-shell denial gate restricts without projecting schemas', ()
     output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({ content: 'ok' }),
   })
   calls.reset()
-  let fiber
-  try {
-    fiber = await applyComponent(ctx, { shellPolicy: 'deny-host-shell', publishBashTool: false }, 'shell')
-    const target = { id: 'denied-' + Math.random(), session: { id: 'denied', mode: 'danger-full-access', header: { cwd: process.cwd() } } }
-    await ctx.plugin({ inject: ['tools'], apply(inner) { target.ctx = createScope(inner, target).ctx } })
-    await ctx.serial('agent/created', { agent: target, source: 'startup' })
-    // The wait itself must read through the view: `scopedToolNames` projects, and the
-    // wait's own projection would be indistinguishable from the gate's.
-    await waitFor(() => !visibleNames(tools, target).includes('bash'), { timeoutMs: 5000, what: 'bash denied' })
-    assert.equal(calls.calls(), 0, 'denying the host shell must not project schemas; the gate runs per agent')
-    assert.ok(definitionsOf(tools).map(definition => definition.name).includes('bash'), 'the host layer keeps the tool; only the scope is denied')
-  } finally {
-    await fiber?.dispose()
-  }
+  installHostShellDenial(ctx, resolveConfig({ shellPolicy: 'deny-host-shell', publishBashTool: false }))
+  const target = { id: 'denied-' + Math.random(), session: { id: 'denied', mode: 'danger-full-access', header: { cwd: process.cwd() } } }
+  await ctx.plugin({ inject: ['tools'], apply(inner) { target.ctx = createScope(inner, target).ctx } })
+  await ctx.serial('agent/created', { agent: target, source: 'startup' })
+  // The wait itself must read through the view: `scopedToolNames` projects, and the
+  // wait's own projection would be indistinguishable from the gate's.
+  await waitFor(() => !visibleNames(tools, target).includes('bash'), { timeoutMs: 5000, what: 'bash denied' })
+  assert.equal(calls.calls(), 0, 'denying the host shell must not project schemas; the gate runs per agent')
+  assert.ok(definitionsOf(tools).map(definition => definition.name).includes('bash'), 'the host layer keeps the tool; only the scope is denied')
 }))
 
 /**

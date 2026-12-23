@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { capability, FILE_TOOLS, PTC_TOOLS } from '../capabilities/registry.js'
 import { dshHome } from '../paths.js'
-import { PACKAGE_ROOT } from './runtime.js'
+import { PACKAGE_ROOT } from '../execution/runtime.js'
 
 export interface ToolIndexConfig { userFile?: string
   /**

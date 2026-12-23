@@ -3,9 +3,10 @@
 # carries the Plugins-page configuration for every feature.
 #
 # Each section owns its enable switch and only the keys that feature reads. The
-# data capture and the TUI integration stay off by default. Legacy component modules (mode-*, discovery, panel, tui, shell,
-# file, ptc, hide-official, background) remain exported: a saved override for one
-# of those specifiers still loads its legacy module, it just cannot match this row.
+# data capture and the TUI integration stay off by default. The package root is
+# the only component entry: retired row specifiers (mode-*, discovery, panel,
+# tui, shell, file, ptc, hide-official, background) are no longer exported, so a
+# saved override naming one is skipped by the Loader instead of failing boot.
 - insert:
     - id: dsh-ops
       name: dsh-ops

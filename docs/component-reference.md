@@ -11,17 +11,12 @@ diagnostics, while external Native plugins may use the [provider contract](exter
 | Row `name` | Description | Default | Published tools |
 | --- | --- | --- | --- |
 | `dsh-ops` | Single-row bundle: built-in Standard/Cordis Native tools, PTC typed APIs, Minimal dynamic surface, and optional custom consumers | On | Depends on the selected preset and presentation |
-| `dsh-ops/panel` | Legacy entry retained for old profiles; use `panel.enabled` in the merged row | Off | None; see the [configuration reference](configuration-reference.md) |
-| `dsh-ops/tui` | Legacy entry retained for old profiles; use `tui.enabled` in the merged row | Off | None; see the [sidebar guide](tui-panel.md) |
-| `dsh-ops/mode-ops-ptc` | Legacy mode row retained for old profiles; use the merged row's `ops-ptc` section | On (inert and warns under the merged bundle) | Typed PTC APIs for `ops-ptc` sessions only; publishes nothing under the merged bundle |
 
-The `dsh-ops` row owns built-in and explicitly configured consumer plans. Native discovery and the PTC SDK loader are independent publication choices; file replacement and host-shell hiding are independent masks. Legacy entries remain only so old profiles can load; new configuration belongs to the single row. The former
-`dsh-ops/shell`, `dsh-ops/file`, `dsh-ops/ptc` and `dsh-ops/hide-official` modules remain as
-unsupported legacy exports for old profiles and are not part of the bundle.
+The `dsh-ops` row owns built-in and explicitly configured consumer plans. Native discovery and the PTC SDK loader are independent publication choices; file replacement and host-shell hiding are independent masks. The former `dsh-ops/panel`, `dsh-ops/tui`, `dsh-ops/mode-*`, `dsh-ops/discovery`, `dsh-ops/shell`, `dsh-ops/file`, `dsh-ops/ptc`, `dsh-ops/download-guard` and `dsh-ops/hide-official` rows are no longer exported: a saved profile entry naming one is skipped by the Loader without failing boot, and is never rewritten. Configure those features in the single row's own sections. Existing aliases for pre-rename tool names and the short-lived `lean-ptc` section keep migrating on load.
 
-The plugin registers `ops-ptc` at runtime. It starts with permitted resident tools, a directory for additional tools when dynamic loading is on, and step-specific system guidance by default. The legacy `dsh-ops/mode-ops-ptc` row only warns under the merged bundle; use the `ops-ptc` section instead. See [Presets and the default mode](presets.md).
+The plugin registers `ops-ptc` at runtime. It starts with permitted resident tools, a directory for additional tools when dynamic loading is on, and step-specific system guidance by default. Use the `ops-ptc` section of the single row; the retired `dsh-ops/mode-ops-ptc` row is no longer exported. See [Presets and the default mode](presets.md).
 
-The former `dsh-ops/background` component (FastCtx background jobs: `ops_run`, `ops_run_background`, `ops_job_output`, `ops_job_list`, `ops_job_kill`) has been removed. A profile row that still names it loads as a no-op: it accepts any config, publishes nothing, and logs one warning that the row can be deleted.
+The former `dsh-ops/background` component (FastCtx background jobs: `ops_run`, `ops_run_background`, `ops_job_output`, `ops_job_list`, `ops_job_kill`) has been removed. A profile row that still names it is skipped by the Loader without failing boot and can be deleted.
 
 ---
 

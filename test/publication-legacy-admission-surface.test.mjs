@@ -1,6 +1,6 @@
 ﻿/** The retained file row must advertise admitted tools, not registered-but-unadmitted ones (#934). */
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { applyComponent } from '../lib/legacy/host.js'
+import { applyComponent } from './lib/retired-rows.mjs'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep } from './lib/executor.mjs'

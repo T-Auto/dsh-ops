@@ -1,13 +1,13 @@
-import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
+﻿import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 /** Real pinned-host declaration accounting, not a tokenizer or an LLM benchmark. */
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, skipSuite } from './lib/harness.mjs'
-import { applyComponent } from '../lib/index.js'
-import * as ptcModule from '../lib/ptc/index.js'
-import { tryResolveWorker } from '../lib/ptc/runtime.js'
+import { applyComponent } from './lib/retired-rows.mjs'
+import * as ptcModule from '../lib/publication/ptc.js'
+import { tryResolveWorker } from '../lib/execution/runtime.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 import { lookupOf } from './lib/tools-service.mjs'
 const ptc = legacyComponent(ptcModule)

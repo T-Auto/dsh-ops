@@ -139,5 +139,5 @@ See the OPS PTC section of the [configuration reference](configuration-reference
 ## See also
 
 - [Configuration reference](configuration-reference.md) — every key and default of the `ops-ptc` section
-- [Component reference](component-reference.md) — the `dsh-ops/mode-ops-ptc` legacy row versus the merged section
+- [Component reference](component-reference.md) — the single row's per-preset sections versus the retired mode rows
 - [Dynamic tool directory](dynamic-tool-directory.md) — `dynamicTools` and next-turn visibility of `ops_load_sdk`

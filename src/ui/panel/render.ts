@@ -1,5 +1,5 @@
 /**
- * The shipped panel viewer template, read from `src/panel/panel.html`.
+ * The shipped panel viewer template, read from `src/ui/panel/panel.html`.
  *
  * The template lives in `lib/` on purpose: `files` publishes `lib`, so the viewer
  * is available from the installed package with no build step and `npm run verify`
@@ -7,7 +7,7 @@
  * caller's to report — never a reason to stop writing the JSON, which is the only
  * data source.
  *
- * The template keeps the packaged `lib/panel/panel.html` path because the manifest
+ * The template keeps the packaged `lib/ui/panel/panel.html` path because the manifest
  * validator, the package closure and the panel tests name that shipped asset; the
  * implementation around it lives here with the rest of the panel.
  *
@@ -17,7 +17,7 @@
 import { readFileSync } from 'node:fs'
 
 /** The published viewer asset, resolved from this module rather than the cwd. */
-export const PANEL_TEMPLATE_URL = new URL('../../panel/panel.html', import.meta.url)
+export const PANEL_TEMPLATE_URL = new URL('./panel.html', import.meta.url)
 
 let cached: string | undefined
 
