@@ -68,11 +68,16 @@ export interface ShellBase {
   parameters: JsonSchemaNode & Record<string, unknown> & { properties: Record<string, JsonSchemaNode> }
   resolve(args: Record<string, unknown>): unknown
 }
-export interface LegacyShellDefinition extends ShellBase {
-  resolve(args: unknown): ShellExecutionSpec
-  output: ToolDefinition['output']
+/**
+ * `ops_bash`'s `defineTool` definition plus the invocation helpers the session
+ * host projection borrows. The helpers are not part of the model-facing tool
+ * contract; they let the host shell tool resolve and start the same validated
+ * invocation without re-reading the arguments.
+ */
+export interface LegacyShellDefinition extends ToolDefinition {
+  parameters: JsonSchemaNode & Record<string, unknown> & { properties: Record<string, JsonSchemaNode> }
+  resolve(args: Record<string, unknown>): ShellExecutionSpec
   start(args: Record<string, unknown>, exec?: ShellCall, options?: ExecutionOptions): ShellExecution
-  execute(args: Record<string, unknown>, exec?: ShellCall): Promise<ShellResult>
 }
 export type HostShellDefinition = Omit<ToolDefinition, 'execute'> & {
   execute(args: unknown, exec?: ShellCall): Promise<HostBashResult>

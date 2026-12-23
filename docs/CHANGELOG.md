@@ -7,6 +7,20 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- PTC batch-call guidance is split into `src/ptc/teaching.ts` (shipped lesson, sandbox/loader/output
+  rewrites and notice text), `src/ptc/analyzer.ts` (static program shape and violations) and
+  `src/ptc/latch.ts` (per-turn notices), with `batching-guidance.ts` keeping the established export
+  surface. The surface lock reads the DSH 0.3.0 scoped name view only and degrades to no lock with
+  one warning when it is unavailable; `src/ptc/registry.ts` is the single `PtcToolRegistry` root
+  mount point. Progressive discovery retires the PTC presentation when the selected root stops
+  being a PTC registry, without a legacy section fallback. `ops_bash` is now authored through the
+  DSH 0.3.0 `defineTool` pipeline while keeping its invocation validator and error diagnoses.
+- PTC 批量调用教学拆分为 `src/ptc/teaching.ts`（随包教学文本、sandbox/loader/output 改写与提示文本）、
+  `src/ptc/analyzer.ts`（程序静态形态与违规判定）与 `src/ptc/latch.ts`（按轮次锁定的提示），
+  `batching-guidance.ts` 保留既有导出入口。surface lock 只读取 DSH 0.3.0 的按 scope 名称视图，
+  缺失时降级为无锁并只警告一次；`src/ptc/registry.ts` 是 `PtcToolRegistry` 根注册表的唯一挂载点。
+  渐进发现按当前选中的根是否为 PTC 注册表收起 PTC 呈现，不再回退到旧 section 探测。
+  `ops_bash` 改由 DSH 0.3.0 `defineTool` 流水线定义，同时保留调用参数校验与错误诊断。
 - Host bindings now converge in `src/host` on the DSH 0.3.0 native host APIs: the tool-registry
   boundary reads the selected Native/PTC roots and scoped registrations directly, records masked
   names per scope and conditionally includes tools through the host's inclusion view, while the

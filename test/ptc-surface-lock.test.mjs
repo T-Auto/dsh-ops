@@ -175,7 +175,7 @@ await test('missing name views, empty filters and failed cleanup are diagnosed',
   lock.refresh()
   lock.dispose()
   assert.equal(warnings.length, 3)
-  assert.match(warnings[0], /missing tools.view and tools.names/)
+  assert.match(warnings[0], /missing tools.names/)
   assert.match(warnings[1], /no inherited tools/)
   assert.match(warnings[2], /cleanup failed/)
 })

@@ -122,7 +122,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     let restrictable: ReadonlySet<string> | undefined
     try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
-    if (!restrictable) return notice('unavailable (missing tools.view and tools.names)')
+    if (!restrictable) return notice('unavailable (missing tools.names)')
     const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
     const catalogOnly = directory()
