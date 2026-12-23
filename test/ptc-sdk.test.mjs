@@ -43,7 +43,7 @@ async function setup(root, { native = false, config = {}, real = false, catalog 
   const mountFile = target => mountNativeCatalogue(target, { binaryPath: WORKER, required: true })
   if (native) await mountFile(ctx)
   const component = await ctx.plugin(catalog ? { apply(inner) {
-    mountPtc(inner, { binaryPath: WORKER, required: true, ...config }, { directory: true, resident: false, allows: () => true })
+    mountPtc(inner, { binaryPath: WORKER, required: true, ...config }, { typedDiscovery: true, resident: false, allows: () => true })
   } } : ptc, { binaryPath: WORKER, required: true, ...config })
   async function agent(mode = 'ptc', parent) {
     const id = 'sdk-' + ++serial
