@@ -105,18 +105,29 @@ await test('every foreign target is refused by name, naming the supported set', 
   assert.equal(workerName('linux'), 'dsh-ops-worker')
 })
 
-await test('a tampered worker, a forged receipt and a missing receipt are all refused', async () => {
+await test('runtime selection does not hash the packaged worker; receipt identity still gates it', async () => {
   await withTempDir('linux-scope-tamper', async root => {
     const packageRoot = stagePackage(path.join(root, 'tampered'))
     const tampered = stageRuntime(packageRoot, { target: HOST_TARGET, bytes: Buffer.from('worker bytes before tampering') })
     const bytes = fs.readFileSync(tampered.worker)
     bytes[Math.floor(bytes.length / 2)] ^= 0xff
     fs.writeFileSync(tampered.worker, bytes)
-    assert.throws(() => resolveWorker({}, { packageRoot, env: {} }), /provenance mismatch/)
+    assert.equal(resolveWorker({}, { packageRoot, env: {} }), tampered.worker,
+      'the payload digest is a build-time check; resolving must not re-read and hash the worker')
 
     const forgedRoot = stagePackage(path.join(root, 'forged'))
-    stageRuntime(forgedRoot, { target: HOST_TARGET, overwrite: 'f'.repeat(64) })
-    assert.throws(() => resolveWorker({}, { packageRoot: forgedRoot, env: {} }), /provenance mismatch/)
+    const forged = stageRuntime(forgedRoot, { target: HOST_TARGET, overwrite: 'f'.repeat(64) })
+    assert.equal(resolveWorker({}, { packageRoot: forgedRoot, env: {} }), forged.worker,
+      'a forged receipt digest must not be recomputed at runtime')
+
+    const metadataRoot = stagePackage(path.join(root, 'metadata'))
+    const metadata = stageRuntime(metadataRoot, { target: HOST_TARGET })
+    const receipt = JSON.parse(fs.readFileSync(metadata.receipt, 'utf8'))
+    for (const [field, value] of [['target', 'foreign-x64'], ['version', '0.0.0'], ['executable', 'other-worker']]) {
+      fs.writeFileSync(metadata.receipt, JSON.stringify({ ...receipt, [field]: value }))
+      assert.throws(() => resolveWorker({}, { packageRoot: metadataRoot, env: {} }), /provenance mismatch/,
+        `receipt ${field} mismatch must still be refused`)
+    }
 
     const noReceiptRoot = stagePackage(path.join(root, 'no-receipt'))
     stageRuntime(noReceiptRoot, { target: HOST_TARGET, receipt: false })
