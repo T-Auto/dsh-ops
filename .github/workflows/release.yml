@@ -141,7 +141,7 @@ jobs:
           run-id: ${{ steps.sandbox.outputs.run-id }}
           script: .github/actions/windows-sandbox/steps/release-native.ps1
           exports: |
-            runtime/win32-x64=runtime/win32-x64
+            repo/runtime/win32-x64=runtime/win32-x64
 
       - uses: actions/upload-artifact@v7
         if: matrix.target != 'win32-x64'
@@ -228,9 +228,9 @@ jobs:
           run-id: ${{ steps.sandbox.outputs.run-id }}
           script: .github/actions/windows-sandbox/steps/release-gate.ps1
           imports: |
-            runtime=runtime
+            runtime=repo/runtime
           exports: |
-            dist-release=dist-release
+            repo/dist-release=dist-release
 
       - uses: actions/upload-artifact@v7
         with:

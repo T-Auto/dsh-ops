@@ -75,7 +75,7 @@ all execute inside the VM through PowerShell Direct.
 | Phase | Action | What it does |
 | --- | --- | --- |
 | Start | `.github/actions/windows-sandbox/start` | Validates inputs, takes an exclusive VM lock and owner marker, requires the controlled VM to be `Off`, restores the `clean-ci` snapshot, starts the VM, waits for PowerShell Direct, creates `I:\ci\<run>\{repo,home,tmp,dsh-home,npm-cache,cargo,unc}`, applies and reads back the ACL, and copies the checkout **one-way** into `repo`. Emits `vm-instance`, `run-id`, `vm-root` and `output-root` |
-| Exec | `.github/actions/windows-sandbox/exec` | Copies declared `imports` from the host workspace into the VM run root, executes the named checked-in script with `Invoke-Command -VMName ... -FilePath ...`, and copies declared `exports` back into the host staging directory `.sandbox-out/<run-id>`. Emits `SANDBOX-exec OK/FAIL` |
+| Exec | `.github/actions/windows-sandbox/exec` | Copies declared `imports` from the host workspace into the VM under the `repo/` checkout, executes the named checked-in script with `Invoke-Command -VMName ... -FilePath ...` (the script writes artifacts under `repo/`), and copies declared `exports` back into the host staging directory `.sandbox-out/<run-id>`. Mapping paths are relative to the VM run root, so mappings name `repo/...` explicitly. Emits `SANDBOX-exec OK/FAIL` |
 | Cleanup | `.github/actions/windows-sandbox/cleanup` | Runs with `if: always()`, stops the controlled VM, restores the clean snapshot and clears only this run's owner marker. It emits `SANDBOX-cleanup OK/FAIL`; a cleanup failure fails the job without masking an earlier failure |
 
 The action interface is:

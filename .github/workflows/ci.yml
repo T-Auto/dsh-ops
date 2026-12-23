@@ -113,7 +113,7 @@ jobs:
           run-id: ${{ steps.sandbox.outputs.run-id }}
           script: .github/actions/windows-sandbox/steps/ci-validate.ps1
           exports: |
-            runtime/win32-x64=runtime/win32-x64
+            repo/runtime/win32-x64=runtime/win32-x64
       - name: Check shell payload platform filtering
         if: matrix.target != 'win32-x64'
         shell: bash

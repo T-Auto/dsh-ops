@@ -166,6 +166,24 @@ await test('negative: recursive host deletion in the sandbox action is rejected'
   }, /never recursively deletes a concatenated host path/u)
 })
 
+await test('negative: an export relative to the run root instead of the VM repo is rejected', () => {
+  expectFailure('export source drift', root => {
+    mutate(root, '.github/workflows/ci.yml', text => text.replace(
+      '            repo/runtime/win32-x64=runtime/win32-x64',
+      '            runtime/win32-x64=runtime/win32-x64',
+    ))
+  }, /export source must come from inside the VM repo/u)
+})
+
+await test('negative: an import into the run root instead of the VM repo is rejected', () => {
+  expectFailure('import destination drift', root => {
+    mutate(root, '.github/workflows/release.yml', text => text.replace(
+      '            runtime=repo/runtime',
+      '            runtime=runtime',
+    ))
+  }, /import destination must land inside the VM repo/u)
+})
+
 await test('negative: a VM deletion command in the sandbox action is rejected', () => {
   expectFailure('VM delete', root => {
     const file = path.join(root, '.github', 'actions', 'windows-sandbox', 'scripts', 'cleanup.ps1')

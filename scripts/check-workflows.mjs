@@ -59,6 +59,28 @@ const isControlledStart = step => step?.uses === './.github/actions/windows-sand
 const isControlledExec = step => step?.uses === './.github/actions/windows-sandbox/exec'
 const isControlledCleanup = step => step?.uses === './.github/actions/windows-sandbox/cleanup'
 
+// Sandbox mappings are relative to the VM run root. Step scripts run with the repository checkout
+// as their working root, so every imported artifact must land under `repo/` and every exported
+// artifact must be produced there; the script text is checked too so a mapping cannot drift away
+// from the directory the script actually reads or writes.
+function parseMappingLines(raw, name, stepName) {
+  const text = String(raw ?? '').trim()
+  if (!text) return []
+  return text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+    const equals = line.indexOf('=')
+    check(equals > 0 && equals < line.length - 1,
+      `${stepName}: ${name} must be source=destination (got: ${line})`)
+    if (equals <= 0 || equals >= line.length - 1) return null
+    const source = line.slice(0, equals).replace(/\\/g, '/')
+    const destination = line.slice(equals + 1).replace(/\\/g, '/')
+    for (const [label, value] of [['source', source], ['destination', destination]]) {
+      check(value.length > 0 && !value.startsWith('/') && !/^[A-Za-z]:/.test(value) && !value.split('/').includes('..'),
+        `${stepName}: ${name} ${label} must stay relative to its controlled root (got: ${value})`)
+    }
+    return { source, destination }
+  }).filter(Boolean)
+}
+
 function walkKeys(value, key, hits) {
   if (Array.isArray(value)) {
     for (const item of value) walkKeys(item, key, hits)
@@ -291,6 +313,21 @@ function checkWindowsJob(file, id, job) {
         const runId = String(step?.with?.['run-id'] ?? '')
         check(runId.length > 0, `${stepName}: sandbox exec receives run-id`)
         if (runId) runIds.add(runId)
+        const scriptText = readText(script).replace(/\\/g, '/').toLowerCase()
+        for (const mapping of parseMappingLines(step?.with?.imports, 'imports', stepName)) {
+          check(mapping.destination.startsWith('repo/'),
+            `${stepName}: import destination must land inside the VM repo (got: ${mapping.destination}; sandbox mappings resolve against the run root)`)
+          const relative = mapping.destination.slice('repo/'.length).replace(/\/+$/u, '')
+          check(relative.length > 0 && scriptText.includes(relative.toLowerCase()),
+            `${stepName}: import destination ${mapping.destination} must be read by ${script}`)
+        }
+        for (const mapping of parseMappingLines(step?.with?.exports, 'exports', stepName)) {
+          check(mapping.source.startsWith('repo/'),
+            `${stepName}: export source must come from inside the VM repo (got: ${mapping.source}; sandbox mappings resolve against the run root)`)
+          const relative = mapping.source.slice('repo/'.length).replace(/\/+$/u, '')
+          check(relative.length > 0 && scriptText.includes(relative.toLowerCase()),
+            `${stepName}: export source ${mapping.source} must be produced by ${script}`)
+        }
       } else if (isControlledCleanup(step)) {
         check(afterStart, `${stepName}: sandbox cleanup must follow sandbox start`)
         const condition = stepCondition(step)

@@ -68,7 +68,7 @@ UNC 都在 VM 内通过 PowerShell Direct 执行。
 | 阶段 | Action | 做什么 |
 | --- | --- | --- |
 | Start | `.github/actions/windows-sandbox/start` | 校验输入，获取独占 VM 锁并写入 owner 标记，要求受控 VM 为 `Off`，恢复 `clean-ci` 快照，启动 VM，等待 PowerShell Direct，创建 `I:\ci\<run>\{repo,home,tmp,dsh-home,npm-cache,cargo,unc}`，设置并回读 ACL，然后把 checkout **单向**复制到 `repo`。输出 `vm-instance`、`run-id`、`vm-root` 与 `output-root` |
-| Exec | `.github/actions/windows-sandbox/exec` | 把声明的 `imports` 从宿主工作区复制到 VM run root，用 `Invoke-Command -VMName ... -FilePath ...` 执行指定的受控脚本，再把声明的 `exports` 复制回宿主 staging 目录 `.sandbox-out/<run-id>`。输出 `SANDBOX-exec OK/FAIL` |
+| Exec | `.github/actions/windows-sandbox/exec` | 把声明的 `imports` 从宿主工作区复制到 VM 的 `repo/` checkout 下，用 `Invoke-Command -VMName ... -FilePath ...` 执行指定的受控脚本（脚本在 `repo/` 下写产物），再把声明的 `exports` 复制回宿主 staging 目录 `.sandbox-out/<run-id>`。映射路径以 VM run root 为基准，因此必须显式写 `repo/...`。输出 `SANDBOX-exec OK/FAIL` |
 | Cleanup | `.github/actions/windows-sandbox/cleanup` | 以 `if: always()` 运行，停止受控 VM、恢复干净快照、只清除本次 run 的 owner 标记。输出 `SANDBOX-cleanup OK/FAIL`；清理失败会让 job 变红，但不会覆盖先前失败 |
 
 Action 接口：
