@@ -1,0 +1,50 @@
+name: Start isolated Windows sandbox
+description: >-
+  Claim the dedicated Windows Hyper-V VM, restore its clean snapshot, start it, and stage a
+  one-way read-only copy of the checkout under the VM's isolated data volume. Any failure exits
+  non-zero and reports SANDBOX-start FAIL; there is no host fallback.
+
+inputs:
+  snapshot:
+    description: Clean snapshot to restore before every job.
+    required: false
+    default: clean-ci
+  run-id:
+    description: Unique, safe token for this job's VM run root and host output root.
+    required: true
+  disk-root:
+    description: VM data volume root; CI data never uses the VM system drive.
+    required: false
+    default: 'I:\'
+  repo-source:
+    description: Checked-out workspace staged one-way into the VM; never writable from the VM.
+    required: true
+
+outputs:
+  vm-instance:
+    description: The controlled VM name to pass to exec and cleanup.
+    value: ${{ steps.start.outputs.vm-instance }}
+  run-id:
+    description: The run id used for the VM root and output root.
+    value: ${{ steps.start.outputs.run-id }}
+  vm-root:
+    description: The isolated run root inside the VM.
+    value: ${{ steps.start.outputs.vm-root }}
+  output-root:
+    description: Workspace-relative host directory that exec may fill with exported outputs.
+    value: ${{ steps.start.outputs.output-root }}
+
+runs:
+  using: composite
+  steps:
+    - id: start
+      name: Create and start the isolated VM
+      shell: pwsh
+      env:
+        DSH_SANDBOX_SNAPSHOT: ${{ inputs.snapshot }}
+        DSH_SANDBOX_RUN_ID: ${{ inputs.run-id }}
+        DSH_SANDBOX_DISK_ROOT: ${{ inputs.disk-root }}
+        DSH_SANDBOX_REPO_SOURCE: ${{ inputs.repo-source }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        & (Join-Path $env:GITHUB_ACTION_PATH '..\scripts\start.ps1')

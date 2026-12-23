@@ -35,6 +35,11 @@ name: Release
 # linux-x64, darwin-arm64 and darwin-x64. Windows arm64 and Linux arm64 are outside the
 # matrix; `bin/native-runtime.mjs` refuses them, and `bin/check-release.mjs` fails the
 # run if any other target appears under `runtime/`.
+#
+# WINDOWS IS ISOLATED. The Windows native leg and the Windows release gate run on the
+# dedicated self-hosted `dsh-ops-sandbox` label, restore the clean snapshot of the
+# controlled Hyper-V VM, and execute every build/gate command inside the VM's I:
+# volume. Only declared artifacts are copied back to the host workspace for upload.
 on:
   push:
     tags:
@@ -48,9 +53,9 @@ permissions:
   contents: read
 
 concurrency:
-  # One release per ref, and never cancelled: a queued run waits for the one in flight,
-  # because a half-published release is worse than a late one.
-  group: release-${{ github.ref }}
+  # One sandbox/release chain per ref, and never cancelled: a queued run waits for the one in
+  # flight, because a half-published release is worse than a late one.
+  group: sandbox-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -60,12 +65,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: windows-latest, target: win32-x64, triple: x86_64-pc-windows-msvc }
+          - { runner: [self-hosted, windows, dsh-ops-sandbox], target: win32-x64, triple: x86_64-pc-windows-msvc }
           - { runner: ubuntu-24.04, target: linux-x64, triple: x86_64-unknown-linux-musl }
           - { runner: macos-latest, target: darwin-arm64, triple: aarch64-apple-darwin }
           - { runner: macos-15-intel, target: darwin-x64, triple: x86_64-apple-darwin }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: '3'
     steps:
@@ -73,27 +78,44 @@ jobs:
       # both files share one upgrade path instead of drifting apart.
       - uses: actions/checkout@v7
 
+      # Windows never runs build code on the host: the sandbox starts first, then every
+      # build command executes inside the isolated VM.
+      - name: Start isolated Windows sandbox
+        id: sandbox
+        if: matrix.target == 'win32-x64'
+        uses: ./.github/actions/windows-sandbox/start
+        with:
+          snapshot: clean-ci
+          run-id: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ matrix.target }}
+          disk-root: 'I:\'
+          repo-source: ${{ github.workspace }}
+
       # Deliberately `cache: 'false'`, unlike ci.yml: a release binary is built from the tag's own
       # source in a cold target directory, so nothing that ships can be a restored artifact from
       # an earlier run.
       - uses: ./.github/actions/setup
+        if: matrix.target != 'win32-x64'
         with:
           cache: 'false'
           rust-targets: ${{ matrix.triple }}
 
       - name: Install locked dependencies
+        if: matrix.target != 'win32-x64'
         # Every target builds the host JS consumed by the runtime staging CLI.
         # Windows also needs the pinned shell payload for its IPC proxies.
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
 
       - name: Build the plugin
+        if: matrix.target != 'win32-x64'
         run: npm run build
 
       - name: Build the native worker
+        if: matrix.target != 'win32-x64'
         shell: bash
         run: cargo build --release --locked --manifest-path native/Cargo.toml --target ${{ matrix.triple }}
 
       - name: Stage the runtime with its provenance receipt
+        if: matrix.target != 'win32-x64'
         # Fails on a missing or non-regular target binary, and writes
         # runtime/<target>/provenance.json carrying the executable's sha256.
         shell: bash
@@ -108,27 +130,21 @@ jobs:
         shell: bash
         run: file runtime/linux-x64/dsh-ops-worker | grep -Eq 'statically linked|static-pie linked'
 
-      - name: Acquire explicit legacy Bash fixture and build IPC
+      # The Windows native build, including the explicit legacy Bash fixture, IPC proxy build
+      # and frozen Niubash staging, runs only inside the VM. Declared runtime bytes are copied
+      # back to the host staging root for the artifact upload.
+      - name: Run the Windows native build inside the isolated VM
         if: matrix.target == 'win32-x64'
-        shell: pwsh
-        run: |
-          $fixture = Join-Path $env:RUNNER_TEMP 'ops-release-legacy-bash'
-          $env:DSH_HOME = $fixture
-          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
-          node --input-type=module -e "import fs from 'node:fs'; import { SHELL_UPSTREAM_PINS } from './lib/shells/pins.js'; fs.writeFileSync(process.env.DSH_HOME + '/pins.json', JSON.stringify(SHELL_UPSTREAM_PINS.filter(pin => pin.name === 'bash')))"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node bin/dsh-ops.mjs provision-shells --bash --pin "$fixture/pins.json"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:DSH_OPS_TEST_BASH = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm run build:bash-ipc
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Stage complete frozen Niubash payload
-        if: matrix.target == 'win32-x64'
-        run: npm run stage:niubash
+        uses: ./.github/actions/windows-sandbox/exec
+        with:
+          vm-instance: ${{ steps.sandbox.outputs.vm-instance }}
+          run-id: ${{ steps.sandbox.outputs.run-id }}
+          script: .github/actions/windows-sandbox/steps/release-native.ps1
+          exports: |
+            runtime/win32-x64=runtime/win32-x64
 
       - uses: actions/upload-artifact@v7
+        if: matrix.target != 'win32-x64'
         with:
           name: native-${{ matrix.target }}
           # Download each artifact into its own runtime/<target>/ directory.
@@ -136,12 +152,27 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - uses: actions/upload-artifact@v7
+        if: matrix.target == 'win32-x64'
+        with:
+          name: native-${{ matrix.target }}
+          path: ${{ steps.sandbox.outputs.output-root }}/runtime/${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Clean up isolated Windows sandbox
+        if: always() && matrix.target == 'win32-x64'
+        uses: ./.github/actions/windows-sandbox/cleanup
+        with:
+          vm-instance: ${{ steps.sandbox.outputs.vm-instance }}
+          run-id: ${{ steps.sandbox.outputs.run-id }}
+
   gate:
     name: Verify the release closure and assemble the publish directory
     needs: native
     # Windows validates the IPC payload while checking every target artifact.
-    runs-on: windows-latest
-    timeout-minutes: 45
+    runs-on: [self-hosted, windows, dsh-ops-sandbox]
+    timeout-minutes: 60
     permissions:
       # Read the tag's history and the `CI required` check on the tagged commit; nothing here writes.
       contents: read
@@ -156,64 +187,18 @@ jobs:
 
       # The gate job's own host build is test-only (the staged release runtimes stay the cold
       # matrix artifacts), but it still builds cold so the closure check never sees a cached binary.
-      - uses: ./.github/actions/setup
+      - name: Start isolated Windows sandbox
+        id: sandbox
+        uses: ./.github/actions/windows-sandbox/start
         with:
-          cache: 'false'
+          snapshot: clean-ci
+          run-id: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          disk-root: 'I:\'
+          repo-source: ${{ github.workspace }}
 
-      - name: Refuse a moved tag
-        # Publishing is immutable: the tag must still point at the commit this run builds.
-        # A force-moved tag would rename the bytes under a consumer who already downloaded the
-        # version, so an existing release is only ever finished, never rewritten. A tag that
-        # already points here may be re-dispatched to upload the assets that never landed.
-        if: github.ref_type == 'tag'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          peeled=$(git ls-remote origin "refs/tags/$GITHUB_REF_NAME^{}" | cut -f1)
-          if [ -z "$peeled" ]; then
-            peeled=$(git ls-remote origin "refs/tags/$GITHUB_REF_NAME" | cut -f1)
-          fi
-          echo "tag $GITHUB_REF_NAME -> ${peeled:-<missing>}"
-          echo "this run builds      -> $GITHUB_SHA"
-          if [ "$peeled" != "$GITHUB_SHA" ]; then
-            echo "::error::tag $GITHUB_REF_NAME points at ${peeled:-<missing>}, but this run builds $GITHUB_SHA; publish a new version instead of moving a released tag" >&2
-            exit 1
-          fi
-
-      - name: Require a green CI required check on the tagged commit
-        # A release must come from validated code. The tagged commit must already have a
-        # successful `CI required` from ci.yml; a red `main` cannot publish under a green tag.
-        if: github.ref_type == 'tag'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
-            --jq '[.check_runs[] | select(.name == "CI required" and .conclusion != null)] | sort_by(.completed_at) | last | .conclusion')
-          echo "CI required on $GITHUB_SHA: ${conclusion:-<none>}"
-          if [ "$conclusion" != "success" ]; then
-            echo "::error::the tagged commit $GITHUB_SHA has no successful 'CI required' check; a release cannot be published from unvalidated code" >&2
-            exit 1
-          fi
-
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
-
-      - name: Check the tag against the package version
-        # A tag that disagrees with package.json is refused before anything is built
-        # into a publish directory. Reads the name from the environment rather than
-        # interpolating it into the script.
-        if: github.ref_type == 'tag'
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne $env:GITHUB_REF_NAME) {
-            throw "tag $env:GITHUB_REF_NAME does not match the package version v$version"
-          }
-
+      # Artifact transfer is trusted orchestration on the host. The downloaded bytes are staged
+      # into the VM as new read-only inputs by the exec action; nothing from the artifacts runs on
+      # the host.
       - uses: actions/download-artifact@v8
         with:
           name: native-win32-x64
@@ -234,60 +219,32 @@ jobs:
           name: native-darwin-x64
           path: runtime/darwin-x64
 
-      - name: Prepare the host worker for functional suites
-        # Boundary suites intentionally resolve their checkout-local host build.
-        # This build is test-only; the staged release runtimes remain the cold matrix artifacts.
-        shell: bash
-        run: cargo build --release --locked --manifest-path native/Cargo.toml
-
-      - name: Build plugin and acquire explicit legacy Bash fixture
-        shell: pwsh
-        run: |
-          npm run build
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $fixture = Join-Path $env:RUNNER_TEMP 'ops-release-gate-legacy-bash'
-          $env:DSH_HOME = $fixture
-          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
-          node --input-type=module -e "import fs from 'node:fs'; import { SHELL_UPSTREAM_PINS } from './lib/shells/pins.js'; fs.writeFileSync(process.env.DSH_HOME + '/pins.json', JSON.stringify(SHELL_UPSTREAM_PINS.filter(pin => pin.name === 'bash')))"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node bin/dsh-ops.mjs provision-shells --bash --pin "$fixture/pins.json"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $bash = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "DSH_OPS_TEST_BASH=$bash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "DSH_OPS_TEST_NIUBASH=$env:GITHUB_WORKSPACE/runtime/win32-x64/niubash/niu.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Release gate (same gate as CI, plus the release closure)
-        # Publishing must not start before this step is green — it is the only reason the
-        # `publish` job sits behind `needs`. `verify-gate.mjs` is the exact gate every CI leg
-        # runs: it stages the frozen Niubash archive (so the payload suites really run instead of
-        # skipping), sets DSH_OPS_REQUIRE_RUNTIME=1 and refuses a skip outside this platform's
-        # allowed set, re-checks the suite inventory and validates the packed artifact.
-        # `check-release.mjs` then demands all four declared targets, matches every receipt hash
-        # against the staged bytes and re-checks the Windows IPC binary and source digests. A
-        # partial download, a foreign-architecture binary, a stale receipt or a manifest/target
-        # disagreement fails here instead of shipping.
-        run: |
-          node scripts/verify-gate.mjs --skip-install
-          node bin/check-release.mjs
-
-      - name: Assemble and pack the publish directory
-        # Packs the main plugin and the pinned Windows bash payload package, and writes
-        # provenance.json + SHA256SUMS under $env:DIST. A non-zero exit fails the run;
-        # nothing is published from here.
-        run: node scripts/build-platform-packages.mjs --dist "$env:DIST"
-
-      - name: Check the assembled artifacts
-        # Re-reads every digest the assembly recorded; downloads and builds nothing, so
-        # a mismatch between the plan, the tarballs and SHA256SUMS fails here.
-        run: node scripts/build-platform-packages.mjs check --dist "$env:DIST"
+      - name: Run the release gate inside the isolated VM
+        uses: ./.github/actions/windows-sandbox/exec
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          vm-instance: ${{ steps.sandbox.outputs.vm-instance }}
+          run-id: ${{ steps.sandbox.outputs.run-id }}
+          script: .github/actions/windows-sandbox/steps/release-gate.ps1
+          imports: |
+            runtime=runtime
+          exports: |
+            dist-release=dist-release
 
       - uses: actions/upload-artifact@v7
         with:
           name: release-dist
-          path: dist-release/
+          path: ${{ steps.sandbox.outputs.output-root }}/dist-release/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Clean up isolated Windows sandbox
+        if: always()
+        uses: ./.github/actions/windows-sandbox/cleanup
+        with:
+          vm-instance: ${{ steps.sandbox.outputs.vm-instance }}
+          run-id: ${{ steps.sandbox.outputs.run-id }}
 
   publish:
     name: Publish the GitHub Release

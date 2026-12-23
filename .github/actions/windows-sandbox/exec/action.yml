@@ -1,0 +1,39 @@
+name: Execute inside isolated Windows sandbox
+description: >-
+  Copy declared host read-only inputs into the VM, run the named checked-in step script through
+  PowerShell Direct, and copy declared outputs back to the host staging directory. Any failure
+  exits non-zero and reports SANDBOX-exec FAIL; nothing executes on the host.
+
+inputs:
+  vm-instance:
+    description: VM name returned by the start action.
+    required: true
+  run-id:
+    description: Run id used by the start action.
+    required: true
+  script:
+    description: Repository-relative step script under .github/actions/windows-sandbox/steps.
+    required: true
+  imports:
+    description: Newline-separated host-relative=vm-relative read-only inputs to copy into the VM.
+    required: false
+    default: ''
+  exports:
+    description: Newline-separated vm-relative=host-relative outputs copied to the host staging root.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Run the isolated step
+      shell: pwsh
+      env:
+        DSH_SANDBOX_VM_INSTANCE: ${{ inputs.vm-instance }}
+        DSH_SANDBOX_RUN_ID: ${{ inputs.run-id }}
+        DSH_SANDBOX_SCRIPT: ${{ inputs.script }}
+        DSH_SANDBOX_IMPORTS: ${{ inputs.imports }}
+        DSH_SANDBOX_EXPORTS: ${{ inputs.exports }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        & (Join-Path $env:GITHUB_ACTION_PATH '..\scripts\exec.ps1')

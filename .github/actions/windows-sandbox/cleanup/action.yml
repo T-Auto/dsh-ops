@@ -1,0 +1,26 @@
+name: Clean up isolated Windows sandbox
+description: >-
+  Stop the controlled VM, restore its clean snapshot and clear only this run's owner marker. It
+  never deletes VMs or host paths. Runs even when earlier steps failed and reports
+  SANDBOX-cleanup OK/FAIL; a cleanup failure exits non-zero without masking the earlier failure.
+
+inputs:
+  vm-instance:
+    description: VM name returned by the start action; defaults to the controlled VM if start failed before writing outputs.
+    required: false
+    default: dsh-ops-ci-sandbox
+  run-id:
+    description: Run id used by the start action.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Stop and reset the isolated VM
+      shell: pwsh
+      env:
+        DSH_SANDBOX_VM_INSTANCE: ${{ inputs.vm-instance }}
+        DSH_SANDBOX_RUN_ID: ${{ inputs.run-id }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        & (Join-Path $env:GITHUB_ACTION_PATH '..\scripts\cleanup.ps1')
