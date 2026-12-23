@@ -2,6 +2,7 @@
 use cap_std::{ambient_authority, fs::Dir};
 use contract::*;
 pub use ops_protocol as contract;
+use ops_protocol::tool::{Dispatch, Tool};
 use serde_json::Value;
 
 pub fn dispatch(request: Request) -> Result<Value> {
@@ -14,7 +15,8 @@ pub fn dispatch(request: Request) -> Result<Value> {
             "An absolute workspace root and a bounded scope identity are required",
         ));
     }
-    if request.tool == "discover_tool" {
+    let tool = Tool::from_request(&request.tool)?;
+    if tool == Tool::DiscoverTool {
         return discover_tool(&request);
     }
     let root = std::fs::canonicalize(&request.root)?;
@@ -29,10 +31,10 @@ pub fn dispatch(request: Request) -> Result<Value> {
     use cap_fs_ext::MetadataExt;
     let metadata = dir.dir_metadata()?;
     request.root_identity = format!("{}:{}", metadata.dev(), metadata.ino());
-    if request.tool != "result" && request.storage.is_some() && !request.read_only {
+    if tool != Tool::Result && request.storage.is_some() && !request.read_only {
         request.output_sink = Some(std::rc::Rc::new(contract::capture::OutputSink::default()));
     }
-    let value = execute(&dir, &request)?;
+    let value = execute(&dir, &request, tool)?;
     Ok(ops_results::spill::finish(&request, value))
 }
 /// Resolve exactly one model-requested capability. This deliberately has no
@@ -46,64 +48,27 @@ fn discover_tool(request: &Request) -> Result<Value> {
         .and_then(Value::as_str)
         .filter(|name| name.len() <= 64)
         .ok_or_else(|| Failure::new("INVALID_ARGUMENT", "Provide one exact tool name"))?;
-    const ALLOWED: &[&str] = &[
-        "inspect_local_file",
-        "read_files",
-        "read_table",
-        "read_docx",
-        "read_pdf",
-        "glob",
-        "grep",
-        "replace",
-        "write_file",
-        "edit_file",
-        "diff",
-        "stat",
-        "copy",
-        "move",
-        "remove",
-        "result",
-        "batch",
-    ];
-    let raw = name.strip_prefix("ops_").unwrap_or(name);
-    if raw.is_empty() || !ALLOWED.contains(&raw) {
-        return Ok(serde_json::json!({"status":"not_found","name":name}));
+    match Tool::parse_selector_name(name).filter(|tool| tool.is_discoverable()) {
+        Some(tool) => Ok(serde_json::json!({"status":"selected","name":tool.raw_name()})),
+        None => Ok(serde_json::json!({"status":"not_found","name":name})),
     }
-    Ok(serde_json::json!({"status":"selected","name":raw}))
 }
 
-fn execute(dir: &Dir, request: &Request) -> Result<Value> {
-    if matches!(
-        request.tool.as_str(),
-        "read_table" | "read_docx" | "read_pdf"
-    ) {
-        return ops_documents::dispatch(request);
+fn execute(dir: &Dir, request: &Request, tool: Tool) -> Result<Value> {
+    match tool.dispatch() {
+        Dispatch::Documents => return ops_documents::dispatch(request),
+        // File reads/searches do not create or consult the durable audit store.
+        // This is important for read-only sessions and keeps observation separate
+        // from mutation audit records.
+        Dispatch::Search => return ops_search::dispatch(request),
+        Dispatch::Files => return ops_files::dispatch(request),
+        Dispatch::Batch | Dispatch::Result => {}
+        // `Discover` is answered before any root/store access; reaching here is a contract error.
+        Dispatch::Discover | Dispatch::None => {
+            return Err(Failure::new("INVALID_ARGUMENT", "Unknown capability"));
+        }
     }
-    // File reads/searches do not create or consult the durable audit store.
-    // This is important for read-only sessions and keeps observation separate
-    // from mutation audit records.
-    if matches!(
-        request.tool.as_str(),
-        "inspect_local_file"
-            | "read_files"
-            | "glob"
-            | "grep"
-            | "replace"
-            | "write_file"
-            | "edit_file"
-            | "diff"
-            | "stat"
-            | "copy"
-            | "move"
-            | "remove"
-    ) {
-        return if matches!(request.tool.as_str(), "glob" | "grep" | "replace") {
-            ops_search::dispatch(request)
-        } else {
-            ops_files::dispatch(request)
-        };
-    }
-    if request.tool == "result"
+    if tool == Tool::Result
         && ((request.storage.is_some()
             && request.args.get("action").and_then(Value::as_str) == Some("put"))
             || request.args.get("action").and_then(Value::as_str) == Some("purge")
@@ -116,7 +81,7 @@ fn execute(dir: &Dir, request: &Request) -> Result<Value> {
         return ops_results::references::run(request);
     }
     if request.read_only
-        && !(request.tool == "result"
+        && !(tool == Tool::Result
             && request.args.get("action").and_then(Value::as_str) == Some("page"))
     {
         return Err(Failure::policy(
@@ -125,9 +90,9 @@ fn execute(dir: &Dir, request: &Request) -> Result<Value> {
         ));
     }
     let store = ops_results::store::Store::open(dir, request.read_only)?;
-    match request.tool.as_str() {
-        "batch" => ops_batch::run(dir, &store, request),
-        "result" => ops_results::run(&store, request),
+    match tool {
+        Tool::Batch => ops_batch::run(dir, &store, request),
+        Tool::Result => ops_results::run(&store, request),
         _ => Err(Failure::new("INVALID_ARGUMENT", "Unknown capability")),
     }
 }

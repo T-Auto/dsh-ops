@@ -3,6 +3,7 @@ use dsh_ops_core::{
     contract::{
         Failure, Request,
         envelope::{self, Budget},
+        tool::Tool,
     },
     dispatch,
 };
@@ -10,26 +11,25 @@ use serde_json::json;
 use std::io::{Read, Write};
 
 fn may_mutate(request: &Request) -> bool {
-    !request.read_only
-        && !matches!(
-            request.tool.as_str(),
-            "discover_tool"
-                | "inspect_local_file"
-                | "read_files"
-                | "read_table"
-                | "read_docx"
-                | "read_pdf"
-                | "glob"
-                | "grep"
-                | "diff"
-                | "stat"
-        )
-        && !(request.tool == "result"
-            && request
-                .args
-                .get("action")
-                .and_then(serde_json::Value::as_str)
-                == Some("page"))
+    if request.read_only {
+        return false;
+    }
+    match Tool::parse(&request.tool) {
+        // A read-only action of a mutating capability never changes storage.
+        Some(tool)
+            if tool == Tool::Result
+                && request
+                    .args
+                    .get("action")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("page") =>
+        {
+            false
+        }
+        Some(tool) => tool.mutates(),
+        // An unknown tool fails before any write; it cannot have a mutation effect.
+        None => false,
+    }
 }
 fn main() {
     if std::env::args().any(|a| a == "--version") {
