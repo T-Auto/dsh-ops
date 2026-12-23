@@ -6,7 +6,7 @@ import { getEncoding } from 'js-tiktoken'
 import * as fileModule from '../lib/components/file/index.js'
 import { publicToolName } from '../lib/policy.js'
 import { NativeFileTools } from '../lib/file/runtime.js'
-import { NATIVE_FILE_TOOLS } from '../lib/capabilities/registry.js'
+import { NATIVE_FILE_TOOLS, NATIVE_RESIDENT_FILE_TOOLS } from '../lib/capabilities/registry.js'
 import { DISCOVERABLE_TOOLS } from '../lib/discovery/config.js'
 import { bashToolDefinition } from '../lib/shells/tool.js'
 import { hostBashDefinition } from '../lib/shells/host-tool.js'
@@ -55,7 +55,7 @@ const measure = tools => {
  * stay within 400 tokens while Bash remains resident.
  */
 function startupAssessment(tools, platform = process.platform) {
-  const expected = [...NATIVE_FILE_TOOLS, 'discover_tools', ...(platform === 'win32' ? ['bash'] : [])].map(publicToolName).sort()
+  const expected = [...NATIVE_RESIDENT_FILE_TOOLS, 'discover_tools', ...(platform === 'win32' ? ['bash'] : [])].map(publicToolName).sort()
   const names = tools.map(tool => tool.name), actual = new Set(names)
   const missing = expected.filter(name => !actual.has(name)), unexpected = names.filter(name => !expected.includes(name))
   const duplicates = names.filter((name, index) => names.indexOf(name) !== index)
