@@ -19,6 +19,10 @@ interface RemoteHost {
   $mount(remote: typeof RUNTIME_REMOTE): Promise<unknown>
 }
 
+/** Both spellings of an associated Remote service across DSH 0.3 (dot) and 0.4 (colon). */
+const REMOTE_OPS_SETTINGS_KEYS = ['remote:opsSettings', 'remote.opsSettings']
+const REMOTE_PLUGIN_MANAGER_KEYS = ['remote:pluginManager', 'remote.pluginManager']
+
 /**
  * The Host's access gate, as published on the `remoteAccess` Client service.
  *
@@ -53,13 +57,23 @@ export async function apply(ctx: Context): Promise<void> {
   // Resolve the namespace once, here: `remote.opsSettings` is traced, so it may
   // only be read from this context. A render callback is not this context, and a
   // lazy read there is exactly what used to crash the status card.
-  // The client-side service key is `remote.<namespace>`, and the namespace is
-  // the one the mounted descriptors declare (`RUNTIME_DESCRIPTORS` entries carry
+  // The client-side service key is `remote:<namespace>` on DSH 0.4 and
+  // `remote.<namespace>` on earlier hosts; the namespace is the one the mounted
+  // descriptors declare (`RUNTIME_DESCRIPTORS` entries carry
   // `namespace: 'opsSettings'`), not the package name: `RUNTIME_REMOTE.package`
   // is `dsh-ops`, which names the Remote contribution, never a service key. So
   // `remote.opsSettings` is the only key that can answer, the gateway never
   // builds `remote.dsh-ops`, and the former fallback was dead code — removed.
-  const lookup = (): RuntimeRemote | undefined => ctx.get('remote.opsSettings') as RuntimeRemote | undefined
+  const safeGet = (context: Context, keys: readonly string[]): unknown => {
+    for (const key of keys) {
+      try {
+        const value = (context as unknown as { get(name: string): unknown }).get(key)
+        if (value !== undefined && value !== null) return value
+      } catch { /* try the other spelling */ }
+    }
+    return undefined
+  }
+  const lookup = (): RuntimeRemote | undefined => safeGet(ctx, REMOTE_OPS_SETTINGS_KEYS) as RuntimeRemote | undefined
   let mounted: RuntimeRemote | undefined
   try { mounted = lookup() } catch { mounted = undefined }
   // The components already treat a thrown call as a reported failure, so the
@@ -89,11 +103,27 @@ export async function apply(ctx: Context): Promise<void> {
    * @returns the disposer that withdraws the subscription and its published installer.
    */
   const mountInstaller = (): (() => void) => {
-    const fiber = ctx.inject(['remote.pluginManager'], inner => {
-      const installer = inner.get('remote.pluginManager') as PluginInstaller
-      inner.effect(() => {
+    const fiber = ctx.inject(['remote'], inner => {
+      if (typeof inner.on !== 'function') return
+      let published: PluginInstaller | undefined
+      const lookupInstaller = (): PluginInstaller | undefined =>
+        safeGet(inner, REMOTE_PLUGIN_MANAGER_KEYS) as PluginInstaller | undefined
+      const sync = (): void => {
+        const installer = lookupInstaller()
+        published = installer
         publish(installer)
-        return () => { if (plugins === installer) publish(undefined) }
+      }
+      // DSH 0.3 emits `remote.pluginManager`, DSH 0.4 emits the normalized
+      // `remote:pluginManager`; watch both instead of injecting one spelling.
+      inner.on('internal/service', (serviceName: string) => {
+        if (REMOTE_PLUGIN_MANAGER_KEYS.includes(serviceName)) sync()
+      })
+      inner.effect(() => {
+        sync()
+        return () => {
+          if (published !== undefined && plugins === published) publish(undefined)
+          published = undefined
+        }
       }, 'dsh-ops: companion installer')
     })
     return () => { void fiber.dispose() }

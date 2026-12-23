@@ -45,7 +45,8 @@ const subject = { kind: 'bundle', pkg: { name: 'dsh-ops', enabled: true, rows: [
 const snapshot = { platform: 'win32', modes: [], managed: [], git: [], powerShell: { supported: true } }
 const t = key => String(en[key] ?? key)
 
-async function withSettings(body, initialInstaller) {
+async function withSettings(body, initialInstaller, options = {}) {
+  const remoteKey = dotted => options.colon ? dotted.replace(/\./g, ':') : dotted
   const plugin = capture(path.join(PACKAGE_ROOT, 'lib/client.js')).factory(external)
   const renderer = loadRenderer(capture, clientEntry, external)
   const ctx = new Cordis.Context()
@@ -61,8 +62,8 @@ async function withSettings(body, initialInstaller) {
   try {
     await ctx.plugin(renderer.SlotRegistry)
     ctx.provide('remote', { async $mount() { return undefined } })
-    ctx.provide('remote.opsSettings', { async snapshot() { return ok(snapshot) } })
-    if (initialInstaller) ctx.provide('remote.pluginManager', initialInstaller)
+    ctx.provide(remoteKey('remote.opsSettings'), { async snapshot() { return ok(snapshot) } })
+    if (initialInstaller) ctx.provide(remoteKey('remote.pluginManager'), initialInstaller)
     await ctx.plugin({ inject: ['slots'], apply(inner) {
       inner.provide('locale', { register: () => () => {} })
       inner.slots.register({ name: 'root', children: {
@@ -81,7 +82,7 @@ async function withSettings(body, initialInstaller) {
       const before = listCalls
       let remove
       await act(async () => {
-        remove = ctx.provide('remote.pluginManager', {
+        remove = ctx.provide(remoteKey('remote.pluginManager'), {
           listPlugins() {
             listCalls += 1
             return typeof reply === 'function' ? reply() : Promise.resolve(reply)
@@ -120,6 +121,16 @@ await test('a late installer refreshes the mounted card and preserves the execut
   assert.equal(fixture.companion().textContent, 'Plugin status unavailable')
   assert.equal(input.value, 'C:/draft/bash.exe')
 }))
+
+await test('a DSH 0.4 colon-keyed host resolves opsSettings and late pluginManager', () => withSettings(async fixture => {
+  assert.ok(fixture.container.querySelector('form'), 'the colon-keyed status and settings views mount')
+  assert.equal(fixture.container.querySelector('[role=status]'), null, 'the remote status card is not reporting a missing service')
+  assert.equal(fixture.installButton(), null)
+  const remove = await fixture.mountManager(ok([installed]))
+  assert.equal(fixture.companion().textContent, 'Available（0.2.10）')
+  await remove()
+  assert.equal(fixture.companion().textContent, 'Plugin status unavailable')
+}), undefined, { colon: true })
 
 await test('only a successful inventory without the companion offers installation', () => withSettings(async fixture => {
   const release = await fixture.mountManager({ ok: false, error: { message: 'inventory unavailable' } })

@@ -593,13 +593,15 @@ for (const version of [
   '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-alpha.2', '0.3.0-beta.1',
   '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1',
   '0.3.0-rc.3', '0.3.0-rc.3+build.1', '0.3.0-rc.4', '0.3.0-rc.4+build.1', '0.3.0', '0.3.0+build.42',
+  '0.4.0-alpha.1', '0.4.0-alpha.1+build.42', '0.4.0-alpha.2', '0.4.0-beta.1', '0.4.0-rc.1',
+  '0.4.0', '0.4.0+build.42', '0.4.1-alpha.1', '0.4.99',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
 }
 for (const version of [
   '0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0',
   '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.2+build.42', '0.3.1-0', '0.3.1',
-  '0.3.1+build.42', '0.4.0-0', '0.4.0', '1.0.0',
+  '0.3.1+build.42', '0.4.0-0', '0.4.0-alpha.0', '0.5.0-0', '0.5.0', '1.0.0',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }

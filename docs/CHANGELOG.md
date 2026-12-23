@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Support DSH 0.4: declare `>=0.4.0-alpha.1 <0.5.0-0` in `engines.dsh` and the optional DSH peer, accept the Cordis `~4.2.2-alpha.3` peer family, read the 0.4 tool registry through `getRegistration` while preserving the 0.3 `registered` path and conditional-registration three-state behavior, and resolve both dot and colon service keys in the browser client. Verified with real DSH `0.4.0-alpha.1` ToolsService/PTC components and an official-CLI install plus web boot; see [host integration](host-integration.md#dsh-04-compatibility) (#1332).
+- 支持 DSH 0.4：`engines.dsh` 与可选 DSH peer 加入 `>=0.4.0-alpha.1 <0.5.0-0`，Cordis peer 接受 `~4.2.2-alpha.3`；工具适配层通过 `getRegistration` 读取 0.4 注册表，同时保留 0.3 的 `registered` 路径与条件注册三态；浏览器客户端兼容点号与冒号服务键。已用真实 DSH `0.4.0-alpha.1` 的 ToolsService/PTC 组件及官方 CLI 安装后的 Web 启动验证，见[宿主集成排查](宿主集成.md#dsh-04-兼容性)（#1332）。
 - Resolve `@deepseek-ai/dsh-llm` in `loadUserMessage()` from the running host entry and profile layer
   (matching `loadScopes()`), fixing `ERR_MODULE_NOT_FOUND` in `OPS (PTC)` when `dsh-ops` is installed
   in a profile tree without a local copy of `@deepseek-ai/dsh-llm`. Also guard batching-guidance

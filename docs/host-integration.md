@@ -6,11 +6,19 @@ These checks separate plugin configuration from host presentation and provider
 transport failures. They do not establish that an unobserved Desktop freeze or
 an old conversation has been repaired.
 
-## DSH 0.2.3–0.3.0 compatibility
+## DSH 0.2.3–0.4 compatibility
 
-dsh-ops 0.5.9 declares `>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0` in both `engines.dsh` and the optional DSH peer. DSH preflight includes every prerelease from `0.2.3-0` through stable `0.3.0`. npm defaults match previews of both endpoints but exclude intermediate previews such as `0.2.4-alpha.1`. See the [boundary tests](../test/host-metadata.test.mjs).
+dsh-ops 0.5.11 declares `>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0 || >=0.4.0-alpha.1 <0.5.0-0` in both `engines.dsh` and the optional DSH peer. DSH preflight includes every prerelease from `0.2.3-0` through stable `0.3.0`, plus every `0.4.x` prerelease from `0.4.0-alpha.1` and stable releases before `0.5.0-0`. npm defaults match endpoint previews such as `0.2.3-alpha.3` and `0.4.0-alpha.1` but exclude intermediate previews such as `0.2.4-alpha.1` and `0.4.1-alpha.1`. See the [boundary tests](../test/host-metadata.test.mjs).
 
-DSH `0.2.3-alpha.4` depends on Cordis `~4.2.0-alpha.3`, so the optional peer now explicitly accepts `4.2.0-alpha.3`. All four tested hosts resolved Cordis `4.2.1`. Exact Cordis `4.2.0-alpha.3` remains untested. Development still uses DSH `0.3.0-rc.2` and Cordis `4.2.0`.
+DSH `0.2.3-alpha.4` depends on Cordis `~4.2.0-alpha.3`, so the optional peer explicitly accepts `4.2.0-alpha.3`; DSH `0.4.0-alpha.1` depends on `~4.2.2-alpha.3`, so the peer also accepts `~4.2.2-alpha.3`. All four older tested hosts resolved Cordis `4.2.1`; exact Cordis `4.2.0-alpha.3` remains untested. Development still uses DSH `0.3.0-rc.2` and Cordis `4.2.0`.
+
+### DSH 0.4 compatibility
+
+The DSH 0.4 ToolsService no longer exposes `registered()`, using `getRegistration` together with `registrations` instead. The OPS tool adapter reads both surfaces and preserves the registered, admitted and visible three-state semantics for unconditional and conditional registrations, including scope inheritance. Under 0.4, PTC still binds only admitted active tools, `toolDefinitions(step)` returns active entries only, and conditionally disabled tools are not bound. `test/04-tools-compat.test.mjs` covers these paths with a fixture that mirrors the 0.4 registry semantics.
+
+DSH 0.4 Cordis normalizes service names to colon form, while 0.3 publishes dot keys only. The browser client therefore does not import `@deepseek-ai/cordis` at runtime; it probes both `remote:opsSettings` and `remote.opsSettings`, and listens on the `remote` service for both `remote:pluginManager` and `remote.pluginManager` internal-service events, supporting 0.3 and 0.4.
+
+Component-level checks ran against real DSH `0.4.0-alpha.1` packages: scope isolation, the conditional-registration three states, step snapshots, catalog reads, and `bindings()`/`toolDefinitions()` all passed with the real `ToolsService`, `tool-registry-ptc` and Cordis. A built checkout packed with `npm pack --ignore-scripts` (without the native worker) was installed through the official CLI into an isolated `DSH_HOME` web profile; `--dump-config` included `dsh-ops`, and the web server answered its tokenized URL with HTTP `200`. A 0.4 headless turn with the packaged worker was not run in that environment, so the 0.4 conclusion is limited to the component-level and install/boot checks above.
 
 ### Packaged worker checks for 0.5.9
 
