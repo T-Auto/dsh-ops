@@ -220,6 +220,24 @@ fn postcondition(root: &Dir, item: &Item) -> Result<bool> {
     }
 }
 fn execute(root: &Dir, store: &Store, job: &mut Job, request: &Request) -> Result<()> {
+    execute_with(root, job, request, |job| store.save(&job.id, job))
+}
+fn persistence_unknown(context: &str, e: Failure) -> Failure {
+    let mut error = Failure::unknown(format!("{context}: {}: {}", e.code, e.message));
+    error.code = e.code;
+    error
+}
+fn has_side_effects(job: &Job) -> bool {
+    job.items
+        .iter()
+        .any(|item| matches!(item.state, State::Completed | State::Unknown))
+}
+fn execute_with(
+    root: &Dir,
+    job: &mut Job,
+    request: &Request,
+    mut persist: impl FnMut(&Job) -> Result<()>,
+) -> Result<()> {
     for index in 0..job.items.len() {
         let item = &job.items[index];
         if item.state == State::Completed {
@@ -231,7 +249,12 @@ fn execute(root: &Dir, store: &Store, job: &mut Job, request: &Request) -> Resul
             if postcondition(root, item).unwrap_or(false) {
                 job.items[index].state = State::Completed;
                 job.items[index].error = None;
-                store.save(&job.id, job)?;
+                if let Err(e) = persist(job) {
+                    return Err(persistence_unknown(
+                        "Verified completion could not be persisted; the operation may have completed",
+                        e,
+                    ));
+                }
             }
             continue;
         }
@@ -270,7 +293,15 @@ fn execute(root: &Dir, store: &Store, job: &mut Job, request: &Request) -> Resul
         if let Err(e) = checked {
             job.items[index].state = State::Failed;
             job.items[index].error = Some(e);
-            store.save(&job.id, job)?;
+            if let Err(e) = persist(job) {
+                if has_side_effects(job) {
+                    return Err(persistence_unknown(
+                        "Preflight failure could not be persisted; completed or unresolved items may already have effects",
+                        e,
+                    ));
+                }
+                return Err(e);
+            }
             continue;
         }
         // Write-ahead unknown must be durable before the first filesystem effect.
@@ -278,7 +309,7 @@ fn execute(root: &Dir, store: &Store, job: &mut Job, request: &Request) -> Resul
         job.items[index].error = Some(Failure::unknown(
             "Interrupted before settlement; verify postconditions",
         ));
-        if let Err(e) = store.save(&job.id, job) {
+        if let Err(e) = persist(job) {
             return Err(Failure::unknown(format!(
                 "Write-ahead audit persistence failed before this item; prior items may have completed: {}",
                 e.message
@@ -324,7 +355,7 @@ fn execute(root: &Dir, store: &Store, job: &mut Job, request: &Request) -> Resul
                     Some(Failure::unknown(format!("{}: {}", e.code, e.message)))
             }
         }
-        if let Err(e) = store.save(&job.id, job) {
+        if let Err(e) = persist(job) {
             let mut error = Failure::unknown(format!(
                 "Operation may have completed but audit settlement failed: {}",
                 e.message
@@ -346,3 +377,6 @@ pub fn summary(job: &Job) -> Value {
         "detailsRef": job.id, "complete": false, "omitted": job.items.len(),
         "nextAction": if unknown > 0 { "Resume verifies unknown items only; inspect unresolved manifest entries before manual repair." } else { "Use ops_result page with detailsRef for complete per-item data." } })
 }
+
+#[cfg(test)]
+mod tests;
