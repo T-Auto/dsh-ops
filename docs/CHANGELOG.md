@@ -23,6 +23,48 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `ops_bash` 每次调用不再对同一调用参数解析并 `stat` 两次：宿主投影把已解析工作目录、已校验的调用交给会话层，
   会话层直接启动子进程，不再重建第二份旧版工具定义并重复解析参数。Niubash 命令仍会为每条命令检查一次完整的
   固定安装树（不使用跨调用缓存）；旧版工具定义对直接调用方仍保留一次校验。
+- Batch jobs now report an `unknown` effect state, with the original error code preserved, when
+  persisting the job manifest fails after a verified completion or after an earlier item has
+  completed or become unknown; the message states that effects may have occurred. A preflight
+  failure with no side effects still reports the persistence failure itself.
+- 批量作业在已核实完成之后、或前面已有条目完成/变为未知之后若清单落盘失败，现在以 `unknown`
+  副作用状态返回并保留原错误码，提示操作可能已经发生；没有副作用的预检失败仍只报告落盘失败本身。
+- A stored empty result (`put` with zero items) now returns `complete: true` and `omitted: 0`
+  without a paging `nextAction`, so clients do not page it again; non-empty receipts keep
+  `complete: false`, `omitted: <total>`, and the paging hint.
+- 保存的空结果（零条目的 `put`）现在返回 `complete: true` 与 `omitted: 0`，且不带分页 `nextAction`，
+  避免客户端再次分页；非空回执仍保留 `complete: false`、`omitted: <total>` 与分页提示。
+- Repeating a discovery selection in the same step now reports the pending tools as pending for the
+  next step instead of newly activated: they stay out of `activated` and are not callable until the
+  step commits, while tools already available are reported separately.
+- 同一步内重复进行发现选择时，已待生效的工具现在被报告为下一步待生效而非新激活：它们不计入
+  `activated`，在该步提交前仍不可调用；已经可用的工具则单独报告。
+- Text inspection now validates UTF-8 and counts lines once, reusing the validated text and line
+  count for pagination and facts; the revision hash still covers the original bytes and invalid
+  UTF-8 keeps its error.
+- 文本查看现在只做一次 UTF-8 校验与计行，并把已校验文本与行数同时复用于分页和事实信息；revision
+  哈希仍覆盖原始字节，非法 UTF-8 的错误保持不变。
+- `ops_stat` now opens the checked file once and derives both content facts and platform metadata
+  from that single handle, so revision and permissions cannot describe different files; absent
+  paths and linked leaves are still refused before opening.
+- `ops_stat` 现在只打开受检文件一次，并从同一个句柄得到内容事实与平台元数据，避免 revision
+  与权限来自不同文件；不存在的路径与链接叶节点仍在打开前拒绝。
+- `read_files` now uses one bounded prefetch reader per request and reuses its workers across groups
+  instead of spawning and joining threads for every group; results keep request order, a single-file
+  read stays on the caller thread, and early stops and drops join the workers.
+- `read_files` 现在每次请求只用一个有界预取读取器，在各组之间复用工作线程，不再为每组创建并回收线程；
+  结果保持请求顺序，单文件读取仍在调用线程完成，提前停止与释放时都会等待工作线程结束。
+- Unix search walks now take the symlink answer from the metadata of the entry the opened directory
+  enumerated instead of re-statting its display path, so a renamed ancestor cannot turn a valid
+  handle into a spurious lookup error; Windows keeps its host metadata check.
+- Unix 搜索遍历现在用已打开目录枚举条目时取得的元数据判断符号链接，不再对显示路径重新 `stat`，
+  避免祖先目录改名后把有效句柄变成误报的查找错误；Windows 仍保留宿主元数据检查。
+- Niubash selection now reuses one immutable module-level member checklist (name, normalized
+  relative path, expected size) instead of rebuilding entries and joining paths on every call;
+  every selection still `lstat`s every pinned member on the live tree, with no cross-call
+  filesystem cache.
+- Niubash 选择现在复用模块级只读成员清单（名称、规范化相对路径与期望大小），不再每次调用重建条目并
+  拼接路径；每次选择仍会对实时目录中的每个固定成员执行 `lstat`，不跨调用缓存文件系统状态。
 - The retired component row modules and compatibility forwarders are gone: `src/components/`,
   `src/legacy/`, `src/compat/`, `src/modes/`, `src/file/`, `src/panel/`, `src/tui/` and `src/client/`
   are removed, and `package.json` now exports only the package root plus the non-row contracts
