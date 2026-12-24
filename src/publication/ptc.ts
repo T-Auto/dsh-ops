@@ -476,8 +476,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         revoke?.()
         file.revoke = file.lease.grant({ consumer: entry, agent: entry.agent, token: {},
           entitled,
-          present: activation => activation.agent === entry.agent && permitted(entry.agent, api)
-            && selected(entry, api) && activationIsPtc(prompt, activation, tools),
           presentSync: activationScope => activationScope === entry.agent && permitted(entry.agent, api)
             && selected(entry, api) && isPtcScopeSync(tools, activationScope) === true,
           dispatch: file.dispatch,

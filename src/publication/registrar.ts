@@ -14,9 +14,20 @@ export interface PublicationGrant {
   /** Captured at grant creation; changing entitlement/token requires revoke + grant. */
   readonly entitled: boolean
   dispatch(args: unknown, exec: ToolRunContext): Promise<unknown>
-  /** Presentation may only narrow this captured grant; it never chooses dispatch. */
-  present?(activation: ToolActivationContext): boolean | Promise<boolean>
-  /** Synchronous presentation predicate evaluated inside the 0.3.0 `whenSync` admission. */
+  /**
+   * Synchronous presentation predicate evaluated inside the 0.3.0 `whenSync`
+   * admission. It must return a boolean and must not start asynchronous work:
+   * the admission path never awaits it. Asynchronous presentation declares its
+   * own synchronous admission through `presentSync`, which is read in
+   * preference to this field and prevents this predicate from being invoked.
+   */
+  present?(activation: ToolActivationContext): boolean
+  /**
+   * Explicit synchronous admission predicate for asynchronous presentation.
+   * Evaluated inside `whenSync`; it may read only in-memory state and never
+   * assembles a presentation. An `async present` without this field is not
+   * admissible: admission will not call it or treat its Promise as a verdict.
+   */
   presentSync?(scope: object): boolean
   /** Outcome for a caller whose grants exist but none is entitled: a deferred-selection pointer, not a silent dead end (#968). */
   deferred?(): Outcome<never> | undefined
@@ -27,6 +38,17 @@ export interface PublicationLease {
   ready(): Promise<void>
   dispose(): void
 }
+/**
+ * A grant's `present` is only admissible inside the host's synchronous
+ * `whenSync` view when the function itself is synchronous. An `async` function
+ * would start its body (for example prompt assembly) merely to be judged, and
+ * would answer with a Promise that no admission can read as a boolean. The
+ * contract requires such presentation to declare `presentSync` instead, and this
+ * runtime guard keeps plain-JavaScript callers from turning admission into an
+ * asynchronous side effect.
+ */
+const synchronousPresentation = (present: NonNullable<PublicationGrant['present']>): boolean =>
+  Object.prototype.toString.call(present) !== '[object AsyncFunction]'
 const denied = (code: 'PUBLICATION_IDENTITY_MISMATCH' | 'PUBLICATION_GRANT_UNAVAILABLE' | 'PUBLICATION_GRANT_REVOKED'): Outcome<never> => ({
   status: 'rejected', error: { code, effectState: 'none', retry: 'never',
     message: code === 'PUBLICATION_IDENTITY_MISMATCH'
@@ -270,7 +292,8 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
             if (grant.presentSync(activationScope)) return true
           } else if (!grant.present) {
             return true
-          } else if (grant.present({ agent: activationScope as Agent } as ToolActivationContext) === true) {
+          } else if (synchronousPresentation(grant.present)
+            && grant.present({ agent: activationScope as Agent } as ToolActivationContext) === true) {
             return true
           }
         }

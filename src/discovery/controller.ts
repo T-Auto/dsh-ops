@@ -3,7 +3,7 @@ import type { Agent, Context, Fiber, ToolDefinition } from '../host/types.js'
 import { resolveDiscoveryConfig } from '../config.js'
 import { NativeFileTools } from '../projections/native/runtime.js'
 import { ownScopes } from '../publication/ownership.js'
-import { activationIsPtc, isNativePresentation, isPresentationProbe } from '../publication/presentation.js'
+import { isNativePresentation, isPresentationProbe } from '../publication/presentation.js'
 import { visibleNames } from '../publication/surface.js'
 import { mountResultLifecycle } from '../kernel/result-lifecycle.js'
 import { failure, resolveWorker } from '../execution/files.js'
@@ -143,8 +143,6 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         file.entitled = undefined
         file.revoke = file.lease.grant({ consumer: entry, agent, token: {}, entitled,
           dispatch: async () => undefined,
-          present: async (activation: import('../host/types.js').ToolActivationContext) => activation.agent === agent && entries.get(agent) === entry
-            && permitted(agent, api) && !await activationIsPtc(prompt, activation, tools),
           presentSync: activationScope => activationScope === agent && entries.get(agent) === entry
             && permitted(agent, api) && isPtcScopeSync(tools, activationScope) === false,
           deferred: () => deferredRejection(agent, entry, publicToolName(api)),
