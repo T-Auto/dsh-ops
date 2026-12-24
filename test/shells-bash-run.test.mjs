@@ -74,6 +74,39 @@ await test('ops_bash runs the resolved bash as `bash -c <command>` through ctx.s
   })
 })
 
+await test('ops_bash preserves Bash literal special characters verbatim at the argv entry', async () => {
+  const bash = process.execPath
+  const { service, specs, settle } = fakeSubprocess()
+  const definition = bashToolDefinition({ file: bash, source: 'config', subprocess: service })
+  const command = [
+    "printf '%s '",
+    "'$$'",
+    '$$',
+    "'${HOME}'",
+    '${HOME}',
+    "'<tag>'",
+    "'a//b'",
+    "'https://example.invalid/?a=1&b=2'",
+    "'\"dq\"'",
+    "\"'sq'\"",
+    "'C:\\tmp\\name'",
+    "'line1\nline2'",
+    "'中文'",
+  ].join(' ')
+  for (const literal of ['$$', '${HOME}', '<tag>', '//', 'https://example.invalid/?a=1&b=2', '"dq"', "'sq'", 'C:\\tmp\\name', 'line1\nline2', '中文']) {
+    assert.equal(command.includes(literal), true, `fixture lost literal ${JSON.stringify(literal)}`)
+  }
+
+  const running = definition.execute({ command }, { signal: new AbortController().signal })
+  settle()
+  const value = await running
+
+  assert.equal(value.status, 'completed')
+  assert.equal(specs.length, 1)
+  assert.deepEqual(specs[0].argv, [bash, '-c', command])
+  assert.equal(specs[0].argv[2], command, 'the command reaches Bash with no automatic escaping')
+})
+
 await test('ops_bash diagnostics are opt-in and cancellation before spawn has no effect', async () => {
   const { service, specs, settle } = fakeSubprocess({ stdout: 'out\n' })
   const definition = bashToolDefinition({ file: process.execPath, source: 'config', subprocess: service })
