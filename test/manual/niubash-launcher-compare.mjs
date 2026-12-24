@@ -24,9 +24,11 @@
  *     --launcher-sha256 <64 hexadecimal characters>
  *     --winuxcmd-sha256 <64 hexadecimal characters>
  *     --workdir <local drive-letter absolute existing isolation directory>
+ *     [--timing]
  *
- * All five options are required; unknown, repeated or missing options are
- * refused. --help prints a short reminder. The two inputs are read only. Their
+ * All five options are required; --timing is optional and off by default;
+ * unknown, repeated or missing options are refused. --help prints a short
+ * reminder. The two inputs are read only. Their
  * SHA-256 digests must equal the caller-supplied values and the exact verified
  * bytes are what get staged. UNC, device and drive-relative paths are refused.
  * A drive-letter path can still be a mapped network drive; the caller must
@@ -72,6 +74,29 @@
  * inherited PATH, user profile, network or external installation tree to
  * launch a face; the light group relies on the sibling-master contract above.
  *
+ * Opt-in paired timing (--timing):
+ *  - Without --timing this file behaves exactly as before: no timing launches
+ *    and no timing output. With --timing, a measurement phase runs after the
+ *    functional cases. It reuses the existing fixed harmless single-step cases
+ *    named in TIMING_CASE_IDS; no new command is introduced.
+ *  - Each group is warmed up on every timing case first (excluded from the
+ *    samples). TIMING_PAIRS sequential pairs then alternate group order:
+ *    legacy->light on even pairs, light->legacy on odd pairs. Every measured
+ *    launch is checked against the same expected exit code and bytes as the
+ *    functional cases.
+ *  - A sample is the full child-process round trip, from the spawn request to
+ *    process close, measured with process.hrtime.bigint(). It is not the whole
+ *    Bash tool call, agent latency or network time.
+ *  - At most TIMING_PAIRS pairs are planned and no new launch starts after
+ *    TIMING_BUDGET_MS from the start of the timing phase or after the run's
+ *    90 s deadline. The per-step 10 s timeout, capture limits and all refusals
+ *    still apply. A mismatched, failed, timed-out, overflowed or missing sample
+ *    makes the timing result invalid: no benefit is reported and the exit code
+ *    is 1.
+ *  - The report prints the sample count, both groups' median and p95 and the
+ *    paired difference (legacy minus light; positive means light was shorter).
+ *    The median/p95 verdict is descriptive, not a significance test.
+ *
  * Cases invoke each face directly (argv0 dispatch); no "winuxcmd.exe face" form
  * is used. Hard-coded expected bytes cover true/false and test/[, an empty
  * argument, spaces, single and double quotes, shell metacharacters, Unicode,
@@ -100,8 +125,9 @@
  *    implementation. Both binaries must have been produced and digested
  *    elsewhere before this tool is called.
  *
- * Exit codes: 0 all cases passed; 1 a comparison or runtime failure; 2 refused
- * input, digest, directory or platform.
+ * Exit codes: 0 all cases passed (and the requested timing phase was valid);
+ * 1 a comparison, timing or runtime failure; 2 refused input, digest,
+ * directory or platform.
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -115,6 +141,9 @@ const MAX_CAPTURE_BYTES = 64 * 1024
 const STEP_TIMEOUT_MS = 10_000
 const TOTAL_TIMEOUT_MS = 90_000
 const FACES = Object.freeze(['true', 'false', 'test', '[', 'printf', 'cat', 'tr', 'grep'])
+const TIMING_PAIRS = 20
+const TIMING_BUDGET_MS = 30_000
+const TIMING_CASE_IDS = Object.freeze(['argv0-true', 'test-true', 'grep-match'])
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const REPO_ROOT = path.resolve(path.dirname(SCRIPT_PATH), '..', '..')
 
@@ -127,8 +156,10 @@ Usage:
     --launcher-sha256 <64-hex>
     --winuxcmd-sha256 <64-hex>
     --workdir <absolute-existing-isolation-directory>
+    [--timing]
 
-The file header documents refusals, staging layout, cases, limits and exit codes.`
+The file header documents refusals, staging layout, cases, limits, exit codes
+and the opt-in --timing paired measurement phase.`
 
 class Refusal extends Error {}
 
@@ -155,12 +186,16 @@ function parseOptions(argv) {
     if (argv.length !== 1) refuse('--help must be used alone')
     return { help: true }
   }
-  const known = new Set(['--launcher', '--winuxcmd', '--launcher-sha256', '--winuxcmd-sha256', '--workdir'])
+  const known = new Set(['--launcher', '--winuxcmd', '--launcher-sha256', '--winuxcmd-sha256', '--workdir', '--timing'])
   const values = new Map()
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]
     if (!known.has(flag)) refuse(`unknown argument: ${flag}`)
     if (values.has(flag)) refuse(`duplicate option: ${flag}`)
+    if (flag === '--timing') {
+      values.set(flag, true)
+      continue
+    }
     const value = argv[index + 1]
     if (value === undefined || value === '' || value.startsWith('--')) refuse(`missing value for ${flag}`)
     values.set(flag, value)
@@ -176,6 +211,7 @@ function parseOptions(argv) {
     launcherSha256: values.get('--launcher-sha256'),
     winuxcmdSha256: values.get('--winuxcmd-sha256'),
     workdir: values.get('--workdir'),
+    timing: values.has('--timing'),
   }
 }
 
@@ -450,6 +486,13 @@ for (const testCase of CASES) {
     }
   }
 }
+if (new Set(TIMING_CASE_IDS).size !== TIMING_CASE_IDS.length) throw new Error('the timing case list contains a duplicate')
+const TIMING_CASES = Object.freeze(TIMING_CASE_IDS.map((id) => {
+  const testCase = CASES.find(candidate => candidate.id === id)
+  if (testCase === undefined) throw new Error(`timing references an unknown case: ${id}`)
+  if (testCase.steps.length !== 1) throw new Error(`timing case ${id} must contain exactly one step`)
+  return testCase
+}))
 
 function runProcess({ executable, args, input, cwd, env, deadline }) {
   return new Promise(resolve => {
@@ -619,6 +662,175 @@ function summarize(results) {
   return `steps=${results.length} exit=${last.exitCode === null ? 'none' : last.exitCode} stdout=${stdoutBytes}B stderr=${stderrBytes}B`
 }
 
+function numericSamples(values, label) {
+  if (!Array.isArray(values) || values.length === 0) {
+    throw new Error(`${label} must be a non-empty array of finite numbers`)
+  }
+  for (const value of values) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new Error(`${label} must contain only finite numbers`)
+    }
+  }
+  return values
+}
+
+/** Median: the middle value, or the mean of the two middle values. */
+export function median(values) {
+  const samples = numericSamples(values, 'median samples').slice().sort((left, right) => left - right)
+  const middle = Math.floor(samples.length / 2)
+  return samples.length % 2 === 1 ? samples[middle] : (samples[middle - 1] + samples[middle]) / 2
+}
+
+/** Nearest-rank percentile: the smallest sample at or above the requested rank. */
+export function percentile(values, fraction) {
+  if (typeof fraction !== 'number' || !Number.isFinite(fraction) || fraction <= 0 || fraction > 1) {
+    throw new Error('percentile fraction must be finite and greater than 0 and at most 1')
+  }
+  const samples = numericSamples(values, 'percentile samples').slice().sort((left, right) => left - right)
+  return samples[Math.ceil(fraction * samples.length) - 1]
+}
+
+/**
+ * Summarize paired samples. `complete` must be exactly true for the summary to
+ * be valid; unequal or empty sample arrays are rejected, never averaged.
+ */
+export function summarizeTimingPairs(legacyMs, lightMs, { complete = true } = {}) {
+  const legacy = numericSamples(legacyMs, 'legacy timing samples')
+  const light = numericSamples(lightMs, 'light timing samples')
+  if (legacy.length !== light.length) {
+    throw new Error('paired timing needs the same number of legacy and light samples')
+  }
+  if (legacy.some(value => value < 0) || light.some(value => value < 0)) {
+    throw new Error('legacy and light timing samples must not be negative')
+  }
+  const differences = legacy.map((value, index) => value - light[index])
+  return {
+    valid: complete === true,
+    sampleCount: legacy.length,
+    legacy: { medianMs: median(legacy), p95Ms: percentile(legacy, 0.95) },
+    light: { medianMs: median(light), p95Ms: percentile(light, 0.95) },
+    paired: {
+      medianDiffMs: median(differences),
+      p95DiffMs: percentile(differences, 0.95),
+      positiveCount: differences.filter(value => value > 0).length,
+      negativeCount: differences.filter(value => value < 0).length,
+    },
+  }
+}
+
+/** Descriptive verdict; an invalid or incomplete summary never claims a benefit. */
+export function timingVerdict(summary) {
+  if (summary === null || typeof summary !== 'object' || summary.valid !== true
+    || typeof summary.paired?.medianDiffMs !== 'number' || typeof summary.paired?.p95DiffMs !== 'number'
+    || !Number.isFinite(summary.paired.medianDiffMs) || !Number.isFinite(summary.paired.p95DiffMs)) {
+    return { kind: 'invalid', text: 'INVALID: the timing samples are incomplete or invalid; no timing benefit is claimed' }
+  }
+  const { medianDiffMs, p95DiffMs } = summary.paired
+  if (medianDiffMs > 0 && p95DiffMs > 0) {
+    return {
+      kind: 'benefit',
+      text: 'VALID: light entries show a shorter paired child-process round trip at both median and p95 (descriptive, not a significance test)',
+    }
+  }
+  if (medianDiffMs > 0 || p95DiffMs > 0) {
+    return { kind: 'mixed', text: 'VALID but mixed: median and p95 disagree; no clear benefit is claimed' }
+  }
+  return { kind: 'no-benefit', text: 'VALID: light entries do not show a shorter paired child-process round trip; no benefit is claimed' }
+}
+
+function formatTimingMs(value) {
+  return `${value.toFixed(3)} ms`
+}
+
+async function launchTimed(group, testCase, deadline) {
+  const command = testCase.steps[0]
+  const startedAt = process.hrtime.bigint()
+  const actual = await runProcess({
+    executable: path.join(group.binDir, `${command.face}.exe`),
+    args: command.args,
+    input: testCase.input,
+    cwd: group.cwd,
+    env: group.env,
+    deadline,
+  })
+  const elapsedMs = Number(process.hrtime.bigint() - startedAt) / 1e6
+  const issues = compareStep(command.expect, actual)
+  return { elapsedMs, issues, valid: actual.launched && !actual.timedOut && !actual.overflow && issues.length === 0 }
+}
+
+async function runTiming(legacy, light, deadline, failedCases) {
+  console.log('Timing (explicit --timing; full child-process round trip from spawn request to process close measured with process.hrtime.bigint(), not the whole Bash call or tool-call latency):')
+  if (failedCases > 0) {
+    console.log(`Timing invalid: ${failedCases} functional case(s) failed; the timing phase was not run`)
+    console.log('Timing result: INVALID: no timing benefit is claimed')
+    return false
+  }
+  const timingDeadline = Math.min(Date.now() + TIMING_BUDGET_MS, deadline)
+  const expired = () => Date.now() >= timingDeadline
+  const invalid = (reason) => {
+    console.log(`Timing invalid: ${reason}`)
+    console.log('Timing result: INVALID: no timing benefit is claimed')
+    return false
+  }
+  for (const testCase of TIMING_CASES) {
+    for (const [label, group] of [['legacy', legacy], ['light', light]]) {
+      if (expired()) return invalid(`the ${TIMING_BUDGET_MS} ms timing budget or the ${TOTAL_TIMEOUT_MS} ms run deadline ended before the warm-up on ${testCase.id}`)
+      const warmUp = await launchTimed(group, testCase, deadline)
+      if (!warmUp.valid) {
+        return invalid(`${label} warm-up on ${testCase.id} did not produce a matching result: ${warmUp.issues.join('; ') || 'launch failed'}`)
+      }
+    }
+  }
+  const legacyMs = []
+  const lightMs = []
+  let invalidReason = null
+  for (let pair = 0; pair < TIMING_PAIRS && invalidReason === null; pair += 1) {
+    if (expired()) {
+      invalidReason = `the ${TIMING_BUDGET_MS} ms timing budget or the ${TOTAL_TIMEOUT_MS} ms run deadline ended after ${legacyMs.length} of ${TIMING_PAIRS} planned pairs`
+      break
+    }
+    const testCase = TIMING_CASES[pair % TIMING_CASES.length]
+    const order = pair % 2 === 0
+      ? [['legacy', legacy], ['light', light]]
+      : [['light', light], ['legacy', legacy]]
+    const elapsed = {}
+    for (const [label, group] of order) {
+      if (expired()) {
+        invalidReason = `the timing budget or the run deadline ended during pair ${pair + 1} of ${TIMING_PAIRS}`
+        break
+      }
+      const outcome = await launchTimed(group, testCase, deadline)
+      if (!outcome.valid) {
+        invalidReason = `${label} ${testCase.id} in pair ${pair + 1} did not produce a matching result: ${outcome.issues.join('; ') || 'launch failed'}`
+        break
+      }
+      elapsed[label] = outcome.elapsedMs
+    }
+    if (invalidReason === null) {
+      legacyMs.push(elapsed.legacy)
+      lightMs.push(elapsed.light)
+    }
+  }
+  const completedPairs = legacyMs.length
+  if (invalidReason === null && completedPairs !== TIMING_PAIRS) {
+    invalidReason = `only ${completedPairs} of ${TIMING_PAIRS} planned pairs completed`
+  }
+  if (invalidReason !== null) {
+    console.log(`  completed pairs: ${completedPairs}/${TIMING_PAIRS}; no median is reported for invalid samples`)
+    return invalid(invalidReason)
+  }
+  const summary = summarizeTimingPairs(legacyMs, lightMs, { complete: completedPairs === TIMING_PAIRS })
+  const verdict = timingVerdict(summary)
+  console.log(`  cases (existing fixed harmless commands): ${TIMING_CASE_IDS.join(', ')}`)
+  console.log(`  warm-up launches excluded from samples: ${TIMING_CASES.length * 2}`)
+  console.log(`  paired samples: ${summary.sampleCount}; group order alternated (even pairs legacy->light, odd pairs light->legacy)`)
+  console.log(`  legacy: median ${formatTimingMs(summary.legacy.medianMs)}, p95 ${formatTimingMs(summary.legacy.p95Ms)}`)
+  console.log(`  light: median ${formatTimingMs(summary.light.medianMs)}, p95 ${formatTimingMs(summary.light.p95Ms)}`)
+  console.log(`  paired difference legacy - light (positive means light shorter): median ${formatTimingMs(summary.paired.medianDiffMs)}, p95 ${formatTimingMs(summary.paired.p95DiffMs)}; positive ${summary.paired.positiveCount}/${summary.sampleCount}, negative ${summary.paired.negativeCount}/${summary.sampleCount}`)
+  console.log(`Timing result: ${verdict.text}`)
+  return verdict.kind !== 'invalid'
+}
+
 function reportStaging(staging, launcherBytes, winuxcmdBytes) {
   console.log(`private run directory (retained): ${staging.runDir}`)
   console.log(`staged faces: ${FACES.join(', ')}`)
@@ -629,7 +841,7 @@ function reportStaging(staging, launcherBytes, winuxcmdBytes) {
   console.log('')
 }
 
-async function runSuite(staging) {
+async function runSuite(staging, { timing = false } = {}) {
   const legacy = {
     binDir: staging.legacyBin,
     cwd: staging.cwd,
@@ -662,11 +874,17 @@ async function runSuite(staging) {
     }
   }
   const stepPairs = CASES.reduce((total, testCase) => total + testCase.steps.length, 0)
+  let timingOk = true
+  if (timing) {
+    console.log('')
+    timingOk = await runTiming(legacy, light, deadline, failedCases)
+  }
+  const passed = failedCases === 0 && timingOk
   console.log('')
   console.log(`Summary: ${CASES.length - failedCases}/${CASES.length} cases passed, ${failedCases} failed; ${stepPairs} step pairs compared, ${launches} of ${stepPairs * 2} planned child processes launched.`)
   console.log(`Elapsed: ${Date.now() - startedAt} ms; per-step timeout ${STEP_TIMEOUT_MS} ms; total deadline ${TOTAL_TIMEOUT_MS} ms; capture limit ${MAX_CAPTURE_BYTES} bytes per stream.`)
-  console.log(`Result: ${failedCases === 0 ? 'PASS' : 'FAIL'}`)
-  return failedCases === 0 ? 0 : 1
+  console.log(`Result: ${passed ? 'PASS' : 'FAIL'}`)
+  return passed ? 0 : 1
 }
 
 async function main() {
@@ -704,7 +922,7 @@ async function main() {
   }
   reportStaging(staging, launcherBytes, winuxcmdBytes)
   try {
-    return await runSuite(staging)
+    return await runSuite(staging, { timing: options.timing })
   } catch (error) {
     console.error(`FAILED: comparison aborted: ${errorMessage(error)}`)
     console.error(`Private run directory retained for inspection: ${runDir}`)
@@ -712,14 +930,18 @@ async function main() {
   }
 }
 
-main().then((code) => {
-  process.exitCode = code
-}, (error) => {
-  if (error instanceof Refusal) {
-    console.error(`REFUSED: ${errorMessage(error)}`)
-    process.exitCode = 2
-    return
-  }
-  console.error(`FAILED: ${errorMessage(error)}`)
-  process.exitCode = 1
-})
+const ENTRY_POINT = process.argv[1] !== undefined
+  && comparablePath(path.resolve(process.argv[1])) === comparablePath(SCRIPT_PATH)
+if (ENTRY_POINT) {
+  main().then((code) => {
+    process.exitCode = code
+  }, (error) => {
+    if (error instanceof Refusal) {
+      console.error(`REFUSED: ${errorMessage(error)}`)
+      process.exitCode = 2
+      return
+    }
+    console.error(`FAILED: ${errorMessage(error)}`)
+    process.exitCode = 1
+  })
+}
