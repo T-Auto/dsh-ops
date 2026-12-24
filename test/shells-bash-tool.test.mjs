@@ -78,13 +78,21 @@ await test('Bash prompts separate PTC template interpolation from Bash and descr
   assert.match(BASH_PARSE_CONTRACT, /check truncated before parsing structured output/)
   assert.match(BASH_PARSE_CONTRACT, /keep U\+FFFD replacement characters/)
   assert.match(BASH_PARSE_CONTRACT, /spillPath is optional, not a completeness guarantee/)
+  // The model reads the rendered guidance, not prompt.ts source: `\\` inside a
+  // single-quoted TS string is one backslash. Pin that exact rendered example and
+  // reject a doubled backslash instead of letting a substring regex match its tail.
+  const oneBackslash = '`\\${...}`'
+  const twoBackslashes = '`\\\\${...}`'
   for (const platform of ['linux', 'win32']) {
     const guidance = renderBashGuidance(false, platform)
     assert.match(guidance, /`\$\{\.\.\.\}` in a TS template literal is TypeScript interpolation, not Bash/)
     assert.match(guidance, /Bash single quotes do not stop it/)
-    assert.match(guidance, /use a plain JS string or `\\\$\{\.\.\.\}` to keep the text for Bash/)
-    assert.match(guidance, /command reaches Bash verbatim with normal Bash expansions \(`\$\$`, `\$\{VAR\}`, `\$\(\.\.\.\)`\)/)
-    assert.match(guidance, /quotes, backslashes, newlines, `\/\/` and URL `&`/)
+    assert.equal(guidance.includes(`Use a plain JS string or ${oneBackslash} to keep the text for Bash`), true,
+      'the rendered TS example keeps exactly one backslash')
+    assert.equal(guidance.includes(twoBackslashes), false,
+      'a doubled backslash in the rendered TS example would be over-escaping')
+    assert.match(guidance, /Command reaches Bash verbatim with normal expansions \(`\$\$`, `\$\{VAR\}`, `\$\(\.\.\.\)`\)/)
+    assert.match(guidance, /quotes, backslashes, newlines, `\/\/`, URL `&`/)
     assert.match(guidance, /script_path is still parsed by Bash/)
     assert.match(guidance, /stdout\/stderr\.text is decoded as UTF-8/)
     assert.match(guidance, /check truncated before parsing and keep U\+FFFD replacement characters/)
