@@ -55,12 +55,7 @@ fn job(items: Vec<Item>) -> Job {
 #[test]
 fn verified_completion_stays_unknown_when_settlement_cannot_be_persisted() {
     fixture(|root, dir, store, request| {
-        let mut job = job(vec![item(
-            Kind::Remove,
-            "gone.txt",
-            None,
-            State::Unknown,
-        )]);
+        let mut job = job(vec![item(Kind::Remove, "gone.txt", None, State::Unknown)]);
         store.save(&job.id, &job).unwrap();
         let calls = Cell::new(0);
         let failure = execute_with(dir, &mut job, request, |_| {
