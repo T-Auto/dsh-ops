@@ -14,8 +14,9 @@
  * faces in src/cli/niubash-payload.ts. test/niubash-faces-consistency.test.mjs
  * already pins direct faces and the installation tree; test/lib/test-roots.mjs
  * documents why cleanup must be limited to a directory the current run made.
- * This file imports only Node built-ins. It does not import lib/, runtime/, the
- * 0046 build implementation or any provenance receipt format.
+ * This file and its local pipeline module import only Node built-ins. They do
+ * not import lib/, runtime/, the 0046 build implementation or any provenance
+ * receipt format.
  *
  * Usage:
  *   node test/manual/niubash-launcher-compare.mjs
@@ -25,10 +26,11 @@
  *     --winuxcmd-sha256 <64 hexadecimal characters>
  *     --workdir <local drive-letter absolute existing isolation directory>
  *     [--timing]
+ *     [--pipeline]
  *
- * All five options are required; --timing is optional and off by default;
- * unknown, repeated or missing options are refused. --help prints a short
- * reminder. The two inputs are read only. Their
+ * All five value options are required; --timing and --pipeline are optional
+ * and off by default; unknown, repeated or missing options are refused.
+ * --help prints a short reminder. The two inputs are read only. Their
  * SHA-256 digests must equal the caller-supplied values and the exact verified
  * bytes are what get staged. UNC, device and drive-relative paths are refused.
  * A drive-letter path can still be a mapped network drive; the caller must
@@ -97,6 +99,23 @@
  *    paired difference (legacy minus light; positive means light was shorter).
  *    The median/p95 verdict is descriptive, not a significance test.
  *
+ * Opt-in concurrent pipelines (--pipeline):
+ *  - Without --pipeline no pipeline is spawned, so the default and --timing
+ *    paths add no process. With --pipeline, after the functional cases (and
+ *    after --timing when both options are given), the fixed pipe-printf-grep
+ *    and pipe-cat-tr cases run for both groups as real concurrent pipelines:
+ *    the directly spawned upstream stdout is piped to the directly spawned
+ *    downstream stdin, with no shell or external tool. Backpressure is left to
+ *    Node stream piping and downstream sees EOF when upstream stdout ends.
+ *  - The non-empty stdout Buffers, both exit codes and both stderr Buffers of
+ *    those cases are compared. A failed start, early downstream close,
+ *    overflow, timeout or mismatch fails the pipeline and sets the exit code
+ *    to 1. The 10 s step timeout, 90 s run deadline, 64 KiB per-stream capture
+ *    limit and bounded cleanup of only the directly spawned children apply;
+ *    success is reported only after both direct children have closed. Launcher
+ *    descendants are not enumerated or killed, so no descendant-residue claim
+ *    is made.
+ *
  * Cases invoke each face directly (argv0 dispatch); no "winuxcmd.exe face" form
  * is used. Hard-coded expected bytes cover true/false and test/[, an empty
  * argument, spaces, single and double quotes, shell metacharacters, Unicode,
@@ -111,9 +130,10 @@
  *  - It does not cover Ctrl+C or other cancellation, Job Objects or process
  *    groups, process-tree cleanup, interactive terminals, environment
  *    preservation beyond the controlled environment, long command lines,
- *    locale/codepage variation, file-writing applets or concurrent pipelines.
- *    The two pipe cases feed one completed face's stdout into the next face's
- *    stdin; they do not test a shell or concurrent pipeline scheduling.
+ *    locale/codepage variation or file-writing applets. The two functional
+ *    pipe cases feed one completed face's stdout into the next face's stdin;
+ *    concurrent scheduling is covered only by opt-in --pipeline, and neither
+ *    covers a shell.
  *  - Every step has a 10 s timeout and the whole run has a 90 s deadline. A
  *    timeout is a failure and its result is never trusted. On Windows
  *    child.kill() can terminate only the direct child; a winuxcmd child created
@@ -125,9 +145,9 @@
  *    implementation. Both binaries must have been produced and digested
  *    elsewhere before this tool is called.
  *
- * Exit codes: 0 all cases passed (and the requested timing phase was valid);
- * 1 a comparison, timing or runtime failure; 2 refused input, digest,
- * directory or platform.
+ * Exit codes: 0 all cases passed (and the requested timing phase and pipeline
+ * checks were valid); 1 a comparison, timing, pipeline or runtime failure;
+ * 2 refused input, digest, directory or platform.
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -135,6 +155,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runPipelineSuites } from './niubash-launcher-pipeline.mjs'
 
 const MAX_ENTRY_BYTES = 192 * 1024
 const MAX_CAPTURE_BYTES = 64 * 1024
@@ -157,9 +178,10 @@ Usage:
     --winuxcmd-sha256 <64-hex>
     --workdir <absolute-existing-isolation-directory>
     [--timing]
+    [--pipeline]
 
-The file header documents refusals, staging layout, cases, limits, exit codes
-and the opt-in --timing paired measurement phase.`
+The file header documents refusals, staging layout, cases, limits, exit codes,
+the opt-in --timing paired measurement phase and opt-in --pipeline checks.`
 
 class Refusal extends Error {}
 
@@ -181,18 +203,18 @@ function isInside(base, target) {
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
 }
 
-function parseOptions(argv) {
+export function parseOptions(argv) {
   if (argv.includes('--help')) {
     if (argv.length !== 1) refuse('--help must be used alone')
     return { help: true }
   }
-  const known = new Set(['--launcher', '--winuxcmd', '--launcher-sha256', '--winuxcmd-sha256', '--workdir', '--timing'])
+  const known = new Set(['--launcher', '--winuxcmd', '--launcher-sha256', '--winuxcmd-sha256', '--workdir', '--timing', '--pipeline'])
   const values = new Map()
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]
     if (!known.has(flag)) refuse(`unknown argument: ${flag}`)
     if (values.has(flag)) refuse(`duplicate option: ${flag}`)
-    if (flag === '--timing') {
+    if (flag === '--timing' || flag === '--pipeline') {
       values.set(flag, true)
       continue
     }
@@ -212,6 +234,7 @@ function parseOptions(argv) {
     winuxcmdSha256: values.get('--winuxcmd-sha256'),
     workdir: values.get('--workdir'),
     timing: values.has('--timing'),
+    pipeline: values.has('--pipeline'),
   }
 }
 
@@ -491,6 +514,13 @@ const TIMING_CASES = Object.freeze(TIMING_CASE_IDS.map((id) => {
   const testCase = CASES.find(candidate => candidate.id === id)
   if (testCase === undefined) throw new Error(`timing references an unknown case: ${id}`)
   if (testCase.steps.length !== 1) throw new Error(`timing case ${id} must contain exactly one step`)
+  return testCase
+}))
+const PIPELINE_CASE_IDS = Object.freeze(['pipe-printf-grep', 'pipe-cat-tr'])
+const PIPELINE_CASES = Object.freeze(PIPELINE_CASE_IDS.map((id) => {
+  const testCase = CASES.find(candidate => candidate.id === id)
+  if (testCase === undefined) throw new Error(`pipeline references an unknown case: ${id}`)
+  if (testCase.steps.length !== 2) throw new Error(`pipeline case ${id} must contain exactly two steps`)
   return testCase
 }))
 
@@ -842,6 +872,8 @@ function reportStaging(staging, launcherBytes, winuxcmdBytes) {
 }
 
 async function runSuite(staging, { timing = false } = {}) {
+  // The third argument keeps the original signature pinned by the stats test.
+  const pipeline = arguments[2] === true
   const legacy = {
     binDir: staging.legacyBin,
     cwd: staging.cwd,
@@ -879,9 +911,27 @@ async function runSuite(staging, { timing = false } = {}) {
     console.log('')
     timingOk = await runTiming(legacy, light, deadline, failedCases)
   }
-  const passed = failedCases === 0 && timingOk
+  let pipelineOk = true
+  let pipelineSummary = { failed: 0, total: 0, launched: 0 }
+  if (pipeline) {
+    console.log('')
+    pipelineSummary = await runPipelineSuites({
+      cases: PIPELINE_CASES,
+      groups: { legacy, light },
+      deadline,
+      timeoutMs: STEP_TIMEOUT_MS,
+      captureLimit: MAX_CAPTURE_BYTES,
+      compareStep,
+      log: line => console.log(line),
+    })
+    pipelineOk = pipelineSummary.failed === 0
+  }
+  const passed = failedCases === 0 && timingOk && pipelineOk
   console.log('')
   console.log(`Summary: ${CASES.length - failedCases}/${CASES.length} cases passed, ${failedCases} failed; ${stepPairs} step pairs compared, ${launches} of ${stepPairs * 2} planned child processes launched.`)
+  if (pipeline) {
+    console.log(`Pipelines: ${pipelineSummary.total - pipelineSummary.failed}/${pipelineSummary.total} passed, ${pipelineSummary.failed} failed; ${pipelineSummary.launched} pipeline child processes launched.`)
+  }
   console.log(`Elapsed: ${Date.now() - startedAt} ms; per-step timeout ${STEP_TIMEOUT_MS} ms; total deadline ${TOTAL_TIMEOUT_MS} ms; capture limit ${MAX_CAPTURE_BYTES} bytes per stream.`)
   console.log(`Result: ${passed ? 'PASS' : 'FAIL'}`)
   return passed ? 0 : 1
@@ -922,7 +972,7 @@ async function main() {
   }
   reportStaging(staging, launcherBytes, winuxcmdBytes)
   try {
-    return await runSuite(staging, { timing: options.timing })
+    return await runSuite(staging, { timing: options.timing }, options.pipeline)
   } catch (error) {
     console.error(`FAILED: comparison aborted: ${errorMessage(error)}`)
     console.error(`Private run directory retained for inspection: ${runDir}`)
