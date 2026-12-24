@@ -45,15 +45,18 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `dsh-ops review snapshot` 命令、参数与输出保持不变。
 - PTC batch-call guidance is split into `src/ptc/teaching.ts` (shipped lesson, sandbox/loader/output
   rewrites and notice text), `src/ptc/analyzer.ts` (static program shape and violations) and
-  `src/ptc/latch.ts` (per-turn notices), with `batching-guidance.ts` keeping the established export
-  surface. The surface lock reads the DSH 0.3.0 scoped name view only and degrades to no lock with
+  `src/ptc/latch.ts` (the per-turn latch over the three categories); there is no `batching-guidance.ts`
+  module, and consumers import these modules directly: `src/publication/ptc.ts` for delivery and
+  `test/batching-guidance.test.mjs` for analysis and latching.
+  The surface lock reads the DSH 0.3.0 scoped name view only and degrades to no lock with
   one warning when it is unavailable; `src/ptc/registry.ts` is the single `PtcToolRegistry` root
   mount point. Progressive discovery retires the PTC presentation when the selected root stops
   being a PTC registry, without a legacy section fallback. `ops_bash` is now authored through the
   DSH 0.3.0 `defineTool` pipeline while keeping its invocation validator and error diagnoses.
 - PTC 批量调用教学拆分为 `src/ptc/teaching.ts`（随包教学文本、sandbox/loader/output 改写与提示文本）、
-  `src/ptc/analyzer.ts`（程序静态形态与违规判定）与 `src/ptc/latch.ts`（按轮次锁定的提示），
-  `batching-guidance.ts` 保留既有导出入口。surface lock 只读取 DSH 0.3.0 的按 scope 名称视图，
+  `src/ptc/analyzer.ts`（程序静态形态与违规判定）与 `src/ptc/latch.ts`（三个类别按轮次的提示锁定）；
+  不存在 `batching-guidance.ts` 模块，消费者直接从这些模块导入：`src/publication/ptc.ts` 导入教学与锁定，
+  `test/batching-guidance.test.mjs` 导入分析与锁定。surface lock 只读取 DSH 0.3.0 的按 scope 名称视图，
   缺失时降级为无锁并只警告一次；`src/ptc/registry.ts` 是 `PtcToolRegistry` 根注册表的唯一挂载点。
   渐进发现按当前选中的根是否为 PTC 注册表收起 PTC 呈现，不再回退到旧 section 探测。
   `ops_bash` 改由 DSH 0.3.0 `defineTool` 流水线定义，同时保留调用参数校验与错误诊断。
