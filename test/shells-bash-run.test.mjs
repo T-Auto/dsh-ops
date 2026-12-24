@@ -21,6 +21,8 @@ import {
   withBashStatus,
 } from '../lib/shells.js'
 import { BASH_PARSE_CONTRACT } from '../lib/shells/prompt.js'
+import { hostBashDefinition } from '../lib/shells/host-tool.js'
+import { startSessionBash } from '../lib/shells/session-execution.js'
 import { sessionWorkdir } from '../lib/session-shells.js'
 import { assert, TEST_HOME, report, test, withTempDir } from './lib/harness.mjs'
 import { config, fakeSubprocess, makeExecutable } from './lib/shells-fixtures.mjs'
@@ -473,5 +475,57 @@ await test('the standalone Bash description preserves its fresh-shell and foregr
 // deployment: `mountSessionBash` publishes only while the host's subprocess
 // service is injected, so there is deliberately no "the tool throws when the
 // service is gone" case to pin — the registration gate is the contract.
+
+await test('one ops_bash call validates and stats its workdir once in the host and session layers', async () => {
+  await withTempDir('shells-single-resolve', async (dir) => {
+    const bash = makeExecutable(path.join(dir, 'bash'))
+    const policy = { mode: 'danger-full-access', workspaceRoot: dir }
+    const agent = { id: 'single-resolve', session: { id: 'single-resolve', header: { cwd: dir } } }
+    const ctxFor = subprocess => ({ get: name => name === 'subprocess' ? subprocess : name === 'sandboxPolicy' ? { resolve: () => policy } : undefined })
+    const countWorkdirStats = async (run) => {
+      const original = fs.statSync
+      let stats = 0
+      fs.statSync = (target, ...rest) => {
+        if (target === dir) stats++
+        return original.call(fs, target, ...rest)
+      }
+      try { await run() } finally { fs.statSync = original }
+      return stats
+    }
+    // The host projection validates once before approval and hands that invocation to the session.
+    {
+      const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
+      const base = bashToolDefinition({ file: bash, source: 'config', subprocess: service })
+      const definition = hostBashDefinition(ctxFor(service), base, (args, exec, standing, approved, env, options) =>
+        startSessionBash({ ctx: ctxFor(service), bash: { file: bash, source: 'config' }, active: () => true },
+          args, exec, standing, approved, env, options), sessionWorkdir)
+      let value
+      const stats = await countWorkdirStats(async () => {
+        const running = definition.execute({ command: 'echo hi', description: 'Prove one validation', workdir: dir },
+          { agent, signal: new AbortController().signal })
+        settle()
+        value = await running
+      })
+      assert.equal(value.status, 'completed', JSON.stringify(value))
+      assert.equal(specs.length, 1)
+      assert.equal(stats, 1, 'host validation stats the workdir once; the session reuses that invocation')
+    }
+    // A direct session caller still validates its raw arguments exactly once.
+    {
+      const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
+      const ctx = ctxFor(service)
+      let value
+      const stats = await countWorkdirStats(async () => {
+        const execution = startSessionBash({ ctx, bash: { file: bash, source: 'config' }, active: () => true },
+          { command: 'echo hi', workdir: dir }, { agent, signal: new AbortController().signal }, policy, policy, {}, {})
+        settle()
+        value = await execution.result()
+      })
+      assert.equal(value.status, 'completed', JSON.stringify(value))
+      assert.equal(specs.length, 1)
+      assert.equal(stats, 1)
+    }
+  })
+})
 
 report('shells-bash-run')

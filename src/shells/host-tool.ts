@@ -2,8 +2,8 @@
 /** Host-compatible consumer over an OPS-owned executor; host services stay scoped and borrowed. */
 import type { ToolDefinition } from '../host/types.js'
 import type { JsonSchemaNode } from '../host/types.js'
-import type { ShellContext, ShellBase, ShellCall, ShellPolicy, CreateShellExecution, StartShell, ShellExecution, ShellJobs, HostBashResult, HostShellDefinition } from './types.js'
-import { errorMessage } from './types.js'
+import type { ShellContext, ShellBase, ShellCall, ShellPolicy, ShellExecutionSpec, CreateShellExecution, StartShell, ShellExecution, ShellJobs, HostBashResult, HostShellDefinition } from './types.js'
+import { errorMessage, VALIDATED_BASH_INVOCATION } from './types.js'
 import { BashArgumentError, isBashArgumentError } from './argument-error.js'
 import { approveBashPolicy } from './approval.js'
 import { HOST_BASH_OUTPUT_SCHEMA, hostFailure, hostForeground, renderHostBash } from './host-contract.js'
@@ -64,7 +64,9 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
           local.workdir = resolved.workdir
         } else local.workdir = resolved
         // Pure validation occurs before approval, job admission or physical preparation.
-        base.resolve(local)
+        // The session layer starts from this validated invocation instead of resolving
+        // the same arguments (and statting the same workdir) a second time in one call.
+        const spec = base.resolve(local) as ShellExecutionSpec
         if (typeof args.description !== 'string' || !args.description.trim()) throw new BashArgumentError('invalid description: expected a non-empty string', 'description')
         if (!exec.agent?.session?.id) return hostFailure('EXECUTOR_UNAVAILABLE: an authoritative session is required.', timeoutMs)
         const standing = ctx.get('sandboxPolicy')?.resolve({ session: exec.agent.session })
@@ -74,7 +76,8 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
         const dshEnv = ctx.get('shellEnv')?.collect(exec) ?? {}
         const approvedPolicy = policy
         const start: StartShell = async (execution, options) => {
-          process = await createExecution(local, execution, standing, approvedPolicy, dshEnv, options)
+          const executionOptions = { ...options, [VALIDATED_BASH_INVOCATION]: spec }
+          process = await createExecution(local, execution, standing, approvedPolicy, dshEnv, executionOptions)
           return process
         }
         if (jobs) {

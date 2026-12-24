@@ -24,6 +24,8 @@ import {
   shellUpstreamPin,
 } from '../lib/shells.js'
 import { gitBashCandidates } from '../lib/shells/manager.js'
+import { NIUBASH_GENERATED_FACES, NIUBASH_PACKAGE_PATH, NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
+import { syntheticNiubashTree } from './lib/niubash-distribution-fixture.mjs'
 import { assert, TEST_HOME, report, test, withTempDir } from './lib/harness.mjs'
 import {
   config,
@@ -207,6 +209,30 @@ await test('legacy bundled Bash cannot substitute for a missing verified Niubash
     })
     assert.equal(withoutBundle.bash.available, false)
     assert.equal(withoutBundle.bash.source, 'missing')
+  })
+})
+
+await test('Windows resolution selects the complete pinned Niubash tree after one metadata pass and no legacy rung', async () => {
+  await withTempDir('shells-niubash-select', async (dir) => {
+    const bundleRoot = path.join(dir, 'plugin')
+    const source = syntheticNiubashTree(path.join(bundleRoot, NIUBASH_PACKAGE_PATH))
+    const env = { DSH_HOME: path.join(dir, 'home'), PATH: onlyPath(makeExecutable(path.join(dir, 'git', 'bin', 'bash.exe'))) }
+    const members = new Set([...Object.keys(NIUBASH_PIN.files), ...NIUBASH_GENERATED_FACES].map(name => path.join(source, name)))
+    const original = fs.lstatSync
+    let inspected = 0
+    fs.lstatSync = (target, ...rest) => {
+      if (members.has(target)) inspected++
+      return original.call(fs, target, ...rest)
+    }
+    try {
+      const resolved = resolveShells(config({ allowSystemShellFallback: true }), { bundleRoot, env, platform: 'win32', arch: 'x64' })
+      assert.equal(resolved.bash.available, true, resolved.bash.detail)
+      assert.equal(resolved.bash.source, 'bundled')
+      assert.equal(resolved.bash.file, path.join(source, 'niu.exe'))
+      assert.match(resolved.bash.detail, new RegExp(`Niubash v${NIUBASH_PIN.upstreamVersion}`))
+      assert.equal(inspected, members.size, 'mount resolution inspects the pinned tree once')
+      assert.equal(fs.existsSync(env.DSH_HOME), false, 'mount resolution prepares no DSH_HOME copy')
+    } finally { fs.lstatSync = original }
   })
 })
 
