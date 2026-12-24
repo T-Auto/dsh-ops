@@ -3,7 +3,9 @@
 // Build contract: bin/build-niubash-launcher.mjs compiles this file with MSVC /O1 /GS /guard:cf
 // /sdl /MT and links it with /Brepro as a console executable. The build passes no installation
 // directory or winuxcmd path: the entry is one relocatable byte sequence. No runtime argument
-// selects the target either.
+// selects the target either. The build also supplies no _WIN32_WINNT or SDK-target define: this
+// source owns the Windows 10 SDK target, and a lower target or a missing Job list declaration is
+// rejected at compile time by the target guard below.
 //
 // Target resolution:
 // - GetModuleFileNameW(nullptr, ...) returns this image's actual full path. It does not depend on
@@ -30,13 +32,17 @@
 //   CreateProcessW. The private Job handle is passed in PROC_THREAD_ATTRIBUTE_JOB_LIST, so
 //   CreateProcessW assigns the new child to that Job atomically as part of creation; the child
 //   never runs between process creation and Job assignment, and there is no create-then-assign
-//   fallback. A Windows version or Job policy that rejects the Job list attribute fails closed at
-//   CreateProcessW with no child created, never falling back to an unprotected child. The child
-//   remains in the caller's Job: on Windows 8+ jobs nest and the caller's limits stay
-//   authoritative; this does not break away. Nested Jobs are unavailable before Windows 8, where
-//   this launcher fails closed (CreateProcessW rejects the Job list attribute) instead of running
-//   without the cleanup guarantee. A host whose Job policy rejects nested Jobs also fails closed at
-//   creation. A host that terminates the containing Job kills the child through that Job as well.
+//   fallback. A Windows version or Job policy that rejects the Job list attribute fails closed
+//   before creating any child at all, never falling back to an unprotected child.
+// - The child remains in the caller's Job: on Windows 8+ jobs nest and the caller's limits stay
+//   authoritative; this does not break away. Nested Jobs are unavailable before Windows 8.
+//   Nested-Job runtime support is a separate fact from the SDK declaration of
+//   PROC_THREAD_ATTRIBUTE_JOB_LIST and from runtime acceptance of that creation attribute: this
+//   candidate targets a modern Windows 10 SDK with _WIN32_WINNT 0x0A00 and does not claim
+//   Windows 8 availability. A source compiled without the attribute declaration fails at compile
+//   time (see the target guard below); an older system or a host Job policy that rejects nested
+//   Jobs fails closed before creation instead of running without the cleanup guarantee. A host
+//   that terminates the containing Job kills the child through that Job as well.
 // - Ctrl+C and Ctrl+Break are broadcast by Windows to the whole console process group. This
 //   launcher's handler returns TRUE for those two events so the launcher remains alive to reap the
 //   child, while the child still receives the event unchanged in the same group. Closing the
@@ -62,13 +68,33 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-// PROC_THREAD_ATTRIBUTE_JOB_LIST (atomic Job assignment at creation) is declared by the Windows 8
-// SDK and supported only on Windows 8 / Windows Server 2012 and later. Older systems reject the
-// attribute, so CreateProcessW fails closed before creating any child.
+// Target guard:
+// - The candidate is built against a modern Windows 10 SDK with _WIN32_WINNT 0x0A00. The build
+//   command defines neither _WIN32_WINNT nor an SDK target (checked by the static Job contract),
+//   so this source owns the target here instead of inheriting a default. A lower externally
+//   supplied target, an SDK older than NTDDI_WIN10, or a missing PROC_THREAD_ATTRIBUTE_JOB_LIST
+//   declaration fails at compile time with an explicit #error rather than silently compiling a
+//   launcher without the atomic Job binding. Nested Jobs since Windows 8 are a runtime property
+//   and do not by themselves establish the SDK declaration or the runtime acceptance of the
+//   creation-time Job list attribute. No local SDK header evidence is consulted by this source's
+//   static contract, so the declaration itself is verified only by the compiler; no Windows 8
+//   availability is claimed.
 #ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0602
+#define _WIN32_WINNT 0x0A00
+#elif _WIN32_WINNT < 0x0A00
+#error "niubash launcher requires _WIN32_WINNT 0x0A00 (Windows 10) or later"
+#endif
+#include <sdkddkver.h>
+#if !defined(NTDDI_WIN10)
+#error "niubash launcher requires a modern Windows 10 SDK (NTDDI_WIN10)"
+#endif
+#if defined(NTDDI_VERSION) && NTDDI_VERSION < NTDDI_WIN10
+#error "niubash launcher requires NTDDI_VERSION for Windows 10 or later"
 #endif
 #include <windows.h>
+#if !defined(PROC_THREAD_ATTRIBUTE_JOB_LIST)
+#error "niubash launcher requires the Windows 10 SDK declaration of PROC_THREAD_ATTRIBUTE_JOB_LIST"
+#endif
 
 namespace {
 
@@ -282,7 +308,8 @@ DWORD RunLauncher() noexcept {
     // Arm kill-on-close before the child exists, then pass the Job handle in the creation
     // attribute list: CreateProcessW assigns the new child to the private Job atomically, so no
     // child ever runs between creation and Job assignment. A Windows version or Job policy that
-    // rejects the attribute fails closed here; there is no fallback that binds after creation.
+    // rejects the attribute fails closed before any child is created; there is no fallback that
+    // binds after creation.
     job = CreateJobObjectW(nullptr, nullptr);
     if (job == nullptr) {
         launchError = GetLastError();
