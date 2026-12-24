@@ -16,6 +16,8 @@ const compact = text => text.replace(/\s+/gu, ' ')
 const codeOnly = launcherSource.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/\/\/[^\n]*/gu, '')
 const prose = compact(launcherSource.replace(/\/\/\s?/gu, ' '))
 const compactCode = compact(codeOnly)
+/** Shell names must stand alone as executable tokens; the allowed winuxcmd.exe suffix never matches. */
+const mentionsShell = text => /(?<![A-Za-z0-9_.-])(?:cmd\.exe|powershell(?:\.exe)?)(?![A-Za-z0-9_.-])/iu.test(text)
 
 function peImage({ size = 1024, machine = 0x8664, magic = 0x20b, dll = false } = {}) {
   const bytes = Buffer.alloc(Math.max(size, 0x100))
@@ -65,9 +67,14 @@ await test('renaming or moving the same bytes keeps the raw argv0 and dispatches
   assert.match(codeOnly, /CopyMemory\(commandLine, originalCommandLine, commandBytes\)/u)
   assert.match(compactCode, /CreateProcessW\(targetPath, commandLine, nullptr, nullptr, inheritHandles, creationFlags, nullptr, nullptr, &startup\.StartupInfo, &process\)/u)
   // The command line is never rebuilt or shell-escaped, and no other target is substituted.
-  for (const forbidden of ['lstrcat', 'wcscat', 'CommandLineToArgvW', 'StringCch', 'ShellExecute', 'cmd.exe', 'powershell', 'CreateProcessA', 'CreateProcessW(nullptr']) {
+  for (const forbidden of ['lstrcat', 'wcscat', 'CommandLineToArgvW', 'StringCch', 'ShellExecute', 'CreateProcessA', 'CreateProcessW(nullptr']) {
     assert.equal(codeOnly.includes(forbidden), false, `${forbidden} must not rewrite the invocation`)
   }
+  // A bare shell token is forbidden, while the required winuxcmd.exe master carries the same suffix.
+  assert.equal(mentionsShell(codeOnly), false, 'cmd.exe or powershell must not rewrite the invocation')
+  assert.equal(mentionsShell('L"winuxcmd.exe"'), false, 'the allowed master name must not trip the shell guard')
+  assert.equal(mentionsShell('L"cmd.exe" /d /c echo rewritten'), true, 'a reintroduced cmd.exe shell must trip the guard')
+  assert.equal(mentionsShell('L"powershell.exe" -Command rewritten'), true, 'a reintroduced powershell shell must trip the guard')
   // 0047's light layout copies this launcher to <face>.exe beside one winuxcmd.exe and invokes
   // each face directly with shell:false. The preserved argv0 is the face name and the target is
   // the sibling, so both that layout and a user's offline tree use the exact same bytes.
