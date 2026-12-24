@@ -64,7 +64,7 @@ await test('same-step repeated selection reports pending once and commits only a
       assert.match(repeated.value.message, /not callable in this step yet/)
       assert.equal(executableOf(ctx.tools, 'ops_stat', owner, held.toolSet), undefined, 'pending tool is not callable in the current step')
       assert.equal((await call(owner, 'ops_stat', { path: 'note' }, held.toolSet)).isError, true)
-      const mixed = await call(owner, DISCOVER, { query: 'revision diff' }, held.toolSet)
+      const mixed = await call(owner, DISCOVER, { query: 'diff stat' }, held.toolSet)
       assert.deepEqual(mixed.value.activated, ['ops_diff'])
       assert.deepEqual(mixed.value.alreadyActive, ['ops_stat'])
       assert.match(mixed.value.message, /Already pending for the next model step: ops_stat/)
