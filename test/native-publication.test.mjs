@@ -1,0 +1,207 @@
+/**
+ * DSH 0.3 native publication contract for the release gate.
+ *
+ * The target host line is `>=0.3.0-rc.1 <0.3.1-0`. Publication is exercised
+ * through the real tools service and the real PTC root: conditional grants,
+ * scope restrictions, provider publication and the named rejection of an
+ * incomplete tools service. It never runs a worker and never skips by platform.
+ */
+import { createScope } from '@deepseek-ai/dsh-scope'
+import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
+import { bootHost, shutdown } from './lib/host.mjs'
+import { assert, test, report, waitFor } from './lib/harness.mjs'
+import { publicToolName } from '../lib/policy.js'
+import { acquire, publishedDefinition } from '../lib/publication/registrar.js'
+import { mountReplacements } from '../lib/publication/replacements.js'
+import { registerNativeProvider } from '../lib/publication/providers.js'
+import { buildToolStepSnapshot, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
+
+const tool = name => ({
+  name,
+  description: `fixture ${name}`,
+  parameters: { type: 'object', properties: {} },
+  output: { schema: { type: 'object' }, render: () => [] },
+  execute: async () => ({ ran: name }),
+})
+
+async function mint(ctx, id) {
+  const agent = { id, session: { id, header: { cwd: process.cwd() } } }
+  const scope = createScope(ctx, agent)
+  agent.ctx = scope.ctx
+  return { agent, dispose: () => scope.dispose() }
+}
+
+function mountPtcRoot(ctx) {
+  return new PtcToolRegistry(ctx, { name: 'run_code', host: 'bound' }).mountRoot()
+}
+
+await test('native providers publish and withdraw an owned definition on the 0.3 registry', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'native-provider-owner')
+  try {
+    const counterpart = tool(publicToolName('inspect_local_file'))
+    const stop = await registerNativeProvider(owner.agent.ctx, [counterpart],
+      definition => owner.agent.ctx.get('tools').register(definition))
+    assert.equal(toolLookup(tools, counterpart.name, owner.agent), counterpart)
+    assert.equal(toolLookup(tools, counterpart.name), undefined, 'the provider publishes only in its own scope')
+    stop()
+    assert.equal(toolLookup(tools, counterpart.name, owner.agent), undefined)
+  } finally {
+    await owner.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('published definitions track conditional grants and enforce the captured 0.3 step', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'published-grant-owner')
+  let lift
+  let lease
+  try {
+    ctx.provide('ptcRuntime', { language: 'typescript' })
+    lift = mountPtcRoot(owner.agent.ctx)
+    let entitled = false
+    const syncPresent = true
+    const canonical = { description: 'fixture', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] } }
+    const name = publicToolName('glob')
+    lease = await acquire(ctx, undefined, name, canonical)
+    const revoke = lease.grant({
+      consumer: {},
+      agent: owner.agent,
+      token: {},
+      entitled: true,
+      dispatch: async () => ({ status: 'completed', ok: true }),
+      presentSync: () => entitled && syncPresent,
+    })
+
+    assert.equal(toolExecutable(tools, name, owner.agent), undefined, 'an unselected PTC binding is not admitted without a step')
+    assert.equal(toolLookup(tools, name, owner.agent)?.name, name, 'the 0.3 registry keeps conditional identity readable')
+    const liveDefinition = publishedDefinition(ctx, owner.agent, name)
+    assert.ok(liveDefinition, 'the registrar still locates the live conditional definition')
+
+    entitled = true
+    assert.equal(toolLookup(tools, name, owner.agent), liveDefinition)
+    const step = buildToolStepSnapshot(tools, owner.agent)
+    assert.ok(step)
+    const result = await liveDefinition.execute({}, { agent: owner.agent, toolStep: step, signal: new AbortController().signal })
+    assert.deepEqual(result, { status: 'completed', ok: true })
+    const rejected = await liveDefinition.execute({}, {
+      agent: owner.agent,
+      toolStep: { agent: owner.agent, declarations: [], declares: () => false },
+      signal: new AbortController().signal,
+    })
+    assert.equal(rejected.error.code, 'PUBLICATION_IDENTITY_MISMATCH')
+
+    revoke()
+    assert.equal(publishedDefinition(ctx, owner.agent, name), undefined)
+    lease.dispose()
+    lease = undefined
+  } finally {
+    lease?.dispose()
+    lift?.()
+    await owner.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('replacements mask official tools through a 0.3 scope restriction while PTC counterparts are conditional', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'replacement-owner')
+  const agents = [owner.agent]
+  ctx.provide('agents', { list: () => agents })
+  ctx.provide('ptcRuntime', { language: 'typescript' })
+  let lift
+  let replacements
+  const leases = []
+  try {
+    lift = mountPtcRoot(owner.agent.ctx)
+    for (const official of ['read', 'glob', 'grep']) ctx.tools.register(tool(official))
+    let keep = false
+    const servable = new Set(['read_files', 'inspect_local_file', 'grep', 'glob'])
+    for (const [api, resident] of [['inspect_local_file', true], ['glob', false], ['grep', false]]) {
+      const pubName = publicToolName(api)
+      const { name: _name, execute, ...canonical } = tool(pubName)
+      const lease = await acquire(owner.agent.ctx, owner.agent, pubName, canonical)
+      lease.grant({ consumer: {}, agent: owner.agent, token: {}, entitled: resident, dispatch: execute, presentSync: () => resident })
+      leases.push(lease)
+    }
+    replacements = await ctx.plugin(inner => mountReplacements(inner, {
+      id: 'native-publication-fixture',
+      targets: new Map([
+        ['read', publicToolName('inspect_local_file')],
+        ['glob', publicToolName('glob')],
+        ['grep', publicToolName('grep')],
+      ]),
+      gate: { allows: () => true },
+      keepOfficial: () => keep,
+      ptc: { servable: () => servable, isPtc: async () => true },
+    }))
+    await new Promise(resolve => setImmediate(resolve))
+    await ctx.serial('agent/created', { agent: owner.agent })
+    await waitFor(() => toolLookup(tools, 'glob', owner.agent) === undefined
+      && toolLookup(tools, 'read', owner.agent) === undefined, {
+      timeoutMs: 3000,
+      what: 'PTC replacements restrict read, glob and grep even while glob/grep are unselected',
+    })
+
+    assert.equal(toolLookup(tools, publicToolName('glob'), owner.agent)?.name, publicToolName('glob'),
+      'the unselected conditional keeps its registration identity')
+    assert.equal(toolExecutable(tools, publicToolName('glob'), owner.agent), undefined,
+      'the unselected conditional is not admitted without a step')
+    assert.equal(toolLookup(tools, publicToolName('inspect_local_file'), owner.agent)?.name,
+      publicToolName('inspect_local_file'))
+
+    const sections = (...names) => names.map(name => ({ name, text: name }))
+    const assemble = async () => {
+      let scopeRead = false
+      const context = {
+        get scope() { scopeRead = true; return owner.agent },
+        agent: owner.agent,
+        toolStep: buildToolStepSnapshot(tools, owner.agent),
+      }
+      let calls = 0
+      const result = await ctx.waterfall('system-prompt/assemble', { sections: [] }, context, async () => {
+        ++calls
+        return {
+          sections: sections('before', 'tool:read', 'tools:ptc-only', 'tool:glob', 'middle', 'tool:grep', 'after'),
+          tools: tools.getAll(owner.agent),
+        }
+      })
+      assert.equal(calls, 1)
+      assert.equal(scopeRead, true)
+      return result
+    }
+    const matched = await assemble()
+    assert.deepEqual(matched.sections.map(section => section.name), ['before', 'tools:ptc-only', 'middle', 'after'])
+
+    keep = true
+    ctx.emit('tools/change', { scope: owner.agent })
+    await waitFor(() => toolLookup(tools, 'read', owner.agent) !== undefined
+      && toolLookup(tools, 'glob', owner.agent) !== undefined, {
+      timeoutMs: 3000,
+      what: 'keepOfficial lifts the 0.3 scope restriction',
+    })
+  } finally {
+    await replacements?.dispose?.()
+    for (const lease of leases) lease.dispose()
+    lift?.()
+    await owner.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('publication rejects an unrecognizable tools service with one named error', async () => {
+  const { ctx } = await bootHost({ withTools: false })
+  try {
+    ctx.provide('tools', { register: () => () => {} })
+    const canonical = { description: 'fixture', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] } }
+    const outcome = await acquire(ctx, undefined, publicToolName('glob'), canonical).then(() => undefined, error => error)
+    assert.ok(outcome instanceof Error, 'publication rejects a service it cannot publish through')
+    assert.equal(outcome instanceof AggregateError, false, 'the failure is not a lifecycle AggregateError')
+    assert.match(outcome.message, /tools service is unavailable or incomplete/)
+  } finally { await shutdown(ctx) }
+})
+
+report('native-publication')

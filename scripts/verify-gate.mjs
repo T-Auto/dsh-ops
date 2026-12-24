@@ -12,9 +12,12 @@
  *     silently skips a suite still exits 0, so "green" and "answered" are different
  *     claims. This script knows which suites are *allowed* to skip on this platform,
  *     names any other one, and fails on it.
- *   · **The alpha.3 dialect is in the release gate.** Both 0.2.3 compatibility
- *     suites execute on every platform and must pass; neither can be silently
- *     excluded after this host line entered the supported range.
+ *   · **The native 0.3 contract is in the release gate.** Both registration and
+ *     publication suites execute on every platform and must pass; neither can be
+ *     silently excluded after this host line entered the supported range.
+ *   · **A required suite cannot disappear quietly.** Missing files, skipped suites
+ *     and failed suites are named separately so a green summary cannot hide any
+ *     of the three.
  *   · **The number in the docs matches the number on the host.** The manifest check
  *     count and the skip set are printed, and both are asserted, so a stale document or
  *     a newly-guarded suite is a failure here rather than a quiet drift.
@@ -89,8 +92,8 @@ const ALLOWED_SKIPS = TARGET === 'win32-x64'
  */
 const EXTERNAL_SUITE_DEPS = ['tui-host', 'tui-native']
 
-// Both supported DSH host dialects must execute in the release gate.
-const REQUIRED_COMPAT_SUITES = ['alpha3-tools-compat', 'alpha3-publication-compat']
+// Both halves of the supported `>=0.3.0-rc.1 <0.3.1-0` native contract must execute.
+const REQUIRED_NATIVE_SUITES = ['native-tools-registration', 'native-publication']
 
 /** The manifest check count the docs promise. */
 /**
@@ -110,7 +113,7 @@ const MANIFEST_CHECK_FLOOR = 59
 const DISCOVERED_FILES = readdirSync(new URL('../test/', import.meta.url))
   .filter((name) => name.endsWith('.test.mjs'))
 const EXPECTED_SUITES = DISCOVERED_FILES.length
-const missingRequiredCompatSuites = REQUIRED_COMPAT_SUITES
+const missingRequiredNativeSuites = REQUIRED_NATIVE_SUITES
   .filter((name) => !DISCOVERED_FILES.includes(`${name}.test.mjs`))
 
 const steps = []
@@ -170,6 +173,11 @@ function parseSummary(output) {
     return { passed: Number(red[2]) - Number(red[1]) - skipped.length, failed: Number(red[1]), skippedCount: skipped.length, skipped, reported: true }
   }
   return { passed: null, failed: null, skippedCount: null, skipped, reported: false }
+}
+
+function parseFailedSuites(output) {
+  return [...new Set([...output.matchAll(/^--- (\S+) exited \d+(?: \(timeout\))?/gm)]
+    .map(match => match[1].replace(/\.test\.mjs$/, '')))]
 }
 
 function parseManifest(output) {
@@ -244,10 +252,13 @@ async function main() {
   // Plugin and manifest were already built/validated above; do not repeat npm verify's prelude.
   const verify = await run('full suite verification', 'node', ['test/run.mjs'], { env })
   const summary = parseSummary(verify.output)
-  // Reject a passing summary if the runner omitted a required compatibility suite.
-  const executedCompatSuites = REQUIRED_COMPAT_SUITES.filter(name =>
+  // Reject a passing summary if the runner omitted a required native suite.
+  const executedNativeSuites = REQUIRED_NATIVE_SUITES.filter(name =>
     verify.output.includes(`\n=== ${name}.test.mjs (`))
-  const missingExecutedCompatSuites = REQUIRED_COMPAT_SUITES.filter(name => !executedCompatSuites.includes(name))
+  const missingExecutedNativeSuites = REQUIRED_NATIVE_SUITES.filter(name => !executedNativeSuites.includes(name))
+  const skippedNativeSuites = REQUIRED_NATIVE_SUITES.filter(name => summary.skipped.includes(name))
+  const failedSuiteNames = parseFailedSuites(verify.output)
+  const failedNativeSuites = REQUIRED_NATIVE_SUITES.filter(name => failedSuiteNames.includes(name))
 
   await run('staged runtime closure', 'node', ['bin/native-runtime.mjs', 'check', '--platform', TARGET])
 
@@ -270,8 +281,10 @@ async function main() {
   // The assertions. Failures here are the point of the script, not a detail of it.
   if (!(typeof manifestChecks === 'number' && manifestChecks >= MANIFEST_CHECK_FLOOR)) failures.push(`manifest checks: expected at least ${MANIFEST_CHECK_FLOOR}, got ${manifestChecks ?? 'none reported'}`)
   if (!summary.reported) failures.push('no suite summary line; the runner did not finish')
-  if (missingRequiredCompatSuites.length > 0) failures.push(`required compatibility suite file(s) missing: ${missingRequiredCompatSuites.join(', ')}`)
-  if (missingExecutedCompatSuites.length > 0) failures.push(`required compatibility suite(s) not executed: ${missingExecutedCompatSuites.join(', ')}`)
+  if (missingRequiredNativeSuites.length > 0) failures.push(`required native suite file(s) missing: ${missingRequiredNativeSuites.join(', ')}`)
+  if (missingExecutedNativeSuites.length > 0) failures.push(`required native suite(s) not executed: ${missingExecutedNativeSuites.join(', ')}`)
+  if (skippedNativeSuites.length > 0) failures.push(`required native suite(s) skipped on ${TARGET}: ${skippedNativeSuites.join(', ')} (a skip is not a pass)`)
+  if (failedNativeSuites.length > 0) failures.push(`required native suite(s) failed: ${failedNativeSuites.join(', ')}`)
   if (summary.failed > 0) failures.push(`the runner reported ${summary.failed} failing suite(s); see its output above for the check names`)
   // A suite that stopped being collected, or a file that stopped being discovered, still exits 0.
   const discovered = summary.reported ? summary.passed + summary.skippedCount : null
@@ -284,8 +297,10 @@ async function main() {
 
   const result = {
     host: HOST,
-    requiredCompatSuites: REQUIRED_COMPAT_SUITES,
-    executedCompatSuites,
+    requiredNativeSuites: REQUIRED_NATIVE_SUITES,
+    executedNativeSuites,
+    skippedNativeSuites,
+    failedNativeSuites,
     target: TARGET,
     manifestChecks,
     suitesPassed: summary.passed,
