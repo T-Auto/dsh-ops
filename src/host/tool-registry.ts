@@ -218,6 +218,17 @@ function derivesFromRegistration(entry: ToolDefinition, registered: ReadonlySet<
 }
 
 /**
+ * Registrations the current scope admits through the view its selected root
+ * includes, or undefined when that view cannot be read.
+ */
+function admittedRegistrations(candidate: HostTools, scope?: object): readonly ToolDefinition[] | undefined {
+  const registrations = candidate.registrations
+  const getAll = registrations?.getAll
+  if (typeof getAll !== 'function') return undefined
+  try { return getAll.call(registrations, scope) } catch { return undefined }
+}
+
+/**
  * Root entries that the scope's registrations do not own.
  *
  * DSH 0.3 builds a native root from the scope's registrations. A PTC root
@@ -229,12 +240,8 @@ function rootOnlyEntries(candidate: HostTools, root: SelectedToolRootLike | unde
   if (root === undefined) return undefined
   const entries = selectedRootEntries(root, scope)
   if (entries === undefined) return undefined
-  const registrations = candidate.registrations
-  if (registrations === undefined) return undefined
-  const getAll = registrations.getAll
-  if (typeof getAll !== 'function') return undefined
-  let listed: readonly ToolDefinition[]
-  try { listed = getAll.call(registrations, scope) } catch { return undefined }
+  const listed = admittedRegistrations(candidate, scope)
+  if (listed === undefined) return undefined
   const registered = new Set(listed)
   return entries.filter(entry => !derivesFromRegistration(entry, registered))
 }
@@ -360,14 +367,19 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
     }
     // The host-wrapped PTC root has no public bindings() lookup. Its root-only
     // program entry must be the exact entry the step declared; then the
-    // bindings are the registrations the root included. A missing, revoked or
-    // restricted one is absent here.
+    // bindings are the registrations the root included. A binding is executable
+    // only while the current scope's synchronous admission still includes that
+    // same registration; a registered definition a predicate withholds remains
+    // queryable through registered()/toolLookup() but is absent here.
     const rootOnly = rootOnlyEntries(candidate, root, scope)
     if (rootOnly !== undefined && rootOnly.length > 0) {
       if (!rootOnly.some(entry => step.declares(entry))) return undefined
       const registeredOfRootOnly = candidate.registered
       if (typeof registeredOfRootOnly !== 'function') throw missingRead('registered()')
-      return registeredOfRootOnly.call(candidate, name, scope)
+      const definition = registeredOfRootOnly.call(candidate, name, scope)
+      if (definition === undefined) return undefined
+      const admitted = admittedRegistrations(candidate, scope)
+      return admitted !== undefined && admitted.includes(definition) ? definition : undefined
     }
     if (root !== undefined && rootOnly === undefined) return undefined
     const registeredOf = candidate.registered

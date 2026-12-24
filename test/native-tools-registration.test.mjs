@@ -239,6 +239,131 @@ await test('an execution host over a PTC root keeps its program entry and pins b
   }
 })
 
+await test('an execution host over a PTC root admits conditional bindings only under current scope admission', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'host-conditional-ptc-owner')
+  const sibling = await mint(ctx, 'host-conditional-ptc-sibling')
+  let liftRoot
+  let liftHost
+  let liftBinding
+  let liftSibling
+  try {
+    ctx.provide('ptcRuntime', { language: 'typescript' })
+    liftRoot = mountPtcRoot(owner.agent.ctx)
+    const beforeHost = buildToolStepSnapshot(tools, owner.agent)
+    assert.ok(beforeHost)
+    liftHost = mountExecutionHost(owner.agent.ctx)
+    const name = publicToolName('read_files')
+    const binding = tool(name)
+    const siblingBinding = tool(name)
+    liftSibling = sibling.agent.ctx.tools.register(siblingBinding)
+    let admitted = false
+    let activationCalls = 0
+    let ptcVerdicts = 0
+    let deciding = false
+    let reentered = false
+    liftBinding = registerConditional(owner.agent.ctx.tools, binding, {
+      whenSync: scope => {
+        ++activationCalls
+        if (deciding) { reentered = true; return false }
+        deciding = true
+        try {
+          if (scope !== owner.agent || !admitted) return false
+          const verdict = isPtcScopeSync(tools, scope)
+          assert.equal(typeof verdict, 'boolean', 'the synchronous predicate resolves to a boolean')
+          if (verdict) ++ptcVerdicts
+          return verdict
+        } finally { deciding = false }
+      },
+    })
+
+    const entries = tools.getAll(owner.agent)
+    assert.equal(entries.length, 1, 'the execution host still offers only the PTC program entry')
+    const program = entries[0]
+    assert.ok(program.origin)
+    assert.notEqual(program.origin, program)
+    assert.equal(beforeHost.declares(program.origin), true, 'the pre-host step declared the original program entry')
+    assert.equal(beforeHost.declares(program), false, 'the host copy has the same name but a different identity')
+    assert.equal(toolExecutable(tools, program.name, owner.agent, beforeHost), undefined,
+      'a step captured before the host cannot execute the offered program copy')
+
+    const blocked = buildToolStepSnapshot(tools, owner.agent)
+    assert.ok(blocked)
+    assert.equal(blocked.declares(program), true, 'the host step declares the offered program copy')
+    assert.equal(blocked.declares(program.origin), false, 'origin identity is not step identity')
+    assert.equal(toolLookup(tools, name, owner.agent), binding,
+      'the conditional binding stays registered while the scope does not admit it')
+    assert.deepEqual(toolDefinitions(tools, owner.agent, blocked).map(item => item.name), [],
+      'the captured step projection omits a binding the current scope does not admit')
+    assert.equal(toolExecutable(tools, name, owner.agent, blocked), undefined,
+      'a host-wrapped PTC binding is not executable merely because it is registered')
+    assert.equal(toolExecutable(tools, name, owner.agent), undefined,
+      'the host-wrapped PTC root never exposes a binding without a model step')
+    assert.equal(toolExecutable(tools, program.name, owner.agent, blocked), program,
+      'withholding one binding does not withhold the program entry')
+
+    admitted = true
+    const allowed = buildToolStepSnapshot(tools, owner.agent)
+    assert.ok(allowed)
+    assert.equal(allowed.declares(program), true)
+    assert.equal(toolLookup(tools, name, owner.agent), binding)
+    const beforeRead = activationCalls
+    const projected = toolDefinitions(tools, owner.agent, allowed)
+    assert.ok(activationCalls > beforeRead, 'the same read evaluates the synchronous admission predicate')
+    assert.deepEqual(projected.map(item => item.name), [name])
+    assert.equal(projected[0], binding, 'the step projection lists the admitted binding identity')
+    assert.equal(toolExecutable(tools, name, owner.agent, allowed), binding,
+      'an admitted conditional binding is executable through the host-wrapped root')
+    assert.equal(toolExecutable(tools, program.name, owner.agent, allowed), program)
+    assert.equal(toolExecutable(tools, name, owner.agent), undefined,
+      'even an admitted host-wrapped PTC binding needs a model step')
+    assert.equal(toolExecutable(tools, name, owner.agent, beforeHost), undefined,
+      'a step captured before the host selection cannot adopt a later admitted binding')
+    assert.deepEqual(toolDefinitions(tools, owner.agent, beforeHost).map(item => item.name), [])
+    assert.ok(ptcVerdicts > 0, 'the admission predicate read the host-wrapped PTC root as PTC')
+
+    const siblingStep = buildToolStepSnapshot(tools, sibling.agent)
+    assert.ok(siblingStep)
+    assert.notEqual(siblingBinding, binding)
+    assert.equal(toolLookup(tools, name, sibling.agent), siblingBinding,
+      'the sibling keeps its own same-name registration')
+    assert.equal(siblingStep.declares(siblingBinding), true)
+    assert.equal(siblingStep.declares(binding), false, 'a same-name definition from another scope is not the sibling binding')
+    assert.equal(toolExecutable(tools, name, sibling.agent, siblingStep), siblingBinding,
+      'a same-name binding in another scope executes only its own definition')
+    assert.deepEqual(toolDefinitions(tools, sibling.agent, siblingStep).map(item => item.name), [name])
+    assert.equal(toolExecutable(tools, name, sibling.agent, allowed), undefined,
+      'an owner step never applies to a sibling scope')
+    assert.equal(toolExecutable(tools, name, owner.agent, siblingStep), undefined,
+      'a sibling step never applies to the owner scope')
+
+    admitted = false
+    assert.equal(toolExecutable(tools, name, owner.agent, allowed), undefined,
+      'an old admitted step stops executing once current scope admission is withdrawn')
+    assert.deepEqual(toolDefinitions(tools, owner.agent, allowed).map(item => item.name), [],
+      'the old step projection no longer lists a binding the current scope withholds')
+    assert.equal(toolLookup(tools, name, owner.agent), binding,
+      'withdrawing admission never removes the registered identity')
+    assert.equal(toolExecutable(tools, name, owner.agent, blocked), undefined)
+
+    liftBinding()
+    liftBinding = undefined
+    assert.equal(toolLookup(tools, name, owner.agent), undefined)
+    assert.equal(toolExecutable(tools, name, owner.agent, allowed), undefined)
+    assert.deepEqual(toolDefinitions(tools, owner.agent, allowed).map(item => item.name), [])
+
+    assert.equal(reentered, false, 'the admission predicate never re-enters while it calls isPtcScopeSync')
+  } finally {
+    liftBinding?.()
+    liftSibling?.()
+    liftHost?.()
+    liftRoot?.()
+    await owner.dispose()
+    await sibling.dispose()
+    await shutdown(ctx)
+  }
+})
+
 await test('an execution host preserves PTC root detection inside a registry walk', async () => {
   const { ctx, tools } = await bootHost()
   const owner = await mint(ctx, 'host-kind-owner')
