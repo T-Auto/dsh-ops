@@ -126,7 +126,10 @@ export function verifiedNiubashArchive(archive: string) {
 
 function noLinks(directory: string) {
   for (let current = path.resolve(directory); ; current = path.dirname(current)) {
-    if (fs.existsSync(current) && fs.lstatSync(current).isSymbolicLink()) throw Error(`Niubash path is a link: ${current}`)
+    // Only a genuinely absent path continues to its ancestors. Links, dangling links and
+    // permission or I/O errors from lstatSync are refused instead of being skipped.
+    const entry = fs.lstatSync(current, { throwIfNoEntry: false })
+    if (entry?.isSymbolicLink()) throw Error(`Niubash path is a link: ${current}`)
     if (path.dirname(current) === current) break
   }
 }
