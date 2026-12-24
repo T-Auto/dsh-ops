@@ -93,6 +93,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 执行宿主注册表现在把步骤身份保留在所提供的副本上，并把归属沿 `origin` 链追溯：覆盖 PTC 注册表的宿主仍只提供程序入口，通过 scope 的注册视图解析绑定发布，并要求捕获的步骤声明所提供的程序副本。因此在宿主选中前捕获的 PTC 步骤无法采用宿主副本，而宿主包装后的根仍会承认其声明的绑定。
 - Publication admission is now synchronous only: `whenSync` evaluates synchronous presentation predicates, asynchronous presentation must provide `presentSync`, and an `async present` without it is neither called nor accepted as a verdict. Native, PTC and discovery admission route PTC scope detection through the synchronous `isPtcScopeSync` probe, including when an execution host wraps the root.
 - 发布授权准入现在只走同步路径：`whenSync` 只求值同步呈现谓词，异步呈现必须提供 `presentSync`，缺少它的 `async present` 既不会被调用，也不会被当作准入结论。Native、PTC 与渐进发现的准入都通过同步 `isPtcScopeSync` 探测判定 PTC scope，包括执行宿主包装根的情况。
+- Runtime prompts, release checks, the NOTICE source note and both READMEs now name the pinned 1.5.8 payload; code reads that version from the loaded manifest instead of repeating it.
+- 运行提示、发布检查、NOTICE 来源说明与双语 README 现在统一指向固定的 1.5.8 载荷；代码从已加载的清单读取版本，不再重复书写。
 
 ## [0.5.11] — [OPS-PTC and catalog maintenance](release-notes/v0.5.11.md)
 

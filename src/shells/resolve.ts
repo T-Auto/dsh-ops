@@ -27,6 +27,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { PACKAGE_ROOT } from '../paths.js'
+import { NIUBASH_PIN } from '../cli/niubash-payload.js'
 import { isNiubashExecutable, niubashCandidates, selectNiubash } from '../niubash/runtime.js'
 import type { ResolvedConfig } from '../config.js'
 import type { BundledCause, ShellResolution } from './paths.js'
@@ -216,14 +217,14 @@ export function resolveShells(config: ShellConfig | undefined, options: ShellRes
       try {
         if (arch !== 'x64') throw new Error('Niubash requires Windows x64')
         return { bash: { available: true, file: selectNiubash(candidate.file), source: candidate.source,
-          detail: 'complete pinned Niubash v1.5.0 portable payload' }, pwsh }
+          detail: `complete pinned Niubash v${NIUBASH_PIN.upstreamVersion} portable payload` }, pwsh }
       } catch (error) {
         return { bash: { available: false, source: candidate.source,
           detail: error instanceof Error ? error.message : String(error) }, pwsh }
       }
     }
     if (config?.bashPath === undefined) return { bash: { available: false, source: 'missing',
-      detail: 'Pinned complete Niubash v1.5.0 is missing or unsupported in the plugin installation. Reinstall the plugin package, or configure an explicit absolute bashPath. No automatic Git Bash or system shell fallback.' }, pwsh }
+      detail: `Pinned complete Niubash v${NIUBASH_PIN.upstreamVersion} is missing or unsupported in the plugin installation. Reinstall the plugin package, or configure an explicit absolute bashPath. No automatic Git Bash or system shell fallback.` }, pwsh }
   }
   const bashBundled = bundledShell({ kind: 'bash', ...probe })
   return {

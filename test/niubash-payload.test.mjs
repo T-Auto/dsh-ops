@@ -29,6 +29,31 @@ await test('clean installs and default release select full Niubash, never a Git 
   assert.equal(NIUBASH_PIN.executableSha256, NIUBASH_PIN.files['niu.exe'])
   assert.equal(NIUBASH_PIN.files['niu.exe'], '47b2766435918cd6fb20fbe588defdb5bd79f6e319b1512850680614a5a4b8e8')
 })
+await test('Niubash version prompts, checks and source notes follow the loaded pin', async () => {
+  const version = NIUBASH_PIN.upstreamVersion
+  const escaped = version.replaceAll('.', '\\.')
+  const { prepareNiubash } = await import('../lib/niubash/runtime.js')
+  await assert.rejects(prepareNiubash('relative/niu.exe', '', new AbortController().signal),
+    new RegExp(`Restore the complete pinned v${escaped} portable tree inside the plugin installation`))
+  const { resolveShells } = await import('../lib/shells.js')
+  await withTempDir('niu-version-missing', async root => {
+    const bash = resolveShells({}, { platform: 'win32', arch: 'x64', bundleRoot: root,
+      env: { PATH: 'C:\\Windows\\System32', DSH_HOME: path.join(root, 'home') } }).bash
+    assert.equal(bash.available, false)
+    assert.match(bash.detail, new RegExp(`Pinned complete Niubash v${escaped} is missing`))
+  })
+  for (const relative of ['src/shells/resolve.ts', 'src/niubash/runtime.ts', 'scripts/lib/build/check.js', 'bin/check-release.mjs']) {
+    const source = fs.readFileSync(path.join(PACKAGE_ROOT, relative), 'utf8')
+    assert.match(source, /NIUBASH_PIN\.upstreamVersion/u, `${relative} must read the version from the loaded pin`)
+    assert.doesNotMatch(source, /Niubash v?\d+\.\d+\.\d+/u, `${relative} must not repeat a literal Niubash version`)
+  }
+  const notice = fs.readFileSync(path.join(PACKAGE_ROOT, 'NOTICE'), 'utf8')
+  assert.match(notice, new RegExp(`releases/tag/v${escaped}`))
+  for (const relative of ['README.md', 'README.en.md']) {
+    assert.match(fs.readFileSync(path.join(PACKAGE_ROOT, relative), 'utf8'), new RegExp(`Niubash ${escaped}`),
+      `${relative} must name Niubash ${version}`)
+  }
+})
 await test('packaged faces keep their archive bytes and generated faces never overwrite them', () => {
   // 1.5.8 packages the env face itself, so it must not also be generated on top.
   assert.equal(NIUBASH_PIN.files['winuxcmd/usr/bin/env.exe'], NIUBASH_PIN.files['winuxcmd/usr/bin/awk.exe'])
