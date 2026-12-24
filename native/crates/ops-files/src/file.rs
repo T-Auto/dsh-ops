@@ -171,6 +171,18 @@ pub(crate) fn stream_facts(
 pub(crate) fn read_facts(path: &Path) -> Result<FileFacts> {
     stream_facts(&mut open_read(path)?, None)
 }
+/// Stream the content facts and capture the platform metadata of one opened
+/// handle, so every field describes the same open file. `stat` supplies the
+/// single open; a test counts the calls to keep facts and metadata from being
+/// split across two opens again.
+pub(crate) fn facts_and_metadata(
+    open: impl FnOnce() -> Result<cap_std::fs::File>,
+) -> Result<(FileFacts, cap_std::fs::Metadata)> {
+    let mut file = open()?;
+    let metadata = file.metadata()?;
+    let facts = stream_facts(&mut file, None)?;
+    Ok((facts, metadata))
+}
 #[path = "file_many.rs"]
 mod many;
 #[path = "file_output.rs"]
