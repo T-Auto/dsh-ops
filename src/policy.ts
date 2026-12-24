@@ -64,7 +64,7 @@ export function renderToolingPolicy({ published, hosted, mounted, levels, shellC
   const row = (raw: string, task: string) => {
     if (names.has(publicToolName(raw))) lines.push(`| ${task} | ${publicToolName(raw)} |`)
   }
-  row(DISCOVERY_TOOL_NAME, 'Find advanced capabilities for the next model step')
+  row(DISCOVERY_TOOL_NAME, 'Find more tools')
   row('read_files', 'Read UTF-8 ranges from multiple files')
   row('read_table', 'Read bounded CSV / TSV lexical rows')
   row('read_docx', 'Read DOCX main-body paragraphs')
@@ -90,8 +90,8 @@ export function renderToolingPolicy({ published, hosted, mounted, levels, shellC
   // line only stops the image reader from standing in for a text reader (#1085).
   if (hasImages && names.has(publicToolName('inspect_local_file'))) lines.push('- `read_image` reads images only.')
   if (hasDiscovery) lines.push(
-    '- Discover a capability when a task needs a reader for a `.pdf`, `.docx`, `.csv` or `.tsv` file whose reader is absent from the tool table; selection makes it available on the next model step and performs no file action.',
-    '- Creating, editing, rendering or exporting Office documents belongs to the host office skill, and a document read that fails falls back to it rather than retrying the reader.',
+    '- Discover a reader when a task needs a `.pdf`, `.docx`, `.csv` or `.tsv` file whose reader is absent from the table; selection makes it available on the next model step and performs no file action.',
+    '- Creating, editing, rendering or exporting Office documents belongs to the host office skill; a failed document read falls back to it, not a retry.',
   )
   if (hasFiles) lines.push(
     '- Single-file tools use `path`, resolved relative to the current DSH session cwd. Use `/` separators; do not pass workspace, cwd, or file_path aliases.',
@@ -103,8 +103,8 @@ export function renderToolingPolicy({ published, hosted, mounted, levels, shellC
   if (names.has(BASH_TOOL)) {
     const fallback = hasPwsh
       ? 'Use host pwsh only when Windows-native functionality is necessary.'
-      : 'No host pwsh tool is visible in this session; keep command execution in Bash.'
-    lines.push(`- Prefer ${BASH_TOOL} for Bash command execution. ${fallback} Fix ${BASH_TOOL} errors in ${BASH_TOOL}; do not mix shell syntax.`)
+      : 'No host pwsh tool is visible.'
+    lines.push(`- Prefer ${BASH_TOOL}. ${fallback} Fix ${BASH_TOOL} errors in ${BASH_TOOL}; do not mix shell syntax.`)
   }
   if (extraGuidance.trim()) lines.push('', extraGuidance.trim())
   return lines.join('\n')

@@ -337,7 +337,7 @@ export function bashToolDefinition({ file, source, subprocess, prepareArgv, env 
     parameters: {
       command: {
         type: 'string',
-        description: 'Short bash command or pipeline. Omit or leave empty when using script_path.',
+        description: 'Bash command or pipeline; omit when using script_path.',
       },
       description: {
         type: 'string',
@@ -345,11 +345,11 @@ export function bashToolDefinition({ file, source, subprocess, prepareArgv, env 
       },
       script_path: {
         type: 'string',
-        description: 'Existing Bash script path, always executed by Bash regardless of extension. Use host pwsh for PowerShell scripts. Omit or leave empty when using command. Never use /dev/null as a placeholder.',
+        description: 'Existing script path, always run by Bash regardless of extension; omit when using command, never /dev/null. PowerShell scripts need host pwsh.',
       },
       workdir: {
         type: 'string',
-        description: 'Working directory, relative to the session workspace; defaults to that workspace when omitted.',
+        description: 'Working directory relative to the session workspace (default).',
       },
       timeoutMs: {
         type: 'number',
@@ -358,12 +358,12 @@ export function bashToolDefinition({ file, source, subprocess, prepareArgv, env 
       },
       graceMs: {
         type: 'number',
-        description: 'Grace period in milliseconds between termination and a forced kill. '
+        description: 'Grace ms between termination and forced kill. '
           + `Defaults to ${DEFAULT_GRACE_MS}.`,
       },
       includeDiagnostics: {
         type: 'boolean',
-        description: 'Include compact timing and executor diagnostics in structured output; omitted by default.',
+        description: 'Include timing and executor diagnostics.',
       },
     },
     output: {

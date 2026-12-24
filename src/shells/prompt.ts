@@ -14,8 +14,8 @@ export const BASH_PARSE_CONTRACT = 'stdout/stderr.text is decoded as UTF-8 and m
 
 /** Describe the executor honestly without changing the host's OS identity. */
 export function bashOperationDescription(platform: string = process.platform): string {
-  return 'Run a Bash command in a fresh non-login shell. Use Bash syntax for quoting, $VAR, '
-    + '$(command), globs, redirects and pipelines; no shell state persists between calls. '
+  return 'Run a Bash command in a fresh non-login shell; no state persists. Use Bash syntax for quoting, $VAR, '
+    + '$(command), globs, redirects and pipelines. '
     + (platform === 'win32'
       ? 'On Windows this is a local MSYS Bash environment, not Linux, WSL or PowerShell. '
       : 'This uses the local host Bash, not a remote shell. ')
@@ -25,12 +25,12 @@ export function bashOperationDescription(platform: string = process.platform): s
 export function renderBashGuidance(background: boolean, platform: string = process.platform): string {
   return [
     `# ${BASH_TOOL}: Bash command execution`,
-    'Provide exactly one of command or script_path. For scripts longer than about 1 KB or with heredocs, quotes, backslashes or non-ASCII text, write a file first and pass script_path. In PTC code, `${...}` in a TS template literal is TypeScript interpolation, not Bash; Bash single quotes do not stop it. Use a plain JS string or `\\${...}` to keep the text for Bash. Command reaches Bash verbatim with normal expansions (`$$`, `${VAR}`, `$(...)`), quotes, backslashes, newlines, `//`, URL `&`; script_path is still parsed by Bash.',
-    ...(platform === 'win32' ? ['On Windows, workdir accepts D:/repo or /d/repo; drive-less /tmp or / is not a Windows workdir. In command, use MSYS paths such as /d/repo, quote paths with spaces, and use Bash, not PowerShell, for path/variable syntax.'] : []),
-    'The host session sandbox remains authoritative; a denial or rejected approval must not be bypassed by switching shells.',
+    'Provide exactly one of command or script_path. For scripts over ~1 KB or with heredocs, quotes, backslashes or non-ASCII text, write a file and pass script_path. In PTC, `${...}` in a TS template literal is TypeScript interpolation, not Bash; Bash single quotes do not stop it. Use a plain JS string or `\\${...}` to keep the text for Bash. Command reaches Bash verbatim with normal expansions (`$$`, `${VAR}`, `$(...)`), quotes, backslashes, newlines, `//`, URL `&`; script_path is still parsed by Bash.',
+    ...(platform === 'win32' ? ['On Windows, workdir accepts D:/repo or /d/repo; drive-less /tmp or / is not a Windows workdir. In command, use MSYS paths such as /d/repo, quote paths with spaces, and Bash (not PowerShell) syntax.'] : []),
+    'The host session sandbox remains authoritative; never bypass a denial or rejected approval.',
     // Non-Windows presets do not publish `ops_bash`, so this sentence is the only place the
     // completeness caveat reaches the model there: it stays even though the tool text says it too.
-    'A missing exitCode or failed status is not success. stdout/stderr.text is decoded as UTF-8; check truncated before parsing and keep U+FFFD replacement characters. Truncation and spill paths describe retained output, not completeness.',
+    'Missing exitCode or failed status is not success. stdout/stderr.text is decoded as UTF-8; check truncated before parsing and keep U+FFFD replacement characters. Truncation and spill paths describe retained output, not completeness.',
     background
       ? 'Promotion is not command completion; use job_output to collect and job_kill to stop.'
       : 'Host jobs are unavailable; the foreground timeout stops the command.',
