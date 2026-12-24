@@ -45,6 +45,7 @@ pub(super) fn read_files(request: &Request) -> Result<Value> {
     let sink = request.output_sink.as_deref();
     let (mut observed_count, mut source_failed, mut source_complete) = (0, 0, true);
     let mut inline_closed = false;
+    let mut reader = prefetch::Reader::new(load_inspection);
     'ranges: for group in args.files.chunks(prefetch::WIDTH) {
         if sink.is_some_and(|sink| sink.exhausted()) || (room < 1024 && sink.is_none()) {
             break;
@@ -58,7 +59,7 @@ pub(super) fn read_files(request: &Request) -> Result<Value> {
                 )
             })
             .collect();
-        let prepared = prefetch::load(authorized, &load_inspection);
+        let prepared = reader.load(authorized);
         for (file, prepared) in group.iter().zip(prepared) {
             // Once inline output fills, only a bounded capture may observe further files.
             if sink.is_some_and(|sink| sink.exhausted()) {
