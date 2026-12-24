@@ -135,7 +135,7 @@ fn unix_walk_keeps_handle_metadata_after_the_root_is_renamed() {
     .unwrap();
     assert_eq!(seen, vec![root.join("a"), root.join("b")]);
     assert_eq!(scan.reasons.get("symlink"), Some(&1));
-    assert!(scan.reasons.get("unreadable-entry").is_none());
+    assert!(!scan.reasons.contains_key("unreadable-entry"));
     assert!(scan.complete());
     fs::remove_dir_all(moved).unwrap();
 }
