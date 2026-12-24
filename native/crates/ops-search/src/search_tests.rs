@@ -95,3 +95,47 @@ fn glob_lists_empty_directories_and_mixed_entries_with_stable_pages() {
     fs::remove_dir(root.join("linked")).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A renamed directory keeps serving the entries its open handle enumerated:
+/// the Unix walk answers the link question from that handle's metadata. A
+/// second host-path lookup would fail after the rename and turn the remaining
+/// ordinary entries into unreadable gaps instead of skipping only the link.
+#[cfg(unix)]
+#[test]
+fn unix_walk_keeps_handle_metadata_after_the_root_is_renamed() {
+    let root = fs::canonicalize(std::env::temp_dir())
+        .unwrap()
+        .join(format!("dsh-scan-renamed-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("a"), "hit\n").unwrap();
+    fs::write(root.join("b"), "hit\n").unwrap();
+    std::os::unix::fs::symlink("b", root.join("c")).unwrap();
+    let moved = root.with_file_name(format!(
+        "{}.moved",
+        root.file_name().unwrap().to_str().unwrap()
+    ));
+    let request: Request =
+        serde_json::from_value(json!({"root":root,"scope":"rename-test","tool":"grep","args":{}}))
+            .unwrap();
+    let mut scan = Scan::new();
+    let mut seen = Vec::new();
+    let mut rename = Some(moved.clone());
+    scan.walk(
+        &root,
+        &crate::patterns::test_patterns(&["*"]),
+        &request,
+        |path, _, _| {
+            if let Some(to) = rename.take() {
+                fs::rename(&root, &to).unwrap();
+            }
+            seen.push(path.to_path_buf());
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(seen, vec![root.join("a"), root.join("b")]);
+    assert_eq!(scan.reasons.get("symlink"), Some(&1));
+    assert!(scan.reasons.get("unreadable-entry").is_none());
+    assert!(scan.complete());
+    fs::remove_dir_all(moved).unwrap();
+}
