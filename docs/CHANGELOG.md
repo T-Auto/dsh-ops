@@ -7,6 +7,15 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Add an opt-in offline Niubash lightweight-entry candidate entry
+  (`scripts/lib/build/niubash-candidate.mjs`): it stages the 164 verified upstream members and
+  176 reviewed launcher faces into a brand-new directory from explicit local archive and launcher
+  inputs, then independently verifies the complete 340-member candidate tree and package with the
+  compiled candidate pins. The release stage, package checks and runtime are unchanged and still
+  reject the candidate layout; see the [offline candidate guide](niubash-candidate.md).
+- 新增可选的离线 Niubash 轻量入口候选入口（`scripts/lib/build/niubash-candidate.mjs`）：从显式本地归档与
+  启动器输入，把 164 个已校验上游成员和 176 个已复核启动器入口组装到全新目录，并用编译期候选 pin 独立
+  复核完整的 340 项候选目录与包。正式 stage、验包与运行期不变，仍拒绝候选布局；见[离线候选说明](niubash-candidate.zh.md)。
 - Bash guidance now tells models that `${...}` in a PTC TS template literal is TypeScript
   interpolation rather than Bash and that Bash single quotes do not stop it, states that `command`
   reaches Bash verbatim, and documents UTF-8 output decoding with truncation checks and retained
