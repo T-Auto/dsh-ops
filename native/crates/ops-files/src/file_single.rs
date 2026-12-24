@@ -53,9 +53,20 @@ struct DiffArgs {
     limit: usize,
 }
 
+/// Facts for text that was already validated as UTF-8 and line-counted by the
+/// caller, so inspection neither validates nor scans the same bytes again.
+pub(super) fn content_facts_with_lines(bytes: &[u8], line_count: usize) -> Value {
+    content_facts_from_line_count(bytes, Some(line_count))
+}
 pub(super) fn content_facts(bytes: &[u8]) -> Value {
+    let line_count = std::str::from_utf8(bytes)
+        .ok()
+        .map(|text| text.lines().count());
+    content_facts_from_line_count(bytes, line_count)
+}
+fn content_facts_from_line_count(bytes: &[u8], line_count: Option<usize>) -> Value {
     json!({"revision":format!("{:x}", Sha256::digest(bytes)), "bytes":bytes.len(),
-        "lineCount":std::str::from_utf8(bytes).ok().map(|s| s.lines().count())})
+        "lineCount":line_count})
 }
 fn streamed_facts(facts: &FileFacts) -> Value {
     json!({"revision":facts.revision,"bytes":facts.bytes,"lineCount":facts.line_count})

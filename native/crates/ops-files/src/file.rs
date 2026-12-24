@@ -290,20 +290,23 @@ fn inspect_prepared(
     capture: Option<(&ops_protocol::capture::OutputSink, bool)>,
 ) -> Result<Value> {
     let PreparedInspection { path, bytes } = prepared;
-    let mut facts = content_facts(&bytes);
-    if include_path {
-        facts["path"] = json!(path);
-    }
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(Failure::new(
             "OUTPUT_LIMIT",
             "file exceeds the 32 MiB in-memory content budget for text inspection",
         ));
     }
-    let text = String::from_utf8(bytes)
+    // Validate once and reuse the validated text and its line count for both
+    // pagination and facts; the hash still covers the original bytes.
+    let text = std::str::from_utf8(&bytes)
         .map_err(|_| Failure::new("ERR_INVALID_ENCODING", "File is not valid UTF-8"))?;
     // str::lines splits physical LF/CRLF, never bare CR or Unicode separators.
     // Empty files have zero lines; a final LF does not create a phantom line.
+    let line_count = text.lines().count();
+    let mut facts = content_facts_with_lines(&bytes, line_count);
+    if include_path {
+        facts["path"] = json!(path);
+    }
     let lines: Vec<_> = text
         .lines()
         .enumerate()
@@ -316,10 +319,10 @@ fn inspect_prepared(
     // this base identical to the hex path's `end.div_ceil(16) + 1`.
     let value = output::bounded(
         lines,
-        text.lines().count(),
+        line_count,
         args.offset.saturating_sub(1),
         args.offset.max(1),
-        text.lines().count(),
+        line_count,
         false,
         facts,
         budget,
@@ -720,7 +723,7 @@ pub use update_lock::UpdateLock;
 
 #[path = "file_single.rs"]
 mod single;
-use single::content_facts;
+use single::content_facts_with_lines;
 
 pub use publication::{authorize_write, check_revision};
 
@@ -907,3 +910,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "file_text_tests.rs"]
+mod text_tests;
