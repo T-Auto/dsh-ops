@@ -82,9 +82,21 @@ pub fn run(store: &Store, request: &Request) -> Result<Value> {
                     items,
                 },
             )?;
-            Ok(
-                json!({ "id": id, "total": total, "sourceTotal": total, "contentHash": content_hash, "expires": expires, "complete": false, "omitted": total, "nextAction": "Use page with this id; references grant no filesystem authority." }),
-            )
+            let mut receipt = json!({
+                "id": id,
+                "total": total,
+                "sourceTotal": total,
+                "contentHash": content_hash,
+                "expires": expires,
+                "complete": total == 0,
+                "omitted": total,
+            });
+            // An empty observation has nothing to page; only non-empty receipts recommend it.
+            if total > 0 {
+                receipt["nextAction"] =
+                    json!("Use page with this id; references grant no filesystem authority.");
+            }
+            Ok(receipt)
         }
         "page" | "release" => {
             if args.items.is_some() {
@@ -213,4 +225,124 @@ fn page(items: Vec<Value>, args: &ResultArgs, id: &str, expires: Option<u64>) ->
     Ok(
         json!({"id":id,"items":result,"sourceTotal":source_total,"contentHash":content_hash,"expires":expires,"total":total,"nextOffset":next,"complete":next==total,"omitted":total-next}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cap_std::{Dir, ambient_authority};
+
+    fn fixture(body: impl FnOnce(&Store, &std::path::Path)) {
+        let root = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("ops-results-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        {
+            let dir = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+            let store = Store::open(&dir, false).unwrap();
+            body(&store, &root);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn request(root: &std::path::Path, args: Value) -> Request {
+        serde_json::from_value(json!({
+            "root": root.to_string_lossy(),
+            "scope": "test-scope",
+            "tool": "result",
+            "args": args,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn empty_put_receipt_matches_a_complete_page_and_keeps_release() {
+        fixture(|store, root| {
+            let put = run(store, &request(root, json!({"action":"put","items":[]}))).unwrap();
+            assert_eq!(put["complete"], json!(true));
+            assert_eq!(put["omitted"], json!(0));
+            assert_eq!(put["total"], json!(0));
+            assert_eq!(put["sourceTotal"], json!(0));
+            assert!(put["expires"].as_u64().unwrap() > now());
+            assert!(put["contentHash"].as_str().unwrap().starts_with("sha256:"));
+            assert!(
+                put.get("nextAction").is_none(),
+                "an empty receipt must not recommend paging: {put}"
+            );
+            let id = put["id"].as_str().unwrap();
+            assert!(id.starts_with("r-"));
+            let page = run(store, &request(root, json!({"action":"page","id":id}))).unwrap();
+            assert_eq!(page["complete"], put["complete"]);
+            assert_eq!(page["omitted"], put["omitted"]);
+            assert_eq!(page["total"], put["total"]);
+            assert_eq!(page["contentHash"], put["contentHash"]);
+            assert_eq!(page["expires"], put["expires"]);
+            assert_eq!(page["items"], json!([]));
+            let explicit = run(
+                store,
+                &request(
+                    root,
+                    json!({"action":"page","id":id,"offset":0,"limit":1,"maxBytes":512,"fields":["x"]}),
+                ),
+            )
+            .unwrap();
+            assert_eq!(explicit["complete"], json!(true));
+            assert_eq!(explicit["items"], json!([]));
+            let foreign = run(
+                store,
+                &request(
+                    std::path::Path::new("/other"),
+                    json!({"action":"page","id":id}),
+                ),
+            );
+            assert_eq!(foreign.unwrap_err().code, "POLICY_DENIED");
+            let released = run(store, &request(root, json!({"action":"release","id":id}))).unwrap();
+            assert_eq!(released["status"], json!("released"));
+        });
+    }
+
+    #[test]
+    fn non_empty_put_keeps_paging_hint_and_page_semantics() {
+        fixture(|store, root| {
+            let items = json!([{"n": 1}, {"n": 2}]);
+            let put = run(
+                store,
+                &request(root, json!({"action":"put","items": items})),
+            )
+            .unwrap();
+            assert_eq!(put["complete"], json!(false));
+            assert_eq!(put["omitted"], json!(2));
+            assert_eq!(put["total"], json!(2));
+            assert_eq!(put["sourceTotal"], json!(2));
+            assert!(
+                put["nextAction"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Use page with this id")),
+                "a non-empty receipt keeps the paging hint: {put}"
+            );
+            let id = put["id"].as_str().unwrap();
+            let first = run(
+                store,
+                &request(root, json!({"action":"page","id":id,"limit":1})),
+            )
+            .unwrap();
+            assert_eq!(first["complete"], json!(false));
+            assert_eq!(first["omitted"], json!(1));
+            assert_eq!(first["nextOffset"], json!(1));
+            assert_eq!(first["items"], json!([{"n": 1}]));
+            let filtered = run(
+                store,
+                &request(root, json!({"action":"page","id":id,"equals":{"n":2}})),
+            )
+            .unwrap();
+            assert_eq!(filtered["complete"], json!(true));
+            assert_eq!(filtered["total"], json!(1));
+            assert_eq!(filtered["omitted"], json!(0));
+            assert_eq!(filtered["items"], json!([{"n": 2}]));
+            assert_eq!(
+                run(store, &request(root, json!({"action":"release","id":id}))).unwrap()["status"],
+                json!("released")
+            );
+        });
+    }
 }
