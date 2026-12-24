@@ -24,6 +24,7 @@ type HostTools = Omit<ToolsService, 'register'> & {
 
 interface SelectedToolRootLike {
   readonly renderSdk?: unknown
+  getAll?(scope?: object): readonly ToolDefinition[]
   bindings?(scope: unknown, step: ToolStepLike): readonly ToolDefinition[]
   binding?(name: string, scope: unknown, step: ToolStepLike): ToolDefinition | undefined
   declaredBy?(step: ToolStepLike): boolean
@@ -199,22 +200,86 @@ function safeSelectRoot(tools: HostTools, scope?: object): SelectedToolRootLike 
   try { return tools.selectRoot(scope) } catch { return undefined }
 }
 
+/** Entries the selected root offers, or undefined when no root can list them. */
+function selectedRootEntries(root: SelectedToolRootLike, scope?: object): readonly ToolDefinition[] | undefined {
+  const getAll = root.getAll
+  if (typeof getAll !== 'function') return undefined
+  try { return getAll.call(root, scope) } catch { return undefined }
+}
+
+/** Whether an entry, or any definition in its origin chain, is a registration. */
+function derivesFromRegistration(entry: ToolDefinition, registered: ReadonlySet<ToolDefinition>): boolean {
+  const seen = new Set<ToolDefinition>()
+  for (let current: ToolDefinition | undefined = entry; current !== undefined && !seen.has(current); current = current.origin) {
+    seen.add(current)
+    if (registered.has(current)) return true
+  }
+  return false
+}
+
+/**
+ * Root entries that the scope's registrations do not own.
+ *
+ * DSH 0.3 builds a native root from the scope's registrations. A PTC root
+ * instead offers its program entry, which no registration owns; an execution
+ * host wraps that entry in a copy whose `origin` names it. Ownership therefore
+ * follows the origin chain, but step identity stays with the offered copy.
+ */
+function rootOnlyEntries(candidate: HostTools, root: SelectedToolRootLike | undefined, scope?: object): readonly ToolDefinition[] | undefined {
+  if (root === undefined) return undefined
+  const entries = selectedRootEntries(root, scope)
+  if (entries === undefined) return undefined
+  const registrations = candidate.registrations
+  if (registrations === undefined) return undefined
+  const getAll = registrations.getAll
+  if (typeof getAll !== 'function') return undefined
+  let listed: readonly ToolDefinition[]
+  try { listed = getAll.call(registrations, scope) } catch { return undefined }
+  const registered = new Set(listed)
+  return entries.filter(entry => !derivesFromRegistration(entry, registered))
+}
+
 /**
  * Synchronously test whether `scope` currently selects a PTC root registry.
- * Reads only the host's selected-root state, so it is safe inside `whenSync`.
+ *
+ * A selected-root read of a native root resolves the service's registrations,
+ * which cannot re-enter while `ctx.tools` is already walking inclusions. A PTC
+ * root answers its program entry without that re-entry, so a successful entry
+ * list while the registration view is busy proves the PTC root even when an
+ * execution-host registry wraps it and hides its `bindings()` method.
  */
 export function isPtcScopeSync(tools: unknown, scope?: object): boolean {
   const candidate = asTools(tools)
   if (candidate === undefined) return false
   const root = safeSelectRoot(candidate, scope)
   if (root === undefined || root === null) return false
-  return typeof root.renderSdk === 'function' || typeof root.bindings === 'function'
+  if (typeof root.renderSdk === 'function' || typeof root.bindings === 'function') return true
+  const entries = selectedRootEntries(root, scope)
+  if (entries === undefined || entries.length === 0) return false
+  const registrations = candidate.registrations
+  if (registrations === undefined) return false
+  const getAll = registrations.getAll
+  if (typeof getAll !== 'function') return false
+  let listed: readonly ToolDefinition[]
+  try { listed = getAll.call(registrations, scope) } catch (error) {
+    return isInclusionCycle(error)
+  }
+  const registered = new Set(listed)
+  return entries.some(entry => !derivesFromRegistration(entry, registered))
+}
+
+/** Whether a read failed because `ctx.tools` is already walking inclusions. */
+function isInclusionCycle(error: unknown): boolean {
+  const failure = error as { code?: unknown; message?: unknown } | null | undefined
+  return failure !== null && failure !== undefined
+    && failure.code === 'INVALID_TOOL_COMPOSITION' && String(failure.message).includes('inclusion cycle')
 }
 
 /**
  * List tool definitions visible to `scope` (optionally pinned by a model step).
- * A step's declarations are the host's own admission snapshot; masked and
- * withdrawn definitions are projected out without asking the host again.
+ * A step's declarations are the host's own admission snapshot; the selected
+ * root still decides whether each offered entry is the exact object the step
+ * declared, and masked and withdrawn definitions are projected out.
  */
 export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: ToolStepLike): readonly ToolDefinition[] {
   const candidate = asTools(tools)
@@ -222,6 +287,7 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
   if (stepOrSet !== undefined) {
     const step = stepOrSet
     if (step.agent !== scope) return []
+    if (!Array.isArray(step.declarations) || typeof step.declares !== 'function') return []
     const project = (definitions: readonly ToolDefinition[]): readonly ToolDefinition[] => {
       const hidden = maskedNames(candidate, scope)
       const withdrawn = withdrawnDefinitions(candidate)
@@ -233,7 +299,33 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
       if (typeof root.declaredBy === 'function' && !root.declaredBy(step)) return []
       return project(root.bindings(scope, step))
     }
-    return project(step.declarations)
+    // A selected execution-host registry hides the PTC root's bindings API.
+    // The step still declares the host's program-entry copy, which proves the
+    // PTC root; its bindings are the registrations the root included.
+    const rootOnly = rootOnlyEntries(candidate, root, scope)
+    if (rootOnly !== undefined && rootOnly.length > 0) {
+      return rootOnly.some(entry => step.declares(entry))
+        ? project(registeredDefinitions(candidate, scope))
+        : []
+    }
+    // A selected root that cannot prove it owns no root-only entry (an
+    // unloaded or re-entering registry) is not a native projection to guess.
+    if (root !== undefined && rootOnly === undefined) return []
+    const get = candidate.get
+    if (typeof get === 'function') {
+      return project(step.declarations.filter(definition => {
+        const offered = get.call(candidate, definition.name, scope)
+        return offered !== undefined && step.declares(offered)
+      }))
+    }
+    const registeredOf = candidate.registered
+    if (typeof registeredOf === 'function') {
+      return project(step.declarations.filter(definition => {
+        const registered = registeredOf.call(candidate, definition.name, scope)
+        return registered !== undefined && step.declares(registered)
+      }))
+    }
+    throw missingRead('registered()')
   }
   return registeredDefinitionsWithConditional(candidate, scope)
 }
@@ -252,13 +344,35 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
   if (stepOrSet !== undefined) {
     const step = stepOrSet
     if (step.agent !== scope) return undefined
+    if (!Array.isArray(step.declarations) || typeof step.declares !== 'function') return undefined
+    if (maskedNames(candidate, scope).has(name)) return undefined
+    // The root's offered entry is the step identity. An execution-host copy is
+    // admitted by the step that declared that copy, never by its `origin`.
+    const get = candidate.get
+    if (typeof get === 'function') {
+      const offered = get.call(candidate, name, scope)
+      if (offered !== undefined) return step.declares(offered) ? offered : undefined
+    }
     const root = safeSelectRoot(candidate, scope)
     if (typeof root?.binding === 'function') {
       if (typeof root.declaredBy === 'function' && !root.declaredBy(step)) return undefined
       return root.binding(name, scope, step)
     }
-    if (typeof candidate.registered !== 'function') throw missingRead('registered()')
-    const definition = candidate.registered(name, scope)
+    // The host-wrapped PTC root has no public bindings() lookup. Its root-only
+    // program entry must be the exact entry the step declared; then the
+    // bindings are the registrations the root included. A missing, revoked or
+    // restricted one is absent here.
+    const rootOnly = rootOnlyEntries(candidate, root, scope)
+    if (rootOnly !== undefined && rootOnly.length > 0) {
+      if (!rootOnly.some(entry => step.declares(entry))) return undefined
+      const registeredOfRootOnly = candidate.registered
+      if (typeof registeredOfRootOnly !== 'function') throw missingRead('registered()')
+      return registeredOfRootOnly.call(candidate, name, scope)
+    }
+    if (root !== undefined && rootOnly === undefined) return undefined
+    const registeredOf = candidate.registered
+    if (typeof registeredOf !== 'function') throw missingRead('registered()')
+    const definition = registeredOf.call(candidate, name, scope)
     return definition !== undefined && step.declares(definition) ? definition : undefined
   }
   if (typeof candidate.registered !== 'function') throw missingRead('registered()')

@@ -8,7 +8,7 @@
  */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
-import { bootHost, shutdown } from './lib/host.mjs'
+import { bootHost, mountExecutionHost, shutdown } from './lib/host.mjs'
 import { assert, test, report } from './lib/harness.mjs'
 import { publicToolName } from '../lib/policy.js'
 import {
@@ -129,6 +129,151 @@ for (const mode of ['native', 'ptc']) await test(`conditional ${mode} registrati
     lift?.()
     await owner.dispose()
     await sibling.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('an execution host keeps the offered native entry as the step identity', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'host-native-owner')
+  const sibling = await mint(ctx, 'host-native-sibling')
+  try {
+    const definition = tool('host_native')
+    const removeDefinition = ctx.tools.register(definition)
+    const beforeHost = buildToolStepSnapshot(tools, owner.agent)
+    assert.ok(beforeHost?.declares(definition))
+    assert.equal(toolExecutable(tools, definition.name, owner.agent, beforeHost), definition,
+      'the ordinary native root admits its registered definition')
+    const liftHost = mountExecutionHost(owner.agent.ctx)
+    try {
+      const offered = tools.getAll(owner.agent).find(item => item.name === definition.name)
+      assert.ok(offered)
+      assert.notEqual(offered, definition, 'the execution host offers a derived copy')
+      assert.equal(offered.origin, definition, 'origin names the root definition, not the step identity')
+      const step = buildToolStepSnapshot(tools, owner.agent)
+      assert.ok(step)
+      assert.equal(step.declares(offered), true)
+      assert.equal(step.declares(definition), false, 'a step admits its offered copy, never its origin')
+      assert.equal(toolExecutable(tools, definition.name, owner.agent, step), offered)
+      assert.deepEqual(toolDefinitions(tools, owner.agent, step).map(item => item.name), [definition.name])
+      assert.equal(toolExecutable(tools, definition.name, owner.agent, beforeHost), undefined,
+        'a step captured before the host selection cannot adopt the offered copy')
+      assert.equal(toolExecutable(tools, definition.name, sibling.agent, step), undefined,
+        'a step never applies to another agent')
+      const restriction = owner.agent.ctx.tools.restrict({ deny: [definition.name] })
+      try {
+        assert.equal(toolExecutable(tools, definition.name, owner.agent, step), undefined,
+          'a masked inherited tool is not executable')
+        assert.deepEqual(toolDefinitions(tools, owner.agent, step), [],
+          'a masked inherited tool leaves the captured projection')
+      } finally { restriction() }
+      assert.equal(toolExecutable(tools, definition.name, owner.agent, step), offered)
+      removeDefinition()
+      assert.equal(toolExecutable(tools, definition.name, owner.agent, step), undefined)
+      assert.deepEqual(toolDefinitions(tools, owner.agent, step), [])
+    } finally { liftHost() }
+  } finally {
+    await owner.dispose()
+    await sibling.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('an execution host over a PTC root keeps its program entry and pins bindings to the step', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'host-ptc-owner')
+  const sibling = await mint(ctx, 'host-ptc-sibling')
+  let liftRoot
+  try {
+    ctx.provide('ptcRuntime', { language: 'typescript' })
+    const binding = tool(publicToolName('read_files'))
+    const removeBinding = ctx.tools.register(binding)
+    const beforePtc = buildToolStepSnapshot(tools, owner.agent)
+    liftRoot = mountPtcRoot(owner.agent.ctx)
+    const direct = buildToolStepSnapshot(tools, owner.agent)
+    const directProgram = tools.getAll(owner.agent)[0]
+    assert.ok(direct && directProgram)
+    assert.equal(toolExecutable(tools, directProgram.name, owner.agent, direct), directProgram,
+      'the ordinary PTC root admits its program entry')
+    assert.equal(toolExecutable(tools, binding.name, owner.agent, direct), binding,
+      'the ordinary PTC root admits its declared binding')
+    const liftHost = mountExecutionHost(owner.agent.ctx)
+    try {
+      const entries = tools.getAll(owner.agent)
+      assert.equal(entries.length, 1, 'the execution host still offers only the program entry')
+      const program = entries[0]
+      assert.ok(program.origin, 'the host rewrites the program entry as a copy')
+      assert.notEqual(program.origin, program)
+      const step = buildToolStepSnapshot(tools, owner.agent)
+      assert.ok(step)
+      assert.equal(step.declares(program), true)
+      assert.equal(step.declares(program.origin), false, 'origin identity is not step identity')
+      assert.equal(toolExecutable(tools, program.name, owner.agent, step), program)
+      assert.equal(toolExecutable(tools, program.name, owner.agent, direct), undefined,
+        'a PTC step captured before the host selection cannot adopt the program copy')
+      assert.equal(toolExecutable(tools, binding.name, owner.agent, step), binding,
+        'the host-wrapped PTC root still exposes its bindings to the declared step')
+      assert.deepEqual(toolDefinitions(tools, owner.agent, step).map(item => item.name), [binding.name],
+        'the step projection lists bindings, not the model-only program entry')
+      assert.equal(toolExecutable(tools, binding.name, owner.agent, beforePtc), undefined,
+        'a step captured before the PTC root cannot adopt its bindings')
+      assert.equal(toolExecutable(tools, binding.name, sibling.agent, step), undefined,
+        'a PTC step never applies to another scope')
+      const restriction = owner.agent.ctx.tools.restrict({ deny: [binding.name] })
+      try {
+        assert.equal(toolExecutable(tools, binding.name, owner.agent, step), undefined,
+          'a masked inherited binding is not executable')
+        assert.deepEqual(toolDefinitions(tools, owner.agent, step), [],
+          'a masked inherited binding leaves the host-wrapped projection')
+      } finally { restriction() }
+      assert.equal(toolExecutable(tools, binding.name, owner.agent, step), binding)
+      removeBinding()
+      assert.equal(toolExecutable(tools, binding.name, owner.agent, step), undefined)
+      assert.deepEqual(toolDefinitions(tools, owner.agent, step), [])
+    } finally { liftHost() }
+  } finally {
+    liftRoot?.()
+    await owner.dispose()
+    await sibling.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('an execution host preserves PTC root detection inside a registry walk', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'host-kind-owner')
+  let liftRoot
+  try {
+    ctx.provide('ptcRuntime', { language: 'typescript' })
+    const liftHost = mountExecutionHost(owner.agent.ctx)
+    try {
+      assert.equal(isPtcScopeSync(tools, owner.agent), false, 'the host over a native root is not PTC')
+      const nativeProbe = tools.include({ get: () => undefined, getAll: scope => {
+        if (scope !== undefined) {
+          assert.equal(isPtcScopeSync(tools, scope), false,
+            'a native host root is not PTC while inclusions are being walked')
+        }
+        return []
+      } })
+      try { tools.registrations.getAll(owner.agent) } finally { nativeProbe() }
+    } finally { liftHost() }
+    liftRoot = mountPtcRoot(owner.agent.ctx)
+    const liftHostPtc = mountExecutionHost(owner.agent.ctx)
+    try {
+      assert.equal(isPtcScopeSync(tools, owner.agent), true,
+        'the host over a PTC root is PTC even though its bindings API is hidden')
+      const ptcProbe = tools.include({ get: () => undefined, getAll: scope => {
+        if (scope !== undefined) {
+          assert.equal(isPtcScopeSync(tools, scope), true,
+            'PTC remains detectable while inclusions are being walked')
+        }
+        return []
+      } })
+      try { tools.registrations.getAll(owner.agent) } finally { ptcProbe() }
+    } finally { liftHostPtc() }
+  } finally {
+    liftRoot?.()
+    await owner.dispose()
     await shutdown(ctx)
   }
 })
