@@ -15,7 +15,7 @@ import FileSystem from '@deepseek-ai/dsh-fs-local'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { assert, test, report, skipSuite, scenarioDir, waitFor } from './lib/harness.mjs'
 import { shutdown, workingDirectoryOver } from './lib/host.mjs'
-import { NIUBASH_EXECUTION_DIRECTORIES, verifyNiubashTree } from '../lib/cli/niubash-payload.js'
+import { NIUBASH_EXECUTION_DIRECTORIES, NIUBASH_PIN, verifyNiubashTree } from '../lib/cli/niubash-payload.js'
 import { resolveShells } from '../lib/shells/resolve.js'
 import { pathToFileURL } from 'node:url'
 const consumerRoot = process.env.DSH_OPS_NIUBASH_CONSUMER
@@ -26,7 +26,7 @@ const { startSessionBash } = await moduleAt('lib/shells/session-execution.js')
 // Opt-in upstream fixture, never a developer profile or installer. The exact full-tree pin is
 // still enforced; this variable cannot bless alternate bytes. CI can supply its frozen artifact.
 const file = consumerRoot ? path.join(consumerRoot, 'runtime/win32-x64/niubash/niu.exe') : process.env.DSH_OPS_TEST_NIUBASH
-if (process.platform !== 'win32' || !file) skipSuite('niubash-security-host', 'requires Windows x64 and DSH_OPS_TEST_NIUBASH pointing at the complete frozen v1.5.0 payload')
+if (process.platform !== 'win32' || !file) skipSuite('niubash-security-host', `requires Windows x64 and DSH_OPS_TEST_NIUBASH pointing at the complete frozen v${NIUBASH_PIN.upstreamVersion} payload`)
 verifyNiubashTree(path.dirname(file))
 const root = scenarioDir('niu-host-中文'), outside = scenarioDir('niu-outside')
 const bash = consumerRoot ? resolveShells({}, { bundleRoot: consumerRoot }).bash : resolveShells({ bashPath: file }).bash

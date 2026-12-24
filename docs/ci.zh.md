@@ -252,8 +252,8 @@ npm cache add semver@7.8.6 --registry=https://registry.npmjs.org
 
 npm ci --ignore-scripts --registry=https://registry.npmjs.org
 npm run build
-npm run stage:niubash                           # 下载一次固定的 33 MB 归档
-$env:DSH_OPS_NIUBASH_ARCHIVE = "$(Get-Location)\dist\downloads\niubash-v1.5.0-win-x64.tar.gz"
+npm run stage:niubash                           # 下载一次固定的 35.6 MB 归档
+$env:DSH_OPS_NIUBASH_ARCHIVE = "$(Get-Location)\dist\downloads\niubash-v1.5.8-win-x64.tar.gz"
 $env:DSH_OPS_TEST_NIUBASH = "$(Get-Location)\runtime\win32-x64\niubash\niu.exe"
 
 # 三个环境敏感套件，逐个运行：niubash-consumer 的 npm pack 会重建共享 lib/，

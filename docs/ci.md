@@ -289,8 +289,8 @@ npm cache add semver@7.8.6 --registry=https://registry.npmjs.org
 
 npm ci --ignore-scripts --registry=https://registry.npmjs.org
 npm run build
-npm run stage:niubash                           # downloads the pinned 33 MB archive once
-$env:DSH_OPS_NIUBASH_ARCHIVE = "$(Get-Location)\dist\downloads\niubash-v1.5.0-win-x64.tar.gz"
+npm run stage:niubash                           # downloads the pinned 35.6 MB archive once
+$env:DSH_OPS_NIUBASH_ARCHIVE = "$(Get-Location)\dist\downloads\niubash-v1.5.8-win-x64.tar.gz"
 $env:DSH_OPS_TEST_NIUBASH = "$(Get-Location)\runtime\win32-x64\niubash\niu.exe"
 
 # The three environment-sensitive suites, one at a time: niubash-consumer's npm pack rebuilds

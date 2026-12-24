@@ -6,6 +6,7 @@ import { shutdown } from './lib/host.mjs'
 import { en, zh } from '../lib/ui/settings/locales.js'
 import { RowForm } from '../lib/ui/settings/row-form.js'
 import { DiagnosticsSection } from '../lib/ui/settings/detail.js'
+import { NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' })
 for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'MouseEvent']) globalThis[name] = dom.window[name]
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator })
@@ -31,7 +32,7 @@ const ok = value => ({ ok: true, value })
 const defaultApi = () => ({
   snapshot: async () => ok(snapshot),
   select: async request => ok(request.source === 'niubash'
-    ? { source: 'niubash', clear: true, engine: 'niubash', detail: 'Niubash 1.5.0 resolved.', restriction: '' }
+    ? { source: 'niubash', clear: true, engine: 'niubash', detail: `Niubash ${NIUBASH_PIN.upstreamVersion} resolved.`, restriction: '' }
     : { source: 'git', file: String(request.path), clear: false, engine: 'msys',
       detail: 'Explicit Git Bash selected.', restriction: 'Partial enforcement.' }),
   plan: async action => ok({ id: 'plan-id', action, available: true, details: ['Review installation first.'] }),
@@ -555,6 +556,7 @@ await test('the managed-copy row stays hidden while the packaged payload runs', 
 
 await test('an existing managed copy gets its own optional row and can be removed', async () => {
   const api = defaultApi()
+  // Intentionally an older managed copy: the optional row must not depend on the current pin version.
   api.snapshot = async () => ok({ ...snapshot,
     managed: [{ version: '1.5.0', directory: 'C:/home/dsh-ops/shells/niubash', owned: true, backend: 'niubash' }] })
   const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api })
