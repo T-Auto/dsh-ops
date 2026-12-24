@@ -59,12 +59,12 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   handle into a spurious lookup error; Windows keeps its host metadata check.
 - Unix 搜索遍历现在用已打开目录枚举条目时取得的元数据判断符号链接，不再对显示路径重新 `stat`，
   避免祖先目录改名后把有效句柄变成误报的查找错误；Windows 仍保留宿主元数据检查。
-- Niubash selection now reuses one immutable module-level member checklist (name, normalized
-  relative path, expected size) instead of rebuilding entries and joining paths on every call;
-  every selection still `lstat`s every pinned member on the live tree, with no cross-call
-  filesystem cache.
-- Niubash 选择现在复用模块级只读成员清单（名称、规范化相对路径与期望大小），不再每次调用重建条目并
-  拼接路径；每次选择仍会对实时目录中的每个固定成员执行 `lstat`，不跨调用缓存文件系统状态。
+- Niubash selection now reuses one immutable module-level member checklist with prebuilt names,
+  normalized relative paths, and expected sizes instead of rebuilding entries on every call; every
+  selection still joins each relative path with the live tree directory and `lstat`s every pinned
+  member, with no cross-call filesystem cache.
+- Niubash 选择现在复用模块级只读成员清单（预建名称、规范化相对路径与期望大小），不再每次重建条目；
+  每次选择仍会把相对路径与实时目录拼接并 `lstat` 全部固定成员，不跨调用缓存文件系统状态。
 - The retired component row modules and compatibility forwarders are gone: `src/components/`,
   `src/legacy/`, `src/compat/`, `src/modes/`, `src/file/`, `src/panel/`, `src/tui/` and `src/client/`
   are removed, and `package.json` now exports only the package root plus the non-row contracts
