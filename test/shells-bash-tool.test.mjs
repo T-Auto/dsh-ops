@@ -11,6 +11,7 @@
 import path from 'node:path'
 import * as shells from '../lib/shells.js'
 import { bashToolDefinition } from '../lib/shells.js'
+import { BASH_PARSE_CONTRACT, renderBashGuidance } from '../lib/shells/prompt.js'
 import { assert, report, test, withTempDir } from './lib/harness.mjs'
 import { fakeSubprocess, makeExecutable } from './lib/shells-fixtures.mjs'
 
@@ -70,6 +71,25 @@ await test('no part of the ops_bash definition declares a type array', async () 
     walk(definition.parameters, 'parameters')
     assert.deepEqual(offenders, [])
   })
+})
+
+await test('Bash prompts separate PTC template interpolation from Bash and describe UTF-8 output', () => {
+  assert.match(BASH_PARSE_CONTRACT, /decoded as UTF-8/)
+  assert.match(BASH_PARSE_CONTRACT, /check truncated before parsing structured output/)
+  assert.match(BASH_PARSE_CONTRACT, /keep U\+FFFD replacement characters/)
+  assert.match(BASH_PARSE_CONTRACT, /spillPath is optional, not a completeness guarantee/)
+  for (const platform of ['linux', 'win32']) {
+    const guidance = renderBashGuidance(false, platform)
+    assert.match(guidance, /`\$\{\.\.\.\}` in a TS template literal is TypeScript interpolation, not Bash/)
+    assert.match(guidance, /Bash single quotes do not stop it/)
+    assert.match(guidance, /use a plain JS string or `\\\$\{\.\.\.\}` to keep the text for Bash/)
+    assert.match(guidance, /command reaches Bash verbatim with normal Bash expansions \(`\$\$`, `\$\{VAR\}`, `\$\(\.\.\.\)`\)/)
+    assert.match(guidance, /quotes, backslashes, newlines, `\/\/` and URL `&`/)
+    assert.match(guidance, /script_path is still parsed by Bash/)
+    assert.match(guidance, /stdout\/stderr\.text is decoded as UTF-8/)
+    assert.match(guidance, /check truncated before parsing and keep U\+FFFD replacement characters/)
+    assert.match(guidance, /Truncation and spill paths describe retained output, not completeness/)
+  }
 })
 
 report('shells-bash-tool')

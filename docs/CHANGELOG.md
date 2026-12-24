@@ -7,6 +7,14 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Bash guidance now tells models that `${...}` in a PTC TS template literal is TypeScript
+  interpolation rather than Bash and that Bash single quotes do not stop it, states that `command`
+  reaches Bash verbatim, and documents UTF-8 output decoding with truncation checks and retained
+  U+FFFD replacement characters. Assertions lock special-character fidelity at the argv entry for
+  both the `ops_bash` executor and the `run_code` PTC path.
+- Bash 提示现在说明 PTC TS 模板字面量中的 `${...}` 是 TypeScript 插值而非 Bash 语法、Bash 单引号
+  不会阻止它，`command` 原样进入 Bash，并说明输出按 UTF-8 解码、需检查截断并保留 U+FFFD 替换字符。
+  断言同时锁定 `ops_bash` 执行器与 `run_code` PTC 路径的特殊字符 argv 入口保真。
 - `ops_bash` no longer resolves and stats one invocation twice per call: the host projection hands
   the workdir-resolved, validated invocation to the session layer, which starts the subprocess
   directly instead of building a second legacy tool definition and re-parsing the arguments.

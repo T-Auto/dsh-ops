@@ -12,6 +12,7 @@ import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
 import { createScope, scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
@@ -47,10 +48,50 @@ async function scopedContext(parent, key, parentKey) {
   return scoped
 }
 
+/**
+ * Delegate every service call to the real subprocess service except a Bash
+ * `-c` spawn, which is recorded and settled without starting a process.
+ * PTC's worker still runs through the real service.
+ */
+function captureBashSubprocess(real, specs) {
+  return new Proxy(real, {
+    get(target, prop) {
+      if (prop === 'spawn') {
+        return spec => {
+          if (spec?.argv?.[1] === '-c' && typeof spec.argv[2] === 'string' && spec?.stdio?.stdin?.data === '') {
+            specs.push(spec)
+            return {
+              collected: {
+                stdout: { readFrom: from => ({ text: from === 0 ? 'ptc-ok' : '', nextOffset: 6, lossy: false }) },
+                stderr: { readFrom: from => ({ text: '', nextOffset: 0, lossy: false }) },
+              },
+              done: Promise.resolve({ exitCode: 0, signal: null }),
+            }
+          }
+          return target.spawn(spec)
+        }
+      }
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
 /** One real host: services, a preset-identity stub, and helper accessors. */
-async function boot() {
+async function boot({ captureBash = false } = {}) {
   const { ctx } = await bootHost()
-  await ctx.plugin(Subprocess)
+  let bashSpecs
+  if (captureBash) {
+    // The real subprocess service lives in its own context so the PTC worker
+    // can still run while the session-facing service intercepts only Bash.
+    const bridge = new Context(); bridge.logger.level = 0
+    await bridge.plugin(Subprocess)
+    ctx.effect(() => () => bridge.fiber.dispose(), 'fixture: real subprocess lifetime')
+    bashSpecs = []
+    ctx.provide('subprocess', captureBashSubprocess(bridge.get('subprocess'), bashSpecs))
+  } else {
+    await ctx.plugin(Subprocess)
+  }
   await ctx.plugin(Sandbox, {})
   // The native file row's injection prerequisites; a missing service would leave
   // it mounted but never activated, which looks exactly like a gating bug.
@@ -80,7 +121,7 @@ async function boot() {
     return agent
   }
   const before = () => ctx.get('tools')
-  return { ctx, presets, names, assemble, sections, mint, tools: before }
+  return { ctx, presets, names, assemble, sections, mint, tools: before, bashSpecs }
 }
 
 /** The activation targets are pure data; assert them without a host or worker. */
@@ -414,6 +455,41 @@ await test('mode-ops-ptc serves its own preset with the JSON directory, not the 
     await bashOffRow.dispose()
   } finally { await shutdown(ctx) }
 }))
+await test('mode-ops-ptc PTC Bash passes literal special characters to Bash verbatim', () => withTempDir('mode-ops-ptc-literals', async cwd => {
+  const { ctx, names, mint, bashSpecs } = await boot({ captureBash: true })
+  try {
+    const NodePtc = (await import('@deepseek-ai/dsh-ptc-runtime-node')).default
+    const FileSystem = (await import('@deepseek-ai/dsh-fs-local')).default
+    await ctx.plugin(FileSystem, {})
+    await ctx.plugin(NodePtc, {})
+    await ctx.plugin(OpsPtc, { required: true })
+    const agent = await mint({ preset: 'ops-ptc', presentation: 'ptc', cwd })
+    await waitFor(() => names(agent).includes(BASH_TOOL), { what: 'ops-ptc Bash publication' })
+    // The PTC code itself uses a TS template literal: ${url} must interpolate
+    // before Bash sees the command, while \${HOME} must survive as Bash text.
+    const code = [
+      "const url = 'https://example.invalid/?a=1&b=2';",
+      "const command = `printf '%s ' '$$' '\\${HOME}' $$ \\${HOME} '<tag>' 'a//b' '${url}' '\"dq\"' \"'sq'\" 'C:\\\\tmp\\\\name' 'line1",
+      "line2' '中文'`;",
+      "const result = await tools.ops_bash({ description: 'verify literal fidelity', command });",
+      "return { stdout: result.stdout.text };",
+    ].join('\n')
+    const expected = [
+      "printf '%s ' '$$' '${HOME}' $$ ${HOME} '<tag>' 'a//b' 'https://example.invalid/?a=1&b=2' '\"dq\"' \"'sq'\" 'C:\\tmp\\name' 'line1",
+      "line2' '中文'",
+    ].join('\n')
+
+    const result = await executeCall(ctx, { agent, name: 'run_code', arguments: { description: 'verify special-character fidelity', code } })
+    assert.equal(result.isError, false, JSON.stringify(result))
+    assert.deepEqual(result.value.result, { stdout: 'ptc-ok' }, JSON.stringify(result.value))
+    assert.equal(bashSpecs.length, 1, 'one Bash spawn for one PTC call')
+    assert.equal(bashSpecs[0].argv[1], '-c')
+    assert.equal(bashSpecs[0].argv[2], expected, 'no automatic escaping and no altered Bash expansions')
+    assert.deepEqual(bashSpecs[0].stdio.stdin, { data: '' })
+    assert.equal(bashSpecs[0].cwd, cwd)
+  } finally { await shutdown(ctx) }
+}))
+
 await test('mode-ops-ptc dynamicTools off withdraws the directory entirely', () => withTempDir('mode-ops-ptc-static', async cwd => {
   const { ctx, names, mint } = await boot()
   try {
