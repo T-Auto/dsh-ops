@@ -46,6 +46,48 @@ await test('selection commits only at step end without changing definition ident
     } finally { held.dispose() }
   } finally { await shutdown(ctx) }
 }))
+await test('same-step repeated selection reports pending once and commits only at step end', () => withTempDir('incremental', async root => {
+  const { ctx, mint, capture, names, call, commit } = await fixture(root)
+  try {
+    fs.writeFileSync(path.join(root, 'note'), 'sample')
+    const owner = await mint(), other = await mint()
+    const held = await capture(owner)
+    try {
+      const first = await call(owner, DISCOVER, { query: 'select:ops_stat' }, held.toolSet)
+      assert.deepEqual(first.value.activated, ['ops_stat'])
+      assert.deepEqual(first.value.alreadyActive, [])
+      assert.match(first.value.message, /Newly selected tools become available on the next model step/)
+      const repeated = await call(owner, DISCOVER, { query: 'select:ops_stat' }, held.toolSet)
+      assert.deepEqual(repeated.value.activated, [], 'repeat in the same step is not newly activated')
+      assert.deepEqual(repeated.value.alreadyActive, ['ops_stat'])
+      assert.match(repeated.value.message, /Already pending for the next model step: ops_stat/)
+      assert.match(repeated.value.message, /not callable in this step yet/)
+      assert.equal(executableOf(ctx.tools, 'ops_stat', owner, held.toolSet), undefined, 'pending tool is not callable in the current step')
+      assert.equal((await call(owner, 'ops_stat', { path: 'note' }, held.toolSet)).isError, true)
+      const mixed = await call(owner, DISCOVER, { query: 'diff stat' }, held.toolSet)
+      assert.deepEqual(mixed.value.activated, ['ops_diff'])
+      assert.deepEqual(mixed.value.alreadyActive, ['ops_stat'])
+      assert.match(mixed.value.message, /Already pending for the next model step: ops_stat/)
+      const missing = await call(owner, DISCOVER, { query: 'imaginary_format_xyz' }, held.toolSet)
+      assert.deepEqual(missing.value.activated, [])
+      assert.deepEqual(missing.value.alreadyActive, [])
+      assert.match(missing.value.message, /No allowed, implemented capability matched/)
+      assert.equal((await names(other)).includes('ops_stat'), false, 'another agent does not inherit pending selections')
+      await commit(owner)
+      assert.equal((await names(owner)).includes('ops_stat'), true)
+      assert.equal((await names(owner)).includes('ops_diff'), true)
+      const available = await call(owner, DISCOVER, { query: 'select:ops_stat' })
+      assert.deepEqual(available.value.activated, [])
+      assert.deepEqual(available.value.alreadyActive, ['ops_stat'])
+      assert.match(available.value.message, /Already available: ops_stat/)
+      assert.doesNotMatch(available.value.message, /Already pending/)
+      assert.equal(executableOf(ctx.tools, 'ops_stat', owner, held.toolSet), undefined, 'held previous step cannot expand')
+      assert.equal((await names(other)).includes('ops_stat'), false)
+      const result = await call(owner, 'ops_stat', { path: 'note' })
+      assert.equal(result.isError, false); assert.equal(result.value.data.bytes, 6)
+    } finally { held.dispose() }
+  } finally { await shutdown(ctx) }
+}))
 await test('real executor changes and child overrides affect admission, never invent presentation from text', () => withTempDir('incremental', async root => {
   const { ctx, mint, names } = await fixture(root)
   try {
