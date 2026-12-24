@@ -7,6 +7,14 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- `ops_bash` no longer resolves and stats one invocation twice per call: the host projection hands
+  the workdir-resolved, validated invocation to the session layer, which starts the subprocess
+  directly instead of building a second legacy tool definition and re-parsing the arguments.
+  Niubash commands still inspect the complete pinned installation tree once per command (no
+  cross-call cache), and the legacy tool definition keeps its one validation for direct callers.
+- `ops_bash` 每次调用不再对同一调用参数解析并 `stat` 两次：宿主投影把已解析工作目录、已校验的调用交给会话层，
+  会话层直接启动子进程，不再重建第二份旧版工具定义并重复解析参数。Niubash 命令仍会为每条命令检查一次完整的
+  固定安装树（不使用跨调用缓存）；旧版工具定义对直接调用方仍保留一次校验。
 - The retired component row modules and compatibility forwarders are gone: `src/components/`,
   `src/legacy/`, `src/compat/`, `src/modes/`, `src/file/`, `src/panel/`, `src/tui/` and `src/client/`
   are removed, and `package.json` now exports only the package root plus the non-row contracts

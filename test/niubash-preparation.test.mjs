@@ -83,6 +83,24 @@ await test('consecutive and concurrent calls reuse the same installation executa
   assert.deepEqual(snapshot(), before, 'the installation tree is unchanged by repeated selection')
 }))
 
+await test('each command inspects every pinned member exactly once and never reuses a previous scan', async () => withTempDir('niu-scan-count', async root => {
+  const { source, file, prepare } = fixture(root)
+  const members = new Set([...pinned, ...generatedFaces].map(name => path.join(source, name)))
+  const original = fs.lstatSync
+  let inspected = 0
+  fs.lstatSync = (target, ...rest) => {
+    if (members.has(target)) inspected++
+    return original.call(fs, target, ...rest)
+  }
+  try {
+    assert.equal((await prepare()).file, file)
+    assert.equal(inspected, members.size, 'one metadata pass over every pinned member and generated face per command')
+    inspected = 0
+    assert.equal((await prepare()).file, file)
+    assert.equal(inspected, members.size, 'a later command checks the tree again instead of caching a previous scan')
+  } finally { fs.lstatSync = original }
+}))
+
 await test('a payload that disappears or is damaged between calls is reported unavailable, never repaired', async () => withTempDir('niu-missing', async root => {
   const { source, file, prepare } = fixture(root)
   assert.equal((await prepare()).file, file)

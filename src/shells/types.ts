@@ -43,6 +43,11 @@ export interface ShellExecution {
   sandbox?: ShellResult['sandbox']
 }
 export interface ExecutionOptions { onExpiry?: 'none' }
+/** Private hand-off of the invocation the host projection already validated for this call. */
+export const VALIDATED_BASH_INVOCATION = Symbol('dsh-ops.validatedBashInvocation')
+export interface BashExecutionOptions extends ExecutionOptions {
+  [VALIDATED_BASH_INVOCATION]?: ShellExecutionSpec
+}
 export interface ShellExecutionSpec extends ExecutionOptions {
   command?: string
   scriptPath?: string
