@@ -43,43 +43,21 @@ const EXPECTED_BLOCKING = [
 // A job that is not deterministic enough to gate a merge belongs in another workflow, not here.
 const EXPECTED_NON_BLOCKING = []
 
-const FORBIDDEN_RUNNER = /windows-(?:latest|2022|2025)/
+// Windows runs on the GitHub-hosted image; no other Windows label is accepted. Self-hosted
+// runners, Hyper-V and the historical in-VM sandbox action are forbidden in active workflows.
+const HOSTED_WINDOWS_RUNNER = 'windows-2025'
+const FORBIDDEN_RUNNER = /\bwindows-(?:latest|2022|2019|2016)\b|\bself-hosted\b|dsh-ops-sandbox/i
 const FORBIDDEN_HOST_PATH = /(?<![A-Za-z])C:[\\/]|C\$|\\\\localhost\\|\/\/localhost\//i
-const CONTROLLED_LABELS = ['self-hosted', 'windows', 'dsh-ops-sandbox']
+const FORBIDDEN_VIRTUALIZATION = /\bHyper-V\b|\bInvoke-Command\b|\bVMName\b|\bRestore-VMSnapshot\b|\bStart-VM\b|\bStop-VM\b|windows-sandbox/i
+const PREFLIGHT_SCRIPT = '.github/actions/windows-hosted/scripts/preflight.ps1'
+const UNC_SCRIPT = '.github/actions/windows-hosted/scripts/unc-regression.ps1'
 
 const asList = value => (Array.isArray(value) ? value : value === undefined ? [] : [value])
 const labelsOf = runner => asList(runner).map(String)
-const sameLabelSet = labels => {
-  const sorted = [...labels].sort()
-  return JSON.stringify(sorted) === JSON.stringify([...CONTROLLED_LABELS].sort())
-}
+const isHostedWindowsRunner = labels => labels.length === 1 && labels[0] === HOSTED_WINDOWS_RUNNER
 const stepCondition = step => String(step?.if ?? '')
-const isCheckout = step => /^actions\/checkout@/.test(String(step?.uses ?? ''))
-const isControlledStart = step => step?.uses === './.github/actions/windows-sandbox/start'
-const isControlledExec = step => step?.uses === './.github/actions/windows-sandbox/exec'
-const isControlledCleanup = step => step?.uses === './.github/actions/windows-sandbox/cleanup'
-
-// Sandbox mappings are relative to the VM run root. Step scripts run with the repository checkout
-// as their working root, so every imported artifact must land under `repo/` and every exported
-// artifact must be produced there; the script text is checked too so a mapping cannot drift away
-// from the directory the script actually reads or writes.
-function parseMappingLines(raw, name, stepName) {
-  const text = String(raw ?? '').trim()
-  if (!text) return []
-  return text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
-    const equals = line.indexOf('=')
-    check(equals > 0 && equals < line.length - 1,
-      `${stepName}: ${name} must be source=destination (got: ${line})`)
-    if (equals <= 0 || equals >= line.length - 1) return null
-    const source = line.slice(0, equals).replace(/\\/g, '/')
-    const destination = line.slice(equals + 1).replace(/\\/g, '/')
-    for (const [label, value] of [['source', source], ['destination', destination]]) {
-      check(value.length > 0 && !value.startsWith('/') && !/^[A-Za-z]:/.test(value) && !value.split('/').includes('..'),
-        `${stepName}: ${name} ${label} must stay relative to its controlled root (got: ${value})`)
-    }
-    return { source, destination }
-  }).filter(Boolean)
-}
+const selectsWindows = condition => /matrix\.target\s*==\s*'win32-x64'|runner\.os\s*==\s*'Windows'/.test(condition)
+const selectsOtherPlatform = condition => /matrix\.target\s*!=\s*'win32-x64'|runner\.os\s*!=\s*'Windows'/.test(condition)
 
 function walkKeys(value, key, hits) {
   if (Array.isArray(value)) {
@@ -113,16 +91,9 @@ function listFiles(directory) {
 }
 
 // These entry points import generated lib modules. A fresh checkout must build before
-// reaching them; the release gate and verify commands perform that build themselves. Windows
-// commands live in checked-in step scripts executed through the sandbox exec action, so their
-// lines participate in the same ordering check.
+// reaching them; the release gate and verify commands perform that build themselves.
 function stepLines(step) {
-  const lines = String(step?.run ?? '').split(/\r?\n/)
-  if (isControlledExec(step)) {
-    const script = String(step?.with?.script ?? '')
-    if (script) lines.push(...readText(script).split(/\r?\n/))
-  }
-  return lines
+  return String(step?.run ?? '').split(/\r?\n/)
 }
 function checkPluginBuild(file, jobs, ids) {
   for (const id of ids) {
@@ -188,9 +159,11 @@ for (const [file, { text }] of workflows) {
   check(!/rustup toolchain install/.test(text), `${file}: installs Rust through the setup action, not rustup directly`)
   check(!/rustup target add/.test(text), `${file}: installs Rust targets through the setup action, not rustup directly`)
   check(!/cargo \+\d/.test(text), `${file}: does not pin a cargo version by hand`)
-  check(!FORBIDDEN_RUNNER.test(text), `${file}: no hosted Windows runner label is allowed anywhere in the workflow`)
+  check(!FORBIDDEN_RUNNER.test(text), `${file}: no self-hosted runner or unsupported hosted Windows label (use ${HOSTED_WINDOWS_RUNNER})`)
   check(!FORBIDDEN_HOST_PATH.test(text), `${file}: no host system drive, administrative share or localhost C$ path`)
+  check(!FORBIDDEN_VIRTUALIZATION.test(text), `${file}: no Hyper-V, in-VM command or historical sandbox action in an active workflow`)
   check(!/failure\s*\(\s*\)/.test(text), `${file}: no failure() branch that could fall back to the host`)
+  check(!/\bif:\s*(?:false|\$\{\{\s*false\s*\}\})\s*$/m.test(text), `${file}: no step is disabled with a false condition`)
 }
 // The cache is where a wrong key silently serves the wrong bytes, so its shape is pinned. The
 // property that matters most is that the saving and the restore-only step agree on everything but
@@ -220,26 +193,28 @@ const strays = localCrates.filter(name => !/^(dsh-)?ops-/.test(name) && name !==
 check(localCrates.length > 0 && strays.length === 0,
   `native/Cargo.lock: every local crate matches a cache exclusion prefix (ops-*, dsh-ops-*; outside: ${strays.join(', ') || 'none'})`)
 
-// The Windows isolation boundary is structural: a Windows job may only run trusted host
-// orchestration around the controlled sandbox actions, and every build/test/package command must
-// execute inside the VM. These checks reject host execution, unisolated setup, hosted fallback,
-// skipped cleanup, cleanup that masks failures, and missing phase wiring.
-function checkWindowsJob(file, id, job) {
+// Windows CI runs on the GitHub-hosted `windows-2025` image. These checks pin the runner, the
+// setup action (toolchain), the preflight (disk, ACL, toolchain), and the UNC regression (unique
+// local share) for every Windows job and matrix leg. A hosted Windows job may not silently drop a
+// requirement, skip a step, or reintroduce a self-hosted runner, VM or sandbox action.
+function checkWindowsJob(file, id, job, options = {}) {
+  const mustRunUnc = options.unc === true
   const matrixLegs = job?.strategy?.matrix?.include
   const hasMatrix = Array.isArray(matrixLegs) && matrixLegs.length > 0
   const windowsLegs = hasMatrix
     ? matrixLegs.filter(leg => leg?.target === 'win32-x64' || labelsOf(leg?.runner).some(label => /windows/i.test(label)))
     : []
   const directLabels = labelsOf(job?.['runs-on'])
-  const directWindows = !hasMatrix && directLabels.some(label => /windows/i.test(label) || label === 'dsh-ops-sandbox')
-  const isWindowsJob = directWindows || windowsLegs.length > 0
-  if (!isWindowsJob) return
+  if (hasMatrix && windowsLegs.length === 0) return
+  const directWindows = !hasMatrix && directLabels.some(label => /windows/i.test(label))
+  if (!hasMatrix && !directWindows) return
   const label = `${file}: job ${id}`
   const matrixWindows = windowsLegs.length > 0
+  check(job?.if === undefined, `${label}: Windows job must be unconditional so a skip cannot hide it`)
   if (matrixWindows) {
     for (const leg of windowsLegs) {
-      check(sameLabelSet(labelsOf(leg?.runner)),
-        `${label}: Windows matrix leg must use exactly [self-hosted, windows, dsh-ops-sandbox] (has: ${labelsOf(leg?.runner).join(', ') || 'none'})`)
+      check(isHostedWindowsRunner(labelsOf(leg?.runner)),
+        `${label}: Windows matrix leg must run on the GitHub-hosted ${HOSTED_WINDOWS_RUNNER} runner (has: ${labelsOf(leg?.runner).join(', ') || 'none'})`)
     }
     for (const leg of matrixLegs) {
       if (!windowsLegs.includes(leg) && labelsOf(leg?.runner).some(value => /windows/i.test(value))) {
@@ -247,8 +222,8 @@ function checkWindowsJob(file, id, job) {
       }
     }
   } else {
-    check(sameLabelSet(directLabels),
-      `${label}: Windows job must use exactly [self-hosted, windows, dsh-ops-sandbox] (has: ${directLabels.join(', ') || 'none'})`)
+    check(isHostedWindowsRunner(directLabels),
+      `${label}: Windows job must run on the GitHub-hosted ${HOSTED_WINDOWS_RUNNER} runner (has: ${directLabels.join(', ') || 'none'})`)
   }
   const steps = job?.steps ?? []
   const windowsSteps = steps
@@ -256,111 +231,35 @@ function checkWindowsJob(file, id, job) {
     .filter(({ step }) => {
       if (!matrixWindows) return true
       const condition = stepCondition(step)
-      if (/matrix\.target\s*==\s*'win32-x64'/.test(condition)) return true
-      return !/matrix\.target/.test(condition)
+      if (selectsOtherPlatform(condition)) return false
+      if (selectsWindows(condition)) return true
+      return !/matrix\.target|runner\.os/.test(condition)
     })
   check(windowsSteps.length > 0, `${label}: has Windows steps`)
-  const startIndex = windowsSteps.findIndex(({ step }) => isControlledStart(step))
-  check(startIndex !== -1, `${label}: starts the isolated sandbox`)
-  if (startIndex !== -1) {
-    const before = windowsSteps.slice(0, startIndex).map(({ step }) => step)
-    check(before.every(step => isCheckout(step)),
-      `${label}: only actions/checkout may precede the sandbox start on the Windows path`)
+  const setupStep = windowsSteps.find(({ step }) => String(step?.uses ?? '') === './.github/actions/setup')
+  check(setupStep !== undefined, `${label}: installs the pinned toolchains through the repository setup action`)
+  const preflight = windowsSteps.find(({ step }) => String(step?.run ?? '').includes(PREFLIGHT_SCRIPT))
+  check(preflight !== undefined, `${label}: runs the hosted Windows preflight (disk, ACL, toolchain)`)
+  if (setupStep !== undefined && preflight !== undefined) {
+    check(setupStep.index < preflight.index, `${label}: preflight runs after the setup action installed the toolchain`)
   }
-  const starts = windowsSteps.filter(({ step }) => isControlledStart(step))
-  const execs = windowsSteps.filter(({ step }) => isControlledExec(step))
-  const cleanups = windowsSteps.filter(({ step }) => isControlledCleanup(step))
-  check(starts.length === 1, `${label}: has exactly one sandbox start step`)
-  check(execs.length >= 1, `${label}: runs work through the sandbox exec action`)
-  check(cleanups.length === 1, `${label}: has exactly one sandbox cleanup step`)
-  if (starts.length === 1) {
-    const { step } = starts[0]
-    if (matrixWindows) check(/matrix\.target\s*==\s*'win32-x64'/.test(stepCondition(step)),
-      `${label}: sandbox start is gated to the win32-x64 matrix leg`)
-    check(step?.with?.snapshot === 'clean-ci', `${label}: sandbox start restores the clean-ci snapshot`)
-    check(String(step?.with?.['disk-root'] ?? '').replace(/\\/g, '\\') === 'I:\\',
-      `${label}: sandbox start uses the isolated I: volume`)
-    check(/github\.workspace/.test(String(step?.with?.['repo-source'] ?? '')),
-      `${label}: sandbox start stages the checkout as repo-source`)
-    check(/github\.run_id/.test(String(step?.with?.['run-id'] ?? '')) && /github\.job/.test(String(step?.with?.['run-id'] ?? '')),
-      `${label}: sandbox run-id is unique per run and job`)
+  if (preflight !== undefined) {
+    const condition = stepCondition(preflight.step)
+    check(condition === '' || selectsWindows(condition), `${label}: preflight is gated to the Windows leg`)
   }
-  const runIds = new Set()
-  for (let i = 0; i < windowsSteps.length; i += 1) {
-    const { step, index } = windowsSteps[i]
+  const unc = windowsSteps.find(({ step }) => String(step?.run ?? '').includes(UNC_SCRIPT))
+  if (mustRunUnc) {
+    check(unc !== undefined, `${label}: runs the UNC directory regression on a unique local SMB share`)
+    if (unc !== undefined) {
+      check(selectsWindows(stepCondition(unc.step)), `${label}: UNC regression is gated to the Windows leg`)
+    }
+  }
+  for (const { step, index } of windowsSteps) {
     const stepName = `${label} step ${String(step?.name ?? step?.uses ?? index)}`
     check(step?.['continue-on-error'] !== true, `${stepName}: Windows steps cannot opt out with continue-on-error`)
-    const afterStart = startIndex !== -1 && i > startIndex
-    if (isControlledStart(step)) continue
-    if (isCheckout(step)) {
-      check(!afterStart, `${stepName}: checkout must precede sandbox start`)
-      continue
-    }
-    const uses = String(step?.uses ?? '')
-    if (uses) {
-      if (/^(?:\.\/)?\.github\/actions\/setup$/.test(uses)) {
-        check(false, `${stepName}: repository setup action must not run on the Windows host; provision inside the VM`)
-      } else if (isControlledExec(step)) {
-        check(afterStart, `${stepName}: sandbox exec must follow sandbox start`)
-        const script = String(step?.with?.script ?? '')
-        check(/^\.github\/actions\/windows-sandbox\/steps\/[A-Za-z0-9._/-]+\.ps1$/.test(script),
-          `${stepName}: sandbox exec runs a controlled step script`)
-        check(existsSync(join(root, script)), `${stepName}: sandbox exec script exists (${script || 'missing'})`)
-        if (matrixWindows) check(/matrix\.target\s*==\s*'win32-x64'/.test(stepCondition(step)),
-          `${stepName}: sandbox exec is gated to the win32-x64 matrix leg`)
-        check(/steps\.[A-Za-z0-9_-]+\.outputs\.vm-instance/.test(String(step?.with?.['vm-instance'] ?? '')),
-          `${stepName}: sandbox exec consumes the start action's vm-instance output`)
-        const runId = String(step?.with?.['run-id'] ?? '')
-        check(runId.length > 0, `${stepName}: sandbox exec receives run-id`)
-        if (runId) runIds.add(runId)
-        const scriptText = readText(script).replace(/\\/g, '/').toLowerCase()
-        for (const mapping of parseMappingLines(step?.with?.imports, 'imports', stepName)) {
-          check(mapping.destination.startsWith('repo/'),
-            `${stepName}: import destination must land inside the VM repo (got: ${mapping.destination}; sandbox mappings resolve against the run root)`)
-          const relative = mapping.destination.slice('repo/'.length).replace(/\/+$/u, '')
-          check(relative.length > 0 && scriptText.includes(relative.toLowerCase()),
-            `${stepName}: import destination ${mapping.destination} must be read by ${script}`)
-        }
-        for (const mapping of parseMappingLines(step?.with?.exports, 'exports', stepName)) {
-          check(mapping.source.startsWith('repo/'),
-            `${stepName}: export source must come from inside the VM repo (got: ${mapping.source}; sandbox mappings resolve against the run root)`)
-          const relative = mapping.source.slice('repo/'.length).replace(/\/+$/u, '')
-          check(relative.length > 0 && scriptText.includes(relative.toLowerCase()),
-            `${stepName}: export source ${mapping.source} must be produced by ${script}`)
-        }
-      } else if (isControlledCleanup(step)) {
-        check(afterStart, `${stepName}: sandbox cleanup must follow sandbox start`)
-        const condition = stepCondition(step)
-        check(/always\s*\(\s*\)/.test(condition) && !/success\s*\(\s*\)/.test(condition),
-          `${stepName}: sandbox cleanup must run even when earlier steps fail`)
-        if (matrixWindows) check(/matrix\.target\s*==\s*'win32-x64'/.test(condition),
-          `${stepName}: sandbox cleanup is gated to the win32-x64 matrix leg`)
-        check(/steps\.[A-Za-z0-9_-]+\.outputs\.vm-instance/.test(String(step?.with?.['vm-instance'] ?? '')),
-          `${stepName}: sandbox cleanup consumes the start action's vm-instance output`)
-        const runId = String(step?.with?.['run-id'] ?? '')
-        check(runId.length > 0, `${stepName}: sandbox cleanup receives run-id`)
-        if (runId) runIds.add(runId)
-        check(i === windowsSteps.length - 1, `${stepName}: sandbox cleanup is the last Windows step`)
-      } else if (/^actions\/(?:upload-artifact|download-artifact)@/.test(uses)) {
-        check(afterStart, `${stepName}: artifact transfer must follow sandbox start`)
-      } else {
-        check(false, `${stepName}: unapproved action on the Windows path (${uses})`)
-      }
-      continue
-    }
-    if (step?.run !== undefined) {
-      check(afterStart, `${stepName}: host run step must follow sandbox start`)
-      const run = String(step.run)
-      check(/Invoke-Command\b[\s\S]*-VMName\b/.test(run),
-        `${stepName}: Windows run steps must execute through Invoke-Command -VMName inside the VM`)
-      check(/-FilePath\b/.test(run), `${stepName}: Windows run steps must pass a script file inside the VM`)
-    }
-  }
-  check(runIds.size <= 1, `${label}: start, exec and cleanup share one run-id (found ${runIds.size})`)
-  if (cleanups.length === 1) {
-    const cleanup = cleanups[0]
-    check(windowsSteps[windowsSteps.length - 1]?.step === cleanup.step,
-      `${label}: cleanup is the final Windows step`)
+    const condition = stepCondition(step).trim()
+    check(condition !== 'false' && !/^\$\{\{\s*false\s*\}\}$/.test(condition),
+      `${stepName}: Windows steps cannot be skipped with a false condition`)
   }
 }
 
@@ -379,8 +278,9 @@ if (!ci) {
     'ci.yml: pull_request has no target-branch filter, including stacked PRs')
   check(triggers?.pull_request?.paths === undefined && triggers?.pull_request?.['paths-ignore'] === undefined,
     'ci.yml: pull_request has no path filter')
-  check(ci.doc?.concurrency?.group === 'sandbox-${{ github.ref }}' && ci.doc?.concurrency?.['cancel-in-progress'] === false,
-    'ci.yml: serializes sandbox use per ref without cancelling in-flight work')
+  check(ci.doc?.concurrency?.group === 'cross-platform-${{ github.ref }}'
+      && ci.doc?.concurrency?.['cancel-in-progress'] === "${{ github.event_name == 'pull_request' }}",
+    'ci.yml: serializes per ref and only cancels a superseded pull-request run')
   const jobs = ci.doc.jobs ?? {}
   checkPluginBuild('ci.yml', jobs, ['validate', 'alpha2-node-floor', 'tools-trial'])
   check(jobs['node-floor'] === undefined, 'ci.yml: the obsolete Node 22.19 floor job is removed')
@@ -398,9 +298,14 @@ if (!ci) {
   check(legs.every(leg => Number(leg.timeout) > 0), 'ci.yml: every validate leg bounds its own runtime')
   check(legs.find(leg => leg.target === 'linux-x64')?.worker_target === 'x86_64-unknown-linux-musl',
     'ci.yml: the Linux leg tests the musl worker that is published')
+  check(legs.find(leg => leg.target === 'win32-x64')?.runner === HOSTED_WINDOWS_RUNNER,
+    `ci.yml: the Windows leg runs on the GitHub-hosted ${HOSTED_WINDOWS_RUNNER} runner`)
   const gateRun = (jobs.validate?.steps ?? []).map(step => String(step.run ?? '')).find(run => /verify-gate\.mjs/.test(run)) ?? ''
   check(/--target \$?\{\{ matrix\.target \}\}/.test(gateRun) || /--target \$?\{?matrix\.target/.test(gateRun),
-    'ci.yml: the POSIX validate legs hand their matrix target to the gate')
+    'ci.yml: every validate leg hands its matrix target to the gate')
+  const validateRuns = (jobs.validate?.steps ?? []).map(step => String(step.run ?? '')).join('\n')
+  check(/npm ci --ignore-scripts --registry=https:\/\/registry\.npmjs\.org/.test(validateRuns),
+    'ci.yml: validate installs locked dependencies from the public registry')
   const lintJob = jobs['rust-lint'] ?? {}
   const lintSetup = (lintJob.steps ?? []).find(step => step.uses === './.github/actions/setup')
   const lintTargets = String(lintSetup?.with?.['rust-targets'] ?? '')
@@ -409,7 +314,7 @@ if (!ci) {
   const lint = (lintJob.steps ?? []).map(step => String(step.run ?? '')).join('\n')
   check(['x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc', 'aarch64-apple-darwin'].every(triple => lint.includes(`--target ${triple}`)),
     'ci.yml: clippy covers the Linux, Windows and macOS code paths')
-  for (const [id, job] of Object.entries(jobs)) checkWindowsJob('ci.yml', id, job)
+  for (const [id, job] of Object.entries(jobs)) checkWindowsJob('ci.yml', id, job, { unc: id === 'validate' })
   const entry = Object.entries(jobs).find(([, job]) => job?.name === 'CI required')
   check(entry !== undefined, 'ci.yml: exposes one aggregate check named "CI required"')
   if (entry) {
@@ -441,42 +346,38 @@ if (!ci) {
   check(coe.length === 0, `ci.yml: no continue-on-error anywhere (found ${coe.length})`)
 }
 
-// The sandbox action is the only gateway to the Windows VM. Its interface and destructive
-// boundaries are pinned here so a later edit cannot quietly swap the VM for a host command.
+// The hosted Windows scripts are the capability gate: preflight (disk, ACL, toolchain) and the
+// UNC regression (unique share, created-resource-only cleanup, zero-test runs rejected). Their
+// rules are pinned here so a later edit cannot turn a requirement into a silent skip.
+const preflightText = readText(PREFLIGHT_SCRIPT)
+const uncText = readText(UNC_SCRIPT)
+for (const script of [PREFLIGHT_SCRIPT, UNC_SCRIPT]) {
+  check(existsSync(join(root, script)), `${script}: exists`)
+}
+for (const marker of ['RUNNER_TEMP', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_JOB', 'Get-PSDrive', 'GB free', 'at least 10 GB', 'icacls', 'rust-toolchain.toml', 'rustc --version', 'node --version', '24.22.3', 'WINDOWS-PREFLIGHT OK', 'throw']) {
+  check(preflightText.includes(marker), `${PREFLIGHT_SCRIPT}: keeps the ${marker} requirement`)
+}
+check(!/\bcontinue-on-error\b/.test(preflightText), `${PREFLIGHT_SCRIPT}: cannot set continue-on-error`)
+check(!/(?<![A-Za-z])C:[\\/]|C\$/i.test(preflightText), `${PREFLIGHT_SCRIPT}: never touches a C: path or C$ share`)
+for (const marker of ['GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_JOB', 'dshops-ci-', 'New-SmbShare', 'Get-SmbShare', '$shareCreated = $false', '$shareCreated = $true', 'Remove-SmbShare', 'DSH_OPS_UNC_TEST_ROOT', 'unc_directory', '--ignored', '[1-9]\\d* passed', 'UNC-REGRESSION OK', 'throw']) {
+  check(uncText.includes(marker), `${UNC_SCRIPT}: keeps the ${marker} rule`)
+}
+check(/dshops-ci-\$\(\$env:GITHUB_RUN_ID\)-\$\(\$env:GITHUB_RUN_ATTEMPT\)-\$\(\$env:GITHUB_JOB\)/.test(uncText),
+  `${UNC_SCRIPT}: share name is unique per run, attempt and job`)
+check(uncText.indexOf('if ($shareCreated)') > uncText.indexOf('$shareCreated = $true')
+  && uncText.indexOf('if ($shareCreated)') < uncText.indexOf('Remove-SmbShare'),
+  `${UNC_SCRIPT}: removes the SMB share only inside the guard for a share this script created`)
+check(!/(?<![A-Za-z])C:[\\/]|C\$/i.test(uncText), `${UNC_SCRIPT}: never touches a C: path or C$ share`)
+
+// The in-VM sandbox is a historical, uninvoked implementation: no active workflow may reference
+// it (checked above), and the scripts stay on disk until the hosted-image capabilities have been
+// confirmed on the cloud. Its destructive-command guards remain pinned so a revival cannot start
+// from a less safe state.
 const sandboxRoot = join('.github', 'actions', 'windows-sandbox')
-const startActionPath = join(sandboxRoot, 'start', 'action.yml')
-const execActionPath = join(sandboxRoot, 'exec', 'action.yml')
-const cleanupActionPath = join(sandboxRoot, 'cleanup', 'action.yml')
-let startAction
-let execAction
-let cleanupAction
-try { startAction = parse(readText(startActionPath)) } catch (error) { check(false, `${startActionPath}: not valid YAML (${error.message})`) }
-try { execAction = parse(readText(execActionPath)) } catch (error) { check(false, `${execActionPath}: not valid YAML (${error.message})`) }
-try { cleanupAction = parse(readText(cleanupActionPath)) } catch (error) { check(false, `${cleanupActionPath}: not valid YAML (${error.message})`) }
-for (const [path, action] of [[startActionPath, startAction], [execActionPath, execAction], [cleanupActionPath, cleanupAction]]) {
-  check(action?.runs?.using === 'composite', `${path}: is a composite action`)
-  check(continueOnErrorHits(action ?? {}).length === 0, `${path}: cannot set continue-on-error`)
-}
-for (const input of ['snapshot', 'run-id', 'disk-root', 'repo-source']) {
-  check(startAction?.inputs?.[input] !== undefined, `${startActionPath}: declares input ${input}`)
-}
-check(String(startAction?.inputs?.snapshot?.default) === 'clean-ci', `${startActionPath}: default snapshot is clean-ci`)
-check(/I:/.test(String(startAction?.inputs?.['disk-root']?.default)), `${startActionPath}: default disk-root is I:`)
-check(startAction?.outputs?.['vm-instance'] !== undefined, `${startActionPath}: exposes the vm-instance output`)
-check(/outputs\.vm-instance/.test(String(startAction?.outputs?.['vm-instance']?.value)), `${startActionPath}: output maps the start step output`)
-for (const input of ['vm-instance', 'run-id', 'script']) {
-  check(execAction?.inputs?.[input] !== undefined, `${execActionPath}: declares input ${input}`)
-}
-for (const input of ['vm-instance', 'run-id']) {
-  check(cleanupAction?.inputs?.[input] !== undefined, `${cleanupActionPath}: declares input ${input}`)
-}
 const sandboxScripts = listFiles(join(root, sandboxRoot)).filter(file => /\.(?:ps1|ya?ml)$/.test(file))
 const sandboxText = sandboxScripts.map(file => readFileSync(file, 'utf8')).join('\n')
-for (const marker of ['Restore-VMSnapshot', 'Start-VM', 'Stop-VM', 'dsh-ops-ci-sandbox', 'Global\\dsh-ops-ci-sandbox-vm',
-  'SANDBOX-start', 'SANDBOX-exec', 'SANDBOX-cleanup', 'Invoke-Command -VMName', '-FilePath', 'icacls', 'Copy-Item']) {
-  check(sandboxText.includes(marker), `windows-sandbox: lifecycle keeps ${marker}`)
-}
-check(!/\bRemove-Item\b/.test(sandboxText), 'windows-sandbox: never recursively deletes a concatenated host path')
+check(sandboxScripts.length > 0, 'windows-sandbox: historical implementation is kept on disk until the hosted capabilities are confirmed')
+check(/\bRemove-Item\b/.test(sandboxText) === false, 'windows-sandbox: never recursively deletes a concatenated host path')
 check(!/\bRemove-(?:VM|VMHardDiskDrive|VHD|VMSnapshot)\b/.test(sandboxText), 'windows-sandbox: never deletes VMs, disks or snapshots')
 check(!/(?<![A-Za-z])C:[\\/]|C\$/i.test(sandboxText), 'windows-sandbox: never touches a host C: path or C$ share')
 
@@ -495,31 +396,48 @@ check(JSON.stringify(statusRule?.required_status_checks) === JSON.stringify([{ c
 // The release path is deliberately secret-free and immutable (see its header); those promises are
 // enforced, not documented, because a half-wired publish is worse than none. Each guard below has
 // a name a reviewer can grep for, and deleting one fails this lint instead of shipping a release
-// path that no longer refuses a moved tag or an unvalidated commit.
+// path that no longer refuses a moved tag or an unvalidated commit. The Windows jobs run on the
+// hosted image; publishing stays behind a tag-only job with write access and nowhere else.
 const release = workflows.get('release.yml')
 if (release) {
   const text = release.text
   checkPluginBuild('release.yml', release.doc.jobs ?? {}, ['native', 'gate'])
-  check(release.doc?.concurrency?.group === 'sandbox-${{ github.ref }}' && release.doc?.concurrency?.['cancel-in-progress'] === false,
-    'release.yml: serializes sandbox use per ref without cancelling an in-flight release')
-  for (const [id, job] of Object.entries(release.doc.jobs ?? {})) checkWindowsJob('release.yml', id, job)
-  if (release.doc.jobs?.publish) {
+  check(release.doc?.concurrency?.group === 'release-${{ github.ref }}' && release.doc?.concurrency?.['cancel-in-progress'] === false,
+    'release.yml: serializes per ref without cancelling an in-flight release')
+  check(JSON.stringify(release.doc?.permissions) === JSON.stringify({ contents: 'read' }),
+    'release.yml: read-only by default; only the publish job may write')
+  check(release.doc?.on?.pull_request === undefined && release.doc?.on?.pull_request_target === undefined,
+    'release.yml: never runs for a pull request, so no publish permission reaches a PR')
+  for (const [id, job] of Object.entries(release.doc.jobs ?? {})) checkWindowsJob('release.yml', id, job, { unc: false })
+  check(release.doc?.jobs?.gate?.['runs-on'] === HOSTED_WINDOWS_RUNNER,
+    `release.yml: the release gate runs on the GitHub-hosted ${HOSTED_WINDOWS_RUNNER} runner`)
+  const nativeLegs = release.doc?.jobs?.native?.strategy?.matrix?.include ?? []
+  check(nativeLegs.length === 4 && nativeLegs.find(leg => leg.target === 'win32-x64')?.runner === HOSTED_WINDOWS_RUNNER,
+    `release.yml: the native matrix covers the four targets and builds win32-x64 on the GitHub-hosted ${HOSTED_WINDOWS_RUNNER} runner`)
+  const publishJob = release.doc.jobs?.publish
+  if (publishJob) {
+    check(publishJob.if === "github.ref_type == 'tag'", 'release.yml: publish only runs for a tag')
+    check(JSON.stringify(publishJob.permissions) === JSON.stringify({ contents: 'write' }),
+      'release.yml: publish asks only for contents: write')
     check(!/\$\{\{\s*secrets\./.test(text), 'release.yml: the gated publish path consumes no repository secrets')
   } else {
     notes.push('note: release.yml still carries the legacy npm publish path (`NPM_TOKEN`); #177 replaces it with a secret-free gated release')
   }
-  check(/name: Run the release gate inside the isolated VM/.test(text), 'release.yml: the release gate runs inside the sandbox exec action')
-  check(/name: Refuse a moved tag/.test(text) || /git\.exe ls-remote origin/.test(readText('.github/actions/windows-sandbox/steps/release-gate.ps1')),
-    'release.yml: refuses a tag that was force-moved away from the built commit')
-  check(/CI required/.test(readText('.github/actions/windows-sandbox/steps/release-gate.ps1')),
-    'release.yml: requires a green CI required check on the tagged commit')
-  check(/scripts\/verify-gate\.mjs --skip-install/.test(text) || /scripts\/verify-gate\.mjs --skip-install/.test(readText('.github/actions/windows-sandbox/steps/release-gate.ps1')),
-    'release.yml: the release gate runs the same verify-gate as CI')
-  check(/node bin\/check-release\.mjs/.test(text) || /bin\/check-release\.mjs/.test(readText('.github/actions/windows-sandbox/steps/release-gate.ps1')),
-    'release.yml: the release gate checks the release closure')
-  const publishRuns = (release.doc.jobs?.publish?.steps ?? []).map(step => String(step.run ?? '')).join('\n')
+  const gateJob = release.doc.jobs?.gate
+  if (gateJob) {
+    const permissionKeys = Object.keys(gateJob.permissions ?? {}).sort()
+    check(JSON.stringify(permissionKeys) === JSON.stringify(['checks', 'contents'])
+        && gateJob.permissions?.contents === 'read' && gateJob.permissions?.checks === 'read',
+      'release.yml: gate reads contents and checks only')
+  }
+  const publishRuns = (publishJob?.steps ?? []).map(step => String(step.run ?? '')).join('\n')
   check(!/--clobber/.test(publishRuns), 'release.yml: publishing is append-only (no --clobber)')
-  check(/checks:\s*read/.test(text), 'release.yml: the gate may read the tagged commit\'s check runs')
+  check(/name: Refuse a moved tag/.test(text) && /git ls-remote origin/.test(text),
+    'release.yml: refuses a tag that was force-moved away from the built commit')
+  check(/name: Require a green CI required check on the tagged commit/.test(text) && /CI required/.test(text),
+    'release.yml: requires a green CI required check on the tagged commit')
+  check(/scripts\/verify-gate\.mjs --skip-install/.test(text), 'release.yml: the release gate runs the same verify-gate as CI')
+  check(/node bin\/check-release\.mjs/.test(text), 'release.yml: the release gate checks the release closure')
   const coe = continueOnErrorHits(release.doc)
   check(coe.length === 0, `release.yml: no continue-on-error anywhere (found ${coe.length})`)
 }
