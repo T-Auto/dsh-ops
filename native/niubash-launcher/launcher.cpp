@@ -26,13 +26,17 @@
 //   shell. The child stays in the caller's Job and console process group. The launcher waits
 //   without a timeout and returns the child's exact exit code.
 // - To avoid an orphan when a host cancels by terminating only this launcher, the launcher creates
-//   a private kill-on-close Job, starts the child suspended, assigns it, then resumes it. The child
-//   remains in the caller's Job: on Windows 8+ jobs nest and the caller's limits stay authoritative;
-//   this does not break away. Nested Jobs are unavailable before Windows 8, where this launcher
-//   fails closed (terminating the still-suspended child) instead of running without the cleanup
-//   guarantee. A host whose Job policy rejects nested Jobs also fails closed at assignment, never
-//   falling back to an unprotected child. A host that terminates the containing Job kills the child
-//   through that Job as well.
+//   a private kill-on-close Job before starting the child and arms KILL_ON_JOB_CLOSE before
+//   CreateProcessW. The private Job handle is passed in PROC_THREAD_ATTRIBUTE_JOB_LIST, so
+//   CreateProcessW assigns the new child to that Job atomically as part of creation; the child
+//   never runs between process creation and Job assignment, and there is no create-then-assign
+//   fallback. A Windows version or Job policy that rejects the Job list attribute fails closed at
+//   CreateProcessW with no child created, never falling back to an unprotected child. The child
+//   remains in the caller's Job: on Windows 8+ jobs nest and the caller's limits stay
+//   authoritative; this does not break away. Nested Jobs are unavailable before Windows 8, where
+//   this launcher fails closed (CreateProcessW rejects the Job list attribute) instead of running
+//   without the cleanup guarantee. A host whose Job policy rejects nested Jobs also fails closed at
+//   creation. A host that terminates the containing Job kills the child through that Job as well.
 // - Ctrl+C and Ctrl+Break are broadcast by Windows to the whole console process group. This
 //   launcher's handler returns TRUE for those two events so the launcher remains alive to reap the
 //   child, while the child still receives the event unchanged in the same group. Closing the
@@ -58,8 +62,11 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+// PROC_THREAD_ATTRIBUTE_JOB_LIST (atomic Job assignment at creation) is declared by the Windows 8
+// SDK and supported only on Windows 8 / Windows Server 2012 and later. Older systems reject the
+// attribute, so CreateProcessW fails closed before creating any child.
 #ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0601
+#define _WIN32_WINNT 0x0602
 #endif
 #include <windows.h>
 
@@ -69,7 +76,6 @@ constexpr wchar_t kWinuxcmdName[] = L"winuxcmd.exe";
 constexpr DWORD kPathCapacity = 32768;
 constexpr DWORD kExitLauncherFailure = 126;
 constexpr DWORD kExitTargetUnavailable = 127;
-constexpr DWORD kAttributeCount = 1;
 
 /** Write UTF-16 diagnostics to a console with WriteConsoleW, or as UTF-8 when redirected. */
 void WriteText(HANDLE stream, const wchar_t* text) noexcept {
@@ -272,9 +278,34 @@ DWORD RunLauncher() noexcept {
     startup.StartupInfo.hStdInput = stdHandles[0];
     startup.StartupInfo.hStdOutput = stdHandles[1];
     startup.StartupInfo.hStdError = stdHandles[2];
-    if (inheritedCount > 0) {
+
+    // Arm kill-on-close before the child exists, then pass the Job handle in the creation
+    // attribute list: CreateProcessW assigns the new child to the private Job atomically, so no
+    // child ever runs between creation and Job assignment. A Windows version or Job policy that
+    // rejects the attribute fails closed here; there is no fallback that binds after creation.
+    job = CreateJobObjectW(nullptr, nullptr);
+    if (job == nullptr) {
+        launchError = GetLastError();
+        failedOperation = L"CreateJobObjectW";
+        goto cleanup;
+    }
+    {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jobLimits{};
+        jobLimits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jobLimits,
+                static_cast<DWORD>(sizeof(jobLimits)))) {
+            launchError = GetLastError();
+            failedOperation = L"SetInformationJobObject";
+            goto cleanup;
+        }
+    }
+    {
+        // The Job list attribute is always present, so even a zero-standard-handle launch uses an
+        // extended startup info and an attribute list. The handle list is added only when there
+        // are duplicated standard handles to inherit; both attributes live in the same list.
+        const DWORD attributeCount = inheritedCount > 0 ? 2 : 1;
         SIZE_T attributeListBytes = 0;
-        InitializeProcThreadAttributeList(nullptr, kAttributeCount, 0, &attributeListBytes);
+        InitializeProcThreadAttributeList(nullptr, attributeCount, 0, &attributeListBytes);
         if (attributeListBytes == 0) {
             launchError = GetLastError();
             if (launchError == ERROR_SUCCESS) launchError = ERROR_NOT_SUPPORTED;
@@ -287,56 +318,35 @@ DWORD RunLauncher() noexcept {
             failedOperation = L"HeapAlloc(attribute list)";
             goto cleanup;
         }
-        if (!InitializeProcThreadAttributeList(attributeList, kAttributeCount, 0, &attributeListBytes)) {
+        if (!InitializeProcThreadAttributeList(attributeList, attributeCount, 0, &attributeListBytes)) {
             launchError = GetLastError();
             failedOperation = L"InitializeProcThreadAttributeList";
             goto cleanup;
         }
         attributeListInitialized = true;
-        if (!UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inheritedHandles,
-                static_cast<SIZE_T>(inheritedCount) * sizeof(HANDLE), nullptr, nullptr)) {
+        if (inheritedCount > 0 && !UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                inheritedHandles, static_cast<SIZE_T>(inheritedCount) * sizeof(HANDLE), nullptr, nullptr)) {
             launchError = GetLastError();
-            failedOperation = L"UpdateProcThreadAttribute";
+            failedOperation = L"UpdateProcThreadAttribute(HANDLE_LIST)";
+            goto cleanup;
+        }
+        if (!UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                &job, sizeof(job), nullptr, nullptr)) {
+            launchError = GetLastError();
+            failedOperation = L"UpdateProcThreadAttribute(JOB_LIST)";
             goto cleanup;
         }
         startup.lpAttributeList = attributeList;
         startup.StartupInfo.cb = static_cast<DWORD>(sizeof(startup));
-    } else {
-        startup.StartupInfo.cb = static_cast<DWORD>(sizeof(startup.StartupInfo));
     }
     {
-        job = CreateJobObjectW(nullptr, nullptr);
-        if (job == nullptr) {
-            launchError = GetLastError();
-            failedOperation = L"CreateJobObjectW";
-            goto cleanup;
-        }
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jobLimits{};
-        jobLimits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jobLimits,
-                static_cast<DWORD>(sizeof(jobLimits)))) {
-            launchError = GetLastError();
-            failedOperation = L"SetInformationJobObject";
-            goto cleanup;
-        }
-        DWORD creationFlags = CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
-        if (inheritedCount > 0) creationFlags |= EXTENDED_STARTUPINFO_PRESENT;
+        DWORD creationFlags = CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
         const BOOL inheritHandles = inheritedCount > 0 ? TRUE : FALSE;
         if (!CreateProcessW(targetPath, commandLine, nullptr, nullptr, inheritHandles, creationFlags,
                 nullptr, nullptr, &startup.StartupInfo, &process)) {
             launchError = GetLastError();
             failedOperation = L"CreateProcessW";
             operationNamesPath = true;
-            goto cleanup;
-        }
-        if (!AssignProcessToJobObject(job, process.hProcess)) {
-            launchError = GetLastError();
-            failedOperation = L"AssignProcessToJobObject";
-            goto cleanup;
-        }
-        if (ResumeThread(process.hThread) == static_cast<DWORD>(-1)) {
-            launchError = GetLastError();
-            failedOperation = L"ResumeThread";
             goto cleanup;
         }
     }
@@ -386,11 +396,17 @@ cleanup:
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION normalLimits{};
     normalLimits.BasicLimitInformation.LimitFlags = 0;
     if (job != nullptr) {
-        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &normalLimits,
-            static_cast<DWORD>(sizeof(normalLimits)));
+        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &normalLimits,
+                static_cast<DWORD>(sizeof(normalLimits)))) {
+            const DWORD disarmError = GetLastError();
+            ReportFailure(L"SetInformationJobObject(disarm)", disarmError, nullptr);
+            CloseHandle(process.hProcess);
+            CloseHandle(job);
+            return kExitLauncherFailure;
+        }
+        CloseHandle(job);
     }
     CloseHandle(process.hProcess);
-    if (job != nullptr) CloseHandle(job);
     return childExitCode;
 }
 
