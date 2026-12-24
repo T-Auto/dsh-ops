@@ -3,10 +3,10 @@
  *
  * A face the multi-call binary cannot dispatch would still become an argv0 stub
  * in the installation tree: it shadows a system command (jq, link) with an entry
- * that only answers "command not found". Two contracts are pinned here: the
- * static list names no unimplemented applet, the staging step materializes
- * exactly the declared faces, and every generated face dispatches for real
- * inside winuxcmd (#966, #973).
+ * that only answers "command not found". Three contracts are pinned here: the
+ * static list names no unimplemented applet, the staged installation tree and
+ * the upstream pin divide the declared faces without overlap or gaps, and every
+ * generated face dispatches for real inside winuxcmd (#966, #973).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,6 +14,32 @@ import { spawnSync } from 'node:child_process'
 import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 import { NIUBASH_FACES, niubashFacePath } from '../lib/niubash/faces.js'
 import { NIUBASH_GENERATED_FACES, NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
+
+const declaredFacePaths = NIUBASH_FACES.map(niubashFacePath)
+
+await test('declared faces partition into upstream-shipped entries and generated faces', () => {
+  assert.equal(new Set(declaredFacePaths).size, declaredFacePaths.length,
+    'every declared face must map to one distinct payload path')
+  assert.equal(new Set(declaredFacePaths.map(name => name.toLowerCase())).size, declaredFacePaths.length,
+    'declared face paths must stay distinct on the case-insensitive Windows filesystem')
+  const generated = [...NIUBASH_GENERATED_FACES]
+  assert.equal(new Set(generated).size, generated.length, 'the generated face set must not repeat a path')
+  assert.equal(new Set(generated.map(name => name.toLowerCase())).size, generated.length,
+    'generated face paths must stay distinct on the case-insensitive Windows filesystem')
+  // The upstream pin is the other half of the partition. It may already ship a
+  // declared face (for example usr/bin/env.exe) or none of them; derive the
+  // split from the pin instead of assuming either shape or a fixed count.
+  const upstream = new Set(Object.keys(NIUBASH_PIN.files).map(name => name.toLowerCase()))
+  const overwritten = generated.filter(name => upstream.has(name.toLowerCase()))
+  assert.deepEqual(overwritten, [], 'a generated face must never overwrite an upstream payload member')
+  const expectedGenerated = declaredFacePaths.filter(name => !upstream.has(name.toLowerCase()))
+  assert.deepEqual([...generated].sort(), [...expectedGenerated].sort(),
+    'the generated set must be exactly the declared faces the upstream payload does not ship')
+  const upstreamFaces = declaredFacePaths.filter(name => upstream.has(name.toLowerCase()))
+  const covered = [...new Set([...upstreamFaces, ...generated].map(name => name.toLowerCase()))].sort()
+  assert.deepEqual(covered, [...new Set(declaredFacePaths.map(name => name.toLowerCase()))].sort(),
+    'upstream-shipped faces and generated faces together must cover every declared face')
+})
 
 await test('the face list names no applet winuxcmd cannot dispatch', () => {
   // Measured against the frozen payload: winuxcmd answers "command not found"
@@ -33,7 +59,7 @@ await test('every generated face dispatches inside winuxcmd, not to command-not-
     console.log('  note: no staged winuxcmd on this host; the live probe needs the frozen payload')
     return
   }
-  const generated = NIUBASH_FACES.map(niubashFacePath).filter(name => !Object.hasOwn(NIUBASH_PIN.files, name))
+  const generated = NIUBASH_GENERATED_FACES
   const missing = []
   for (const name of generated) {
     const face = path.basename(name, '.exe')
@@ -55,11 +81,16 @@ await test('the installation tree carries exactly the declared faces; a missing 
   const bin = path.join(target, 'winuxcmd', 'usr', 'bin')
   const missing = NIUBASH_GENERATED_FACES.filter(name => !fs.existsSync(path.join(target, name)))
   assert.deepEqual(missing, [], 'staging must materialize every generated argv0 face in the installation tree')
+  const undeclared = declaredFacePaths.filter(name => !fs.existsSync(path.join(target, name)))
+  assert.deepEqual(undeclared, [], 'the installation tree must carry every declared face, upstream-shipped or generated')
   assert.equal(fs.existsSync(path.join(bin, 'jq.exe')), false, 'no stale face the list does not declare')
   assert.equal(fs.existsSync(path.join(bin, 'link.exe')), false)
-  fs.unlinkSync(path.join(target, NIUBASH_GENERATED_FACES[0]))
+  // The deletion is confined to this private copy; the shared staged tree stays pristine.
+  const victim = NIUBASH_GENERATED_FACES[0] ?? declaredFacePaths[0]
+  assert.ok(victim, 'the face list must declare at least one entry to test a missing face')
+  fs.unlinkSync(path.join(target, victim))
   assert.throws(() => selectNiubash(path.join(target, 'niu.exe')), /EXECUTOR_UNAVAILABLE:.*Incomplete Niubash payload/,
-    'a tree without its generated faces must not be selected')
+    'a tree missing a declared face must not be selected')
 }))
 
 await test('the face list carries the applets the frozen winuxcmd implements, not only its original shims', () => {
