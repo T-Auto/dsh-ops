@@ -19,10 +19,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  # One sandbox chain per ref, and never cancelled: the dedicated Windows VM must stay exclusive
-  # and a half-validated merge candidate is worse than a queued one.
-  group: sandbox-${{ github.ref }}
-  cancel-in-progress: false
+  group: cross-platform-${{ github.ref }}
+  # A pull request that gets a new push supersedes its own earlier run; `main` never cancels,
+  # because a half-built release branch is worse than a queued one. The Windows leg runs on an
+  # ephemeral GitHub-hosted runner, so cancelling a superseded PR run cannot disturb another job.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Every job in this file is a gate: each one is in `ci-required`'s `needs`, and
 # `scripts/check-workflows.mjs` asserts that no job can opt out (`EXPECTED_NON_BLOCKING` is
 # empty). A job that is not deterministic enough to gate a merge does not belong in this workflow.
@@ -30,16 +31,16 @@ concurrency:
 # Toolchains come from `.github/actions/setup`: the Rust version is read from
 # `native/rust-toolchain.toml`, so no workflow states it.
 #
-# Windows is never executed on the host. The host only runs trusted orchestration: checkout, the
-# sandbox actions, and artifact transfer. The Windows leg runs on the dedicated self-hosted
-# `dsh-ops-sandbox` label, starts the Hyper-V sandbox first, and executes every build, test and
-# package command through `Invoke-Command -VMName` inside the VM's isolated I: volume. There is
-# no hosted-runner fallback and no opting out.
+# Windows runs on the GitHub-hosted `windows-2025` runner, like every other leg. Each job gets a
+# fresh ephemeral machine; there is no operator-hosted runner, no VM, no snapshot and no shared
+# host state. The Windows-only requirements the hosted image must meet (disk headroom, ACLs, the pinned
+# toolchain, a working local SMB share for the UNC regression) are verified by checked-in scripts;
+# a missing capability fails the leg instead of skipping the check.
 jobs:
   # One gate, four shipped targets. Per-leg budgets are measured, not guessed: Windows and Intel
-  # take 9-14 minutes on the hosted image, the others about 4. The isolated Windows VM adds a
-  # snapshot restore, boot and output copy, so its timeout has more headroom. A red leg is a real
-  # defect (DACL handling, Niubash execution, the pack consumer), so every leg blocks the merge.
+  # take 9-14 minutes on the hosted image, the others about 4. The hosted Windows leg keeps the
+  # same headroom for cold artifact setup and payload staging. A red leg is a real defect (DACL
+  # handling, Niubash execution, the pack consumer), so every leg blocks the merge.
   validate:
     name: validate (${{ matrix.target }})
     strategy:
@@ -52,11 +53,11 @@ jobs:
           - { runner: ubuntu-24.04, target: linux-x64, timeout: 20, worker_target: x86_64-unknown-linux-musl }
           - { runner: macos-latest, target: darwin-arm64, timeout: 20 }
           - { runner: macos-15-intel, target: darwin-x64, timeout: 30 }
-          - { runner: [self-hosted, windows, dsh-ops-sandbox], target: win32-x64, timeout: 45 }
+          - { runner: windows-2025, target: win32-x64, timeout: 45 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
-      # Failures are never retried. The Windows VM path includes cold artifact setup and frozen
+      # Failures are never retried. The Windows leg includes cold artifact setup and frozen
       # payload preparation, so this matches the full-payload suite watchdog; production command
       # limits remain unchanged.
       DSH_OPS_SUITE_TIMEOUT_MS: '300000'
@@ -65,26 +66,20 @@ jobs:
         with:
           # The provenance regression verifies exact blobs from the pinned 0.3.1 commit.
           fetch-depth: 0
-      # On Windows this is the first non-checkout step. It claims the dedicated VM, restores the
-      # clean snapshot, starts it and copies the checkout one-way into the isolated I: volume.
-      - name: Start isolated Windows sandbox
-        id: sandbox
-        if: matrix.target == 'win32-x64'
-        uses: ./.github/actions/windows-sandbox/start
-        with:
-          snapshot: clean-ci
-          run-id: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
-          disk-root: 'I:\'
-          repo-source: ${{ github.workspace }}
       - uses: ./.github/actions/setup
-        if: matrix.target != 'win32-x64'
         with:
           rust-targets: ${{ matrix.worker_target }}
+      # On Windows this runs after the setup action installed the toolchain and before any
+      # dependency install, build or test: it checks disk capacity, the ACL on a fresh per-run
+      # task root and the pinned toolchain, and fails the leg when any requirement is not met.
+      - name: Windows runner preflight (disk, ACL, toolchain)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/actions/windows-hosted/scripts/preflight.ps1
       - name: Linux ACL test dependencies
-        if: matrix.target == 'linux-x64'
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y acl
       - name: Install locked dependencies
-        if: matrix.target != 'win32-x64'
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
       # The gate, not `npm run verify`: it runs the same suites with `DSH_OPS_REQUIRE_RUNTIME=1`
       # on POSIX (a runtime-absence skip is a failure, not a pass), refuses any skip outside this
@@ -94,52 +89,33 @@ jobs:
       # using the pinned Bash payload installed by npm ci (or DSH_OPS_TEST_BASH).
       # Build success is not behaviour.
       - name: Functional gate (skips, suite inventory, packed artifact)
-        if: matrix.target != 'win32-x64'
         shell: bash
         env:
           WORKER_TARGET: ${{ matrix.worker_target }}
         run: node scripts/verify-gate.mjs --skip-install --target ${{ matrix.target }} ${WORKER_TARGET:+--worker-target "$WORKER_TARGET"}
       - name: Assert the Linux worker is statically linked
-        if: matrix.target == 'linux-x64'
+        if: runner.os == 'Linux'
         shell: bash
         run: file runtime/linux-x64/dsh-ops-worker | grep -Eq 'statically linked|static-pie linked'
-      # The whole Windows gate, including the UNC regression (a fresh local SMB share inside the
-      # VM's I: volume), runs in one isolated step. Only declared runtime outputs are copied back.
-      - name: Run the Windows gate inside the isolated VM
-        if: matrix.target == 'win32-x64'
-        uses: ./.github/actions/windows-sandbox/exec
-        with:
-          vm-instance: ${{ steps.sandbox.outputs.vm-instance }}
-          run-id: ${{ steps.sandbox.outputs.run-id }}
-          script: .github/actions/windows-sandbox/steps/ci-validate.ps1
-          exports: |
-            repo/runtime/win32-x64=runtime/win32-x64
+      # The UNC regression needs a real SMB share. On the hosted Windows runner the script creates
+      # a uniquely named local share over a per-run directory below RUNNER_TEMP, runs the ignored
+      # `ops-search` UNC test (requiring at least one passed test, so a filtered run is not
+      # verification), and removes only the share and directory it created itself. Any failure,
+      # including cleanup, fails the leg.
+      - name: UNC directory regression (unique local share)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/actions/windows-hosted/scripts/unc-regression.ps1
       - name: Check shell payload platform filtering
-        if: matrix.target != 'win32-x64'
+        if: runner.os != 'Windows'
         shell: bash
         run: node -e "const fs=require('fs');for(const n of ['bash','pwsh'])if(fs.existsSync('node_modules/@dsh-ops/'+n+'-win32-x64'))throw Error('Windows shell installed on POSIX')"
       - uses: actions/upload-artifact@v7
-        if: matrix.target != 'win32-x64'
         with:
           name: native-${{ matrix.target }}
           path: runtime/${{ matrix.target }}/
           if-no-files-found: error
           retention-days: 7
-      - uses: actions/upload-artifact@v7
-        if: matrix.target == 'win32-x64'
-        with:
-          name: native-${{ matrix.target }}
-          path: ${{ steps.sandbox.outputs.output-root }}/runtime/${{ matrix.target }}/
-          if-no-files-found: error
-          retention-days: 7
-      # Always runs, including after a failed start or failed gate. Cleanup failure is a red job
-      # and never masks the earlier failure; it only stops and resets the controlled VM.
-      - name: Clean up isolated Windows sandbox
-        if: always() && matrix.target == 'win32-x64'
-        uses: ./.github/actions/windows-sandbox/cleanup
-        with:
-          vm-instance: ${{ steps.sandbox.outputs.vm-instance }}
-          run-id: ${{ steps.sandbox.outputs.run-id }}
 
   # The tools trial: one platform is enough, because it exercises the tool surface itself rather
   # than the platform. It is a gate: a published tool that cannot be called is a broken release.
@@ -204,7 +180,7 @@ jobs:
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
       - name: Check workflow structure
         run: node scripts/check-workflows.mjs
-      - name: Check the sandbox lint has positive and negative fixtures
+      - name: Check the Windows runner lint has positive and negative fixtures
         shell: bash
         run: DSH_HOME=$(mktemp -d) node test/workflow-sandbox.test.mjs
 

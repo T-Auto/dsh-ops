@@ -10,9 +10,9 @@
 
 | 工作流 | 触发 | 阻塞合并？ | 用途 |
 | --- | --- | --- | --- |
-| `ci.yml` — **跨平台验证** | `push: main`、`pull_request`（无过滤）、`merge_group`、手动触发 | **是**（通过唯一的 `CI required` 检查） | 在 Linux x64、macOS arm64、macOS Intel 与 Windows x64 上跑功能门禁，另含声明的 Node 下限、文件大小门禁、工作流 lint、Rust lint 与工具试用。Windows 始终在专用 Hyper-V 沙箱内运行，绝不在 runner 宿主上运行 |
+| `ci.yml` — **跨平台验证** | `push: main`、`pull_request`（无过滤）、`merge_group`、手动触发 | **是**（通过唯一的 `CI required` 检查） | 在 Linux x64、macOS arm64、macOS Intel 与 Windows x64 上跑功能门禁，另含声明的 Node 下限、文件大小门禁、工作流 lint、Rust lint 与工具试用。Windows 运行在 GitHub 官方托管的 `windows-2025` 镜像上 |
 | `sync-master.yml` — **同步 master 与 main** | `push: main`、手动触发 | 否 | 快进镜像 `master`；只允许快进，因此分叉的 `master` 会大声失败 |
-| `release.yml` — **发布** | `push: v*` 标签、手动触发 | 否（但会发布） | 构建声明的四个目标、过门禁并发布 GitHub Release。分支或 PR 不会触发它。Windows 原生构建与发布 gate 都在专用 Hyper-V 沙箱内运行。`release.yml` 已启用：v0.5.0 由它发布 |
+| `release.yml` — **发布** | `push: v*` 标签、手动触发 | 否（但会发布） | 构建声明的四个目标、过门禁并发布 GitHub Release。分支或 PR 不会触发它。Windows 原生构建与 Windows 发布 gate 运行在 GitHub 官方托管的 `windows-2025` 镜像上。`release.yml` 已启用：v0.5.0 由它发布 |
 
 `sync-master.yml` 不是门禁，也从不触碰 `main`。它存在只是为了让 `master` 镜像不会意外落后。
 
@@ -20,12 +20,12 @@
 
 | Job | Runner | 阻塞？ | 证明什么 |
 | --- | --- | --- | --- |
-| `validate` | 矩阵：`ubuntu-24.04`（linux-x64）、`macos-latest`（darwin-arm64）、`macos-15-intel`（darwin-x64）、`[self-hosted, windows, dsh-ops-sandbox]`（win32-x64） | **是** | 每个交付平台执行 `scripts/verify-gate.mjs --target <leg>`：`cargo test --workspace --locked`、原生 worker 构建、不允许未经授权的 skip（POSIX 上 `DSH_OPS_REQUIRE_RUNTIME=1` 会把缺少运行时变成失败）、磁盘上每个套件文件都被收集，以及 staged 与 packed 产物通过 `native-runtime check`。`--target` 会让 gate 拒绝跑错平台的 runner。Linux 腿还会在套件运行前把 **musl static-pie worker 覆盖到宿主构建上**（`--worker-target x86_64-unknown-linux-musl`），所以套件测试的是用户实际拿到的二进制。Windows 腿先启动隔离 VM，在 VM 的 I: 卷内运行同一套 gate 和 UNC 目录回归，并使用新建的本地 SMB 共享。每条腿都上传 `native-<target>` |
+| `validate` | 矩阵：`ubuntu-24.04`（linux-x64）、`macos-latest`（darwin-arm64）、`macos-15-intel`（darwin-x64）、`windows-2025`（win32-x64） | **是** | 每个交付平台执行 `scripts/verify-gate.mjs --target <leg>`：`cargo test --workspace --locked`、原生 worker 构建、不允许未经授权的 skip（POSIX 上 `DSH_OPS_REQUIRE_RUNTIME=1` 会把缺少运行时变成失败）、磁盘上每个套件文件都被收集，以及 staged 与 packed 产物通过 `native-runtime check`。`--target` 会让 gate 拒绝跑错平台的 runner。Linux 腿还会在套件运行前把 **musl static-pie worker 覆盖到宿主构建上**（`--worker-target x86_64-unknown-linux-musl`），所以套件测试的是用户实际拿到的二进制。Windows 腿先跑 preflight（磁盘、ACL、固定工具链），随后在 gate 之后对 `RUNNER_TEMP` 下唯一命名的本地 SMB 共享运行 UNC 目录回归。每条腿都上传 `native-<target>` |
 | `tools-trial` | `ubuntu-24.04` | **是** | 启动真实宿主并逐个调用已发布工具；工具坏了就阻塞合并 |
 | `alpha2-node-floor` | `ubuntu-24.04` | **是** | `package.json` 声明 Node `^24.22.3 \|\| >=26.13.1`；这条腿在声明的**下限**（24.22.3）上跑同一套 gate。过时的 22.19 腿已删除，因为它不再匹配 `engines.node` |
-| `workflow-lint` | `ubuntu-24.04` | **是** | `scripts/check-workflows.mjs`：每个工作流都能解析、声明触发/job/权限、每个 job 有 `timeout-minutes`、不使用 `write-all` 与 `pull_request_target`，`ci.yml` 的聚合检查连到每个阻塞 job、所有 job 都被分类、发布路径守卫仍在、Windows 隔离边界完整。此 job 还运行 `test/workflow-sandbox.test.mjs`，即该 lint 的正反例 |
+| `workflow-lint` | `ubuntu-24.04` | **是** | `scripts/check-workflows.mjs`：每个工作流都能解析、声明触发/job/权限、每个 job 有 `timeout-minutes`、不使用 `write-all` 与 `pull_request_target`，`ci.yml` 的聚合检查连到每个阻塞 job、所有 job 都被分类、发布路径守卫仍在，托管 Windows 规则完整（只用 `windows-2025`；活动工作流中不得出现自托管 runner、Hyper-V、VM 内命令或历史沙箱 action）。此 job 还运行 `test/workflow-sandbox.test.mjs`，即该 lint 的正反例 |
 | `source-size` | `ubuntu-24.04` | **是** | `scripts/check-file-size.mjs`：每个受跟踪代码文件不超过 1000 行。文件集来自 `git ls-files`，新模块一加入就受检 |
-| `rust-lint` | `ubuntu-24.04` | **是** | 对 Linux、Windows（`x86_64-pc-windows-msvc`）与 macOS（`aarch64-apple-darwin`）目标运行 `cargo fmt --all --check` 与 `cargo clippy --workspace --all-targets -- -D warnings`，工具链由 `native/rust-toolchain.toml` 固定。setup action 负责任务全部 target 的安装；没有任何工作流自己运行 `rustup target add`。`#![cfg(windows)]` 与 `cfg(target_os = "macos")` 背后的代码在 Linux 上编译为空，所以只在 Linux 跑 clippy 根本看不到它们；`clippy --target` 无需链接即可类型检查，因此不需要额外 runner |
+| `rust-lint` | `ubuntu-24.04` | **是** | 对 Linux、Windows（`x86_64-pc-windows-msvc`）与 macOS（`aarch64-apple-darwin`）目标运行 `cargo fmt --all --check` 与 `cargo clippy --workspace --all-targets -- -D warnings`，工具链由 `native/rust-toolchain.toml` 固定。setup action 负责全部 target 的安装；没有任何工作流自己运行 `rustup target add`。`#![cfg(windows)]` 与 `cfg(target_os = "macos")` 背后的代码在 Linux 上编译为空，所以只在 Linux 跑 clippy 根本看不到它们；`clippy --target` 无需链接即可类型检查，因此不需要额外 runner |
 | `ci-required` | `ubuntu-24.04` | —（这是要设为必需检查的那个） | 把各 job 折叠成一个状态：只要 `needs` 中任一条目不是 `success` 就失败（skipped 或 cancelled 也算失败）。判定直接读取 `toJSON(needs)`，因此 `needs` 里的 job 按构造被判 |
 
 `ci.yml` 中**没有非阻塞 job**。从前的 `continue-on-error` 腿（Windows、Intel、tools-trial）现在都是
@@ -38,94 +38,135 @@ job 却不分类会失败 `workflow-lint`；`needs` 与分类不一致、`valida
 
 ### 实测时长
 
-下表是最后一次托管 runner 测量（截至 2026-11-07 的 30 天窗口）。对 Windows 腿它是历史数据：隔离 VM
-增加了快照恢复、启动、源码 staging 与输出复制，且这些时长**尚未**重新实测。Linux/macOS 行仍是那两条腿
-的参考。
+下表是最后一次托管 runner 测量（截至 2026-11-07 的 30 天窗口）。Windows 已回到 GitHub 托管镜像
+（`windows-2025`），因此“隔离前”的 Windows 行重新成为参考；`windows-2025` 镜像本身**尚未**重新实测。
+Linux/macOS 行仍是那两条腿的参考。
 
 | Job | p50 | p90 | p99 / max |
 | --- | --- | --- | --- |
 | `validate` (linux-x64) | 271 s | 389 s | 424 s |
 | `validate` (darwin-arm64) | 249 s | 378 s | 581 s |
 | `validate` (darwin-x64) | 494 s | 730 s | 1292 s |
-| `validate` (win32-x64，隔离前托管测量) | 573 s | 1335 s | 1514 s |
+| `validate` (win32-x64，托管测量) | 573 s | 1335 s | 1514 s |
 | `tools-trial` | 42 s | 49 s | 209 s |
 | `workflow-lint` | 11 s | 16 s | 193 s |
 | `source-size` | 7 s | 12 s | 23 s |
 | `ci-required` | 3 s | 4 s | 6 s |
 
-超时按这些数字并留余量设置（POSIX 腿 20 分钟、Intel 30 分钟、隔离 Windows VM 45 分钟），因此挂死的 job
+超时按这些数字并留余量设置（POSIX 腿 20 分钟、Intel 30 分钟、Windows 腿 45 分钟），因此挂死的 job
 几分钟内就会失败，而不是旧的 35 分钟默认值。411 MB 的 Windows Bash 载荷在托管镜像上约 11 s 由 `npm ci`
 安装完成；它不是 Windows 腿慢的原因——慢的是套件。
 
-### Windows 隔离边界
+### Windows 运行在 GitHub 官方托管 runner 上
 
-Windows CI 从不在 runner 宿主上执行仓库代码。每个 Windows job 运行在带专用标签
-`[self-hosted, windows, dsh-ops-sandbox]` 的 runner 上，第一个非 checkout 步骤一定是
-`.github/actions/windows-sandbox/start`。宿主只做可信编排：`actions/checkout` 放源码、沙箱 action 管理
-VM、`actions/upload-artifact` / `actions/download-artifact` 传递已声明的输出。构建、测试、gate、打包与
-UNC 都在 VM 内通过 PowerShell Direct 执行。
+Windows CI 与 Windows 发布 job 执行在 GitHub 官方托管的 `windows-2025` 镜像上。每个 job 拿到一台全新、
+一次性的机器，因此没有 runner 宿主、VM、快照或共享状态跨越一次运行。不存在自托管 runner 标签、Hyper-V、
+VM 内命令或回退标签：`scripts/check-workflows.mjs` 拒绝活动工作流中的 `self-hosted`、`dsh-ops-sandbox`、
+`windows-latest`、`windows-2022`、`windows-2019`、`windows-2016`、`Invoke-Command`、`VMName`、`Hyper-V`
+以及对历史沙箱 action 的任何引用，并要求每个 Windows job 与矩阵腿恰好使用 `windows-2025`。
 
-| 阶段 | Action | 做什么 |
+托管镜像必须满足旧隔离 VM 曾预置的同等能力。两个签入脚本负责核验：preflight 在每个 Windows job 上运行，
+UNC 回归在 `ci.yml` 的 Windows 腿上运行。任一失败即红——没有 skip、没有只记警告的路径、没有
+`continue-on-error`：
+
+| 要求 | 检查者 | 核验内容 |
 | --- | --- | --- |
-| Start | `.github/actions/windows-sandbox/start` | 校验输入，获取独占 VM 锁并写入 owner 标记，要求受控 VM 为 `Off`，恢复 `clean-ci` 快照，启动 VM，等待 PowerShell Direct，创建 `I:\ci\<run>\{repo,home,tmp,dsh-home,npm-cache,cargo,unc}`，设置并回读 ACL，然后把 checkout **单向**复制到 `repo`。输出 `vm-instance`、`run-id`、`vm-root` 与 `output-root` |
-| Exec | `.github/actions/windows-sandbox/exec` | 把声明的 `imports` 从宿主工作区复制到 VM 的 `repo/` checkout 下，用 `Invoke-Command -VMName ... -FilePath ...` 执行指定的受控脚本（脚本在 `repo/` 下写产物），再把声明的 `exports` 复制回宿主 staging 目录 `.sandbox-out/<run-id>`。映射路径以 VM run root 为基准，因此必须显式写 `repo/...`。输出 `SANDBOX-exec OK/FAIL` |
-| Cleanup | `.github/actions/windows-sandbox/cleanup` | 以 `if: always()` 运行，停止受控 VM、恢复干净快照、只清除本次 run 的 owner 标记。输出 `SANDBOX-cleanup OK/FAIL`；清理失败会让 job 变红，但不会覆盖先前失败 |
+| 磁盘容量 | `.github/actions/windows-hosted/scripts/preflight.ps1` | 持有 `RUNNER_TEMP` 的卷至少 **10 GB** 可用（托管镜像文档约 14 GB 可用；该腿要安装 411 MB Bash 载荷与冻结 Niubash 载荷、构建 worker 并解包 tarball）。实测值打印为 `WINDOWS-PREFLIGHT disk OK` |
+| ACL | preflight | 新建任务根 `RUNNER_TEMP\dsh-ops-<run_id>-<run_attempt>-<job>`，用 `icacls /grant` 给 runner 账户完全控制、回读确认账户名出现，并用一次真实写入探测。已存在的任务根被拒绝，绝不复用 |
+| 工具链 | preflight | `node`、`npm`、`cargo`、`rustc`、`git` 在 `PATH` 上；`rustc --version` 包含 `native/rust-toolchain.toml` 固定的通道；Node 不低于声明的下限 **24.22.3**。工具链由 `.github/actions/setup` 在 preflight 之前安装，Windows 与其它平台一样 |
+| UNC 能力 | `.github/actions/windows-hosted/scripts/unc-regression.ps1` | 见下面的 UNC 规则 |
 
-Action 接口：
+UNC 回归规则（这是能力核验，不是 skip）：
 
-- 输入：`snapshot`（默认 `clean-ci`）、`run-id`、`disk-root`（默认 `I:\`）、`repo-source`
-- 输出：`vm-instance`（另有 `run-id`、`vm-root`、`output-root`）
-- 日志：`SANDBOX-start OK/FAIL`、`SANDBOX-exec OK/FAIL`、`SANDBOX-cleanup OK/FAIL`
-
-宿主与来宾边界：
-
-- **宿主：** 只做可信编排。宿主机上不运行仓库的构建、测试、安装或打包命令。checkout 只是输入，绝不在
-  宿主上执行。
-- **来宾：** 所有 CI 数据都在 `I:\ci\<run>\` 下；VM 系统盘不用于数据、缓存或测试根。Windows 环境变量
-  （`USERPROFILE`、`TEMP`、`TMP`、`DSH_HOME`、`npm_config_cache`、`CARGO_HOME`）固定在 run root 内，
-  并设置 `DSH_OPS_REQUIRE_RUNTIME=1`。宿主系统盘、管理共享与 `localhost` 管理共享在工作流和沙箱脚本中
-  一律禁止。
-- **输入：** checkout 从宿主单向复制到 VM；VM 不能写宿主路径。
-- **输出：** 只有声明的 `exports` 会跨回宿主，进入新建的 `.sandbox-out/<run-id>` 目录；清理绝不对拼接的
-  宿主路径做递归删除。
-- **UNC 回归：** VM 为 `I:\ci\<run>\unc` 新建本地 SMB 共享，对共享运行被忽略的 `ops-search` UNC 测试，
-  然后删除共享。不触碰任何管理共享。
-- **独占：** 一台受控 VM、一个 owner 标记、一把具名生命周期锁。忙或残留的 VM 会让启动直接失败，而不是等待
-  或共享。清理只在 owner 标记与 run/job 完全匹配时操作 VM；它绝不删除 VM、磁盘、快照或宿主路径。
-
-自托管宿主的前置条件：
-
-1. 一台带 Hyper-V 的 Windows runner，只注册 `self-hosted`、`windows`、`dsh-ops-sandbox` 标签（绝不与通用
-   job 共享）。其工作目录必须在非系统卷上，因为沙箱拒绝位于宿主系统盘的路径。
-2. 一台专用 VM，名为 `dsh-ops-ci-sandbox`，job 之间保持 `Off`，带名为 `clean-ci` 的快照和 `I:` 数据盘。
-   快照内有 Node 24.22.3+、由 `native/rust-toolchain.toml` 固定的 Rust 通道（含 `rustfmt`/`clippy` 与交付
-   目标）、Visual Studio Build Tools（`DSH_OPS_VCVARS64` 指向 `vcvars64.bat`）、PATH 中的 `git` 与 `gh`。
-3. 没有其他工作流或人工操作使用该 VM。VM 的 notes 字段专用于 owner 标记；非空的无关 note 会让 action
-   直接按失败关闭，直到操作员清除。
+- 共享限本次运行自己的目录。目录为 `RUNNER_TEMP\dsh-ops-unc-<run_id>-<run_attempt>-<job>`；共享名为
+  `dshops-ci-<run_id>-<run_attempt>-<job>`，按运行、尝试与 job 唯一。
+- 已存在的共享或目录会被拒绝（`throw`），绝不复用或删除。
+- 脚本显式授予目录完全控制 ACL，用 `New-SmbShare` 创建 SMB 共享，把 `DSH_OPS_UNC_TEST_ROOT` 指向
+  `\\localhost\<share>`，并运行
+  `cargo test --locked --manifest-path native/Cargo.toml -p ops-search unc_directory -- --ignored`。
+- 测试必须退出 0 **且**打印 `test result: ok. <N> passed` 且 N ≥ 1。被过滤掉或跳过的运行算失败，不算通过。
+- 清理只删除本脚本创建的共享（在 `if ($shareCreated)` 内）和本脚本创建的目录。清理失败会让 job 变红，
+  且绝不掩盖原始失败。不触碰本次运行自有资源之外的任何东西。
 
 故障验收：
 
-- 创建、加锁、快照恢复、ACL 写入或回读、启动、PowerShell 就绪、执行、清理任一失败，job 直接变红。没有
-  `continue-on-error`，没有掩盖失败的重试，没有回退到托管 runner，也没有回退到宿主的步骤。
-- start 或 exec 失败后 cleanup 总会运行。若 cleanup 自身失败，job 保持红色，且先前失败仍会被报告。
-- 安全的静态检查：`node scripts/check-workflows.mjs` 与 `node test/run.mjs workflow-sandbox`（正反例）。
-  它们只验证结构与反回退规则；**不是** VM 实测。
-- 真实 VM 验收在自托管宿主上进行，日志必须出现 `SANDBOX-start OK`、`SANDBOX-exec OK`、
-  `SANDBOX-cleanup OK` 三行。要演练失败路径，请使用一次性测试 VM 或故意错误的输入（例如不存在的快照、
-  已被占用的 VM），并确认出现 `SANDBOX-start FAIL` 以及 `SANDBOX-cleanup OK/FAIL`；不要通过删除宿主文件
-  或 VM 来测试。
-- 本任务只做了静态验证：任务沙箱中没有自托管 Hyper-V runner 或 VM，因此没有声称或执行任何 VM 运行。
+- preflight（磁盘、ACL、工具链）或 UNC 创建/测试/清理失败都会让 job 变红。没有 `continue-on-error`、
+  没有掩盖失败的重试、没有 `if: false`、没有可跳过的 Windows 步骤，也没有回退 runner。
+- 每个 Windows 步骤只由 `runner.os == 'Windows'` 或 `matrix.target == 'win32-x64'` 控制；Windows job 本身
+  无额外条件。`CI required` 判定对任何非 `success` 结果失败，因此缺失、跳过、取消或失败的 Windows 腿
+  永远不是绿色。
+- VM 内的历史沙箱保留在磁盘上的 `.github/actions/windows-sandbox/`，作为**不调用的历史实现**。没有任何
+  活动工作流引用它。在云端确认托管镜像能力与故障路径之前不物理删除；lint 仍钉住其破坏性命令防护
+  （无 `Remove-Item`、不删除 VM/磁盘/快照、不触碰宿主 `C:` 路径），使将来重启不会从更不安全的状态开始。
+
+#### 迁移映射（TASK-0021 VM 内路径 → 托管 `windows-2025`）
+
+这是逐步骤映射，不是整体回滚：门禁、载荷、打包与产物传递全部保留；改变的只是执行位置与能力核验。
+
+| 区域 | 迁移前（自托管 Hyper-V） | 迁移后（GitHub 托管） |
+| --- | --- | --- |
+| `ci.yml` Windows 矩阵腿 | `runner: [self-hosted, windows, dsh-ops-sandbox]` | `runner: windows-2025` |
+| `ci.yml` 构建前的 Windows 步骤 | `windows-sandbox/start` → `exec`（`ci-validate.ps1`）→ `cleanup` | `actions/setup` → `preflight.ps1` → `npm ci` → gate → `unc-regression.ps1`；无沙箱 start/exec/cleanup |
+| `ci.yml` 工具链安装 | setup action 在 Windows 上被跳过；Node/Rust 由 VM 快照携带 | setup action 也在 Windows 上运行；`preflight.ps1` 核验 Node ≥ 24.22.3 与固定 Rust 通道 |
+| `ci.yml` gate | 在 `ci-validate.ps1` 内经 `Invoke-Command -VMName` 运行 `verify-gate.mjs --skip-install --target win32-x64` | 同一命令作为托管 runner 上的普通 `shell: bash` 步骤运行 |
+| `ci.yml` UNC 回归 | VM 内 `I:\ci\<run>\unc` + `New-SmbShare dshops-ci` | 经 `unc-regression.ps1` 在 `RUNNER_TEMP` 下使用本次运行独有的目录/共享名；零测试运行判失败 |
+| `ci.yml` 产物上传 | `${{ steps.sandbox.outputs.output-root }}/runtime/win32-x64/` | `runtime/win32-x64/` |
+| `ci.yml` 并发 | `group: sandbox-${{ github.ref }}`，从不取消 | `group: cross-platform-${{ github.ref }}`，只取消被取代的 pull-request 运行 |
+| `release.yml` 原生腿 | `[self-hosted, windows, dsh-ops-sandbox]` + 沙箱 start/exec/cleanup（`release-native.ps1`） | `windows-2025`；托管步骤：setup（`cache: false`）→ preflight → `npm ci` → 构建插件 → cargo 构建 → stage runtime → legacy Bash 夹具 + IPC → stage Niubash → 上传 `runtime/win32-x64/` |
+| `release.yml` gate | `[self-hosted, windows, dsh-ops-sandbox]` + 沙箱 start/exec/cleanup（`release-gate.ps1`） | `windows-2025`；托管步骤：setup（`cache: false`）→ preflight → 标签移动防护 → `CI required` 检查 → npm ci → 标签/版本检查 → 下载四个产物 → 宿主 worker 构建 → 插件构建 + legacy Bash 夹具 → `verify-gate.mjs --skip-install` + `bin/check-release.mjs` → 组装/检查 `dist-release` → 上传 `release-dist` |
+| `release.yml` 权限 | 顶层 `contents: read`；gate `contents: read` + `checks: read`；publish `contents: write` | 不变；lint 钉住只读默认、仅标签可发布与仅追加上传 |
+| 工作流 lint | 绑定 VM 的断言 + 沙箱接口检查 | 托管 Windows 断言（runner、setup、preflight、UNC、无虚拟化）、固定的 preflight/UNC 规则、历史沙箱防护、发布权限检查 |
+| 文档 | “Windows 隔离边界”（Hyper-V VM） | 本节 |
+
+#### 验证清单
+
+本地可做的静态检查（不联网、不上云；审阅 agent 不执行项目测试）：
+
+- [ ] `node scripts/check-workflows.mjs` —— 退出 0，计数包含托管 Windows 规则。
+- [ ] `node test/run.mjs workflow-sandbox`（或 `DSH_HOME=$(mktemp -d) node test/workflow-sandbox.test.mjs`）
+      —— 正反例全部通过；每个反例都按具名规则被拒绝。
+- [ ] `git diff --check` —— 无空白错误。
+- [ ] 没有活动工作流匹配 `self-hosted`、`dsh-ops-sandbox`、`windows-latest`、`windows-2022`、
+      `windows-2019`、`windows-2016`、`Hyper-V`、`Invoke-Command`、`windows-sandbox` 或宿主 `C:` 路径。
+
+必须由首次真实运行确认的云端检查（见下表；**尚未运行**）：
+
+- [ ] PR、merge-group 运行与 push 到 `main` 上的 `CI required`：`validate (win32-x64)` 在 `windows-2025`
+      上成功，没有 job 被跳过或取消，且四个腿与其它阻塞 job 全部为 `success` 时 `CI required` 才绿。
+- [ ] Windows 日志出现 `WINDOWS-PREFLIGHT disk OK`、`WINDOWS-PREFLIGHT acl OK`、
+      `WINDOWS-PREFLIGHT toolchain OK`、`WINDOWS-PREFLIGHT OK`、`UNC-REGRESSION share OK`、
+      `UNC-REGRESSION test OK`、`UNC-REGRESSION share removed`、`UNC-REGRESSION OK`。
+- [ ] 在分支上手动触发 `release.yml`，`native` 与 `gate` 在 `windows-2025` 上完成并在 `publish` 前停止；
+      标签发布只上传缺失的资产。
+- [ ] 托管镜像上的故障路径：故意缩短磁盘/ACL 或预先存在同名共享会让该腿变红，而不是变绿。
+
+#### 待云端验证项
+
+本任务以**静态、仅本地**方式完成：没有上传或触发任何工作流，没有启动 CI 运行，也没有发布任何 Release。
+以下各项明确**尚未验证**，必须由首次真实的 `windows-2025` 运行确认：
+
+1. 当前 `windows-2025` 镜像的可用磁盘达到 10 GB 阈值，并足以容纳 Bash 载荷、Niubash 载荷、worker 构建与
+   tarball 解包。
+2. `actions/setup-node@v7` 与 setup action 的 `rustup` 安装在 `windows-2025` 上可用，且安装的 Node/Rust
+   版本满足 `preflight.ps1`。
+3. 在托管镜像上，runner 账户能在 `RUNNER_TEMP` 下创建唯一命名的本地 SMB 共享、通过 `\\localhost\<share>`
+   访问并删除它；`ops-search` UNC 测试至少通过一个测试。
+4. legacy Bash 夹具、`npm run build:bash-ipc` 与 `npm run stage:niubash` 在托管工作区成功；
+   `DSH_OPS_TEST_BASH` / `DSH_OPS_TEST_NIUBASH` 被传给 gate。
+5. Windows 发布 gate（`verify-gate.mjs --skip-install`、`bin/check-release.mjs`、
+   `build-platform-packages.mjs`）以及产物下载/上传在 `windows-2025` 上可用。
+6. 实际耗时落在 20/30/45 分钟超时内（Windows 行是隔离前的托管测量，不是 `windows-2025` 测量）。
 
 ### 工具链与 cargo 缓存
 
-每个 POSIX 工作流都通过 `.github/actions/setup` 安装 Node 与 Rust。它从
+每个工作流——Windows 与 POSIX 一样——都通过 `.github/actions/setup` 安装 Node 与 Rust。它从
 `native/rust-toolchain.toml` 读取 Rust 通道（这是工作流与 action 声明版本的唯一位置），并负责
 `rust-components` 与 `rust-targets` 输入，因此没有工作流自己运行 `rustup target add`；`workflow-lint`
 会拒绝手写的 `rustup toolchain install`、`rustup target add` 或 `cargo +<version>`。文档里的命令仍会
 写出通道，因为这些命令在仓库根运行，rustup 在那里看不到 `rust-toolchain.toml`。
 
-Windows 沙箱不在宿主上运行 setup action（它是仓库代码）。干净的 VM 快照已经带有固定的 Node/Rust
-工具链，每个 Windows 步骤脚本在运行前校验版本；快照前置条件列在 [Windows 隔离边界](#windows-隔离边界)。
+Windows preflight 在 setup action 之后运行，按同样的固定值核验已安装的工具链（Node ≥ 24.22.3、
+`native/rust-toolchain.toml` 中的 Rust 通道）。
 
 cargo 缓存只存**依赖**。每次 checkout 都会重置所有 mtime，因此无论缓存里有什么，增量状态与工作区 crate
 产物都会重建；排除它们（并使用 `CARGO_INCREMENTAL=0` 与 line-table debuginfo）把测试构建的
@@ -145,9 +186,9 @@ Linux arm64 容器，不是托管 runner；runner 自己的缓存大小在运行
 
 ## 本地复现
 
-CI 命令只在合规的隔离环境中运行。Linux/macOS 的配方在一次性容器或 VM 中运行；Windows 必须在专用 Hyper-V
-VM 或其他一次性隔离 VM 中运行，绝不在共享宿主上运行。下面的 Windows 小节按 VM 的 `I:` 卷编写。任何本地
-配方都不能替代上一节所述的 VM 验收。
+CI 命令只在合规的隔离环境中运行。Linux/macOS 的配方在一次性容器或 VM 中运行；Windows 使用一次性 VM
+或 GitHub 官方托管的 `windows-2025` runner，绝不在共享机器上运行。下面的 Windows 小节按 `RUNNER_TEMP`
+下的短任务根编写。任何本地配方都不能替代上一节所述的云端验收。
 
 ```bash
 npm ci --ignore-scripts --registry=https://registry.npmjs.org
@@ -173,24 +214,25 @@ cargo +1.97.1 clippy --workspace --all-targets --locked --manifest-path native/C
 node scripts/tools-trial.mjs
 ```
 
-### 隔离 VM 内的 Windows 本地门禁
+### Windows 本地门禁
 
-请在**VM 内**、`I:\ci` 下的短任务根（约 40 字符以内）运行本配方，绝不在 runner 宿主上运行。两个 Windows
-Niubash 套件会在套件 home 下创建以固定载荷摘要命名、带 `mkdtemp` 后缀的版本目录。Windows 目录路径上限
-248 字符（实测：250 失败、213 通过），因此过长临时根会在任何断言之前以 `ENAMETOOLONG` 失败，即使载荷完好。
-`niubash-consumer` 还会用 `npm install --offline` 安装打包产物，而 `npm ci` 缓存了 `semver@7.8.6` 的
-tarball 却没有它的 packument，所以冷隔离缓存会以 `ENOTCACHED` 失败。
+请在一次性 Windows 环境或托管 `windows-2025` runner 上、`RUNNER_TEMP` 下的短任务根运行本配方。两个
+Windows Niubash 套件会在套件 home 下创建以固定载荷摘要命名、带 `mkdtemp` 后缀的版本目录。Windows 目录
+路径上限 248 字符（实测：250 失败、213 通过），因此过长临时根会在任何断言之前以 `ENAMETOOLONG` 失败，
+即使载荷完好。`niubash-consumer` 还会用 `npm install --offline` 安装打包产物，而 `npm ci` 缓存了
+`semver@7.8.6` 的 tarball 却没有它的 packument，所以冷隔离缓存会以 `ENOTCACHED` 失败。
 
 把 `USERPROFILE`、`DSH_HOME`、`CARGO_HOME` 与 npm 缓存都留在该根内，只缩短 `TEMP`/`TMP`。绝不要赋值
 `HOME`/`$HOME`：harness 拒绝不是它创建的家目录，而且覆盖曾移动过用户数据。直接位于卷根之下的任务根继承
 只给 `Authenticated Users` Modify 的 ACL，而 runner 用 `icacls /setowner` 认领每个夹具；请一次性给任务根
-授予账户完全控制，否则 runner 会静默回退到另一个临时目录。
+授予账户完全控制，否则 runner 会静默回退到另一个临时目录。CI preflight 会在它自己的每次运行任务根上
+执行同样的授予。
 
 ```powershell
-# 只在一次性 VM 内运行。任务根位于 VM 的隔离 I: 卷。
-$task = 'I:\ci\local\short'                     # 约 40 字符以内，位于 I:\ci 下
+# 只在一次性 Windows 环境或托管 windows-2025 runner 内运行。
+$task = Join-Path $env:RUNNER_TEMP 'dsh-ops-ci-local'   # 短路径；远低于 248 字符
 New-Item -ItemType Directory -Force "$task\tmp", "$task\logs", "$task\npm-cache", "$task\home", "$task\dsh-home", "$task\cargo" | Out-Null
-icacls $task /grant "$($env:USERNAME):(OI)(CI)F" /T /C /Q
+icacls $task /grant "$($env:USERDOMAIN)\$($env:USERNAME):(OI)(CI)F" /T /C /Q
 
 $env:TEMP = "$task\tmp"; $env:TMP = "$task\tmp"; $env:TMPDIR = "$task\tmp"
 $env:USERPROFILE = "$task\home"                  # 账户文件留在任务根内
@@ -200,7 +242,8 @@ $env:CARGO_HOME = "$task\cargo"
 $env:DSH_OPS_REQUIRE_RUNTIME = '1'               # 与 POSIX 一样，skip 不算通过
 $env:DSH_OPS_SUITE_TIMEOUT_MS = '300000'         # 门禁自身时限，保持不变
 
-# 构建前先确认预装工具链与 native/rust-toolchain.toml 一致。
+# 构建前确认工具链与 native/rust-toolchain.toml 一致。CI 腿运行的
+# .github/actions/windows-hosted/scripts/preflight.ps1 还会核验磁盘与 ACL。
 rustc --version
 node --version
 
@@ -220,15 +263,17 @@ node test/run.mjs niubash-workspace-mode.test.mjs  # 1/1
 node test/run.mjs niubash-consumer.test.mjs        # 1/1，含 security-host 11/11
 ```
 
-该配方实测为 18/18（5.67 s）、1/1（0.34 s）和 1/1 含 `niubash-security-host` 11/11（41.22 s），退出码均为
-0，未修改源码、断言或时限；命令、退出码与日志见[配方记录](TASK-0142-门禁环境配方修复记录.md)。如果仍打印
-`ENAMETOOLONG` 或 `ENOTCACHED`，说明临时根或缓存不对——它们是环境失败，不是源码回归，因此不要延长超时或
-放宽 skip 列表。runner 会在第二行打印它实际选择的 `temp root`；路径不是短根说明候选被上面的夹具归属探测
-拒绝。
+CI 的 Windows 腿还会运行 `node scripts/verify-gate.mjs --skip-install --target win32-x64` 与
+`.github/actions/windows-hosted/scripts/unc-regression.ps1`；要精确复现托管门禁，请用它们代替上面的两条
+`npm`/套件命令。该配方实测为 18/18（5.67 s）、1/1（0.34 s）和 1/1 含 `niubash-security-host` 11/11
+（41.22 s），退出码均为 0，未修改源码、断言或时限；命令、退出码与日志见
+[配方记录](TASK-0142-门禁环境配方修复记录.md)。如果仍打印 `ENAMETOOLONG` 或 `ENOTCACHED`，说明临时根或
+缓存不对——它们是环境失败，不是源码回归，因此不要延长超时或放宽 skip 列表。runner 会在第二行打印它
+实际选择的 `temp root`；路径不是短根说明候选被上面的夹具归属探测拒绝。
 
-`native/rust-toolchain.toml` 是 Rust 版本的唯一来源：它列出 1.97.1 以及 `rustfmt` 与 `clippy`。POSIX
-工作流只通过 `.github/actions/setup` 安装该通道和额外 target；Windows VM 快照必须匹配该通道和 target 集合
-（`workflow-lint` 断言工作流/setup 的分工，Windows 步骤脚本会校验快照）。
+`native/rust-toolchain.toml` 是 Rust 版本的唯一来源：它列出 1.97.1 以及 `rustfmt` 与 `clippy`。工作流
+只通过 `.github/actions/setup` 安装该通道和额外 target；Windows preflight 按同一文件核验已安装工具链
+（`workflow-lint` 断言工作流/setup 的分工）。
 
 `DSH_OPS_SUITE_TIMEOUT_MS` 在 CI 中设置（所有平台 300 s）。超时就是失败，永不重试。套件在有界 worker 池
 中运行（默认按宿主可用并行度）；串行诊断可设 `DSH_OPS_TEST_JOBS=1`，或设为正整数显式限制并发。每个套件
@@ -286,15 +331,16 @@ head 是本仓库分支的 pull request 会立即运行，两者都不需要。
 
 ## 如何添加 job
 
-1. 把它加到 `ci.yml`。POSIX 工具链用 `uses: ./.github/actions/setup` 安装。Windows job 必须使用
-   `[self-hosted, windows, dsh-ops-sandbox]` 标签，以 `.github/actions/windows-sandbox/start` 开始，所有
-   构建/测试/打包命令都通过 `.github/actions/windows-sandbox/exec`（或在 VM 内执行
-   `Invoke-Command -VMName ... -FilePath ...` 的 run 步骤）运行，并以 `if: always()` 的 cleanup 步骤结束。
-   不要在 Windows 宿主上运行仓库 setup action 或任何构建命令。
+1. 把它加到 `ci.yml`，在每个平台都用 `uses: ./.github/actions/setup` 安装工具链。Windows job 必须使用
+   `runs-on: windows-2025`，先运行 setup action，再运行
+   `.github/actions/windows-hosted/scripts/preflight.ps1`，直接在托管 runner 上执行构建/测试命令（绝不
+   经自托管标签、Hyper-V、VM 内命令或历史沙箱 action），需要 UNC 能力时使用
+   `.github/actions/windows-hosted/scripts/unc-regression.ps1`。不要跳过任何要求，也不要加
+   `continue-on-error`。
 2. 把它的 id 加入 `scripts/check-workflows.mjs` 的 `EXPECTED_BLOCKING` 和 `ci-required` 的 `needs`。判定
    直接读取 `needs`，因此没有第二份列表要改。
-3. 本地运行 `node scripts/check-workflows.mjs` 与 `node test/run.mjs workflow-sandbox`——工作流、action
-   接口与夹具不一致时两者都会失败。
+3. 本地运行 `node scripts/check-workflows.mjs` 与 `node test/run.mjs workflow-sandbox`——工作流、脚本规则
+   与夹具不一致时两者都会失败。
 
 确实不能门禁合并的 job 不属于 `ci.yml`。当前每个工作流都是门禁；没有非阻塞测量工作流。
 
@@ -308,11 +354,12 @@ head 是本仓库分支的 pull request 会立即运行，两者都不需要。
 
 - **不使用 `actionlint`。** 它无法在无需网络安装的情况下装到这些 runner 上，因此
   `scripts/check-workflows.mjs` 覆盖它能做的结构部分（触发、权限、job 形状、聚合检查接线、发布守卫，以及
-  Windows 隔离/回退规则），并由 `test/workflow-sandbox.test.mjs` 提供正反例。表达式级类型检查不在覆盖
+  托管 Windows/runner 规则），并由 `test/workflow-sandbox.test.mjs` 提供正反例。表达式级类型检查不在覆盖
   范围内。
-- **Windows VM 路径在此只做静态验证，未在此执行。** 本任务没有自托管 Hyper-V runner 或 VM；首次真实
-  运行必须确认三行 `SANDBOX-* OK`，并在一次性 VM 上演练故障边界。在宿主上创建或清理 VM 的运维任务位于
-  仓库之外，也必须遵守同样的失败关闭规则。
+- **托管 Windows 路径在此只做静态验证，未在此执行。** 本次变更只做静态检查：没有上传、触发或在云端运行
+  任何工作流，也没有发布任何 Release。首次真实的 `windows-2025` 运行必须确认 preflight 各行、UNC 共享
+  创建/测试/删除各行、发布 gate 与打包，以及上面“待云端验证项”列出的故障路径。旧 VM 内沙箱在此之前保持
+  不调用。
 - **仍有一个原生并发窗口未关闭。** `linux-protocol` 的“并发替换同一文件是原子的”在无关运行中于
   `macos-latest` 失败过（#163）。它是原生发布路径中的真实窗口（#168），不是测试缺陷；压力复现是修复的
   前提，在那之前只跟踪，不用重试掩盖。

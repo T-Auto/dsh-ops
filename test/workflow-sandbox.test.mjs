@@ -1,10 +1,21 @@
-/** Positive and negative fixtures for the workflow isolation lint (`scripts/check-workflows.mjs`). */
+/** Positive and negative fixtures for the workflow lint (`scripts/check-workflows.mjs`).
+ *
+ * The lint pins the GitHub-hosted Windows path: `windows-2025` for every Windows leg, the
+ * repository setup action, the checked-in preflight (disk, ACL, toolchain) and the UNC
+ * regression (unique local share, created-resource-only cleanup, zero-test runs rejected), with
+ * no self-hosted runner, Hyper-V, in-VM command or historical sandbox action in an active
+ * workflow. Each negative fixture below removes or weakens exactly one of those rules.
+ */
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { assert, test, report, PACKAGE_ROOT, TEST_HOME } from './lib/harness.mjs'
 
 const lint = path.join(PACKAGE_ROOT, 'scripts', 'check-workflows.mjs')
+const CI = '.github/workflows/ci.yml'
+const RELEASE = '.github/workflows/release.yml'
+const PREFLIGHT = '.github/actions/windows-hosted/scripts/preflight.ps1'
+const UNC = '.github/actions/windows-hosted/scripts/unc-regression.ps1'
 
 function copyTree(source, destination) {
   fs.mkdirSync(destination, { recursive: true })
@@ -75,7 +86,19 @@ function expectFailure(label, mutation, pattern) {
   }
 }
 
-await test('positive: the repository workflows and sandbox action pass the structural lint', () => {
+const WINDOWS_LEG = "          - { runner: windows-2025, target: win32-x64, timeout: 45 }"
+const PREFLIGHT_STEP = `      - name: Windows runner preflight (disk, ACL, toolchain)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/actions/windows-hosted/scripts/preflight.ps1
+`
+const UNC_STEP = `      - name: UNC directory regression (unique local share)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/actions/windows-hosted/scripts/unc-regression.ps1
+`
+
+await test('positive: the repository workflows pass the hosted-Windows structural lint', () => {
   const root = fixture()
   try {
     const result = run(root)
@@ -87,108 +110,143 @@ await test('positive: the repository workflows and sandbox action pass the struc
   }
 })
 
-await test('negative: a hosted Windows runner is a forbidden fallback', () => {
-  expectFailure('hosted runner', root => {
-    mutate(root, '.github/workflows/ci.yml', text => text.replace(
-      '- { runner: [self-hosted, windows, dsh-ops-sandbox], target: win32-x64, timeout: 45 }',
-      '- { runner: windows-latest, target: win32-x64, timeout: 45 }',
-    ))
-  }, /hosted Windows runner label|must use exactly \[self-hosted, windows, dsh-ops-sandbox\]/u)
+await test('negative: a self-hosted Windows runner is rejected', () => {
+  expectFailure('self-hosted runner', root => {
+    mutate(root, CI, text => text.replace(WINDOWS_LEG,
+      '          - { runner: [self-hosted, windows, dsh-ops-sandbox], target: win32-x64, timeout: 45 }'))
+  }, /no self-hosted runner or unsupported hosted Windows label|Windows matrix leg must run on the GitHub-hosted windows-2025/u)
 })
 
-await test('negative: continue-on-error on a Windows job is rejected', () => {
+await test('negative: windows-latest is not the supported hosted image', () => {
+  expectFailure('windows-latest', root => {
+    mutate(root, CI, text => text.replace(WINDOWS_LEG,
+      "          - { runner: windows-latest, target: win32-x64, timeout: 45 }"))
+  }, /no self-hosted runner or unsupported hosted Windows label|Windows matrix leg must run on the GitHub-hosted windows-2025/u)
+})
+
+await test('negative: an active workflow calling the historical sandbox action is rejected', () => {
+  expectFailure('historical sandbox action', root => {
+    mutate(root, CI, text => text.replace(UNC_STEP, `      - name: Historical sandbox
+        uses: ./.github/actions/windows-sandbox/start
+${UNC_STEP}`))
+  }, /no Hyper-V, in-VM command or historical sandbox action in an active workflow/u)
+})
+
+await test('negative: an in-VM Invoke-Command step on the Windows leg is rejected', () => {
+  expectFailure('in-VM command', root => {
+    mutate(root, CI, text => text.replace(PREFLIGHT_STEP, `${PREFLIGHT_STEP}      - name: VM leak
+        shell: pwsh
+        run: Invoke-Command -VMName dsh-ops-ci-sandbox -FilePath steps/x.ps1
+`))
+  }, /no Hyper-V, in-VM command or historical sandbox action in an active workflow/u)
+})
+
+await test('negative: continue-on-error on a Windows step is rejected', () => {
   expectFailure('continue-on-error', root => {
-    mutate(root, '.github/workflows/ci.yml', text => text.replace(
-      '  tools-trial:\n    runs-on: ubuntu-24.04',
-      '  tools-trial:\n    continue-on-error: true\n    runs-on: ubuntu-24.04',
-    ))
+    mutate(root, CI, text => text.replace(PREFLIGHT_STEP, PREFLIGHT_STEP.replace(
+      "        if: runner.os == 'Windows'\n",
+      "        if: runner.os == 'Windows'\n        continue-on-error: true\n",
+    )))
   }, /continue-on-error/u)
 })
 
-await test('negative: a Windows step running on the host is rejected', () => {
-  expectFailure('host execution', root => {
-    mutate(root, '.github/workflows/ci.yml', text => text.replace(
-      '      - name: Run the Windows gate inside the isolated VM\n',
-      '      - name: Host leak\n        if: matrix.target == \'win32-x64\'\n        run: npm ci\n      - name: Run the Windows gate inside the isolated VM\n',
+await test('negative: a Windows step disabled with a false condition is rejected', () => {
+  expectFailure('disabled step', root => {
+    mutate(root, CI, text => text.replace(
+      '      - name: Install locked dependencies\n        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org\n',
+      '      - name: Install locked dependencies\n        if: false\n        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org\n',
     ))
-  }, /Windows run steps must execute through Invoke-Command -VMName inside the VM/u)
+  }, /no step is disabled with a false condition/u)
 })
 
-await test('negative: setup action on the Windows host is rejected', () => {
-  expectFailure('unisolated setup', root => {
-    mutate(root, '.github/workflows/ci.yml', text => text.replace(
-      '      - uses: ./.github/actions/setup\n        if: matrix.target != \'win32-x64\'',
-      '      - uses: ./.github/actions/setup\n        if: matrix.target == \'win32-x64\'',
-    ))
-  }, /repository setup action must not run on the Windows host/u)
+await test('negative: a missing UNC regression step is rejected', () => {
+  expectFailure('missing UNC regression', root => {
+    mutate(root, CI, text => text.replace(UNC_STEP, ''))
+  }, /runs the UNC directory regression on a unique local SMB share/u)
 })
 
-await test('negative: cleanup gated on success instead of always is rejected', () => {
-  expectFailure('conditional cleanup', root => {
-    mutate(root, '.github/workflows/ci.yml', text => text.replace(
-      'if: always() && matrix.target == \'win32-x64\'',
-      'if: success() && matrix.target == \'win32-x64\'',
-    ))
-  }, /sandbox cleanup must run even when earlier steps fail/u)
+await test('negative: a missing hosted Windows preflight is rejected', () => {
+  expectFailure('missing preflight', root => {
+    mutate(root, CI, text => text.replace(PREFLIGHT_STEP, ''))
+  }, /runs the hosted Windows preflight \(disk, ACL, toolchain\)/u)
 })
 
-await test('negative: a missing cleanup step is rejected', () => {
-  expectFailure('missing cleanup', root => {
-    mutate(root, '.github/workflows/ci.yml', text => text.replace(
-      '      - name: Clean up isolated Windows sandbox\n        if: always() && matrix.target == \'win32-x64\'\n        uses: ./.github/actions/windows-sandbox/cleanup\n        with:\n          vm-instance: ${{ steps.sandbox.outputs.vm-instance }}\n          run-id: ${{ steps.sandbox.outputs.run-id }}\n',
-      '',
+await test('negative: a Windows leg without the repository setup action is rejected', () => {
+  expectFailure('missing setup', root => {
+    mutate(root, CI, text => text.replace(
+      '      - uses: ./.github/actions/setup\n        with:\n          rust-targets: ${{ matrix.worker_target }}\n',
+      '      - name: No toolchain setup\n        run: echo skip\n',
     ))
-  }, /has exactly one sandbox cleanup step/u)
-})
-
-await test('negative: a failure() fallback branch is rejected', () => {
-  expectFailure('failure fallback', root => {
-    mutate(root, '.github/workflows/ci.yml', text => text.replace(
-      '      - uses: ./.github/actions/setup\n        if: matrix.target != \'win32-x64\'',
-      '      - name: Host fallback\n        if: failure()\n        run: echo fallback\n      - uses: ./.github/actions/setup\n        if: matrix.target != \'win32-x64\'',
-    ))
-  }, /failure\(\)/u)
+  }, /installs the pinned toolchains through the repository setup action/u)
 })
 
 await test('negative: a host C: path in a workflow is rejected', () => {
   expectFailure('host path', root => {
-    mutate(root, '.github/workflows/ci.yml', text => text.replace(
-      "          disk-root: 'I:\\'",
-      "          disk-root: 'C:\\'",
+    mutate(root, CI, text => text.replace(PREFLIGHT_STEP, `${PREFLIGHT_STEP}      - name: Host path
+        shell: pwsh
+        run: echo 'C:\\dsh-ops-unc'
+`))
+  }, /no host system drive, administrative share or localhost C\$/u)
+})
+
+await test('negative: a failure() fallback branch is rejected', () => {
+  expectFailure('failure fallback', root => {
+    mutate(root, CI, text => text.replace(PREFLIGHT_STEP, `${PREFLIGHT_STEP}      - name: Host fallback
+        if: failure()
+        run: echo fallback
+`))
+  }, /failure\(\)/u)
+})
+
+await test('negative: dropping the Windows leg from the matrix is rejected', () => {
+  expectFailure('missing Windows leg', root => {
+    mutate(root, CI, text => text.replace(`${WINDOWS_LEG}\n`, ''))
+  }, /validate covers exactly the four shipped targets/u)
+})
+
+await test('negative: a release gate on a non-Windows hosted runner is rejected', () => {
+  expectFailure('release gate runner', root => {
+    mutate(root, RELEASE, text => text.replace(
+      '    runs-on: windows-2025\n    timeout-minutes: 45\n',
+      '    runs-on: ubuntu-24.04\n    timeout-minutes: 45\n',
     ))
-  }, /no host system drive/u)
+  }, /Windows job must run on the GitHub-hosted windows-2025 runner|the release gate runs on the GitHub-hosted windows-2025 runner/u)
 })
 
-await test('negative: recursive host deletion in the sandbox action is rejected', () => {
-  expectFailure('recursive delete', root => {
-    const file = path.join(root, '.github', 'actions', 'windows-sandbox', 'scripts', 'cleanup.ps1')
-    fs.appendFileSync(file, "\nRemove-Item -Recurse -Force (Join-Path $env:GITHUB_WORKSPACE 'cleanup')\n")
-  }, /never recursively deletes a concatenated host path/u)
-})
-
-await test('negative: an export relative to the run root instead of the VM repo is rejected', () => {
-  expectFailure('export source drift', root => {
-    mutate(root, '.github/workflows/ci.yml', text => text.replace(
-      '            repo/runtime/win32-x64=runtime/win32-x64',
-      '            runtime/win32-x64=runtime/win32-x64',
+await test('negative: a UNC share name that is not unique per run is rejected', () => {
+  expectFailure('static share name', root => {
+    mutate(root, UNC, text => text.replace(
+      '"dshops-ci-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)-$($env:GITHUB_JOB)"',
+      '"dshops-ci-shared"',
     ))
-  }, /export source must come from inside the VM repo/u)
+  }, /share name is unique per run, attempt and job/u)
 })
 
-await test('negative: an import into the run root instead of the VM repo is rejected', () => {
-  expectFailure('import destination drift', root => {
-    mutate(root, '.github/workflows/release.yml', text => text.replace(
-      '            runtime=repo/runtime',
-      '            runtime=runtime',
+await test('negative: UNC cleanup that is not guarded by the created-share flag is rejected', () => {
+  expectFailure('unguarded cleanup', root => {
+    mutate(root, UNC, text => text.replace('  if ($shareCreated) {\n', () => '  if ($true) {\n'))
+  }, /removes the SMB share only inside the guard for a share this script created/u)
+})
+
+await test('negative: a UNC regression that accepts a zero-test run is rejected', () => {
+  expectFailure('zero-test acceptance', root => {
+    mutate(root, UNC, text => text.replace(/\[1-9\]\\d\* passed/u, '.* passed'))
+  }, /keeps the \[1-9\]\\d\* passed rule/u)
+})
+
+await test('negative: write permission at the top of release.yml is rejected', () => {
+  expectFailure('top-level write', root => {
+    mutate(root, RELEASE, text => text.replace('permissions:\n  contents: read\n', 'permissions:\n  contents: write\n'))
+  }, /read-only by default; only the publish job may write/u)
+})
+
+await test('negative: a publish job that is not tag-gated is rejected', () => {
+  expectFailure('ungated publish', root => {
+    mutate(root, RELEASE, text => text.replace(
+      "    if: github.ref_type == 'tag'\n    runs-on: ubuntu-24.04\n",
+      '    runs-on: ubuntu-24.04\n',
     ))
-  }, /import destination must land inside the VM repo/u)
-})
-
-await test('negative: a VM deletion command in the sandbox action is rejected', () => {
-  expectFailure('VM delete', root => {
-    const file = path.join(root, '.github', 'actions', 'windows-sandbox', 'scripts', 'cleanup.ps1')
-    fs.appendFileSync(file, '\nRemove-VM -Name $env:DSH_SANDBOX_VM_INSTANCE -Force\n')
-  }, /never deletes VMs, disks or snapshots/u)
+  }, /publish only runs for a tag/u)
 })
 
 report('workflow-sandbox')
