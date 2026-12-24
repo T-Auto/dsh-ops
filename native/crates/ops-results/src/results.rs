@@ -264,12 +264,7 @@ mod tests {
             assert_eq!(put["total"], json!(0));
             assert_eq!(put["sourceTotal"], json!(0));
             assert!(put["expires"].as_u64().unwrap() > now());
-            assert!(
-                put["contentHash"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("sha256:")
-            );
+            assert!(put["contentHash"].as_str().unwrap().starts_with("sha256:"));
             assert!(
                 put.get("nextAction").is_none(),
                 "an empty receipt must not recommend paging: {put}"
@@ -295,7 +290,10 @@ mod tests {
             assert_eq!(explicit["items"], json!([]));
             let foreign = run(
                 store,
-                &request(std::path::Path::new("/other"), json!({"action":"page","id":id})),
+                &request(
+                    std::path::Path::new("/other"),
+                    json!({"action":"page","id":id}),
+                ),
             );
             assert_eq!(foreign.unwrap_err().code, "POLICY_DENIED");
             let released = run(store, &request(root, json!({"action":"release","id":id}))).unwrap();
@@ -307,8 +305,11 @@ mod tests {
     fn non_empty_put_keeps_paging_hint_and_page_semantics() {
         fixture(|store, root| {
             let items = json!([{"n": 1}, {"n": 2}]);
-            let put =
-                run(store, &request(root, json!({"action":"put","items": items}))).unwrap();
+            let put = run(
+                store,
+                &request(root, json!({"action":"put","items": items})),
+            )
+            .unwrap();
             assert_eq!(put["complete"], json!(false));
             assert_eq!(put["omitted"], json!(2));
             assert_eq!(put["total"], json!(2));
@@ -320,8 +321,11 @@ mod tests {
                 "a non-empty receipt keeps the paging hint: {put}"
             );
             let id = put["id"].as_str().unwrap();
-            let first =
-                run(store, &request(root, json!({"action":"page","id":id,"limit":1}))).unwrap();
+            let first = run(
+                store,
+                &request(root, json!({"action":"page","id":id,"limit":1})),
+            )
+            .unwrap();
             assert_eq!(first["complete"], json!(false));
             assert_eq!(first["omitted"], json!(1));
             assert_eq!(first["nextOffset"], json!(1));
