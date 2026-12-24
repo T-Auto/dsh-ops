@@ -2,10 +2,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { NIUBASH_WINUXCMD } from './faces.js'
-import { NIUBASH_PACKAGE_PATH, inspectNiubashTree } from '../cli/niubash-payload.js'
+import { NIUBASH_PACKAGE_PATH, NIUBASH_PIN, inspectNiubashTree } from '../cli/niubash-payload.js'
 
 const UNAVAILABLE = 'EXECUTOR_UNAVAILABLE:'
-const unavailable = (detail: string): Error => new Error(`${UNAVAILABLE} Niubash payload is unusable: ${detail}. Restore the complete pinned v1.5.0 portable tree inside the plugin installation (${NIUBASH_PACKAGE_PATH}) or configure an explicit absolute bashPath; this is not a user authorization denial. Do not bypass confinement or fall back to another shell.`)
+const unavailable = (detail: string): Error => new Error(`${UNAVAILABLE} Niubash payload is unusable: ${detail}. Restore the complete pinned v${NIUBASH_PIN.upstreamVersion} portable tree inside the plugin installation (${NIUBASH_PACKAGE_PATH}) or configure an explicit absolute bashPath; this is not a user authorization denial. Do not bypass confinement or fall back to another shell.`)
 const asUnavailable = (error: unknown): Error => error instanceof Error && error.message.startsWith(UNAVAILABLE)
   ? error : unavailable(error instanceof Error ? error.message : String(error))
 

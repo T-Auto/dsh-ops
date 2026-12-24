@@ -25,9 +25,9 @@ history and in the published tarballs of earlier versions.
 THIRD-PARTY COMPONENTS
 ================================================================
 
-The Windows x64 default backend is the complete official Niubash v1.5.0
-portable distribution, embedded unchanged under runtime/win32-x64/niubash.
-Source: https://github.com/unixwin/niubash/releases/tag/v1.5.0
+The Windows x64 default backend is the complete official Niubash v1.5.8 portable
+distribution (niubash-v1.5.8-win-x64.tar.gz), embedded unchanged under runtime/win32-x64/niubash.
+Source: https://github.com/unixwin/niubash/releases/tag/v1.5.8
 The archive and complete file inventory are SHA-256 pinned and verified
 before staging or execution. bash-runtime install acquires this same
 archive into an operator-managed DSH_HOME copy, not PortableGit.

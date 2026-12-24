@@ -58,7 +58,7 @@ Supported: Windows x64, Linux x64, and macOS 13+ on Apple Silicon or Intel
   is removed, and retired row specifiers are no longer exported (a saved override naming one is
   skipped without failing boot). See [settings](docs/configuration-reference.md) and [architecture](docs/internal-architecture.md).
 - Built-in preset consumers are enabled by default: on Windows the package embeds the pinned
-  **official Niubash 1.5.0 portable payload** and downloads no Git Bash optional package; the
+  **official Niubash 1.5.8 portable payload** and downloads no Git Bash optional package; the
   settings page's **Bash executor** card switches between that payload and a Git Bash/MSYS
   executable you scan or type in (saved as `bashPath`). Linux/macOS use the distribution's own
   Bash, overridable with `config.bashPath`. `dsh-ops bash-runtime install` remains the path for
