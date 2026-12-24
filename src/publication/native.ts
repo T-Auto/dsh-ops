@@ -8,7 +8,7 @@ import { resolveWorker } from '../execution/files.js'
 import { mountResultLifecycle } from '../kernel/result-lifecycle.js'
 import { publicToolName, modeSectionName, MODE_SECTION_ORDERS, renderToolingPolicy } from '../policy.js'
 import { visibleNames } from './surface.js'
-import { activationIsPtc, isNativePresentation, isPresentationProbe } from './presentation.js'
+import { isNativePresentation, isPresentationProbe } from './presentation.js'
 import type { ResolvedConfig } from '../config.js'
 import { ownScopes } from './ownership.js'
 import { failure } from '../execution/files.js'
@@ -74,7 +74,6 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
         entry.disposers.push(() => lease.dispose())
         lease.grant({ consumer: entry, agent, token: {}, entitled: true,
           dispatch: async () => undefined,
-          present: async (activation: import('../host/types.js').ToolActivationContext) => activation.agent === agent && cover(agent) && !await activationIsPtc(prompt, activation, tools),
           presentSync: activationScope => activationScope === agent && cover(agent) && isPtcScopeSync(tools, activationScope) === false })
         leases.push(lease)
         entry.owned.add(publicToolName(api))

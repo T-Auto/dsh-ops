@@ -105,6 +105,87 @@ await test('published definitions track conditional grants and enforce the captu
   }
 })
 
+await test('synchronous admission reads only synchronous presentation predicates', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'sync-admission-owner')
+  const outsider = await mint(ctx, 'sync-admission-outsider')
+  const leases = []
+  try {
+    const canonical = { description: 'fixture', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] } }
+    const publish = async (api, grant) => {
+      const name = publicToolName(api)
+      const lease = await acquire(ctx, undefined, name, canonical)
+      leases.push(lease)
+      const revoke = lease.grant({ consumer: {}, agent: owner.agent, token: {}, entitled: true,
+        dispatch: async () => ({ ran: name }), ...grant })
+      return { name, lease, revoke }
+    }
+
+    let admitted = false, syncCalls = 0, asyncCalls = 0
+    const paired = await publish('glob', {
+      present: async () => { ++asyncCalls; return true },
+      presentSync: () => { ++syncCalls; return admitted },
+    })
+    assert.equal(toolExecutable(tools, paired.name, owner.agent), undefined,
+      'the explicit synchronous verdict denies admission')
+    assert.equal(syncCalls, 1)
+    assert.equal(asyncCalls, 0, 'admission must not start an asynchronous presentation')
+    assert.equal(toolExecutable(tools, paired.name, outsider.agent), undefined,
+      'another agent never inherits the admission')
+    assert.equal(syncCalls, 1, 'a non-owning scope is rejected before presentation runs')
+
+    admitted = true
+    assert.equal(toolExecutable(tools, paired.name, owner.agent)?.name, paired.name,
+      'the explicit synchronous verdict admits the definition')
+    assert.equal(syncCalls, 2)
+    assert.equal(asyncCalls, 0, 'an allowed admission must not run the asynchronous predicate')
+    const live = publishedDefinition(ctx, owner.agent, paired.name)
+    const step = buildToolStepSnapshot(tools, owner.agent)
+    assert.ok(live && step)
+    const result = await live.execute({}, { agent: owner.agent, toolStep: step, signal: new AbortController().signal })
+    assert.deepEqual(result, { ran: paired.name }, 'asynchronous dispatch semantics are preserved')
+    assert.equal(asyncCalls, 0, 'dispatch never consults the asynchronous presentation predicate')
+
+    const syncVisible = await publish('grep', { present: () => admitted })
+    assert.equal(toolExecutable(tools, syncVisible.name, owner.agent)?.name, syncVisible.name,
+      'a pure synchronous present predicate remains a valid admission test')
+
+    const unconditional = await publish('inspect_local_file', {})
+    assert.equal(toolExecutable(tools, unconditional.name, owner.agent)?.name, unconditional.name,
+      'no presentation predicate remains unconditional admission')
+
+    let asyncOnlyCalls = 0
+    const asyncOnly = await publish('stat', {
+      present: async () => { ++asyncOnlyCalls; return true },
+    })
+    assert.equal(toolExecutable(tools, asyncOnly.name, owner.agent), undefined,
+      'an asynchronous present without an explicit synchronous verdict is not admissible')
+    assert.equal(asyncOnlyCalls, 0, 'an inadmissible asynchronous predicate is never invoked to judge it')
+
+    let conflictCalls = 0
+    const revokeConflict = paired.lease.grant({ consumer: {}, agent: owner.agent, token: {}, entitled: true,
+      dispatch: async () => ({ ran: 'conflicting-dispatch' }),
+      presentSync: () => { ++conflictCalls; return true } })
+    assert.equal(toolExecutable(tools, paired.name, owner.agent), undefined,
+      'conflicting dispatch grants withdraw admission')
+    assert.equal(conflictCalls, 0, 'the conflict is rejected before any presentation predicate runs')
+    revokeConflict()
+    assert.equal(toolExecutable(tools, paired.name, owner.agent)?.name, paired.name,
+      'removing the conflicting grant restores the sole admission')
+    assert.equal(conflictCalls, 0)
+
+    paired.revoke()
+    assert.equal(toolExecutable(tools, paired.name, owner.agent), undefined, 'revocation withdraws admission')
+    assert.equal(asyncCalls, 0, 'revocation does not consult the asynchronous predicate')
+  } finally {
+    for (const lease of leases) lease.dispose()
+    await outsider.dispose()
+    await owner.dispose()
+    await shutdown(ctx)
+  }
+})
+
 await test('replacements mask official tools through a 0.3 scope restriction while PTC counterparts are conditional', async () => {
   const { ctx, tools } = await bootHost()
   const owner = await mint(ctx, 'replacement-owner')
@@ -126,6 +207,11 @@ await test('replacements mask official tools through a 0.3 scope restriction whi
       lease.grant({ consumer: {}, agent: owner.agent, token: {}, entitled: resident, dispatch: execute, presentSync: () => resident })
       leases.push(lease)
     }
+    const declared = agent => agent === owner.agent
+      ? [publicToolName('inspect_local_file'), publicToolName('glob'), publicToolName('grep')]
+        .map(name => publishedDefinition(ctx, owner.agent, name))
+        .filter(definition => definition !== undefined)
+      : []
     replacements = await ctx.plugin(inner => mountReplacements(inner, {
       id: 'native-publication-fixture',
       targets: new Map([
@@ -135,7 +221,7 @@ await test('replacements mask official tools through a 0.3 scope restriction whi
       ]),
       gate: { allows: () => true },
       keepOfficial: () => keep,
-      ptc: { servable: () => servable, isPtc: async () => true },
+      ptc: { servable: () => servable, isPtc: async () => true, declared },
     }))
     await new Promise(resolve => setImmediate(resolve))
     await ctx.serial('agent/created', { agent: owner.agent })
@@ -151,6 +237,10 @@ await test('replacements mask official tools through a 0.3 scope restriction whi
       'the unselected conditional is not admitted without a step')
     assert.equal(toolLookup(tools, publicToolName('inspect_local_file'), owner.agent)?.name,
       publicToolName('inspect_local_file'))
+    assert.deepEqual(declared(owner.agent).map(definition => definition.name),
+      [publicToolName('inspect_local_file'), publicToolName('glob'), publicToolName('grep')],
+      'the PTC fixture declares the live definitions, not an empty placeholder')
+    assert.deepEqual(declared({ id: 'other-agent' }), [], 'declared definitions are scoped to their agent')
 
     const sections = (...names) => names.map(name => ({ name, text: name }))
     const assemble = async () => {
