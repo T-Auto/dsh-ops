@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Yield batching lessons and corrective notices to an active `dsh-fast-mode` guidance section (#1217). The decision reads the prompt assembled for each step, so per-session switches take effect and plugin load order does not matter. `dsh-ops` keeps `role: 'user'` whenever it delivers, logs the winner once, and resumes when the peer stops rendering its guidance. Guidance already committed to session history stays there.
+- 当 `dsh-fast-mode` 的提示段对当前步生效时，让出批量调用教学与纠偏（#1217）。判定来自该步实际装配的提示词，因此跟随逐会话开关且不受插件加载顺序影响；`dsh-ops` 自己投递时仍保持 `role: 'user'`，只记录一次胜出生产者，对方停止渲染后恢复投递。已提交到会话历史的指导不会被撤回。
 - Resolve `@deepseek-ai/dsh-llm` in `loadUserMessage()` from the running host entry and profile layer
   (matching `loadScopes()`), fixing `ERR_MODULE_NOT_FOUND` in `OPS (PTC)` when `dsh-ops` is installed
   in a profile tree without a local copy of `@deepseek-ai/dsh-llm`. Also guard batching-guidance
