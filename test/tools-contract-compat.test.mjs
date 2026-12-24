@@ -55,6 +55,11 @@ await test('the 0.3 registry never reads legacy resolve/executable on diagnostic
   assert.equal(toolExecutable(tools, 'read', agent, step), read)
   assert.equal(toolExecutable(tools, 'read', agent, { agent, declarations: [], declares: () => false }), undefined,
     'a stale step never inherits the current definition')
+  const viewOnly = { view: () => new Map([['read', read]]) }
+  assert.equal(toolExecutable(tools, 'read', agent, viewOnly), undefined,
+    'the retired fixture-only view() projection is not an admission')
+  assert.deepEqual(toolDefinitions(tools, agent, viewOnly), [],
+    'a view() carrier has no captured declarations to admit')
 
   const ctx = new Context(); ctx.logger.level = 0
   ctx.provide('tools', tools)

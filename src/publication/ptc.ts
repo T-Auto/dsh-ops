@@ -42,7 +42,7 @@ import { visibleNames } from './surface.js'
 import { publicationRegistration, publicationReady } from './reentry.js'
 import { retired as retiredLegacyRow } from '../settings/legacy-rows.js'
 import { emitToolChange, withToolChange } from './changes.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup, type ToolStepOrSet } from '../host/tool-registry.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup, type ToolStepLike } from '../host/tool-registry.js'
 export { resolvePtcConfig } from '../config.js'
 export const name = 'dsh-ops-ptc'
 
@@ -666,8 +666,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         const publish = (api: ApiName | 'load_sdk' | 'discover_tool' | 'tool_info', def: ToolDefinition): void => {
           entry.definitions.set(def.name, def)
           entry.disposers.push(publicationRegistration(entry.ctx!, () => registerConditional(getTools(entry.ctx!) ?? tools, def, {
-            when: async (activation: import('../host/types.js').ToolActivationContext) => activation.agent === agent && permitted(agent, api) && selected(entry, api)
-              && await activationIsPtc(prompt, activation, tools),
             whenSync: activationScope => activationScope === agent && permitted(agent, api) && selected(entry, api)
               && isPtcScopeSync(tools, activationScope) === true,
           })))
@@ -857,7 +855,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     if (catalog || baseline) ctx.effect(() => ctx.on('tools/change', () => {
       for (const [, entry] of entries) entry.surface?.refresh()
     }), 'dsh-ops: surface lock registry watch')
-    const renderGuidance = (agent: Agent, stepOrSet?: ToolStepOrSet): string => {
+    const renderGuidance = (agent: Agent, stepOrSet?: ToolStepLike): string => {
       const entry = entries.get(agent)
       if (gate.guidance === false || !entry || !owns(agent)) return ''
       const callable = new Set(visibleNames(tools, agent, stepOrSet))

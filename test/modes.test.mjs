@@ -28,6 +28,7 @@ import { BASH_TOOL, modeSectionName, publicToolName } from '../lib/policy.js'
 import { MODE_PLANS, residentTools } from '../lib/presets/defaults.js'
 import { replacementTargets } from '../lib/presets/builtin.js'
 import { publishesBash } from '../lib/presets/builtin.js'
+import * as builtin from '../lib/presets/builtin.js'
 import { mountReplacements } from '../lib/publication/replacements.js'
 import { WORKER } from './lib/boundary.mjs'
 import { countDefinitionReads, definitionNamesOf } from './lib/tools-service.mjs'
@@ -83,6 +84,10 @@ async function boot() {
 }
 
 /** The activation targets are pure data; assert them without a host or worker. */
+await test('the built-in assembler exposes no legacy applyMode forwarding wrapper', () => {
+  assert.equal('applyMode' in builtin, false)
+  assert.equal(typeof builtin.applyResolvedMode, 'function')
+})
 await test('replacement targets map each mode to the tools it hides, platform by platform', () => {
   const win = replacementTargets('standard', 'win32', true)
   assert.equal(win.get('read'), publicToolName('inspect_local_file'))

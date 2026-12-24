@@ -20,9 +20,6 @@ export interface ToolActivationContext {
   readonly modelSelection: Readonly<import('@deepseek-ai/dsh-agent').ModelSelection>
   readonly signal: AbortSignal
 }
-export type ResolvedToolSet = {
-  dispose(): void
-}
 export type { SubprocessHandle, SubprocessOutputRead, SubprocessOutputReader, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 export type { InvocationDescriptor, RemoteResult, TypertCodec, TypertGatewayBinding } from '@deepseek-ai/dsh-typert-protocol'
 export type {

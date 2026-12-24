@@ -50,7 +50,6 @@ await test('registered definitions and admitted definitions are explicitly diffe
     let enabled = false
     await agent.ctx.plugin({ inject: ['tools'], apply(inner) {
       registerConditional(inner.tools, tool('conditional'), {
-        when: () => enabled,
         // 0.3 has no pre-admission registration view; register it visibly and
         // let the already captured step prove the admission difference.
         whenSync: () => legacy ? enabled : true,

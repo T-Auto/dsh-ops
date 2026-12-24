@@ -14,7 +14,7 @@ import { safeDispose } from './teardown.js'
 import { retired as retiredLegacyRow } from './settings/legacy-rows.js'
 import { publicationLeaseError, publicationLeaseState, publicationRegistration } from './publication/reentry.js'
 import { ownsPublication } from './publication/registrar.js'
-import { executionToolStep, getTools, toolDefinitions, toolExecutable, toolLookup, type ToolStepOrSet } from './host/tool-registry.js'
+import { executionToolStep, getTools, toolDefinitions, toolExecutable, toolLookup, type ToolStepLike } from './host/tool-registry.js'
 import { configObject, editable, settingsConfig } from './settings/schema.js'
 
 interface Entry { context: Context; lifts: (() => void)[]; cleanupError?: string; error?: string; reported?: string
@@ -68,7 +68,7 @@ export function apply(root: Context, raw?: unknown): void {
     }
     // Readiness examines the unmasked scope. It never accepts ops_<same-name>
     // as an equivalence claim, nor uses run_code as a native replacement.
-    const readiness = (agent: object, stepOrSet?: ToolStepOrSet): boolean[] => {
+    const readiness = (agent: object, stepOrSet?: ToolStepLike): boolean[] => {
       const owned = new Set(nativeProviders(ctx, agent).map(provider => provider.definition))
       return replaceTools.map(tool => {
         const counterpart = OFFICIAL_REPLACEMENTS[tool]
@@ -261,8 +261,7 @@ export function apply(root: Context, raw?: unknown): void {
       // registration view no longer offers it is a stale step, repaired by the next
       // one — not a host restriction that failed. Requiring both views to carry the
       // name keeps the check on what it exists to catch: a mask the host accepted
-      // but did not apply. The legacy toolSet re-reads its view live, so both views
-      // agree there and the verdict is unchanged.
+      // but did not apply.
       const live = new Set(visibleNames(tools, context.scope))
       const leaked = collapsed || entry?.masked !== true ? []
         : toolDefinitions(tools, context.scope, stepOrSet).map(tool => tool.name).filter(name => masks.has(name) && live.has(name))

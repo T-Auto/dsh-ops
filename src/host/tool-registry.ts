@@ -10,13 +10,12 @@
  * @module dsh-ops/host/tool-registry
  */
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
-import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
-import type { Context, PtcToolRegistryOptions, ToolActivationContext, ToolDefinition, ToolRegistry, ToolsService } from './types.js'
+import type { Context, PtcToolRegistryOptions, ToolDefinition, ToolsService } from './types.js'
 
 /** The members of the DSH 0.3.0 tools service this boundary reads. */
 type HostTools = Omit<ToolsService, 'register'> & {
-  register(definition: ToolDefinition, options?: ToolConditionalOptions): () => void
+  register(definition: ToolDefinition): () => void
   registered?(name: string, scope?: object): ToolDefinition | undefined
   readonly registrations?: { getAll?(scope?: object): readonly ToolDefinition[] }
   names?(scope?: object): ToolNameView | undefined
@@ -36,57 +35,27 @@ export interface ToolNameView {
   readonly known?: ReadonlySet<string>
 }
 
-/** Snapshot of the entries one model step declared. */
+/** Snapshot of the entries one model step declared (DSH 0.3.0 `ToolStep`). */
 export interface ToolStepLike {
-  readonly agent?: object
-  readonly declarations?: readonly ToolDefinition[]
-  declares?(definition: ToolDefinition): boolean
-  /** Exact-scope admission projection carried by execution fixtures. */
-  view?(scope?: object): ReadonlyMap<string, ToolDefinition>
+  readonly agent: object
+  readonly declarations: readonly ToolDefinition[]
+  declares(definition: ToolDefinition): boolean
 }
-
-export type ToolStepOrSet = ToolStepLike
 
 /** Execution or prompt-assembly context carrying a model step. */
 export interface ToolStepCarrier {
   readonly toolStep?: ToolStepLike
+  /** Carrier name the shared harness uses for the same captured `ToolStep`. */
   readonly toolSet?: ToolStepLike
 }
 
 export interface ToolConditionalOptions {
   readonly whenSync?: (scope: object) => boolean
-  /** Async admission for a direct registration; the 0.3.0 registry itself has no conditional registration. */
-  readonly when?: (activation: ToolActivationContext) => boolean | Promise<boolean>
-}
-
-export interface ToolInclusionRegistry {
-  get(name: string, scope?: object): ToolDefinition | undefined
-  getAll(scope?: object): readonly ToolDefinition[]
-}
-
-export interface NativeRootOptions { readonly allow?: readonly string[] }
-
-/** Mount a native root in the calling scope through the host's root-selection API. */
-export function mountNativeRoot(ctx: Context, options: NativeRootOptions = {}): () => void {
-  const root = new NativeToolRegistry()
-  if (options.allow === undefined) return ctx.tools.setRoot(root)
-  const allowed = new Set(options.allow)
-  return ctx.tools.setRoot({
-    register: root.register.bind(root),
-    include: root.include.bind(root),
-    get: (name, scope) => allowed.has(name) ? root.get(name, scope) : undefined,
-    getAll: scope => root.getAll(scope).filter(tool => allowed.has(tool.name)),
-  } as ToolRegistry)
 }
 
 /** Mount the PTC root in the calling scope. */
 export function mountPtcRoot(ctx: Context, options: PtcToolRegistryOptions): () => void {
   return new PtcToolRegistry(ctx, options).mountRoot()
-}
-
-/** Include another registry's entries in the calling scope. */
-export function includeRegistry(ctx: Context, registry: ToolInclusionRegistry): () => void {
-  return ctx.tools.include(registry)
 }
 
 /** The tools service of one context, or undefined when the context carries none. */
@@ -247,14 +216,12 @@ export function isPtcScopeSync(tools: unknown, scope?: object): boolean {
  * A step's declarations are the host's own admission snapshot; masked and
  * withdrawn definitions are projected out without asking the host again.
  */
-export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: ToolStepOrSet): readonly ToolDefinition[] {
+export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: ToolStepLike): readonly ToolDefinition[] {
   const candidate = asTools(tools)
   if (!candidate) throw missingRead('the tool registry')
   if (stepOrSet !== undefined) {
     const step = stepOrSet
-    if (step.agent !== undefined && step.agent !== scope) return []
-    const projection = step.view
-    if (typeof projection === 'function' && typeof step.declares !== 'function') return [...projection.call(step, scope).values()]
+    if (step.agent !== scope) return []
     const project = (definitions: readonly ToolDefinition[]): readonly ToolDefinition[] => {
       const hidden = maskedNames(candidate, scope)
       const withdrawn = withdrawnDefinitions(candidate)
@@ -266,7 +233,7 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
       if (typeof root.declaredBy === 'function' && !root.declaredBy(step)) return []
       return project(root.bindings(scope, step))
     }
-    if (Array.isArray(step.declarations)) return project(step.declarations)
+    return project(step.declarations)
   }
   return registeredDefinitionsWithConditional(candidate, scope)
 }
@@ -274,20 +241,17 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
 /** Look up one registered/visible tool definition across Native and PTC roots. */
 export function toolLookup(tools: unknown, name: string, scope?: object): ToolDefinition | undefined {
   const candidate = asTools(tools)
-  if (!candidate) throw missingRead('registered()')
-  if (typeof candidate.registered === 'function') return candidate.registered(name, scope)
-  throw missingRead('registered()')
+  if (!candidate || typeof candidate.registered !== 'function') throw missingRead('registered()')
+  return candidate.registered(name, scope)
 }
 
 /** Resolve the executable tool definition for `name` in `scope` and optional step. */
-export function toolExecutable(tools: unknown, name: string, scope?: object, stepOrSet?: ToolStepOrSet): ToolDefinition | undefined {
+export function toolExecutable(tools: unknown, name: string, scope?: object, stepOrSet?: ToolStepLike): ToolDefinition | undefined {
   const candidate = asTools(tools)
   if (!candidate) throw missingRead('registered()')
   if (stepOrSet !== undefined) {
     const step = stepOrSet
-    if (step.agent !== undefined && step.agent !== scope) return undefined
-    const projection = step.view
-    if (typeof projection === 'function' && typeof step.declares !== 'function') return projection.call(step, scope).get(name)
+    if (step.agent !== scope) return undefined
     const root = safeSelectRoot(candidate, scope)
     if (typeof root?.binding === 'function') {
       if (typeof root.declaredBy === 'function' && !root.declaredBy(step)) return undefined
@@ -295,7 +259,7 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
     }
     if (typeof candidate.registered !== 'function') throw missingRead('registered()')
     const definition = candidate.registered(name, scope)
-    return definition !== undefined && step.declares?.(definition) === true ? definition : undefined
+    return definition !== undefined && step.declares(definition) ? definition : undefined
   }
   if (typeof candidate.registered !== 'function') throw missingRead('registered()')
   const registered = candidate.registered(name, scope)
@@ -307,8 +271,7 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
 /** Enumerate the tools a settings catalog may describe. */
 export function toolCatalog(tools: unknown): readonly ToolDefinition[] {
   const candidate = asTools(tools)
-  if (!candidate) throw missingRead('getAll()')
-  if (typeof candidate.getAll !== 'function') throw missingRead('getAll()')
+  if (!candidate || typeof candidate.getAll !== 'function') throw missingRead('getAll()')
   return candidate.getAll()
 }
 

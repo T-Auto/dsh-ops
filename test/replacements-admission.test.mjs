@@ -1,4 +1,4 @@
-﻿/** Replacement declarations share the source's exact DSH step admission. */
+/** Replacement declarations share the source's exact DSH step admission. */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { mountReplacements } from '../lib/publication/replacements.js'
 import { acquire } from '../lib/publication/registrar.js'
@@ -263,7 +263,7 @@ for (const change of ['revokeAuthority', 'keepOfficial']) await test(`${change} 
   } finally { step.dispose() }
 }))
 
-await test('replacement assembly uses only the legacy toolSet for its exact scope', () => fixture(async ({ ctx, tools, agent, officials }) => {
+await test('replacement assembly uses only the captured step for its exact scope', () => fixture(async ({ ctx, tools, agent, officials }) => {
   const counterpart = targets.get('read')
   const officialRead = officials.get('read')
   const removeCounterpart = tools.register(tool(counterpart))
@@ -277,7 +277,7 @@ await test('replacement assembly uses only the legacy toolSet for its exact scop
   const present = () => ({ tools: [], sections: sectionNames.map(name => ({ name, text: name })) })
   const assemble = (context) => ctx.waterfall('system-prompt/assemble', present(), context, async () => present())
   try {
-    // The shadow is visible before its `when` settles; the matching step needs it live.
+    // The shadow is visible before its admission settles; the matching step needs it live.
     // A registry host installs no shadow: it denies the official through a scope
     // restriction, so the same readiness is "the official left this agent's entries".
     await waitFor(() => legacy
@@ -288,8 +288,8 @@ await test('replacement assembly uses only the legacy toolSet for its exact scop
     const signal = new AbortController().signal
     ownSet = await captureStep(ctx, agent, signal, modelSelection)
     otherSet = await captureStep(ctx, other, signal, modelSelection)
-    assert.ok(otherSet.view(other).has(counterpart), 'the foreign step really admitted the global counterpart')
-    assert.equal(otherSet.view(agent).has(counterpart), false, 'a legacy step never admits definitions in another exact scope')
+    assert.ok(otherSet.declarations.some(definition => definition.name === counterpart), 'the foreign step really admitted the global counterpart')
+    assert.equal(otherSet.agent, other, 'a captured step is bound to the scope that captured it')
 
     const inspection = await assemble({ scope: agent })
     assert.deepEqual(inspection.sections.map(section => section.name), sectionNames,
@@ -297,12 +297,12 @@ await test('replacement assembly uses only the legacy toolSet for its exact scop
 
     const foreign = await assemble({ scope: agent, ...carrier(otherSet) })
     assert.deepEqual(foreign.sections.map(section => section.name), sectionNames,
-      'a foreign legacy toolSet cannot retire this agent\'s guidance')
+      'a foreign step cannot retire this agent\'s guidance')
 
     const matching = await assemble({ scope: agent, ...carrier(ownSet) })
     assert.deepEqual(matching.sections.map(section => section.name), [
       'before', 'dsh-ops:replaced-official:fixture', 'middle',
-    ], 'a matching legacy toolSet retires only its admitted replacement section in place')
+    ], 'a matching step retires only its admitted replacement section in place')
   } finally {
     ownSet?.dispose?.(); otherSet?.dispose?.(); await otherScope.dispose(); removeCounterpart()
   }
