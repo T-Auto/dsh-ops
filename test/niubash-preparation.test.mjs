@@ -111,6 +111,89 @@ await test('each command inspects every pinned member exactly once and never reu
   } finally { fs.lstatSync = original }
 }))
 
+await test('ancestor link check lstats every level once and never re-queries existsSync', async () => withTempDir('niu-ancestor-once', async root => {
+  const { source, file } = fixture(root)
+  const ancestors = []
+  for (let current = path.resolve(source); ; current = path.dirname(current)) {
+    ancestors.push(current)
+    if (path.dirname(current) === current) break
+  }
+  const original = fs.lstatSync
+  const exists = fs.existsSync
+  const calls = new Map()
+  let existsQueries = 0
+  fs.lstatSync = (target, ...rest) => {
+    if (ancestors.includes(target)) calls.set(target, (calls.get(target) ?? 0) + 1)
+    return original.call(fs, target, ...rest)
+  }
+  fs.existsSync = (target, ...rest) => {
+    if (ancestors.includes(target)) existsQueries++
+    return exists.call(fs, target, ...rest)
+  }
+  try {
+    assert.equal(selectNiubash(file), file)
+  } finally {
+    fs.lstatSync = original
+    fs.existsSync = exists
+  }
+  assert.deepEqual(ancestors.map(ancestor => calls.get(ancestor) ?? 0), ancestors.map(() => 1), 'every ancestor from the tree to the filesystem root is lstatted once')
+  assert.equal(existsQueries, 0, 'ancestor checks no longer re-query existsSync')
+}))
+
+await test('a simulated link on the filesystem root ancestor is refused after the whole chain is checked', async () => withTempDir('niu-ancestor-link', async root => {
+  const { source, file } = fixture(root)
+  const top = path.parse(path.resolve(source)).root
+  const original = fs.lstatSync
+  fs.lstatSync = (target, ...rest) => target === top ? { isSymbolicLink: () => true } : original.call(fs, target, ...rest)
+  try {
+    assert.throws(() => selectNiubash(file), error => error.message.includes(`Niubash path is a link: ${top}`))
+  } finally { fs.lstatSync = original }
+  assert.equal(selectNiubash(file), file, 'the restored check accepts the intact tree')
+}))
+
+await test('a simulated dangling link on the tree path is refused instead of treated as absent', async () => withTempDir('niu-ancestor-dangling', async root => {
+  const missing = path.join(root, 'dangling', 'niu.exe')
+  const dangling = path.dirname(missing)
+  const original = fs.lstatSync
+  fs.lstatSync = (target, ...rest) => target === dangling ? { isSymbolicLink: () => true } : original.call(fs, target, ...rest)
+  try {
+    assert.throws(() => selectNiubash(missing), error => error.message.includes(`Niubash path is a link: ${dangling}`))
+  } finally { fs.lstatSync = original }
+}))
+
+await test('a missing tree path keeps checking existing ancestors through to the root', async () => withTempDir('niu-ancestor-missing', async root => {
+  const missing = path.join(root, 'absent', 'package', 'niu.exe')
+  const top = path.parse(path.resolve(missing)).root
+  const original = fs.lstatSync
+  fs.lstatSync = (target, ...rest) => target === top ? { isSymbolicLink: () => true } : original.call(fs, target, ...rest)
+  try {
+    assert.throws(() => selectNiubash(missing), error => error.message.includes(`Niubash path is a link: ${top}`))
+  } finally { fs.lstatSync = original }
+  assert.throws(() => selectNiubash(missing), /Incomplete Niubash payload: /)
+}))
+
+await test('ancestor metadata errors are refused instead of being mistaken for a missing path', async () => withTempDir('niu-ancestor-error', async root => {
+  const { source, file } = fixture(root)
+  const denied = path.dirname(source)
+  const original = fs.lstatSync
+  const exists = fs.existsSync
+  const failure = Object.assign(new Error('simulated permission denied while checking an ancestor'), { code: 'EACCES' })
+  fs.lstatSync = (target, ...rest) => {
+    if (target === denied) throw failure
+    return original.call(fs, target, ...rest)
+  }
+  // The previous implementation consulted existsSync first and skipped the lstat; this
+  // makes a reversion fail instead of accidentally passing through the thrown error.
+  fs.existsSync = (target, ...rest) => target === denied ? false : exists.call(fs, target, ...rest)
+  try {
+    assert.throws(() => selectNiubash(file), error => error.message.startsWith('EXECUTOR_UNAVAILABLE:') && error.message.includes('simulated permission denied'))
+  } finally {
+    fs.lstatSync = original
+    fs.existsSync = exists
+  }
+  assert.equal(selectNiubash(file), file, 'the restored check accepts the intact tree')
+}))
+
 await test('a payload that disappears or is damaged between calls is reported unavailable, never repaired', async () => withTempDir('niu-missing', async root => {
   const { source, file, prepare } = fixture(root)
   assert.equal((await prepare()).file, file)
