@@ -55,11 +55,28 @@ await test('the 0.3 registry never reads legacy resolve/executable on diagnostic
   assert.equal(toolExecutable(tools, 'read', agent, step), read)
   assert.equal(toolExecutable(tools, 'read', agent, { agent, declarations: [], declares: () => false }), undefined,
     'a stale step never inherits the current definition')
-  const viewOnly = { view: () => new Map([['read', read]]) }
-  assert.equal(toolExecutable(tools, 'read', agent, viewOnly), undefined,
-    'the retired fixture-only view() projection is not an admission')
-  assert.deepEqual(toolDefinitions(tools, agent, viewOnly), [],
-    'a view() carrier has no captured declarations to admit')
+  // A matching agent and a valid step keep this assertion off the early
+  // `step.agent !== scope` return. The decoy projection must not be consulted:
+  // the declared entries are the admission, so a view() reader cannot replace
+  // or widen them.
+  const projected = tool('projected_other')
+  const viewOnly = {
+    agent,
+    declarations: [read],
+    declares: definition => definition === read,
+    view: () => new Map([['read', projected]]),
+  }
+  assert.equal(toolExecutable(tools, 'read', agent, viewOnly), read,
+    'the step declarations admit read; the retired view() projection cannot replace them')
+  assert.equal(toolExecutable(tools, 'projected_other', agent, viewOnly), undefined,
+    'a view() entry that the step did not declare is not an admission')
+  assert.deepEqual(toolDefinitions(tools, agent, viewOnly), [read],
+    'a step projects its captured declarations, not view()')
+  const projectionOnly = { agent, view: () => new Map([['read', read]]) }
+  assert.equal(toolExecutable(tools, 'read', agent, projectionOnly), undefined,
+    'a view() carrier with a matching agent but no valid step is not an admission')
+  assert.deepEqual(toolDefinitions(tools, agent, projectionOnly), [],
+    'a view() carrier cannot supply declarations for a projection')
 
   const ctx = new Context(); ctx.logger.level = 0
   ctx.provide('tools', tools)
