@@ -201,15 +201,27 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         const request = parseRequest(args)
         if (typeof request === 'string') return failure('INVALID_ARGUMENT', request)
         const candidates = searchCapabilities(request.query, config.allowedTools.filter(api => selectable(agent, api)), externalDiscoverable(agent), Math.min(request.maxResults, config.maxResults))
-        const activated = candidates.builtins.filter(api => !entry.selected.has(api) && !config.alwaysLoaded.includes(api))
+        const pendingBuiltins = candidates.builtins.filter(api => entry.pending.has(api))
+        const pendingExternal = candidates.providers.filter(provider => entry.externalPending.has(provider.token))
+        const activated = candidates.builtins.filter(api => !entry.selected.has(api) && !config.alwaysLoaded.includes(api) && !entry.pending.has(api))
         const externalActivated = candidates.providers.filter(provider => !entry.externalSelected.has(provider.token)
+          && !entry.externalPending.has(provider.token)
           && !gate.external?.alwaysLoaded.includes(provider.capability.definition.name) && provider.capability.disclosure !== 'resident')
         for (const api of activated) entry.pending.add(api)
         for (const provider of externalActivated) entry.externalPending.add(provider.token)
         const names = [...candidates.builtins.map(publicToolName), ...candidates.providers.map(provider => provider.capability.definition.name)]
-        return { status: 'completed', activated: [...activated.map(publicToolName), ...externalActivated.map(provider => provider.capability.definition.name)],
-          alreadyActive: [...candidates.builtins.filter(api => !activated.includes(api)).map(publicToolName), ...candidates.providers.filter(provider => !externalActivated.includes(provider)).map(provider => provider.capability.definition.name)],
-          message: names.length ? `Selected ${names.join(', ')}. Newly selected tools become available on the next model step; no tool action was executed.` : 'No allowed, implemented capability matched. Refine the query; unavailable formats cannot be activated.' }
+        const activatedNames = [...activated.map(publicToolName), ...externalActivated.map(provider => provider.capability.definition.name)]
+        const alreadyActiveNames = [...candidates.builtins.filter(api => !activated.includes(api)).map(publicToolName),
+          ...candidates.providers.filter(provider => !externalActivated.includes(provider)).map(provider => provider.capability.definition.name)]
+        const pendingNames = [...pendingBuiltins.map(publicToolName), ...pendingExternal.map(provider => provider.capability.definition.name)]
+        const availableNames = alreadyActiveNames.filter(name => !pendingNames.includes(name))
+        const message = !names.length ? 'No allowed, implemented capability matched. Refine the query; unavailable formats cannot be activated.'
+          : [
+              activatedNames.length ? `Selected ${activatedNames.join(', ')}. Newly selected tools become available on the next model step; no tool action was executed.` : '',
+              pendingNames.length ? `Already pending for the next model step: ${pendingNames.join(', ')}. These tools are not callable in this step yet; no tool action was executed.` : '',
+              availableNames.length ? `Already available: ${availableNames.join(', ')}; no tool action was executed.` : '',
+            ].filter(Boolean).join(' ')
+        return { status: 'completed', activated: activatedNames, alreadyActive: alreadyActiveNames, message }
       },
     })
     const attach = (agent: Agent): Promise<void> => {

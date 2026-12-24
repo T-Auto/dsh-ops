@@ -324,9 +324,17 @@ await test('explicit visibility hooks expose only synchronous true in both direc
       try {
         assert.equal((await assemble(owner)).text.includes('Find on-demand tools'), visible, label + ': directory')
         assert.equal(authorized, 0, label + ': directory is not execution authorization')
-        for (const query of ['inventory', 'select:acme_lookup']) {
-          assert.deepEqual((await call(ctx, owner, DISCOVER, { query })).value.activated,
-            visible ? ['acme_lookup'] : [], label + ': search ' + query)
+        for (const [index, query] of ['inventory', 'select:acme_lookup'].entries()) {
+          const selection = (await call(ctx, owner, DISCOVER, { query })).value
+          assert.deepEqual(selection.activated, visible && index === 0 ? ['acme_lookup'] : [], label + ': search ' + query)
+          if (!visible) assert.deepEqual(selection.alreadyActive, [], label + ': hidden provider is not active')
+          if (visible && index === 0) assert.deepEqual(selection.alreadyActive, [], label + ': first selection')
+          if (visible && index === 1) {
+            assert.deepEqual(selection.alreadyActive, ['acme_lookup'], label + ': same-step repeat stays pending')
+            assert.match(selection.message, /Already pending for the next model step: acme_lookup/)
+            assert.match(selection.message, /not callable in this step yet/)
+            assert.equal(executableOf(tools, 'acme_lookup', owner, owner.prepared.toolSet), undefined, label + ': pending provider is not callable in this step')
+          }
         }
         assert.equal(authorized, 0, label + ': search is not execution authorization')
         await step(ctx, owner)
