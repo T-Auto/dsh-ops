@@ -230,7 +230,7 @@ fn page(items: Vec<Value>, args: &ResultArgs, id: &str, expires: Option<u64>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cap_std::{Dir, ambient_authority};
+    use cap_std::{ambient_authority, fs::Dir};
 
     fn fixture(body: impl FnOnce(&Store, &std::path::Path)) {
         let root = std::fs::canonicalize(std::env::temp_dir())
