@@ -470,8 +470,8 @@ await test('the standalone Bash description preserves its fresh-shell and foregr
 })
 
 // A definition whose subprocess service is missing cannot exist in a real
-// deployment: `publishShellTools` refuses to register one (see
-// test/shells-bash-tool.test.mjs), so there is deliberately no "the tool throws
-// when the service is gone" case to pin — the registration gate is the contract.
+// deployment: `mountSessionBash` publishes only while the host's subprocess
+// service is injected, so there is deliberately no "the tool throws when the
+// service is gone" case to pin — the registration gate is the contract.
 
 report('shells-bash-run')

@@ -10,8 +10,8 @@
  *
  * Contract: {@link resolveShells} is called synchronously during mount and its
  * result feeds the prompt ladder (`lib/policy.js` renders only the available
- * rungs). The other half of the contract — `publishShellTools`, called inside
- * one `ctx.effect` during mount — lives in `lib/shells/publish.js`.
+ * rungs). The other half of the contract — publishing `ops_bash` — lives in
+ * `lib/session-shells.js` (`mountSessionBash`).
  *
  * On Windows the rung is the pinned Niubash tree shipped inside the plugin
  * installation (or an explicit absolute bashPath); it never prepares or selects

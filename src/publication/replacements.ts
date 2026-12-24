@@ -4,7 +4,7 @@ import type {} from '../host/types.js'
 import { executionToolStep } from '../host/tool-registry.js'
 import { onToolChange, withToolChange } from './changes.js'
 import { appendReentry, publicationError, publicationLeaseState, publicationOwnerLive, publicationRegistration } from './reentry.js'
-import { publicationAdmission, publishedDefinition } from './registrar.js'
+import { isConditionalPublication, publishedDefinition } from './registrar.js'
 import { visibleNames } from './surface.js'
 import { loadScopes } from '../host/service.js'
 import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
@@ -94,7 +94,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       const served = ptc!.servable(agent)
       const published = toolLookup(tools, counterpart, agent) ?? publishedDefinition(ctx, agent, counterpart)
       const candidate = served !== undefined && served.has(raw)
-      const hidden = candidate && published !== undefined && publicationAdmission(published) !== undefined
+      const hidden = candidate && published !== undefined && isConditionalPublication(published)
       const state = served === undefined ? 'unattached'
         : !candidate ? 'not-servable'
         : hidden ? 'hidden'
@@ -348,16 +348,12 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       // official tool admitted, which is what the conditions below read.
       const step = executionToolStep(context)
       if (broken.has(agent) || inactive.has(agent) || step === undefined) return undefined
-      // A declarations carrier is a model step: it is resolved for exactly one
-      // agent and admits only that agent's call, so a step owned by another agent
-      // or scope must not retire this scope's guidance with tools it never
-      // admitted. A declarations carrier without an owner cannot prove identity,
-      // so it retires nothing. The legacy ResolvedToolSet carries no declarations
-      // and re-checks the requesting scope itself: `view()` answers for nothing else.
-      if ('declarations' in step) {
-        const owner = 'agent' in step ? step.agent : undefined
-        if (owner === undefined || owner !== agent || owner !== context.scope) return undefined
-      }
+      // A model step is resolved for exactly one agent and admits only that
+      // agent's call, so a step owned by another agent or scope must not retire
+      // this scope's guidance with tools it never admitted. A step without an
+      // owner cannot prove identity, so it retires nothing.
+      const owner = step.agent
+      if (owner !== agent || owner !== context.scope) return undefined
       const admitted = new Set(visibleNames(tools, agent, step))
       // Only guidance the host actually published can be a dead pointer. A registry
       // host renders the `tool:<name>` section from its live visibility, so hiding

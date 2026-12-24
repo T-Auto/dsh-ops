@@ -4,7 +4,7 @@ import { mountConsumer } from '../assembly/mount.js'
 import type { ConsumerGate } from '../assembly/types.js'
 import { replacementTargets as consumerTargets } from '../assembly/replacements.js'
 import { resolveDiscoveryConfig, type DiscoveryConfig } from '../discovery/config.js'
-import { resolveModeConfig, type ModeConfig } from './config.js'
+import type { ModeConfig } from './config.js'
 import { modeOf } from './detect.js'
 import { MODE_PLANS } from './defaults.js'
 import { integrationFor } from '../assembly/registry.js'
@@ -14,9 +14,6 @@ import type { ModeId } from './types.js'
 export function replacementTargets(mode: ModeId, platform: string = process.platform, hidePwsh = false): ReadonlyMap<string, string> {
   const plan = MODE_PLANS[mode]
   return consumerTargets(plan.nativeFiles || plan.ptc, plan.shell && plan.hidePwsh && hidePwsh, platform as NodeJS.Platform)
-}
-export function applyMode(root: Context, rawConfig: unknown, mode: ModeId): void {
-  applyResolvedMode(root, resolveModeConfig(rawConfig, mode), mode)
 }
 /** A built-in mode's gate also carries its PTC delivery switches. */
 export interface BuiltinConsumerGate extends ConsumerGate {

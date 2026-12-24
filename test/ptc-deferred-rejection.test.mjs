@@ -1,4 +1,4 @@
-﻿/** A registered-but-unselected pool API must point at the loader, not a dead end (#968). */
+/** A registered-but-unselected pool API must point at the loader, not a dead end (#968). */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { mountPtc } from '../lib/publication/ptc.js'
 import { publishedDefinition } from '../lib/publication/registrar.js'
@@ -9,8 +9,8 @@ import { bootHost, shutdown } from './lib/host.mjs'
 import { captureStep } from './lib/executor.mjs'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
-/** The minimal tool-set view the registry's executable check accepts for one definition. */
-const soloView = definition => ({ view: () => new Map([[definition.name, definition]]) })
+/** The minimal captured model step that admits exactly one definition. */
+const soloStep = (agent, definition) => ({ agent, declarations: [definition], declares: candidate => candidate === definition })
 
 async function setup(config, gate = { allows: () => true }) {
   const { ctx } = await bootHost({ withWorkingDirectory: true, toolsMode: 'ptc' })
@@ -57,11 +57,11 @@ const declared = (ctx, row, agent, raw) => {
     ?? row.declared(agent).find(definition => definition.name === name)
 }
 
-/** Dispatch the declared definition the way a host that ignores `when` does (#934 shape). */
+/** Dispatch the declared definition the way a host that ignores admission does (#934 shape). */
 const dispatch = async (ctx, row, agent, raw) => {
   const definition = declared(ctx, row, agent, raw)
   assert.ok(definition, publicToolName(raw) + ' must be declared for this scenario')
-  return definition.execute({}, { agent, signal: new AbortController().signal, toolSet: soloView(definition) })
+  return definition.execute({}, { agent, signal: new AbortController().signal, toolSet: soloStep(agent, definition) })
 }
 
 /** The names one captured model step declares, read through the host's own admission reader. */

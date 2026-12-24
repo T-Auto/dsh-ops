@@ -16,7 +16,7 @@ export interface PublicationGrant {
   dispatch(args: unknown, exec: ToolRunContext): Promise<unknown>
   /** Presentation may only narrow this captured grant; it never chooses dispatch. */
   present?(activation: ToolActivationContext): boolean | Promise<boolean>
-  /** Synchronous presentation predicate used on 0.2.3-alpha.3 `include()` registries. */
+  /** Synchronous presentation predicate evaluated inside the 0.3.0 `whenSync` admission. */
   presentSync?(scope: object): boolean
   /** Outcome for a caller whose grants exist but none is entitled: a deferred-selection pointer, not a silent dead end (#968). */
   deferred?(): Outcome<never> | undefined
@@ -49,7 +49,7 @@ interface Entry {
 }
 const roots = new WeakMap<object, Map<object | undefined, Map<string, Entry>>>()
 const published = new WeakMap<ToolDefinition, { root: object; current(): boolean }>()
-const admissions = new WeakMap<ToolDefinition, (activation: ToolActivationContext) => Promise<boolean>>()
+const conditionalPublications = new WeakSet<ToolDefinition>()
 /**
  * One tools service rebuilds its complete visible table on every `definitions()`
  * call, and a live publication re-reads that table on every `tools/change`. With
@@ -80,9 +80,9 @@ const clearDefinitions = (cache: DefinitionsCache): void => { cache.global = und
 /** Cordis publishes the service behind a per-context proxy under this key. */
 const SERVICE_ORIGINAL = Symbol.for('cordis.original')
 let scopeChainOfCached: ((scope: object) => readonly object[]) | undefined
-/** Reuse the source registration's exact decision for a conditional official fallback. */
-export function publicationAdmission(tool: ToolDefinition): ((activation: ToolActivationContext) => Promise<boolean>) | undefined {
-  return admissions.get(tool)
+/** Whether `tool` is a live publication registered through a conditional grant. */
+export function isConditionalPublication(tool: ToolDefinition): boolean {
+  return conditionalPublications.has(tool)
 }
 /** Exact live source identity; a matching name or output contract grants nothing. */
 export function ownsPublication(ctx: Context, tool: ToolDefinition): boolean {
@@ -91,8 +91,8 @@ export function ownsPublication(ctx: Context, tool: ToolDefinition): boolean {
 }
 /**
  * Return the live definition currently registered by this registrar for
- * `(scope, name)`, even when conditional admission (`whenSync`/`when`) currently
- * excludes it from `tools.registered` (e.g. unselected on-demand PTC bindings).
+ * `(scope, name)`, even when conditional admission (`whenSync`) currently
+ * excludes it from the published view (e.g. unselected on-demand PTC bindings).
  */
 export function publishedDefinition(ctx: Context, scope: object | undefined, name: string): ToolDefinition | undefined {
   const scopes = roots.get(rootOf(ctx))
@@ -156,9 +156,9 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   const found = definitionCaches.get(service)
   const cache: DefinitionsCache = found ?? { scoped: new WeakMap() }
   if (!found) definitionCaches.set(service, cache)
-  // Only sourceExists reads through this cache and it never passes a step
-  // toolSet, so the key is exactly (service, viewing scope). Anything whose answer
-  // depends on a step toolSet must read the service directly and not share this.
+  // Only sourceExists reads through this cache and it never passes a model
+  // step, so the key is exactly (service, viewing scope). Anything whose answer
+  // depends on a model step must read the service directly and not share this.
   const definitionsOf = (view: object | undefined): readonly ToolDefinition[] => {
     const cached = view === undefined ? cache.global : cache.scoped.get(view)
     if (cached !== undefined) return cached
@@ -173,9 +173,9 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   // has had its grants pulled — revoked, not never-available. The two verdicts
   // stay distinct so a withdrawn admission cannot read as a loadable one.
   const everEntitled = new WeakSet<Agent>()
-  // Public toolSet exposes the admitted definition, not which `when` contribution
-  // admitted it. Conservatively bind every eligible same-agent grant as a veto:
-  // losing any captured grant cancels; no hidden or later grant can sustain work.
+  // The admitted step exposes the admitted definition, not which conditional
+  // grant admitted it. Conservatively bind every eligible same-agent grant as a
+  // veto: losing any captured grant cancels; no hidden or later grant can sustain work.
   const active = new Map<AbortController, ReadonlySet<PublicationGrant>>()
   const cancelGrant = (grant: PublicationGrant) => {
     for (const [controller, captured] of active) if (captured.has(grant)) {
@@ -261,20 +261,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
       owned.add(next)
       definition = next
       published.set(next, { root, current: () => definition === next && !closed && !retired })
-      const decisions = new WeakMap<ToolActivationContext, Promise<boolean>>()
-      const admission = (activation: ToolActivationContext): Promise<boolean> => {
-        let decision = decisions.get(activation)
-        if (!decision) {
-          decision = (async () => {
-            const matching = eligible(activation.agent)
-            if (!matching.length || matching.some(grant => grant.dispatch !== matching[0].dispatch)) return false
-            for (const grant of matching) if (!grant.present || await grant.present(activation)) return true
-            return false
-          })()
-          decisions.set(activation, decision)
-        }
-        return decision
-      }
+      conditionalPublications.add(next)
       const admissionSync = (activationScope: object): boolean => {
         const matching = eligible(activationScope as Agent)
         if (!matching.length || matching.some(grant => grant.dispatch !== matching[0].dispatch)) return false
@@ -289,11 +276,10 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
         }
         return false
       }
-      admissions.set(next, admission)
       unregister = publicationRegistration(ctx, () => {
         live = true
         try {
-          const undo = registerConditional(tools, next, { when: admission, whenSync: admissionSync })
+          const undo = registerConditional(tools, next, { whenSync: admissionSync })
           return () => { live = false; undo() }
         } catch (error) {
           live = false

@@ -175,8 +175,6 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         }
       } }
       const dispose = publicationRegistration(entry.ctx, () => registerConditional(getTools(entry.ctx) ?? tools, definition, {
-        when: async (activation: import('../host/types.js').ToolActivationContext) => activation.agent === agent
-          && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && !await activationIsPtc(prompt, activation, tools),
         whenSync: activationScope => activationScope === agent
           && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && isPtcScopeSync(tools, activationScope) === false,
       }))
