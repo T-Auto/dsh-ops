@@ -28,6 +28,22 @@ export const NIUBASH_GENERATED_FACES: readonly string[] = Object.freeze(
 )
 const WINUXCMD_SIZE: number = sizes[NIUBASH_WINUXCMD]
 
+/** One metadata-only member check. The name stays verbatim for diagnostics; the relative path is
+ * normalized once from the frozen manifest and only joined with the live tree directory per call. */
+interface NiubashMemberCheck {
+  readonly name: string
+  readonly relative: string
+  readonly size: number
+}
+const memberCheck = (name: string, size: number): NiubashMemberCheck =>
+  Object.freeze({ name, relative: path.join(name), size })
+/** Immutable module-level checklist: no filesystem state is cached, every selection still lstats
+ * every member. Packaged members come first in manifest order, then generated argv0 faces. */
+const NIUBASH_MEMBER_CHECKS: readonly NiubashMemberCheck[] = Object.freeze([
+  ...Object.entries(sizes).map(([name, size]) => memberCheck(name, size)),
+  ...NIUBASH_GENERATED_FACES.map(name => memberCheck(name, WINUXCMD_SIZE)),
+])
+
 /** Digest of the compiled inventory; also the legacy prepared-cache version key used only by offline cleanup. */
 export const NIUBASH_MANIFEST_SHA256 = createHash('sha256')
   .update(JSON.stringify({ directories: manifest.directories, files, sizes })).digest('hex')
@@ -126,12 +142,17 @@ function assertProvenanceReceipt(value: unknown) {
     || JSON.stringify(receipt.sizes) !== JSON.stringify(sizes)) throw Error('Invalid Niubash provenance receipt')
 }
 
-/** One regular file of the expected size, judged by metadata alone. */
-export function expectNiubashFile(directory: string, name: string, size: number): void {
+/** Judge one regular file by metadata alone; the live path is joined on every call. */
+function assertNiubashMember(directory: string, name: string, relative: string, size: number): void {
   let stat: fs.Stats
-  try { stat = fs.lstatSync(path.join(directory, name)) } catch { throw Error(`Incomplete Niubash payload: ${name} is missing`) }
+  try { stat = fs.lstatSync(path.join(directory, relative)) } catch { throw Error(`Incomplete Niubash payload: ${name} is missing`) }
   if (!stat.isFile()) throw Error(`Unsafe Niubash payload member: ${name}`)
   if (stat.size !== size) throw Error(`Niubash payload size mismatch: ${name}`)
+}
+
+/** One regular file of the expected size, judged by metadata alone. */
+export function expectNiubashFile(directory: string, name: string, size: number): void {
+  assertNiubashMember(directory, name, name, size)
 }
 
 /**
@@ -139,14 +160,13 @@ export function expectNiubashFile(directory: string, name: string, size: number)
  * Bytes are trusted at the point they enter this machine ({@link stageNiubashArchive} and the
  * package build); every later writer is the same account that could equally edit this module,
  * so rehashing here would add cost, not protection. Paths outside the inventory are not inspected.
+ * The checklist is immutable module state derived from the frozen manifest; each call still checks
+ * the live tree from the first member on, without retaining any disk state.
  * @returns the absolute `niu.exe` path.
  */
 export function inspectNiubashTree(directory: string): string {
   noLinks(directory)
-  for (const [name, size] of Object.entries(sizes)) expectNiubashFile(directory, name, size)
-  // The generated argv0 faces are part of the installation tree; execution resolves
-  // external commands through them, so a tree without them is incomplete.
-  for (const name of NIUBASH_GENERATED_FACES) expectNiubashFile(directory, name, WINUXCMD_SIZE)
+  for (const { name, relative, size } of NIUBASH_MEMBER_CHECKS) assertNiubashMember(directory, name, relative, size)
   return path.join(directory, manifest.executable)
 }
 
