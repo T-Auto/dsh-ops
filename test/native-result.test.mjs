@@ -403,6 +403,17 @@ await test('Native page rendering preserves source/capture facts, complete chunk
   const failed = render({}, { status: 'error', error: { code: 'REFERENCE_EXPIRED', effectState: 'none', message: 'expired' } })[0].text
   assert.match(failed, /REFERENCE_EXPIRED/); assert.doesNotMatch(failed, /pageComplete=true/)
 })
+await test('Native result rendering relays put completeness without re-adding paging advice', () => {
+  const render = resultDefinition(async () => null).output.render
+  const empty = render({ action: 'put' }, { id: 'ref://session/result/1', total: 0, sourceTotal: 0, contentHash: 'sha256:empty', expires: 1, complete: true, omitted: 0 })[0].text
+  assert.match(empty, /pageComplete=true/); assert.match(empty, /omitted=0/)
+  assert.doesNotMatch(empty, /^Next:/m)
+  const stored = render({ action: 'put' }, { id: 'ref://session/result/2', total: 2, sourceTotal: 2, contentHash: 'sha256:rows', expires: 1, complete: false, omitted: 2,
+    nextAction: 'Use page with this id; references grant no filesystem authority.' })[0].text
+  assert.match(stored, /pageComplete=false/); assert.match(stored, /omitted=2/)
+  assert.match(stored, /^Next: Use page with this id/m)
+})
+
 await test('Native stored-reference output names the deferred pager selection route', async () => {
   const { renderNative } = await import('../lib/projections/native/render.js')
   const text = renderNative('grep', {}, { status: 'completed', items: [], reference: { refId: 'ref://s/grep/id' }, referenceRoot: '/work' })
