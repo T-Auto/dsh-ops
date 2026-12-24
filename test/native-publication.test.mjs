@@ -8,13 +8,13 @@
  */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
-import { bootHost, shutdown } from './lib/host.mjs'
+import { bootHost, mountExecutionHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { publicToolName } from '../lib/policy.js'
 import { acquire, publishedDefinition } from '../lib/publication/registrar.js'
 import { mountReplacements } from '../lib/publication/replacements.js'
 import { registerNativeProvider } from '../lib/publication/providers.js'
-import { buildToolStepSnapshot, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
+import { buildToolStepSnapshot, isPtcScopeSync, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
 
 const tool = name => ({
   name,
@@ -181,6 +181,100 @@ await test('synchronous admission reads only synchronous presentation predicates
   } finally {
     for (const lease of leases) lease.dispose()
     await outsider.dispose()
+    await owner.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('an execution host over a PTC root admits a published binding without synchronous reentry', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'host-publication-owner')
+  let liftRoot
+  let liftHost
+  let lease
+  try {
+    ctx.provide('ptcRuntime', { language: 'typescript' })
+    liftRoot = mountPtcRoot(owner.agent.ctx)
+    liftHost = mountExecutionHost(owner.agent.ctx)
+    const canonical = { description: 'fixture', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] } }
+    const name = publicToolName('glob')
+    lease = await acquire(owner.agent.ctx, owner.agent, name, canonical)
+    let admitted = false
+    let dispatchCalls = 0
+    let admissionCalls = 0
+    let ptcVerdicts = 0
+    let presenting = false
+    let reentered = false
+    const revoke = lease.grant({
+      consumer: {},
+      agent: owner.agent,
+      token: {},
+      entitled: true,
+      dispatch: async () => { ++dispatchCalls; return { status: 'completed', ok: true } },
+      presentSync: activationScope => {
+        ++admissionCalls
+        if (presenting) { reentered = true; return false }
+        presenting = true
+        try {
+          if (activationScope !== owner.agent || !admitted) return false
+          const verdict = isPtcScopeSync(tools, activationScope) === true
+          if (verdict) ++ptcVerdicts
+          return verdict
+        } finally { presenting = false }
+      },
+    })
+
+    const before = buildToolStepSnapshot(tools, owner.agent)
+    assert.ok(before)
+    assert.equal(toolExecutable(tools, name, owner.agent, before), undefined,
+      'an unselected PTC binding is not admitted by the captured host step')
+    assert.equal(toolExecutable(tools, name, owner.agent), undefined,
+      'the host-wrapped PTC root exposes bindings only through an admitted step')
+
+    admitted = true
+    const step = buildToolStepSnapshot(tools, owner.agent)
+    assert.ok(step)
+    assert.equal(step.agent, owner.agent)
+    const entries = tools.getAll(owner.agent)
+    assert.equal(entries.length, 1, 'the host-wrapped PTC root still offers only its program entry')
+    const program = entries[0]
+    assert.ok(program.origin, 'the execution host offers a derived program copy')
+    assert.notEqual(program.origin, program)
+    assert.equal(step.declares(program), true, 'the captured step declares the offered program copy')
+    assert.equal(step.declares(program.origin), false, 'the root program entry is not the step identity')
+
+    const live = publishedDefinition(ctx, owner.agent, name)
+    assert.ok(live, 'the registrar locates its live definition under the execution host')
+    assert.equal(toolLookup(tools, name, owner.agent), live, 'the host keeps the published registration identity')
+    assert.equal(toolExecutable(tools, name, owner.agent, step), live,
+      'the captured step admits the published binding through the host-wrapped PTC root')
+
+    const result = await live.execute({}, { agent: owner.agent, toolStep: step, signal: new AbortController().signal })
+    assert.deepEqual(result, { status: 'completed', ok: true })
+    assert.equal(dispatchCalls, 1, 'a normal admitted call dispatches exactly once')
+    assert.ok(admissionCalls > 0, 'synchronous admission consulted the real PTC scope predicate')
+    assert.ok(ptcVerdicts > 0, 'the admission predicate read the real host-wrapped PTC root as PTC')
+    assert.equal(reentered, false, 'synchronous admission never re-enters itself')
+
+    revoke()
+    assert.equal(publishedDefinition(ctx, owner.agent, name), undefined)
+    assert.equal(toolExecutable(tools, name, owner.agent, step), undefined,
+      'the same old step no longer admits the withdrawn definition')
+    const rejected = await live.execute({}, {
+      agent: owner.agent,
+      toolStep: step,
+      signal: new AbortController().signal,
+    })
+    assert.equal(rejected.status, 'rejected')
+    assert.equal(rejected.error.code, 'PUBLICATION_IDENTITY_MISMATCH')
+    assert.equal(rejected.error.effectState, 'none')
+    assert.equal(dispatchCalls, 1, 'a rejected call after revocation never dispatches')
+    assert.equal(reentered, false, 'revocation does not introduce synchronous reentry')
+  } finally {
+    lease?.dispose()
+    liftHost?.()
+    liftRoot?.()
     await owner.dispose()
     await shutdown(ctx)
   }
