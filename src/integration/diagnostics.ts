@@ -106,7 +106,7 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
  * a copy would be a conflicting publication, not a handoff (#1098).
  */
 const STATUS_CANONICAL: Omit<ToolDefinition, 'name' | 'execute'> = {
-  description: 'Read current OPS scope publication diagnostics; performs no tool action or activation.',
+  description: 'Read OPS publication diagnostics; no tool action or activation.',
   parameters: { type: 'object', properties: {}, additionalProperties: false },
   output: { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
 }

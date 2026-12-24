@@ -25,11 +25,11 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
   // decide whether background work is available.
   const parameters: JsonSchemaNode & { properties: Record<string, JsonSchemaNode> } = { ...base.parameters, required: ['description'], properties: {
     ...base.parameters.properties,
-    description: { type: 'string', description: 'Required: clear active-voice description of this command, 5–10 words.' },
-    timeoutMs: { type: 'number', description: 'Defaults to 120000 ms; capped at 600000 ms. With host jobs, expiry hands the running command to job_output/job_kill; otherwise it stops the command.' },
-    ...(jobs ? { run_in_background: { type: 'boolean', description: 'Return a host job id immediately; collect with job_output and stop with job_kill. No execution timeout.' } } : {}),
-    sandbox_permissions: { type: 'string', enum: ['workspace-write', 'danger-full-access'], description: 'After a real denial, request the narrowest wider mode for this exact command with justification. Approval applies only to this call. Do not bypass a rejection.' },
-    justification: { type: 'string', description: 'One sentence explaining why this command needs wider access, in the user’s language. Required when changing sandbox_permissions.' },
+    description: { type: 'string', description: 'Required: clear active-voice description, 5–10 words.' },
+    timeoutMs: { type: 'number', description: 'Defaults to 120000 ms; max 600000 ms. With jobs, expiry hands the command to job_output/job_kill; otherwise stops it.' },
+    ...(jobs ? { run_in_background: { type: 'boolean', description: 'Return a job id; collect with job_output and stop with job_kill. No execution timeout.' } } : {}),
+    sandbox_permissions: { type: 'string', enum: ['workspace-write', 'danger-full-access'], description: 'After a denial, request the narrowest wider mode for this command with justification; approval applies only to this call. Do not bypass a rejection.' },
+    justification: { type: 'string', description: 'One sentence explaining why this command needs wider access, in the user’s language; required with sandbox_permissions.' },
   } }
   const projection = createJsonDigestProjection()
   return {

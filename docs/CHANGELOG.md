@@ -7,6 +7,12 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Trimmed the resident `ops_bash` description and parameter text, the
+  `ops_discover_tools` description and query text, and the Bash guidance and shell routing wording so
+  the mounted `minimal` prompt-plus-wire increment fits the existing 4730-byte allowance again;
+  tool names, registration and semantics are unchanged, and only the matching wording assertions were updated.
+- 精简最小预设常驻的 `ops_bash` 描述与参数说明、`ops_discover_tools` 描述与查询说明以及 Bash 指引和
+  路由文案，使挂载后的提示与 wire 增量重新落在既有 4730 字节限额内；工具名、注册与语义不变，仅同步更新了对应措辞断言。
 - Add an opt-in offline Niubash lightweight-entry candidate entry
   (`scripts/lib/build/niubash-candidate.mjs`): it stages the 164 verified upstream members and
   176 reviewed launcher faces into a brand-new directory from explicit local archive and launcher
