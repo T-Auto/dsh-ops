@@ -104,11 +104,21 @@ await test('actual npm pack hashes, provenance and SHA256SUMS describe repaired 
     const executable = verifyNiubashPackageDir(path.join(consumer, NIUBASH_PACKAGE_PATH))
     assert.equal(selectNiubash(executable), executable, 'selection names the packaged payload')
     const signal = new AbortController().signal
-    const prepared = await prepareNiubash(executable, '', signal)
-    const expectedHomeExe = path.join(process.env.DSH_HOME, NIUBASH_HOME_PATH, 'niu.exe')
-    assert.equal(prepared.file, expectedHomeExe, 'archive layout extracts into DSH_HOME on first prepare')
-    assert.equal((await prepareNiubash(executable, '', signal)).file, prepared.file, 'later commands reuse the extracted tree')
-    assert.equal(verifyNiubashTree(path.dirname(prepared.file)), prepared.file)
+    const dshHome = path.join(root, 'dsh-home')
+    fs.mkdirSync(dshHome)
+    const savedHome = process.env.DSH_HOME
+    // macOS aliases /var to /private/var; use a physical DSH_HOME under root so no-link ancestor checks pass.
+    process.env.DSH_HOME = dshHome
+    try {
+      const prepared = await prepareNiubash(executable, '', signal)
+      const expectedHomeExe = path.join(dshHome, NIUBASH_HOME_PATH, 'niu.exe')
+      assert.equal(prepared.file, expectedHomeExe, 'archive layout extracts into DSH_HOME on first prepare')
+      assert.equal((await prepareNiubash(executable, '', signal)).file, prepared.file, 'later commands reuse the extracted tree')
+      assert.equal(verifyNiubashTree(path.dirname(prepared.file)), prepared.file)
+    } finally {
+      if (savedHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = savedHome
+    }
     assert.equal(packed.sha256, await sha256File(packed.path))
     assert.equal(packed.bytes, fs.statSync(packed.path).size)
     await writeReleaseRecords({dist, packages:[], plan:{mainTarball:packed.path,
