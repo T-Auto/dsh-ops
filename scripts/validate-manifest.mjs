@@ -842,7 +842,8 @@ check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches sup
 // its stable release, with build metadata, and nothing outside it.
 for (const version of [
   '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1',
-  '0.3.0-rc.3', '0.3.0-rc.3+build.1', '0.3.0-rc.4', '0.3.0-rc.4+build.1', '0.3.0', '0.3.0+build.42',
+  '0.3.0-rc.3', '0.3.0-rc.3+build.1', '0.3.0-rc.4', '0.3.0-rc.4+build.1',
+  '0.3.0-rc.5', '0.3.0-rc.5+build.1', '0.3.0', '0.3.0+build.42',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
 }

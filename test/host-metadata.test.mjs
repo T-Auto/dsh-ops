@@ -21,7 +21,7 @@ await test(`explicit host compatibility is consistent and bounded (${boot.getDsh
   assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh'])
   // Name only the four Cordis previews required by the supported DSH releases.
   assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.3 || 4.2.0-alpha.4 || ~4.2.0')
-  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.0')
+  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.1')
   const cordisRange = pkg.peerDependencies['@deepseek-ai/cordis']
   assert.ok(semver.satisfies('4.1.0', cordisRange))
   assert.ok(semver.satisfies('4.1.9', cordisRange))
@@ -40,7 +40,7 @@ await test(`explicit host compatibility is consistent and bounded (${boot.getDsh
   const byEngines = { name: pkg.name, version: pkg.version, engines: { dsh: range } }
   const byPeer = { name: pkg.name, version: pkg.version, peerDependencies: { '@deepseek-ai/dsh': range } }
   const runtimeAccepted = ['0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1',
-    '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0', '0.3.0+build.42']
+    '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.3.0-rc.5+build.1', '0.3.0', '0.3.0+build.42']
   for (const candidate of [byEngines, byPeer]) {
     for (const version of runtimeAccepted) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
     for (const version of ['0.2.0-rc.2', '0.2.1', '0.2.2-rc.1', '0.2.2', '0.2.3', '0.2.99',
@@ -51,7 +51,7 @@ await test(`explicit host compatibility is consistent and bounded (${boot.getDsh
   // npm default peer matching includes prereleases only when a comparator names
   // that exact tuple. The named rc.1 lower bound admits every published 0.3.0
   // release candidate, while rc.0 and the next patch line stay outside.
-  for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0'])
+  for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.3.0'])
     assert.equal(semver.satisfies(version, pkg.peerDependencies['@deepseek-ai/dsh']), true, `npm accepts ${version}`)
   for (const version of ['0.3.0-0', '0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.0', '0.3.1-0', '0.2.3'])
     assert.equal(semver.satisfies(version, pkg.peerDependencies['@deepseek-ai/dsh']), false, `npm default excludes ${version}`)

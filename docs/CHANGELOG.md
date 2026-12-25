@@ -7,6 +7,12 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Upgrade `@deepseek-ai/dsh-*` devDependencies (plus matching Cordis `4.2.1` / plugins `1.2.1` and
+  Schemastery `3.20.1`) to `0.3.0-rc.5` and include `0.3.0-rc.5` in the manifest and host-metadata
+  compatibility checks.
+- 将 `@deepseek-ai/dsh-*` 开发依赖（及配套 Cordis `4.2.1` / 插件 `1.2.1`、Schemastery `3.20.1`）
+  升级到 `0.3.0-rc.5`，并在 manifest 与宿主元数据兼容性检查中加入 `0.3.0-rc.5`。
+
 - Ship the verified 34 MB `niubash-v1.5.8-win-x64.tar.gz` archive plus its `provenance.json`
   receipt under `runtime/win32-x64/niubash/` instead of the unpacked 174 MB–1.79 GB directory tree,
   and extract it offline into `<DSH_HOME>/dsh-ops/shells/niubash` using NTFS hardlinks
