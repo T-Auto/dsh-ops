@@ -78,7 +78,10 @@ await test('npm pack carries every frozen file; consumer verifies and runs Niuba
   const runtime = path.join(artifact ? PACKAGE_ROOT : path.join(root, 'source'), NIUBASH_PACKAGE_PATH)
   if (!artifact) stageNiubashArchive(archive, runtime)
   for (const face of NIUBASH_GENERATED_FACES) {
-    assert.equal(fs.statSync(path.join(runtime, face)).nlink, 1, `pack ${face} as a regular file`)
+    const stat = fs.statSync(path.join(runtime, face))
+    assert.equal(stat.nlink, 1, `pack ${face} as a regular file`)
+    assert.ok(stat.size > 0 && stat.size <= NIUBASH_PIN.launcher.maxBytes, `pack ${face} with the lightweight launcher`)
+    assert.ok(stat.size < NIUBASH_PIN.sizes['winuxcmd/usr/bin/winuxcmd.exe'], `${face} must not duplicate winuxcmd.exe`)
   }
   if (!artifact) {
     const source = path.join(root, 'source')

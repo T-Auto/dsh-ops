@@ -140,6 +140,22 @@ jobs:
           npm run build:bash-ipc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Build Niubash argv0 launcher
+        if: matrix.target == 'win32-x64'
+        shell: pwsh
+        run: |
+          node bin/build-niubash-launcher.mjs --out dist/niubash-launcher
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item dist/niubash-launcher/launcher.exe native/niubash-launcher/launcher.exe -Force
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.target == 'win32-x64'
+        with:
+          name: niubash-launcher-win32-x64
+          path: dist/niubash-launcher/launcher.exe
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Stage complete frozen Niubash payload
         if: matrix.target == 'win32-x64'
         run: npm run stage:niubash
@@ -248,6 +264,11 @@ jobs:
         with:
           name: native-darwin-arm64
           path: runtime/darwin-arm64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: niubash-launcher-win32-x64
+          path: native/niubash-launcher
 
       - uses: actions/download-artifact@v8
         with:

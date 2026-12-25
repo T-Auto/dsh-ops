@@ -1,6 +1,7 @@
 /** Frozen full-payload distribution, independent of the shell execution backend. */
 import fs from 'node:fs'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { PACKAGE_ROOT, TEST_HOME, assert, report, test, withTempDir } from './lib/harness.mjs'
 import { NIUBASH_GENERATED_FACES, NIUBASH_PIN, NIUBASH_PACKAGE_PATH, NIUBASH_HOME_PATH, stageNiubashArchive,
   verifyNiubashTree, safeNiubashMember, readNiubashTar } from '../lib/cli/niubash-payload.js'
@@ -28,6 +29,11 @@ await test('clean installs and default release select full Niubash, never a Git 
   assert.equal(NIUBASH_PIN.prefix, 'niubash-v1.5.8-win-x64/')
   assert.equal(NIUBASH_PIN.executableSha256, NIUBASH_PIN.files['niu.exe'])
   assert.equal(NIUBASH_PIN.files['niu.exe'], '47b2766435918cd6fb20fbe588defdb5bd79f6e319b1512850680614a5a4b8e8')
+  const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+  assert.equal(NIUBASH_PIN.launcher.file, 'native/niubash-launcher/launcher.exe')
+  assert.equal(NIUBASH_PIN.launcher.source, 'native/niubash-launcher/launcher.cpp')
+  assert.equal(NIUBASH_PIN.launcher.maxBytes, 192 * 1024)
+  assert.equal(sha(path.join(PACKAGE_ROOT, NIUBASH_PIN.launcher.source)), NIUBASH_PIN.launcher.sourceSha256)
 })
 await test('Niubash version prompts, checks and source notes follow the loaded pin', async () => {
   const version = NIUBASH_PIN.upstreamVersion

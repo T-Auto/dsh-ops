@@ -44,4 +44,8 @@ for (const name of ['security.h', 'opsipc.cpp', 'opsnt.cpp']) if (hash(path.join
 if (!sameSet(fs.readdirSync(ipc), ['opsipc.dll', 'opsnt.dll', 'provenance.json'])) throw Error('Unexpected Bash IPC output files')
 const { NIUBASH_PIN, verifyNiubashTree } = await import('../lib/cli/niubash-payload.js')
 verifyNiubashTree(path.join(runtimeDir, 'win32-x64/niubash'))
+const launcherSource = path.join(root, NIUBASH_PIN.launcher.source)
+if (fs.existsSync(launcherSource) && hash(launcherSource) !== NIUBASH_PIN.launcher.sourceSha256) {
+  throw Error(`Niubash launcher source mismatch: ${NIUBASH_PIN.launcher.source}`)
+}
 console.log(`Release closure OK: dsh-ops@${pkg.version}, ${declared.join(' + ')} + complete Niubash v${NIUBASH_PIN.upstreamVersion}, Bash IPC proxies and matching source.`)

@@ -33,6 +33,7 @@ const check = (ok, message) => (ok ? notes.push(message) : failures.push(message
 // that set. The obsolete Node 22.19 floor was removed: package.json declares
 // `^24.22.3 || >=26.13.1`, so the old lane tested a runtime this release does not support.
 const EXPECTED_BLOCKING = [
+  'build-niubash-launcher',
   'validate',
   'tools-trial',
   'alpha2-node-floor',

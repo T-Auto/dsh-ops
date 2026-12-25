@@ -37,3 +37,8 @@ resolver = "3"
 # version of its own.
 [workspace.package]
 version = "0.5.11"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

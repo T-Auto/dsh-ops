@@ -85,7 +85,6 @@
     "dsh-plugin.json",
     "docs/assets/icon.png",
     "locale",
-    "docs",
     "LICENSE",
     "NOTICE",
     "licenses",
@@ -100,7 +99,8 @@
     "native/crates",
     "native/windows-metadata",
     "native/darwin-metadata",
-    "native/bash-ipc"
+    "native/bash-ipc",
+    "native/niubash-launcher"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
