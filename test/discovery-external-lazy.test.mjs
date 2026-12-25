@@ -57,12 +57,18 @@ await test('external-only discovery defers unknown notifications until each requ
     probes.clear()
     await ctx.serial('tools/change', {})
     assert.equal(probes.size, 0, 'no eager representative is needed with host-owned admission')
-    for (const agent of live) {
+    for (const [index, agent] of live.entries()) {
       await new Promise(resolve => setImmediate(resolve))
+      const before = probes.get(agent) ?? 0
       const step = await prepareStep(ctx, agent)
       try { assert.deepEqual(step.assembly.tools.map(t => t.name), ['ops_discover_tools']) }
       finally { step.dispose() }
-      assert.equal(probes.get(agent), 1)
+      // The 0.3 assembly asks the host's visible view once per section and
+      // candidate, so the observable is scope laziness, not a single query: a
+      // resolve notifies its own scope and no scope that has not resolved yet.
+      assert.ok((probes.get(agent) ?? 0) > before, 'the requesting scope is notified on its resolve')
+      for (const later of live.slice(index + 1)) assert.equal(probes.get(later) ?? 0, 0,
+        'a later scope must not be notified by an earlier resolve')
     }
   } finally { await shutdown(ctx) }
 }))

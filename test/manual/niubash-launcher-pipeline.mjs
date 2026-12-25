@@ -441,7 +441,7 @@ export function createSimulatedProcess({ pid = 4242 } = {}) {
   stdin.end = (chunk) => {
     if (chunk !== undefined) stdin.write(chunk)
     stdin.ended = true
-    events.push('stdin:end')
+    // record() appends the event; a second push would double-count one EOF.
     record('stdin', stdinListeners, 'end', [chunk])
   }
   child.stdin = stdin

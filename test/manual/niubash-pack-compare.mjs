@@ -89,7 +89,7 @@ function byteView(value) {
   throw new Error('entry bytes must be a Buffer or Uint8Array')
 }
 
-function parseOptions(argv) {
+export function parseOptions(argv) {
   if (argv.length === 1 && argv[0] === '--help') return { help: true }
   if (argv.includes('--help')) refuse('--help must be used alone')
   const known = new Set(['--tree', '--launcher', '--winuxcmd-sha256', '--launcher-sha256'])

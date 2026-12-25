@@ -58,7 +58,12 @@ function captureBashSubprocess(real, specs) {
     get(target, prop) {
       if (prop === 'spawn') {
         return spec => {
-          if (spec?.argv?.[1] === '-c' && typeof spec.argv[2] === 'string' && spec?.stdio?.stdin?.data === '') {
+          // A host may wrap the shell differently per platform (the executable is
+          // argv[0] and `-c` can follow wrapper arguments); identify the Bash
+          // command spawn by the presence of `-c` and its command string rather
+          // than assuming a fixed argv index or stdin shape.
+          const commandIndex = Array.isArray(spec?.argv) ? spec.argv.indexOf('-c', 1) : -1
+          if (commandIndex > 0 && typeof spec.argv[commandIndex + 1] === 'string') {
             specs.push(spec)
             return {
               collected: {
@@ -187,7 +192,9 @@ await test('mode-standard publishes resident OPS tools only for its preset and h
     await waitFor(() => names(own).includes('ops_inspect_local_file'), { what: 'standard resident publication' })
     for (const name of RESIDENT) assert.ok(names(own).includes(name), `${name} in ${names(own).join(', ')}`)
     assert.ok(names(own).includes('write'), 'unreplaced official mutation tools stay visible')
-    for (const name of OFFICIAL) assert.ok(names(own).includes(name), 'conditional counterpart retains official visibility')
+    for (const name of ['read', 'glob', 'grep']) assert.equal(names(own).includes(name), false,
+      'a published counterpart hides its replaced official tool on the scope view')
+    for (const name of ['write']) assert.ok(names(own).includes(name), 'an unreplaced official mutation tool stays visible')
     const held = await prepareStep(ctx, own)
     try { for (const name of ['read','glob','grep']) assert.equal((await executeCall(ctx, { agent: own, name, arguments: {}, toolSet: held.toolSet })).isError, true) } finally { held.dispose() }
     assert.equal(names(own).includes('ops_bash'), process.platform === 'win32', 'the Windows shell replacement publishes ops_bash')
@@ -293,7 +300,7 @@ await test('disposing a mode row withdraws both its OPS surface and its replacem
   try {
     const row = await ctx.plugin(Standard, { required: true, promptPolicy: true })
     const agent = await mint({ preset: 'standard', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file') && names(agent).includes('read'), { what: 'mode applied' })
+    await waitFor(() => names(agent).includes('ops_inspect_local_file'), { what: 'mode applied' })
     await row.dispose()
     await waitFor(() => RESIDENT.every(name => !names(agent).includes(name)), { what: 'resident tools withdrawn with the row' })
     await waitFor(() => OFFICIAL.every(name => names(agent).includes(name)), { what: 'official tools restored with the row' })
@@ -306,7 +313,7 @@ await test('mode-cordis serves its own preset with the same resident surface and
   try {
     const row = await ctx.plugin(Cordis, { required: true, promptPolicy: true })
     const agent = await mint({ preset: 'cordis', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file') && names(agent).includes('read'), { what: 'cordis mode applied' })
+    await waitFor(() => names(agent).includes('ops_inspect_local_file'), { what: 'cordis mode applied' })
     for (const name of RESIDENT) assert.ok(names(agent).includes(name), name)
     assert.ok((await sections(agent)).some(section => section.name === modeSectionName('mode-cordis') && String(section.text).includes('ops_inspect_local_file')), 'cordis routing section')
     // The Standard row is not mounted here, so a Standard-preset agent stays untouched.
@@ -382,7 +389,7 @@ await test('a preset selection change withdraws the old mode surface and the new
     await ctx.plugin(Standard, { required: true, promptPolicy: true })
     await ctx.plugin(Cordis, { required: true, promptPolicy: true })
     const agent = await mint({ preset: 'standard', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file') && names(agent).includes('read'), { what: 'standard mode applied' })
+    await waitFor(() => names(agent).includes('ops_inspect_local_file'), { what: 'standard mode applied' })
     assert.ok((await sections(agent)).some(section => section.name === modeSectionName('mode-standard') && String(section.text).length > 0))
     // A blank session may select another preset before its first turn.
     presets.set(scopeParentOf(scopeOf(agent.ctx)), 'cordis')
@@ -394,10 +401,10 @@ await test('a preset selection change withdraws the old mode surface and the new
       }
       throw new Error(`timed out waiting for ${what}`)
     }
-    assert.ok(names(agent).includes('read'), 'conditional replacement leaves official schema visible')
     await waitForSection(modeSectionName('mode-cordis'), 'the cordis routing section')
     assert.ok(names(agent).includes('ops_inspect_local_file'), 'the new matching row publishes the resident surface')
-    assert.equal(names(agent).includes('read'), true, 'conditional counterpart is guarded, not statically hidden')
+    assert.equal(names(agent).includes('read'), false, 'the new matching row hides the replaced official tool')
+    assert.equal(names(agent).includes('write'), true, 'an unreplaced official tool stays visible')
     presets.set(scopeParentOf(scopeOf(agent.ctx)), 'standard')
     await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' })
     await waitForSection(modeSectionName('mode-standard'), 'the standard routing section to return')
@@ -483,8 +490,9 @@ await test('mode-ops-ptc PTC Bash passes literal special characters to Bash verb
     assert.equal(result.isError, false, JSON.stringify(result))
     assert.deepEqual(result.value.result, { stdout: 'ptc-ok' }, JSON.stringify(result.value))
     assert.equal(bashSpecs.length, 1, 'one Bash spawn for one PTC call')
-    assert.equal(bashSpecs[0].argv[1], '-c')
-    assert.equal(bashSpecs[0].argv[2], expected, 'no automatic escaping and no altered Bash expansions')
+    const commandIndex = bashSpecs[0].argv.indexOf('-c', 1)
+    assert.ok(commandIndex > 0, JSON.stringify(bashSpecs[0].argv))
+    assert.equal(bashSpecs[0].argv[commandIndex + 1], expected, 'no automatic escaping and no altered Bash expansions')
     assert.deepEqual(bashSpecs[0].stdio.stdin, { data: '' })
     assert.equal(bashSpecs[0].cwd, cwd)
   } finally { await shutdown(ctx) }

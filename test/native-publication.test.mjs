@@ -26,9 +26,10 @@ const tool = name => ({
 
 async function mint(ctx, id) {
   const agent = { id, session: { id, header: { cwd: process.cwd() } } }
-  const scope = createScope(ctx, agent)
+  let scope
+  const fiber = await ctx.plugin({ name: 'mint', inject: ['tools', 'systemPrompt'], apply(inner) { scope = createScope(inner, agent) } })
   agent.ctx = scope.ctx
-  return { agent, dispose: () => scope.dispose() }
+  return { agent, dispose: async () => { await scope.dispose(); await fiber.dispose() } }
 }
 
 function mountPtcRoot(ctx) {

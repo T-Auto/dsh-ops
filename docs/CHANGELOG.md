@@ -7,6 +7,20 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- A read closure that panics now fails only its own prefetched item: the bounded read worker stays
+  alive and later groups keep using the same two threads, so no read is lost or repeated.
+- 预取读取闭包发生 panic 时，仅当前条目返回失败；受界限读取线程保持存活，后续分组继续复用同一对线程，不丢失也不重复读取。
+- The file and shell bridges resolve the live working-directory service through the host lookup, so
+  a scope that did not declare the directory injection still answers the real credential or
+  authority refusal instead of `EXECUTOR_UNAVAILABLE`.
+- 文件与 Shell 桥接通过宿主查找解析实时工作目录服务，未声明目录注入的作用域仍返回真实的凭据或权限拒绝，而不是 `EXECUTOR_UNAVAILABLE`。
+- The registry identity check for an unselected pool API accepts a model step that directly declares
+  the exact registered definition, so a host that ignores admission reaches the projection's own
+  deferred-selection or permission verdict instead of a generic denial.
+- 未选中池 API 的注册表身份校验接受直接声明该注册定义的模型步骤，忽略准入的宿主会得到投影自身的延迟选择或权限判定，而不是笼统拒绝。
+- The manifest validator skips its source-forwarder scan when a published package carries no `src/`
+  directory, so the install-channel gate runs against the shipped tree.
+- 已发布包不含 `src/` 目录时，清单验证器跳过源码转发扫描，使安装通道门禁可针对随包发布的树运行。
 - Trimmed the resident `ops_bash` description and parameter text, the
   `ops_discover_tools` description and query text, and the Bash guidance and shell routing wording so
   the mounted `minimal` prompt-plus-wire increment fits the existing 4730-byte allowance again;

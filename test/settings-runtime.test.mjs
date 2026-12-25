@@ -258,8 +258,10 @@ await test('the snapshot reports every mode resolution and one shared executor',
 await test('the install preview names the pinned Niubash bytes it will actually fetch', () => {
   const plan = new RuntimeActions(options('preview-niubash')).plan('install-bash')
   assert.equal(plan.available, true)
-  assert.match(plan.details.join('\n'), /unixwin\/niubash\/releases\/download\/v1\.5\.0/)
-  assert.match(plan.details.join('\n'), /Version: 1\.5\.0; bytes: \d+; SHA-256: [a-f0-9]{64}/)
+  const details = plan.details.join('\n')
+  assert.ok(details.includes(NIUBASH_PIN.url), 'the preview names the pinned release asset URL')
+  assert.ok(details.includes(`Version: ${NIUBASH_PIN.upstreamVersion}; bytes: ${NIUBASH_PIN.archiveBytes}; SHA-256: ${NIUBASH_PIN.archiveSha256}`),
+    'the preview names the pinned version, byte count and digest')
   assert.match(plan.details.join('\n'), /shells[\\/]niubash/)
   // A POSIX host keeps its own Bash and has no pinned payload to install.
   const posix = new RuntimeActions(options('preview-posix', { platform: 'linux', arch: 'x64' })).plan('install-bash')

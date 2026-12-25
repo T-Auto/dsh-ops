@@ -134,7 +134,8 @@ await test('the candidate targets a modern Windows 10 SDK and _WIN32_WINNT 0x0A0
 
 await test('the Job list attribute uses the SDK macro and no hand-written numeric value', () => {
   assert.match(run, /UpdateProcThreadAttribute\(attributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, sizeof\(job\), nullptr, nullptr\)/u)
-  assert.equal((codeOnly.match(/UpdateProcThreadAttribute\(/gu) ?? []).length, 2,
+  // Count call sites, not the diagnostic strings that name the failed call.
+  assert.equal((codeOnly.match(/!UpdateProcThreadAttribute\(/gu) ?? []).length, 2,
     'only the handle list and the Job list attributes are updated')
   const attributeNames = [...codeOnly.matchAll(/UpdateProcThreadAttribute\(attributeList, 0, ([^,]+),/gu)]
     .map(match => match[1])

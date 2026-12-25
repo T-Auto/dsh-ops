@@ -18,6 +18,7 @@ import { spillRetentionConfig } from '../../lib/shells/spill-retention.js'
 import { NativeFileTools } from '../../lib/projections/native/runtime.js'
 import { resolveWorker } from '../../lib/execution/runtime.js'
 import { visibleNames } from '../../lib/publication/surface.js'
+import { executionToolStep } from '../../lib/host/tool-registry.js'
 import { mountWorkspacePreparation } from '../../lib/workspace-preparation.js'
 import { mountResultLifecycle } from '../../lib/kernel/result-lifecycle.js'
 import { installHostShellDenial } from '../../lib/assembly/host-shell.js'
@@ -32,10 +33,10 @@ function report(ctx, message, level = 'error') {
   else if (level === 'warn') console.warn(message)
   else console.error(message)
 }
-function visibleTools(ctx) {
+function visibleTools(ctx, scope, stepOrSet) {
   try {
     const tools = ctx.get('tools')
-    return tools ? visibleNames(tools) : []
+    return tools ? visibleNames(tools, scope, stepOrSet) : []
   } catch { return [] }
 }
 async function mountNativeFile(ctx, config, file) {
@@ -71,7 +72,11 @@ export function applyComponent(root, rawConfig, component) {
       order: SECTION_ORDERS[TOOLING_SECTION] + (component === 'shell' ? 1 : 0),
       interpolate: false,
       text: context => {
-        const published = visibleTools(ctx).filter(name => owned.includes(name))
+        // The assembly names the agent (or its scope) this prompt is for; a
+        // per-session shell is published only in that scope, so the unscoped
+        // registry view would advertise an empty shell section.
+        const scope = context.agent ?? context.scope
+        const published = visibleTools(ctx, scope, executionToolStep(context)).filter(name => owned.includes(name))
         return renderToolingPolicy({ published, hosted: published, shellComponent: component === 'shell', extraGuidance: config.extraGuidance })
       },
     }), `dsh-ops: ${component} tooling`)

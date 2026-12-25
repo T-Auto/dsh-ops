@@ -28,7 +28,8 @@ await test('Native guidance follows readiness, dynamic publication, hiding and m
   const { ctx } = await bootHost()
   let mounted, discovery, active = false, keep = false, refresh = () => {}
   const live = [], target = publicToolName('inspect_local_file')
-  const gate = { allows: () => active, watch: notify => { refresh = notify; return () => {} } }
+  const watches = []
+  const gate = { allows: () => active, watch: notify => { watches.push(notify); refresh = () => { for (const watch of watches) watch() }; return () => {} } }
   try {
     for (const plugin of [Subprocess, Sandbox, FileSystem]) await ctx.plugin(plugin, {})
     ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access', workspaceRoot: cwd }) })
@@ -71,7 +72,12 @@ await test('Native guidance follows readiness, dynamic publication, hiding and m
     assert.match(note.text, /offset and limit/, 'the retired paging hint keeps an owner')
     console.log(`  Native replacement note: ${note.text}; admitted=${hidden.names.join(',')}`)
     hidden.dispose()
+    // 0.3 hides an official tool through a persistent scope restriction, not a
+    // per-assembly filter: a changed keep-official predicate must notify the
+    // publication like every other visibility change so the restriction lifts.
     keep = true
+    refresh()
+    await waitFor(() => ctx.tools.get('read', agent) !== undefined, { what: 'official read restored' })
     const visible = await capture()
     assert.ok(visible.names.includes('read') && visible.names.includes(target)); visible.dispose()
     keep = false
