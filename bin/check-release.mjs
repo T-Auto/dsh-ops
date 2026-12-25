@@ -42,10 +42,6 @@ if (receipt.version !== 1 || receipt.platform !== 'win32-x64') throw Error('Inva
 for (const name of ['opsipc.dll', 'opsnt.dll']) if (hash(path.join(ipc, name)) !== receipt.files[name]) throw Error(`IPC hash mismatch ${name}`)
 for (const name of ['security.h', 'opsipc.cpp', 'opsnt.cpp']) if (hash(path.join(root, 'native/bash-ipc', name)) !== receipt.sources[name]) throw Error(`IPC source mismatch ${name}; rebuild proxies`)
 if (!sameSet(fs.readdirSync(ipc), ['opsipc.dll', 'opsnt.dll', 'provenance.json'])) throw Error('Unexpected Bash IPC output files')
-const { NIUBASH_PIN, verifyNiubashTree } = await import('../lib/cli/niubash-payload.js')
-verifyNiubashTree(path.join(runtimeDir, 'win32-x64/niubash'))
-const launcherSource = path.join(root, NIUBASH_PIN.launcher.source)
-if (fs.existsSync(launcherSource) && hash(launcherSource) !== NIUBASH_PIN.launcher.sourceSha256) {
-  throw Error(`Niubash launcher source mismatch: ${NIUBASH_PIN.launcher.source}`)
-}
+const { NIUBASH_PIN, verifyNiubashPackageDir } = await import('../lib/cli/niubash-payload.js')
+verifyNiubashPackageDir(path.join(runtimeDir, 'win32-x64/niubash'))
 console.log(`Release closure OK: dsh-ops@${pkg.version}, ${declared.join(' + ')} + complete Niubash v${NIUBASH_PIN.upstreamVersion}, Bash IPC proxies and matching source.`)

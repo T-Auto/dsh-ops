@@ -37,34 +37,12 @@ concurrency:
 # toolchain, a working local SMB share for the UNC regression) are verified by checked-in scripts;
 # a missing capability fails the leg instead of skipping the check.
 jobs:
-  # Build the lightweight Windows x64 Niubash argv0 launcher once per run so every validate leg
-  # and alpha2-node-floor can stage the exact same PE32+ executable without committing a binary.
-  build-niubash-launcher:
-    name: build-niubash-launcher (win32-x64)
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-      - name: Windows runner preflight (disk, ACL, toolchain)
-        shell: pwsh
-        run: ./.github/actions/windows-hosted/scripts/preflight.ps1
-      - name: Build Niubash argv0 launcher
-        run: node bin/build-niubash-launcher.mjs --out dist/niubash-launcher
-      - uses: actions/upload-artifact@v7
-        with:
-          name: niubash-launcher-win32-x64
-          path: dist/niubash-launcher/launcher.exe
-          if-no-files-found: error
-          retention-days: 7
-
   # One gate, four shipped targets. Per-leg budgets are measured, not guessed: Windows and Intel
   # take 9-14 minutes on the hosted image, the others about 4. The hosted Windows leg keeps the
   # same headroom for cold artifact setup and payload staging. A red leg is a real defect (DACL
   # handling, Niubash execution, the pack consumer), so every leg blocks the merge.
   validate:
     name: validate (${{ matrix.target }})
-    needs: [build-niubash-launcher]
     strategy:
       fail-fast: false
       matrix:
@@ -120,10 +98,6 @@ jobs:
           else
             npm install --global npm@11.6.2 --ignore-scripts
           fi
-      - uses: actions/download-artifact@v8
-        with:
-          name: niubash-launcher-win32-x64
-          path: native/niubash-launcher
       - name: Functional gate (skips, suite inventory, packed artifact)
         shell: bash
         env:
@@ -185,7 +159,6 @@ jobs:
   # The declared runtime floor is Node ^24.22.3 || >=26.13.1. Keep the lower bound as a distinct
   # blocking lane so the Node floor remains covered independently of the default Node 24 runner.
   alpha2-node-floor:
-    needs: [build-niubash-launcher]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -201,10 +174,6 @@ jobs:
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
       - name: Pin npm for hard-linked Niubash archives
         run: npm install --global npm@11.6.2 --ignore-scripts
-      - uses: actions/download-artifact@v8
-        with:
-          name: niubash-launcher-win32-x64
-          path: native/niubash-launcher
       - name: Functional gate (skips, suite inventory, packed artifact)
         shell: bash
         run: node scripts/verify-gate.mjs --skip-install
@@ -280,7 +249,7 @@ jobs:
   ci-required:
     name: CI required
     if: always()
-    needs: [build-niubash-launcher, validate, tools-trial, alpha2-node-floor, workflow-lint, source-size, rust-lint]
+    needs: [validate, tools-trial, alpha2-node-floor, workflow-lint, source-size, rust-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

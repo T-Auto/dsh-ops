@@ -140,14 +140,6 @@ await test('a zero tree fails verification and generated-face overrides or missi
   () => withTempDir('pack-tree', root => {
     const tree = path.join(root, 'tree')
     syntheticNiubashTree(tree)
-    // This comparison fixture models the historical layout where every generated face
-    // matched winuxcmd.exe in size.
-    const winuxcmd = path.join(tree, NIUBASH_WINUXCMD)
-    for (const faceName of NIUBASH_GENERATED_FACES) {
-      const target = path.join(tree, faceName)
-      fs.rmSync(target)
-      try { fs.linkSync(winuxcmd, target) } catch { fs.copyFileSync(winuxcmd, target) }
-    }
     const layout = assertGeneratedFaceLayout(tree)
     assert.equal(layout.winuxcmdSize, NIUBASH_PIN.sizes[NIUBASH_WINUXCMD])
     assert.equal(layout.faces.length, NIUBASH_GENERATED_FACES.length)

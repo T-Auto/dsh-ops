@@ -215,24 +215,18 @@ async function main() {
     await run(`build and stage the ${WORKER_TARGET} worker`, 'node', ['bin/dsh-ops.mjs', 'build-ptc', '--target', WORKER_TARGET])
   }
 
-  // Every pack (including POSIX packs) carries the frozen Windows payload.
+  // Every pack (including POSIX packs) carries the frozen Windows archive payload.
   const { NIUBASH_PIN } = await import('../lib/cli/niubash-payload.js')
-  const launcherEnv = {}
-  if (TARGET === 'win32-x64' && !process.env.DSH_OPS_NIUBASH_LAUNCHER_BIN
-    && !existsSync(path.join(PACKAGE_ROOT, NIUBASH_PIN.launcher.file))) {
-    await run('build the Niubash argv0 launcher', 'node', ['bin/build-niubash-launcher.mjs', '--out', 'dist/niubash-launcher'])
-    launcherEnv.DSH_OPS_NIUBASH_LAUNCHER_BIN = path.join(PACKAGE_ROOT, 'dist', 'niubash-launcher', 'launcher.exe')
-  }
   const stageArgs = ['run', 'stage:niubash', '--']
   const archive = process.env.DSH_OPS_NIUBASH_ARCHIVE
   if (archive) stageArgs.push('--archive', archive)
   if (process.env.DSH_OPS_OFFLINE === '1') stageArgs.push('--offline')
-  await run('stage complete frozen Niubash payload', 'npm', stageArgs, { env: launcherEnv })
-  const runtimeEnv = { ...launcherEnv, DSH_OPS_NIUBASH_ARCHIVE: archive ?? path.join(PACKAGE_ROOT, 'dist/downloads', NIUBASH_PIN.archive),
+  await run('stage complete frozen Niubash payload', 'npm', stageArgs)
+  const runtimeEnv = { DSH_OPS_NIUBASH_ARCHIVE: archive ?? path.join(PACKAGE_ROOT, 'dist/downloads', NIUBASH_PIN.archive),
     DSH_OPS_SUITE_TIMEOUT_MS: process.env.DSH_OPS_SUITE_TIMEOUT_MS ?? '300000' }
   if (TARGET === 'win32-x64') {
-    const { verifyNiubashTree, NIUBASH_PACKAGE_PATH } = await import('../lib/cli/niubash-payload.js')
-    runtimeEnv.DSH_OPS_TEST_NIUBASH = verifyNiubashTree(path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH))
+    const { verifyNiubashPackageDir, NIUBASH_PACKAGE_PATH } = await import('../lib/cli/niubash-payload.js')
+    runtimeEnv.DSH_OPS_TEST_NIUBASH = verifyNiubashPackageDir(path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH))
     // Compatibility coverage is explicit and separate from the default native backend.
     // Acquire the committed legacy pin only for the MSYS tests/proxy build.
     const { pinnedBashExecutable } = await import('../lib/shells/pinned.js')

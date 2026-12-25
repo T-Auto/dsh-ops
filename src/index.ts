@@ -15,6 +15,7 @@ import * as tuiModule from './ui/tui/mount.js'
 import * as downloadGuardModule from './download-guard/mount.js'
 import { configureResultCacheGc } from './kernel/result-cache-gc.js'
 import { registerOpsPtcPreset } from './presets/ops-ptc/register.js'
+import { warmupBundledNiubash } from './niubash/runtime.js'
 export { Config } from './settings/merged.js'
 export const name = 'dsh-ops'
 
@@ -29,6 +30,9 @@ export const name = 'dsh-ops'
  */
 
 export async function apply(root: Context, rawConfig: unknown): Promise<void> {
+  // Start non-blocking background extraction of the bundled Niubash archive on Windows x64
+  // so first-time ops_bash calls are ready without stalling plugin mount or the UI.
+  void warmupBundledNiubash()
   const config = resolveMergedConfig(rawConfig)
   const host = root
   const mount = async (module: { apply(...args: unknown[]): unknown }, state: { enabled: boolean; raw?: Record<string, unknown>; config: unknown }, slice?: Record<string, unknown>): Promise<void> => {

@@ -7,22 +7,19 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-- Switch the formal Niubash payload layout to the lightweight `niubash-launcher`
-  (`native/niubash-launcher/launcher.exe`, PE32+/x64, ≤192 KiB, built dynamically in CI / local
-  Windows builds rather than committed to git) for the 176 generated command aliases and the
-  sibling upstream `winuxcmd/usr/bin/env.exe` alias instead of duplicating the 9.65 MB
-  `winuxcmd.exe` binary (`awk.exe` and `gawk.exe` keep their upstream bytes), and stage directly
-  into `runtime/win32-x64/niubash` without creating a second copy under
-  `dist/stage/niubash-win32-x64`. Also enable release stripping and thin LTO for `dsh-ops-worker`
-  (`native/Cargo.toml`) and omit unused `docs/` files from the npm tarball (keeping
-  `docs/assets/icon.png`, `docs/PROVENANCE.md`, and `docs/CHANGELOG.md`).
-- 将正式 Niubash 载荷布局的 176 个生成命令别名及同目录上游 `winuxcmd/usr/bin/env.exe` 别名切换为
-  轻量启动器 `niubash-launcher`（`native/niubash-launcher/launcher.exe`，PE32+/x64，≤192 KiB，由
-  CI / 本地 Windows 构建动态生成，不提交到 git），不再重复拷贝 9.65 MB 的 `winuxcmd.exe`（`awk.exe`
-  与 `gawk.exe` 保留上游字节）；同时 `stage:niubash` 直接写入 `runtime/win32-x64/niubash`，不再在
-  `dist/stage/niubash-win32-x64` 重复落地一份；并为 `dsh-ops-worker` 开启 release strip 与 thin LTO，
-  从 npm 发布包中剔除未使用的 `docs/` 文件（保留 `docs/assets/icon.png`、`docs/PROVENANCE.md`、
-  `docs/CHANGELOG.md`）。
+- Ship the verified 34 MB `niubash-v1.5.8-win-x64.tar.gz` archive plus its `provenance.json`
+  receipt under `runtime/win32-x64/niubash/` instead of the unpacked 174 MB–1.79 GB directory tree,
+  and extract it offline into `<DSH_HOME>/dsh-ops/shells/niubash` using NTFS hardlinks
+  (`fs.linkSync`). Plugin mount (`apply()`) triggers a non-blocking `worker_threads` background
+  warmup on Windows x64 sharing the in-flight lock with `prepareNiubash()`. This keeps upstream
+  binaries verbatim, removes the Windows-only launcher CI build step, and drops the npm tarball
+  from ~722 MB to ~37 MB.
+- 在 `runtime/win32-x64/niubash/` 下改为随包携带已校验的 34 MB `niubash-v1.5.8-win-x64.tar.gz`
+  归档与 `provenance.json` 回执（不再随包携带解压后的 174 MB–1.79 GB 目录树），通过 NTFS 硬链接
+  （`fs.linkSync`）离线解压到 `<DSH_HOME>/dsh-ops/shells/niubash`。插件挂载（`apply()`）时会在
+  Windows x64 后台 `worker_threads` 线程静默预热解压，并与 `prepareNiubash()` 共享并发锁，
+  不阻塞宿主启动。保留 100% 上游原版二进制，移除 CI 的 Windows 前置启动器编译任务，使 npm `.tgz`
+  从 ~722 MB 降至 ~37 MB。
 
 - Package Niubash command aliases as regular files so Windows installs retain every executable.
   将 Niubash 命令别名打包为普通文件，避免 Windows 安装时丢失可执行文件。

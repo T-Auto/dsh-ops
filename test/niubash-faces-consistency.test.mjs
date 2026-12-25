@@ -11,9 +11,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
+import { assert, test, report, scenarioDir, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 import { NIUBASH_FACES, niubashFacePath } from '../lib/niubash/faces.js'
-import { NIUBASH_GENERATED_FACES, NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
+import { NIUBASH_GENERATED_FACES, NIUBASH_PIN, niubashBundledArchivePath, stageNiubashArchive } from '../lib/cli/niubash-payload.js'
 
 const declaredFacePaths = NIUBASH_FACES.map(niubashFacePath)
 
@@ -48,9 +48,16 @@ await test('the face list names no applet winuxcmd cannot dispatch', () => {
   assert.equal(NIUBASH_FACES.includes('link'), false, 'winuxcmd reports command not found: link')
 })
 
-/** Live-probe base: the staged frozen tree, or the gate-provided fixture. */
+/** Live-probe base: the staged frozen tree, an explicit unpacked fixture, or a temp extract of the bundled archive. */
 const staged = path.join(PACKAGE_ROOT, 'runtime', 'win32-x64', 'niubash')
-const base = process.env.DSH_OPS_TEST_NIUBASH ? path.dirname(process.env.DSH_OPS_TEST_NIUBASH) : staged
+let base = process.env.DSH_OPS_TEST_NIUBASH ? path.dirname(process.env.DSH_OPS_TEST_NIUBASH) : staged
+if (process.platform === 'win32' && !fs.existsSync(path.join(base, 'winuxcmd', 'usr', 'bin', 'winuxcmd.exe'))) {
+  const archive = process.env.DSH_OPS_NIUBASH_ARCHIVE ?? niubashBundledArchivePath(staged)
+  if (fs.existsSync(archive)) {
+    base = path.join(scenarioDir('faces-extracted'), 'niubash')
+    stageNiubashArchive(archive, base)
+  }
+}
 const winuxcmd = path.join(base, 'winuxcmd', 'usr', 'bin', 'winuxcmd.exe')
 const live = process.platform === 'win32' && fs.existsSync(winuxcmd)
 

@@ -1,7 +1,6 @@
 /** Frozen full-payload distribution, independent of the shell execution backend. */
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
 import { PACKAGE_ROOT, TEST_HOME, assert, report, test, withTempDir } from './lib/harness.mjs'
 import { NIUBASH_GENERATED_FACES, NIUBASH_PIN, NIUBASH_PACKAGE_PATH, NIUBASH_HOME_PATH, stageNiubashArchive,
   verifyNiubashTree, safeNiubashMember, readNiubashTar } from '../lib/cli/niubash-payload.js'
@@ -29,11 +28,6 @@ await test('clean installs and default release select full Niubash, never a Git 
   assert.equal(NIUBASH_PIN.prefix, 'niubash-v1.5.8-win-x64/')
   assert.equal(NIUBASH_PIN.executableSha256, NIUBASH_PIN.files['niu.exe'])
   assert.equal(NIUBASH_PIN.files['niu.exe'], '47b2766435918cd6fb20fbe588defdb5bd79f6e319b1512850680614a5a4b8e8')
-  const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
-  assert.equal(NIUBASH_PIN.launcher.file, 'native/niubash-launcher/launcher.exe')
-  assert.equal(NIUBASH_PIN.launcher.source, 'native/niubash-launcher/launcher.cpp')
-  assert.equal(NIUBASH_PIN.launcher.maxBytes, 192 * 1024)
-  assert.equal(sha(path.join(PACKAGE_ROOT, NIUBASH_PIN.launcher.source)), NIUBASH_PIN.launcher.sourceSha256)
 })
 await test('Niubash version prompts, checks and source notes follow the loaded pin', async () => {
   const version = NIUBASH_PIN.upstreamVersion
@@ -97,5 +91,33 @@ await test('missing/offline/tampered archives never download Git Bash or remove 
   assert.equal(fs.readFileSync(path.join(target, 'previous'), 'utf8'), 'keep')
   assert.throws(() => verifyNiubashTree(path.join(root, 'absent')), /ENOENT/)
 }))
+await test('warmupBundledNiubash extracts in background worker and shares lock with prepareNiubash', async () => {
+  if (process.platform !== 'win32' || process.arch !== 'x64') return
+  const bundledArchive = path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH, NIUBASH_PIN.archive)
+  if (!fs.existsSync(bundledArchive)) return
+  const { warmupBundledNiubash, prepareNiubash } = await import('../lib/niubash/runtime.js')
+  const savedHome = process.env.DSH_HOME
+  const savedNoWarmup = process.env.DSH_OPS_NO_WARMUP
+  await withTempDir('niu-warmup', async root => {
+    process.env.DSH_HOME = root
+    delete process.env.DSH_OPS_NO_WARMUP
+    try {
+      const bundledExe = path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH, 'niu.exe')
+      const warmup = warmupBundledNiubash(PACKAGE_ROOT)
+      assert.ok(warmup instanceof Promise, 'warmup returns a non-blocking promise on cold archive')
+      const prepared = await prepareNiubash(bundledExe, '', new AbortController().signal)
+      await warmup
+      const target = path.join(root, NIUBASH_HOME_PATH)
+      assert.equal(prepared.file, path.join(target, 'niu.exe'))
+      verifyNiubashTree(target)
+      assert.equal(warmupBundledNiubash(PACKAGE_ROOT), undefined, 'already warm tree skips background extraction')
+    } finally {
+      if (savedHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = savedHome
+      if (savedNoWarmup === undefined) delete process.env.DSH_OPS_NO_WARMUP
+      else process.env.DSH_OPS_NO_WARMUP = savedNoWarmup
+    }
+  })
+})
 
 report('niubash-payload')

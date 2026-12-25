@@ -9,7 +9,7 @@
  */
 
 import { checkNiubash } from './niubash.mjs'
-import { NIUBASH_PACKAGE_PATH, NIUBASH_PIN, verifyNiubashTree } from '../../../lib/cli/niubash-payload.js'
+import { NIUBASH_PACKAGE_PATH, NIUBASH_PIN, verifyNiubashPackageDir } from '../../../lib/cli/niubash-payload.js'
 import { checkNiubashTarball } from './niubash-tar.mjs'
 import fs from 'node:fs'
 import { checkUnixWorkerModes } from './tar-modes.js'
@@ -205,7 +205,7 @@ export async function stepCheck(context) {
     try {
       checkNiubash(context)
       checkNiubashTarball(mainTarball)
-      verifyNiubashTree(path.join(publishDir, NIUBASH_PACKAGE_PATH))
+      verifyNiubashPackageDir(path.join(publishDir, NIUBASH_PACKAGE_PATH))
       ok('niubash', `complete frozen Niubash v${NIUBASH_PIN.upstreamVersion} stage and publish tree verified`)
     } catch (error) { missing('niubash', error.message) }
   }

@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { PACKAGE_ROOT, TEST_HOME, assert, report, test, withTempDir, skipSuite } from './lib/harness.mjs'
-import { NIUBASH_GENERATED_FACES, NIUBASH_PIN, NIUBASH_PACKAGE_PATH, NIUBASH_HOME_PATH, stageNiubashArchive,
-verifyNiubashTree } from '../lib/cli/niubash-payload.js'
+import { NIUBASH_PIN, NIUBASH_PACKAGE_PATH, NIUBASH_HOME_PATH, stageNiubashArchive,
+stageNiubashPackageArchive, verifyNiubashPackageDir, verifyNiubashTree } from '../lib/cli/niubash-payload.js'
 import { managedBashInventory, removeManagedBash, selectBashRuntime } from '../lib/shells/manager.js'
 import { provisionNiubash } from '../lib/cli/provision-shells.js'
 import { tar } from '../scripts/lib/build/tar-modes.js'
@@ -73,23 +73,15 @@ await test('default provision uses fixed Niubash home, verifies reuse, rejects c
     else process.env.DSH_HOME = savedHome
   }
 })
-await test('npm pack carries every frozen file; consumer verifies and runs Niubash and bundled tools', async () => withTempDir('niu-pack', async root => {
+await test('npm pack carries the frozen archive; consumer verifies and extracts Niubash offline on first use', async () => withTempDir('niu-pack', async root => {
   let artifact = process.env.DSH_OPS_GATE_TARBALL
   const runtime = path.join(artifact ? PACKAGE_ROOT : path.join(root, 'source'), NIUBASH_PACKAGE_PATH)
-  if (!artifact) stageNiubashArchive(archive, runtime)
-  for (const face of NIUBASH_GENERATED_FACES) {
-    const stat = fs.statSync(path.join(runtime, face))
-    assert.equal(stat.nlink, 1, `pack ${face} as a regular file`)
-    assert.ok(stat.size > 0 && stat.size <= NIUBASH_PIN.launcher.maxBytes, `pack ${face} with the lightweight launcher`)
-    assert.ok(stat.size < NIUBASH_PIN.sizes['winuxcmd/usr/bin/winuxcmd.exe'], `${face} must not duplicate winuxcmd.exe`)
-  }
+  if (!artifact) stageNiubashPackageArchive(archive, runtime)
   if (!artifact) {
     const source = path.join(root, 'source')
     fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name: 'niubash-payload-test', version: '1.0.0', files: ['runtime'] }))
     const result = npm(['pack', '--ignore-scripts', '--json', '--pack-destination', root], { cwd: source })
     assert.equal(result.status, 0, result.stderr)
-    // npm's JSON report differs across versions. Inspect the one fresh artifact
-    // and its actual members, retaining the full frozen-byte verification.
     const artifacts = fs.readdirSync(root).filter(name => name.endsWith('.tgz'))
     assert.equal(artifacts.length, 1, result.stdout)
     artifact = path.join(root, artifacts[0])
@@ -97,30 +89,24 @@ await test('npm pack carries every frozen file; consumer verifies and runs Niuba
   checkNiubashTarball(artifact)
   const listed = new Set()
   tar.list({ file: artifact, sync: true, strict: true, onentry(entry) { listed.add(entry.path.replace(/^package\//u, '')) } })
-  for (const name of Object.keys(NIUBASH_PIN.files)) assert(listed.has(`${NIUBASH_PACKAGE_PATH}/${name}`), name)
+  assert(listed.has(`${NIUBASH_PACKAGE_PATH}/${NIUBASH_PIN.archive}`), NIUBASH_PIN.archive)
+  assert(listed.has(`${NIUBASH_PACKAGE_PATH}/provenance.json`), 'provenance.json')
   const consumer = path.join(root, 'consumer'); fs.mkdirSync(consumer)
   await tar.x({ file: artifact, cwd: consumer, strict: true })
   const deployed = path.join(consumer, 'package', NIUBASH_PACKAGE_PATH)
-  const executable = verifyNiubashTree(deployed)
+  const executable = verifyNiubashPackageDir(deployed)
   if (process.platform === 'win32') {
     const { prepareNiubash, selectNiubash } = await import('../lib/niubash/runtime.js')
     assert.equal(selectNiubash(executable), executable)
-    const before = fs.statSync(executable)
     for (let n = 0; n < 2; n++) {
       const execution = await prepareNiubash(executable, '', new AbortController().signal)
-      assert.equal(execution.file, executable, 'the installed package executable is used directly, not copied')
       assert.deepEqual(Object.keys(execution).sort(), ['env', 'file'], 'execution has no per-call lifecycle')
-      assert.equal(execution.env.NIU_ROOT, path.join(deployed, 'winuxcmd'))
       const run = spawnSync(execution.file, ['-c', "printf 'niu-ok\n'; printf '2\n' | awk '{print $1+1}'; printf packed | cat"], { cwd: root, env: { ...process.env, ...execution.env }, encoding: 'utf8', timeout: 30000, windowsHide: true })
       assert.equal(run.status, 0, `${run.stdout}
 ${run.stderr}`)
       assert.match(run.stdout, /niu-ok/); assert.match(run.stdout, /3/); assert.match(run.stdout, /packed/)
-      const after = fs.statSync(executable)
-      assert.equal(after.size, before.size)
-      assert.equal(after.mtimeMs, before.mtimeMs)
     }
-    assert.equal(fs.existsSync(path.join(root, 'consumer', 'package', 'dsh-ops/shells/niubash-prepared')), false, 'no DSH_HOME runtime copy is created')
-    verifyNiubashTree(deployed)
+    verifyNiubashTree(path.join(process.env.DSH_HOME, NIUBASH_HOME_PATH))
   }
 }))
 

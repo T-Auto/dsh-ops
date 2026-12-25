@@ -2,9 +2,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { PACKAGE_ROOT } from './harness.mjs'
-import { NIUBASH_LAUNCHER_FACES, NIUBASH_PACKAGE_PATH, NIUBASH_PIN, stageNiubashArchive, verifyNiubashTree } from '../../lib/cli/niubash-payload.js'
+import { NIUBASH_GENERATED_FACES, NIUBASH_PACKAGE_PATH, NIUBASH_PIN, niubashBundledArchivePath, stageNiubashArchive, verifyNiubashTree } from '../../lib/cli/niubash-payload.js'
+import { NIUBASH_WINUXCMD } from '../../lib/niubash/faces.js'
 
-export const NIUBASH_MODULES = ['niubash/runtime.js', 'niubash/faces.js', 'niubash/prepared-cache.js',
+export const NIUBASH_MODULES = ['niubash/runtime.js', 'niubash/extract-worker.js', 'niubash/faces.js', 'niubash/prepared-cache.js',
   'niubash/seal.js', 'cli/niubash-payload.js', 'cli/niubash-payload-manifest.json']
 
 export function copyFixtureModules(root, files = NIUBASH_MODULES) {
@@ -24,19 +25,22 @@ export function syntheticNiubashTree(target) {
     fs.writeFileSync(file, '')
     fs.truncateSync(file, size)
   }
-  // A complete installation tree carries the generated argv0 faces and sibling aliases sized within the launcher budget.
-  for (const name of NIUBASH_LAUNCHER_FACES) {
+  // A complete installation tree carries the generated argv0 faces beside winuxcmd.exe.
+  const winuxcmd = path.join(target, NIUBASH_WINUXCMD)
+  for (const name of NIUBASH_GENERATED_FACES) {
     const face = path.join(target, name)
     fs.mkdirSync(path.dirname(face), { recursive: true })
-    fs.writeFileSync(face, '')
-    fs.truncateSync(face, 109056)
+    try { fs.linkSync(winuxcmd, face) } catch { fs.copyFileSync(winuxcmd, face) }
   }
   return target
 }
 
 export function stageFixtureNiubash(target) {
+  const bundled = niubashBundledArchivePath(path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH))
   if (process.env.DSH_OPS_NIUBASH_ARCHIVE) {
     stageNiubashArchive(process.env.DSH_OPS_NIUBASH_ARCHIVE, target)
+  } else if (fs.existsSync(bundled)) {
+    stageNiubashArchive(bundled, target)
   } else {
     const source = path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH)
     verifyNiubashTree(source)

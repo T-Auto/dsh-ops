@@ -8,12 +8,6 @@
   "prefix": "niubash-v1.5.8-win-x64/",
   "executable": "niu.exe",
   "executableSha256": "47b2766435918cd6fb20fbe588defdb5bd79f6e319b1512850680614a5a4b8e8",
-  "launcher": {
-    "file": "native/niubash-launcher/launcher.exe",
-    "source": "native/niubash-launcher/launcher.cpp",
-    "sourceSha256": "222d5796ee84ad089caaad8ab3190b4d3858ffff10510c09c19a54e5913469c7",
-    "maxBytes": 196608
-  },
   "directories": [
     "assets",
     "licenses",

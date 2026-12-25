@@ -165,7 +165,7 @@ console.log(`dsh-ops test: exclusive suites run afterwards${exclusiveNames.lengt
 await runPool(selected, { jobs, exclusive: EXCLUSIVE, run: async suite => {
   const label = path.basename(suite)
   const result = await runSuite(suite, { cwd: root, runRoot: runRoots.run,
-    env: bashFixture ? { DSH_OPS_TEST_BASH: bashFixture } : {},
+    env: { DSH_OPS_NO_WARMUP: process.env.DSH_OPS_NO_WARMUP ?? '1', ...(bashFixture ? { DSH_OPS_TEST_BASH: bashFixture } : {}) },
     payloadSource: PRIVATE_PAYLOAD.has(label) ? payloadSource(label) : undefined,
     warmLegacyBash: label === 'permissions.test.mjs' ? bashFixture : undefined,
     timeoutMs: SUITE_TIMEOUT_MS ?? (COLD_PAYLOAD_SUITES.has(label) ? 300_000 : 120_000) })

@@ -99,8 +99,7 @@
     "native/crates",
     "native/windows-metadata",
     "native/darwin-metadata",
-    "native/bash-ipc",
-    "native/niubash-launcher"
+    "native/bash-ipc"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
