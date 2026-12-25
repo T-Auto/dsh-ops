@@ -108,6 +108,8 @@ const weight = suite => {
 }
 selected.sort((a, b) => weight(a) - weight(b) || a.localeCompare(b))
 const EXCLUSIVE = new Set([
+  // Even a dry run compresses the full payload. Avoid competing with other pack jobs.
+  'package-source.test.mjs',
   // Only prepack rebuilds shared lib/; other Niubash suites copy into their own DSH_HOME.
   'niubash-consumer.test.mjs',
   // The permission matrix drives real PowerShell ACL work, a DSH host and PTC
