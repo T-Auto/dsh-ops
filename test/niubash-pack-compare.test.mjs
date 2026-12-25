@@ -188,7 +188,7 @@ await test('candidate replaces only generated faces and keeps pinned upstream me
     assert.equal(candidateByName.get(envName).source.kind, 'file')
     assert.equal(candidateByName.get(envName).source.file, currentByName.get(envName).source.file)
     assert.equal(candidateByName.get(envName).size, NIUBASH_PIN.sizes['winuxcmd/usr/bin/env.exe'])
-    assert.equal(candidateByName.get(envName).expectedSha256, NIUBASH_PIN.files['winuxcmd/usr/bin/env.exe'])
+    assert.equal(candidateByName.get(envName).source.expectedSha256, NIUBASH_PIN.files['winuxcmd/usr/bin/env.exe'])
     assert.equal(currentByName.get(`${prefix}${NIUBASH_RECEIPT}`).source.bytes, receiptBytes)
     assert.throws(() => buildLayoutEntries({ ...common, layout: 'other' }), /unknown layout/u)
   }))

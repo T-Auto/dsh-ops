@@ -55,11 +55,24 @@ export async function prepareNiubash(selected: string, inheritedPath = process.e
   { workspaceRoot, mode }: { workspaceRoot?: string; mode?: 'read-only' | 'workspace-write' | 'danger-full-access' } = {}): Promise<NativeShellRuntime> {
   signal.throwIfAborted()
   if (!path.isAbsolute(selected) || !isNiubashExecutable(selected)) throw unavailable('expected an absolute niu.exe path')
+  const base = workspaceRoot !== undefined && workspaceRoot !== '' && mode !== 'danger-full-access' ? path.resolve(workspaceRoot) : undefined
+  // Check the workspace before the link refusal: a tree reached through a
+  // symlinked alias still sits inside the workspace, and that containment is
+  // the honest reason to refuse it in a confined mode.
+  const insideWorkspace = async (candidate: string): Promise<boolean> => {
+    if (base === undefined) return false
+    const physicalBase = await physicalPath(base)
+    return inside(path.dirname(candidate), base)
+      || inside(await physicalPath(path.dirname(candidate)), physicalBase)
+      || inside(await physicalPath(candidate), physicalBase)
+  }
+  if (await insideWorkspace(selected)) {
+    throw unavailable('the Niubash installation tree must stay outside the session workspace in confined modes; install the plugin or configure bashPath outside the workspace')
+  }
   let file: string
   try { file = selectNiubash(selected) } catch (error) { throw asUnavailable(error) }
   const root = path.dirname(file)
-  if (workspaceRoot && mode !== 'danger-full-access'
-    && (inside(root, path.resolve(workspaceRoot)) || inside(await physicalPath(root), await physicalPath(workspaceRoot)))) {
+  if (base !== undefined && (inside(root, base) || inside(await physicalPath(root), await physicalPath(base)))) {
     throw unavailable('the Niubash installation tree must stay outside the session workspace in confined modes; install the plugin or configure bashPath outside the workspace')
   }
   signal.throwIfAborted()
