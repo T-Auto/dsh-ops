@@ -89,10 +89,19 @@ jobs:
       # using the pinned Bash payload installed by npm ci (or DSH_OPS_TEST_BASH).
       # Build success is not behaviour.
       - name: Pin npm for hard-linked Niubash archives
-        run: npm install --global npm@11.6.2 --ignore-scripts
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            prefix=$(node -p "require('node:path').dirname(process.execPath)")
+            npm install --global --prefix "$prefix" npm@11.6.2 --ignore-scripts
+            node -e "require('node:assert').equal(require(require('node:path').join(process.execPath, '..', 'node_modules/npm/package.json')).version, '11.6.2')"
+          else
+            npm install --global npm@11.6.2 --ignore-scripts
+          fi
       - name: Functional gate (skips, suite inventory, packed artifact)
         shell: bash
         env:
+          DSH_OPS_SUITE_TIMEOUT_MS: ${{ matrix.target == 'darwin-x64' && '600000' || '300000' }}
           WORKER_TARGET: ${{ matrix.worker_target }}
         run: node scripts/verify-gate.mjs --skip-install --target ${{ matrix.target }} ${WORKER_TARGET:+--worker-target "$WORKER_TARGET"}
       - name: Assert the Linux worker is statically linked
