@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { assert, test, report, skipSuite, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 import { npm } from '../scripts/lib/build/util.js'
 import { checkNiubashTarball } from '../scripts/lib/build/niubash-tar.mjs'
+import { NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
 
 if (process.platform !== 'win32') skipSuite('niubash-consumer', 'requires the real Windows host sandbox')
 if (!process.env.DSH_OPS_NIUBASH_ARCHIVE) skipSuite('niubash-consumer', 'requires explicit frozen DSH_OPS_NIUBASH_ARCHIVE')
@@ -44,7 +45,7 @@ await test('clean full-plugin pack consumer uses production prepare for repeated
     const hostScope = path.join(consumer, 'node_modules/@deepseek-ai')
     fs.symlinkSync(path.join(PACKAGE_ROOT, 'node_modules/@deepseek-ai'), hostScope, 'junction')
     const installed = fs.realpathSync.native(path.join(consumer, 'node_modules/dsh-ops'))
-    if (pnpm) assert.ok(fs.statSync(path.join(installed, 'runtime/win32-x64/niubash/niu.exe')).nlink > 1,
+    if (pnpm) assert.ok(fs.statSync(path.join(installed, 'runtime/win32-x64/niubash', NIUBASH_PIN.archive)).nlink > 1,
       'exercise actual pnpm store hardlink imports, not copy/reflink fallback')
     assert.equal(fs.lstatSync(installed).isSymbolicLink(), false, 'consumer is a real installed artifact, not a workspace link')
     assert.equal(fs.existsSync(path.join(installed, 'src')), false, 'consumer cannot import source')

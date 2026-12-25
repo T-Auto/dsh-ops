@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { PACKAGE_ROOT, TEST_HOME, assert, report, test, withTempDir, skipSuite } from './lib/harness.mjs'
-import { NIUBASH_PIN, NIUBASH_PACKAGE_PATH, NIUBASH_HOME_PATH, stageNiubashArchive,
+import { NIUBASH_PIN, NIUBASH_PACKAGE_PATH, NIUBASH_HOME_PATH, niubashBundledArchivePath, stageNiubashArchive,
 stageNiubashPackageArchive, verifyNiubashPackageDir, verifyNiubashTree } from '../lib/cli/niubash-payload.js'
 import { managedBashInventory, removeManagedBash, selectBashRuntime } from '../lib/shells/manager.js'
 import { provisionNiubash } from '../lib/cli/provision-shells.js'
@@ -52,10 +52,11 @@ await test('default provision uses fixed Niubash home, verifies reuse, rejects c
   const inventory = managedBashInventory()
   assert.equal(inventory.find(entry => entry.backend === 'niubash')?.owned, true)
   const bundled = path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH, 'niu.exe')
+  const hasBundled = fs.existsSync(bundled) || fs.existsSync(niubashBundledArchivePath(path.dirname(bundled)))
   const selected = selectBashRuntime('niubash', { platform: 'win32', arch: 'x64' })
   assert.equal(selected.clear, true)
   assert.equal(selected.engine, 'niubash')
-  assert.equal(selected.file, fs.existsSync(bundled) ? bundled : undefined, 'managed selection names the plugin installation tree, never the DSH_HOME copy')
+  assert.equal(selected.file, hasBundled ? bundled : undefined, 'managed selection names the plugin installation tree, never the DSH_HOME copy')
   assert.notEqual(selected.file, path.join(target, 'niu.exe'))
   if (selected.file !== undefined) assert.match(selected.restriction, /verified|sandbox/i)
   assert.equal(fs.existsSync(path.join(process.env.DSH_HOME, 'dsh-ops/shells/niubash-prepared')), false, 'selection prepares nothing')
@@ -66,7 +67,7 @@ await test('default provision uses fixed Niubash home, verifies reuse, rejects c
   // states that none is installed, instead of pinning the removed DSH_HOME copy.
   const afterRemoval = selectBashRuntime('niubash', { platform: 'win32', arch: 'x64' })
   assert.equal(afterRemoval.clear, true)
-  assert.equal(afterRemoval.file, fs.existsSync(bundled) ? bundled : undefined)
+  assert.equal(afterRemoval.file, hasBundled ? bundled : undefined)
   if (afterRemoval.file === undefined) assert.match(afterRemoval.detail, /bash-runtime install/)
   } finally {
     if (savedHome === undefined) delete process.env.DSH_HOME

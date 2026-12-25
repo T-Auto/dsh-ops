@@ -76,7 +76,7 @@ require('node:module').syncBuiltinESMExports();
     fs.writeFileSync(loader, `
 export async function load(url, context, next) {
   if (url === ${JSON.stringify(payloadUrl)}) return { format: 'module', shortCircuit: true,
-    source: 'export const NIUBASH_PIN = { archive: "fixture.zip" }, NIUBASH_PACKAGE_PATH = "runtime/fixture"; export function verifyNiubashTree() { return "fixture-niu.exe" }' };
+    source: 'export const NIUBASH_PIN = { archive: "fixture.zip" }, NIUBASH_PACKAGE_PATH = "runtime/fixture"; export function verifyNiubashTree() { return "fixture-niu.exe" } export function verifyNiubashPackageDir() { return "fixture-niu.exe" }' };
   if (url === ${JSON.stringify(pinnedUrl)}) return { format: 'module', shortCircuit: true,
     source: 'export function pinnedBashExecutable(options = {}) { return options.file ?? "fixture-bash.exe" }' };
   return next(url, context);

@@ -13,7 +13,7 @@ import { stepCheck } from '../scripts/lib/build/check.js'
 import { injectedOptionalDependencies } from '../scripts/lib/build/publish-dir.js'
 import { assert, report, test, withTempDir, TEST_HOME, PACKAGE_ROOT } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
-import { copyFixtureModules, stageFixtureNiubash } from './lib/niubash-distribution-fixture.mjs'
+import { copyFixtureModules, stageFixtureNiubashPackage } from './lib/niubash-distribution-fixture.mjs'
 import { NIUBASH_PACKAGE_PATH } from '../lib/cli/niubash-payload.js'
 
 const ARGS = ['install', '--id', 'Microsoft.PowerShell', '--exact', '--source', 'winget', '--installer-type', 'wix']
@@ -199,7 +199,7 @@ await test('main-only release records validate without shell payloads and reject
     delete manifest.private
     fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify(manifest))
     const tarball = manifest.name + '-' + manifest.version + '.tgz'
-    const frozen = stageFixtureNiubash(path.join(dist, 'stage/niubash-win32-x64'))
+    const frozen = stageFixtureNiubashPackage(path.join(dist, 'stage/niubash-win32-x64'))
     fs.cpSync(frozen, path.join(directory, NIUBASH_PACKAGE_PATH), { recursive: true })
     copyFixtureModules(directory)
     mainArchive(path.join(dist, tarball), directory)

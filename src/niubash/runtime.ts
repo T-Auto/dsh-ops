@@ -3,14 +3,16 @@
  * once on first command execution into `<DSH_HOME>/dsh-ops/shells/niubash` using hardlinks. */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { NIUBASH_WINUXCMD } from './faces.js'
-import { PACKAGE_ROOT } from '../execution/runtime.js'
 import { dshHome } from '../paths.js'
 import {
   NIUBASH_HOME_PATH, NIUBASH_PACKAGE_PATH, NIUBASH_PIN,
   inspectNiubashArchiveDir, inspectNiubashTree, niubashBundledArchivePath, stageNiubashArchive,
 } from '../cli/niubash-payload.js'
+
+const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 const UNAVAILABLE = 'EXECUTOR_UNAVAILABLE:'
 const unavailable = (detail: string): Error => new Error(`${UNAVAILABLE} Niubash payload is unusable: ${detail}. Restore the complete pinned v${NIUBASH_PIN.upstreamVersion} portable tree inside the plugin installation (${NIUBASH_PACKAGE_PATH}) or configure an explicit absolute bashPath; this is not a user authorization denial. Do not bypass confinement or fall back to another shell.`)
