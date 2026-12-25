@@ -109,6 +109,9 @@ const weight = suite => {
 }
 selected.sort((a, b) => weight(a) - weight(b) || a.localeCompare(b))
 const EXCLUSIVE = new Set([
+  // These suites each compress the full runtime and compete for CPU and disk.
+  'niubash-payload-integration.test.mjs',
+  'release-tar-modes.test.mjs',
   // Even a dry run compresses the full payload. Avoid competing with other pack jobs.
   'package-source.test.mjs',
   // Only prepack rebuilds shared lib/; other Niubash suites copy into their own DSH_HOME.
