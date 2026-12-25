@@ -97,7 +97,8 @@ try { jobs = testJobs() } catch (error) {
   process.exit(2)
 }
 
-const COLD_PAYLOAD_SUITES = new Set(['niubash-consumer.test.mjs', 'niubash-payload-integration.test.mjs',
+const COLD_PAYLOAD_SUITES = new Set(['package-source.test.mjs',
+  'niubash-consumer.test.mjs', 'niubash-payload-integration.test.mjs',
   'niubash-preparation.test.mjs', 'niubash-security-host.test.mjs'])
 // Measured Windows long tail: start expensive independent suites before the short tail.
 const HEAVY = ['permissions', 'bash-ipc', 'niubash-preparation', 'niubash-security-host',
