@@ -224,6 +224,32 @@ await test('0.3 registered-but-unadmitted definitions remain separate from alpha
   assert.equal(toolDefinitions(tools, scope).some(item => item.name === def.name), false)
 })
 
+await test('0.3 public get/getAll-only tools surface is detected without registered/registrations', () => {
+  const def = tool(publicToolName('stat'))
+  const scope = { id: 'rc5-agent' }
+  let exposed = true
+  const tools = {
+    get: (name, current) => (exposed && current === scope && name === def.name ? def : undefined),
+    getAll: current => (exposed && (current === undefined || current === scope) ? [def] : []),
+    register: () => () => {},
+    include: () => () => {},
+    setHosts: () => () => {},
+    restrict: () => () => {},
+    guard: () => () => {},
+  }
+  assert.equal(assertToolDialect(tools), tools)
+  assert.equal(isAlpha3Tools(tools), true)
+  assert.equal(toolLookup(tools, def.name, scope), def)
+  assert.equal(toolDefinitions(tools, scope).some(item => item.name === def.name), true)
+  assert.equal(toolExecutable(tools, def.name, scope), def)
+  const step = { agent: scope, declarations: [def], declares: d => d === def }
+  assert.equal(toolExecutable(tools, def.name, scope, step), def)
+  exposed = false
+  assert.equal(toolLookup(tools, def.name, scope), undefined)
+  assert.equal(toolExecutable(tools, def.name, scope), undefined)
+  assert.equal(isAlpha3Tools({ definitions: () => [], executable: () => undefined, register: () => () => {} }), false)
+})
+
 await test('presentation probes inject alpha.3 toolStep so PtcToolRegistry renders tools:ptc-only', async () => {
   const ptcTools = alpha3MockTools({ ptc: true })
   const opsDef = tool(publicToolName('stat'))

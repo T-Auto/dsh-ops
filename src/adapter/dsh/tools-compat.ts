@@ -49,7 +49,10 @@ export interface ToolsServiceCompat {
   get?(name: string, scope?: object): ToolDefinition | undefined
   getAll?(scope?: object): readonly ToolDefinition[]
   registered?(name: string, scope?: object): ToolDefinition | undefined
-  readonly registrations?: { getAll?(scope?: object): readonly ToolDefinition[] }
+  readonly registrations?: {
+    get?(name: string, scope?: object): ToolDefinition | undefined
+    getAll?(scope?: object): readonly ToolDefinition[]
+  }
   selectBaseRoot?(scope?: object): SelectedToolRootLike | undefined
   selectRoot?(scope?: object): SelectedToolRootLike | undefined
   /** Present on the public 0.3 registry service; used to tell it from a bare root. */
@@ -132,6 +135,33 @@ function forgetConditional(service: object, def: ToolDefinition): void {
   if (set.size === 0) conditional.delete(key)
 }
 
+/** The host's registered-scope lookups when the service exposes them. */
+function registrationView(candidate: ToolsServiceCompat): ToolsServiceCompat['registrations'] | undefined {
+  const registrations = candidate.registrations
+  return registrations && typeof registrations === 'object' ? registrations : undefined
+}
+
+/**
+ * Resolve one registered definition across host dialects. Current 0.3 hosts
+ * expose `registered()` and `registrations.get()`; hosts with only the public
+ * `get()`/`getAll()` surface still resolve through the selected root.
+ */
+function registeredTool(candidate: ToolsServiceCompat, name: string, scope?: object): ToolDefinition | undefined {
+  if (typeof candidate.registered === 'function') return candidate.registered(name, scope)
+  const registrations = registrationView(candidate)
+  if (typeof registrations?.get === 'function') return registrations.get.call(registrations, name, scope)
+  if (typeof candidate.get === 'function') return candidate.get(name, scope)
+  if (typeof candidate.getAll === 'function') {
+    const definitions = candidate.getAll(scope)
+    return Array.isArray(definitions) ? definitions.find(definition => definition?.name === name) : undefined
+  }
+  throw missingRead('registered(), registrations.get(), get() or getAll()')
+}
+
+function optionalRegisteredTool(candidate: ToolsServiceCompat, name: string, scope?: object): ToolDefinition | undefined {
+  try { return registeredTool(candidate, name, scope) }
+  catch { return undefined }
+}
 
 /** Read definitions from the 0.3 registration view, falling back to the public root only when that view is absent. */
 function registeredDefinitions(candidate: ToolsServiceCompat, scope?: object): readonly ToolDefinition[] {
@@ -152,10 +182,10 @@ function registeredDefinitionsWithConditional(candidate: ToolsServiceCompat, sco
   const key = canonicalService(candidate)
   const extra = [...key === undefined ? [] : conditional.get(key) ?? []].filter(definition => !listed.includes(definition)
     // Reachability comes from the host: an include belongs to the layer that
-    // registered it, so `registered()` resolves it for that scope and its
-    // descendants only. A sibling scope, or the unscoped view of a scoped
-    // registration, must not see it in its enumeration.
-    && typeof candidate.registered === 'function' && candidate.registered(definition.name, scope) === definition)
+    // registered it, so `registered()` (or the public lookup fallback) resolves it
+    // for that scope and its descendants only. A sibling scope, or the unscoped
+    // view of a scoped registration, must not see it in its enumeration.
+    && optionalRegisteredTool(candidate, definition.name, scope) === definition)
   return extra.length === 0 ? listed : [...listed, ...extra]
 }
 
@@ -278,8 +308,7 @@ export function toolConditionalDefinitions(tools: unknown, scope?: object): read
   if (!candidate || key === undefined) return []
   const set = conditional.get(key)
   if (set === undefined) return []
-  return [...set].filter(definition => typeof candidate.registered === 'function'
-    && candidate.registered(definition.name, scope) === definition)
+  return [...set].filter(definition => optionalRegisteredTool(candidate, definition.name, scope) === definition)
 }
 
 /**
@@ -295,7 +324,8 @@ export function toolConditionalDefinitions(tools: unknown, scope?: object): read
  */
 export function assertToolDialect(tools: unknown): ToolsServiceCompat {
   const candidate = asCompat(tools)
-  if (candidate && (typeof candidate.registered === 'function' || typeof candidate.definitions === 'function'
+  if (candidate && (typeof candidate.registered === 'function' || typeof candidate.registrations?.get === 'function'
+    || typeof candidate.registrations?.getAll === 'function' || typeof candidate.definitions === 'function'
     || typeof candidate.include === 'function' || typeof candidate.get === 'function')) return candidate
   throw new Error('The host tools service exposes neither the alpha.3 registry (registered/registrations/include) nor the '
     + 'legacy definition API (definitions/executable/get); dsh-ops cannot publish tools on this host')
@@ -310,10 +340,15 @@ export function executionToolStep(carrier?: ToolStepCarrier | null): ToolStepOrS
   return carrier?.toolStep ?? carrier?.toolSet
 }
 
-/** Detect the 0.2.3-alpha.3 `ToolsService` surface. */
+/** Detect the 0.3 `ToolsService` surface across alpha.3, rc.4 and rc.5+ (including hosts exposing only the public `get`/`getAll` view). */
 export function isAlpha3Tools(tools: unknown): boolean {
   const candidate = asCompat(tools)
-  return typeof candidate?.definitions !== 'function' && typeof candidate?.registered === 'function'
+  if (!candidate || typeof candidate.definitions === 'function') return false
+  return typeof candidate.registered === 'function'
+    || typeof candidate.registrations?.get === 'function'
+    || typeof candidate.registrations?.getAll === 'function'
+    || (typeof candidate.getAll === 'function' && typeof candidate.get === 'function')
+    || (typeof candidate.setHosts === 'function' && typeof candidate.getAll === 'function')
 }
 
 /**
@@ -426,10 +461,7 @@ export function toolNames(tools: unknown, scope?: object, stepOrSet?: ToolStepOr
 export function toolLookup(tools: unknown, name: string, scope?: object): ToolDefinition | undefined {
   const candidate = asCompat(tools)
   if (!candidate) throw missingRead('get() or registered()')
-  if (isAlpha3Tools(candidate)) {
-    if (typeof candidate.registered !== 'function') throw missingRead('registered()')
-    return candidate.registered(name, scope)
-  }
+  if (isAlpha3Tools(candidate)) return registeredTool(candidate, name, scope)
   // A legacy service without `get()` cannot answer a lookup; say which reader is
   // missing rather than reporting "no such tool".
   if (typeof candidate.get !== 'function') throw missingRead('get()')
@@ -456,11 +488,9 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
       if (typeof root.declaredBy === 'function' && !root.declaredBy(stepOrSet)) return undefined
       return root.binding(name, scope, stepOrSet)
     }
-    if (typeof candidate.registered !== 'function') throw missingRead('registered()')
-    const def = candidate.registered(name, scope)
+    const def = registeredTool(candidate, name, scope)
     return def !== undefined && step.declares?.(def) ? def : undefined
   }
-  if (typeof candidate.registered !== 'function') throw missingRead('registered()')
   // Without a step, callability is an admission question, not the registered
   // identity. The 0.3 registry consults a gated include twice: `get()` always
   // (the registered view {@link toolLookup} reports, which keeps the third state
@@ -469,7 +499,7 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
   // the callable entries of a step-less execution. A caller that asks "may this
   // scope call the tool now" must read that scoped list; the registered answer
   // alone would report an unadmitted conditional as callable.
-  const registered = candidate.registered(name, scope)
+  const registered = registeredTool(candidate, name, scope)
   if (registered === undefined) return undefined
   if (typeof candidate.getAll !== 'function') throw missingRead('getAll()')
   const admitted = candidate.getAll(scope)
