@@ -7,6 +7,10 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Detect the 0.3 `ToolsService` public `get`/`getAll` surface in addition to `registered`/`registrations`,
+  and resolve registered/callable definitions through the available lookup, so DSH 0.3.0-rc.5 hosts
+  without the legacy members keep OPS file tools working (#1343).
+- 在 `registered`/`registrations` 之外识别 0.3 `ToolsService` 的公共 `get`/`getAll` 形态，并通过可用查找解析注册与可调用定义，确保缺少旧成员的 DSH 0.3.0-rc.5 宿主仍可使用 OPS 文件工具（#1343）。
 - Resolve `@deepseek-ai/dsh-llm` in `loadUserMessage()` from the running host entry and profile layer
   (matching `loadScopes()`), fixing `ERR_MODULE_NOT_FOUND` in `OPS (PTC)` when `dsh-ops` is installed
   in a profile tree without a local copy of `@deepseek-ai/dsh-llm`. Also guard batching-guidance
