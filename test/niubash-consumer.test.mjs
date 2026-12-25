@@ -40,6 +40,9 @@ await test('clean full-plugin pack consumer uses production prepare for repeated
     assert.equal(install.status, 0, `${install.error ?? ''}\n${install.stderr}`)
     // pnpm's public package entry is a link into its physical virtual store. The
     // verifier receives the real package root, never a relaxed no-link policy.
+    // Supply host packages separately from the installed plugin, as DSH does.
+    const hostScope = path.join(consumer, 'node_modules/@deepseek-ai')
+    fs.symlinkSync(path.join(PACKAGE_ROOT, 'node_modules/@deepseek-ai'), hostScope, 'junction')
     const installed = fs.realpathSync.native(path.join(consumer, 'node_modules/dsh-ops'))
     if (pnpm) assert.ok(fs.statSync(path.join(installed, 'runtime/win32-x64/niubash/niu.exe')).nlink > 1,
       'exercise actual pnpm store hardlink imports, not copy/reflink fallback')
