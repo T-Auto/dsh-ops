@@ -266,6 +266,13 @@ await test('the icon and locale documents are shipped in the package whitelist',
     assert.equal(fs.statSync(path.join(PACKAGE_ROOT, file)).size <= 256 * 1024, true, file)
     if (icon) assert.deepEqual(fs.readFileSync(path.join(PACKAGE_ROOT, file)).subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
   }
+  for (const localeFile of display.locales) {
+    const meta = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, localeFile), 'utf8')).meta
+    assert.equal(typeof meta.detail, 'string', `${localeFile} must declare meta.detail`)
+    const detailPath = meta.detail.replace(/^\.\//u, '')
+    assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, detailPath)), `${detailPath} must exist`)
+    assert.ok(pkg.files.includes(detailPath), `${detailPath} must be listed in package.json files`)
+  }
   // The removed component rows must not be resurrected as compiled directories.
   for (const legacy of ['shell', 'file', 'ptc', 'hide-official', 'background', 'panel', 'tui', 'discovery',
     'download-guard', 'mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']) {

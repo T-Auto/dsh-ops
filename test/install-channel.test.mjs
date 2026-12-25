@@ -21,7 +21,7 @@ const PUBLISHED = ['lib', 'scripts', 'locale', 'licenses', 'dsh-plugin.json', 'c
   'native/windows-metadata/Cargo.toml', 'native/darwin-metadata/Cargo.toml',
   ...fs.readdirSync(path.join(PACKAGE_ROOT, 'native', 'crates'))
     .map((name) => `native/crates/${name}/Cargo.toml`),
-  'docs/PROVENANCE.md', 'docs/CHANGELOG.md', 'docs/assets/icon.png']
+  'docs/PROVENANCE.md', 'docs/CHANGELOG.md', 'docs/plugin-detail.en.md', 'docs/plugin-detail.zh.md', 'docs/assets/icon.png']
 
 /** Stage a copy of the package the validator can run against, dependencies included. */
 function fixture(root) {
@@ -67,6 +67,18 @@ await test('a prepare hook fails the gate, whatever else the tree looks like', (
     assert.match(result.output, /declares no install-time lifecycle hook/u)
     // The failure has to say which hook it found, or the author cannot tell what to remove.
     assert.match(result.output, /found prepare/u)
+  }))
+
+await test('a missing detail document in package.json files fails the gate', () =>
+  withTempDir('install-channel-missing-detail', root => {
+    fixture(root)
+    const file = path.join(root, 'package.json')
+    const pkg = JSON.parse(fs.readFileSync(file, 'utf8'))
+    pkg.files = pkg.files.filter((entry) => entry !== 'docs/plugin-detail.zh.md')
+    fs.writeFileSync(file, JSON.stringify(pkg, null, 2))
+    const result = validate(root)
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.output, /uncovered: docs\/plugin-detail\.zh\.md/u)
   }))
 
 await test('a postinstall hook fails the same check', () =>

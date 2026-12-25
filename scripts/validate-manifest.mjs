@@ -680,6 +680,8 @@ if (display !== undefined) {
 
   /** Parsed display text per declared locale, keyed by path. */
   const texts = new Map()
+  /** Detail documents declared by locale `meta.detail`, as package-relative paths. */
+  const detailFiles = []
   for (const file of locales) {
     const document = path.join(PACKAGE_ROOT, file)
     let parsed
@@ -696,6 +698,33 @@ if (display !== undefined) {
       `the declared locale document carries meta.title and meta.description (${file})`,
       JSON.stringify(parsed?.meta),
     )
+    const detail = parsed?.meta?.detail
+    if (detail !== undefined) {
+      const detailPath = typeof detail === 'string' ? detail.replace(/^\.\//u, '') : undefined
+      const validSyntax = typeof detail === 'string' && detail.trim() !== '' && !path.isAbsolute(detail)
+      const resolvedDetail = validSyntax && detailPath !== undefined ? path.resolve(PACKAGE_ROOT, detailPath) : undefined
+      const withinPackage = resolvedDetail === undefined ? '' : path.relative(PACKAGE_ROOT, resolvedDetail)
+      const insidePackage = withinPackage !== '' && !withinPackage.startsWith('..') && !path.isAbsolute(withinPackage)
+      check(
+        validSyntax && insidePackage,
+        `the declared meta.detail stays inside the package directory (${file})`,
+        `got ${JSON.stringify(detail)}`,
+      )
+      if (validSyntax && insidePackage && resolvedDetail !== undefined && detailPath !== undefined) {
+        let detailStat
+        try {
+          detailStat = fs.statSync(resolvedDetail)
+        } catch {
+          detailStat = undefined
+        }
+        check(
+          detailStat?.isFile() === true && detailStat.size > 0,
+          `the declared meta.detail exists and is non-empty (${file})`,
+          detailStat === undefined ? `${detailPath} is missing` : `${detailStat.size} bytes`,
+        )
+        detailFiles.push(detailPath)
+      }
+    }
     texts.set(file, { title, description })
   }
 
@@ -742,11 +771,11 @@ if (display !== undefined) {
    * listed: npm always packs it, and the check above proves the host can resolve
    * it through this package's exports.
    */
-  const published = [...(iconPath === undefined ? [] : [iconPath]), ...locales]
+  const published = [...(iconPath === undefined ? [] : [iconPath]), ...locales, ...detailFiles]
   const uncovered = published.filter((file) => !(pkg.files ?? []).some((entry) => publishes(entry, file)))
   check(
     uncovered.length === 0,
-    'the files whitelist publishes the icon and every locale document',
+    'the files whitelist publishes the icon, every locale document, and every detail document',
     `uncovered: ${uncovered.join(', ') || '(none)'}`,
   )
 }
@@ -796,6 +825,8 @@ const REQUIRED_ENTRIES = [
   'README.en.md',
   'docs/PROVENANCE.md',
   'docs/CHANGELOG.md',
+  'docs/plugin-detail.en.md',
+  'docs/plugin-detail.zh.md',
 ]
 const missingEntries = REQUIRED_ENTRIES.filter((entry) => !(pkg.files ?? []).includes(entry))
 check(

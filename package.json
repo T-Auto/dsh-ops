@@ -92,6 +92,8 @@
     "README.en.md",
     "docs/PROVENANCE.md",
     "docs/CHANGELOG.md",
+    "docs/plugin-detail.en.md",
+    "docs/plugin-detail.zh.md",
     "runtime",
     "native/Cargo.toml",
     "native/Cargo.lock",
