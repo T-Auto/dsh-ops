@@ -109,6 +109,9 @@ const weight = suite => {
 }
 selected.sort((a, b) => weight(a) - weight(b) || a.localeCompare(b))
 const EXCLUSIVE = new Set([
+  // Windows also repairs the worker modes and recompresses the upgrade fixture.
+  // Starting it under full pool load exceeded its 300s deadline.
+  ...(process.platform === 'win32' ? ['pwsh-upgrade.test.mjs'] : []),
   // These suites each compress the full runtime and compete for CPU and disk.
   'niubash-payload-integration.test.mjs',
   'release-tar-modes.test.mjs',
