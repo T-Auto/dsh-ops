@@ -875,7 +875,10 @@ const collectSources = (directory) => {
     else if (entry.isFile() && /\.[cm]?[jt]sx?$/u.test(entry.name)) sourceFiles.push(from)
   }
 }
-collectSources(path.join(PACKAGE_ROOT, 'src'))
+// A published package ships compiled lib/ and no host sources, so the source
+// scan runs only when a checkout (or a fixture carrying src/) actually has one.
+const sourceRoot = path.join(PACKAGE_ROOT, 'src')
+if (fs.existsSync(sourceRoot)) collectSources(sourceRoot)
 const forwarders = sourceFiles.filter(file => /^\s*export \* from /mu.test(fs.readFileSync(file, 'utf8')))
 check(forwarders.length === 0, 'src/ carries no pure export-star forwarder',
   forwarders.map(file => path.relative(PACKAGE_ROOT, file)).join(', '))
