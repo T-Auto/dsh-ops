@@ -192,7 +192,7 @@ fn early_stop_does_not_read_ahead_and_joins_workers() {
 }
 
 #[test]
-fn panicking_read_is_isolated_and_later_groups_fall_back_without_hanging() {
+fn panicking_read_is_isolated_and_later_groups_reuse_the_bounded_workers() {
     let (first, second, spawned, seen, caller) = finish_within(3_000, || {
         let caller = std::thread::current().id();
         let seen = Arc::new(Mutex::new(Vec::<ThreadId>::new()));
@@ -223,10 +223,11 @@ fn panicking_read_is_isolated_and_later_groups_fall_back_without_hanging() {
         "a failed worker is not replaced by a new thread"
     );
     assert_eq!(seen.len(), 4);
-    assert_eq!(
-        seen.iter().filter(|id| **id == caller).count(),
-        1,
-        "the dead slot falls back inline while the surviving worker keeps reading"
+    let ids: HashSet<ThreadId> = seen.iter().copied().collect();
+    assert_eq!(ids.len(), 2, "both bounded workers stay alive after one read panics");
+    assert!(
+        !seen.contains(&caller),
+        "a later group must be served by a bounded worker, not by the caller or a lost slot"
     );
 }
 

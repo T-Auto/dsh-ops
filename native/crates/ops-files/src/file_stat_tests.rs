@@ -122,13 +122,13 @@ fn stat_reports_a_read_only_file_from_the_same_handle() {
     let root = fixture("readonly");
     let path = root.join("locked.txt");
     std::fs::write(&path, b"locked").unwrap();
-    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
-    permissions.set_readonly(true);
-    std::fs::set_permissions(&path, permissions.clone()).unwrap();
+    let original = std::fs::metadata(&path).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    std::fs::set_permissions(&path, readonly).unwrap();
     let value = stat_checked(path.to_str().unwrap(), crate::file_path::read_file).unwrap();
     assert_eq!(value["readonly"], json!(true));
-    permissions.set_readonly(false);
-    std::fs::set_permissions(&path, permissions).unwrap();
+    std::fs::set_permissions(&path, original).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
 }
 

@@ -120,7 +120,18 @@ where
                             permitted,
                             reply,
                         } = job;
-                        let _ = reply.send(permitted.and_then(|()| read(&path)));
+                        // A panic belongs to this read alone. Catching it here keeps the
+                        // worker's channel alive, so a later group is never dropped into a
+                        // receiver that is unwinding and never silently retried.
+                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            permitted.and_then(|()| read(&path))
+                        }));
+                        let _ = reply.send(outcome.unwrap_or_else(|_| {
+                            Err(Failure::new(
+                                "EXECUTOR_UNAVAILABLE",
+                                "File read thread failed",
+                            ))
+                        }));
                     }
                 }) {
                 Ok(handle) => {
