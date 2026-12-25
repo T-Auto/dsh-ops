@@ -16,6 +16,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `@deepseek-ai/dsh-llm`，修复 `dsh-ops` 安装在不含本地 `@deepseek-ai/dsh-llm` 的 profile 目录时
   `OPS (PTC)` 报 `ERR_MODULE_NOT_FOUND` 的问题。同时为 `src/publication/ptc.ts` 的批量调用引导投递
   加上异常保护，解析失败时仅记录警告并跳过该引导消息，不再导致整个对话轮次失败。
+- Fix discovery query tokenization so underscore-separated tool and provider names and uppercase queries match candidate metadata; `ranked()` now lowercases queries and splits terms on the same separators as candidate words, including `select:` targets (#1336).
+- 修复工具发现查询的分词：带下划线的工具与 provider 名称以及大写查询现在可匹配候选元数据；`ranked()` 会先转小写，并按与候选词相同的分隔符切分关键词，同时覆盖 `select:` 目标 (#1336)。
 
 ## [0.5.11] — [OPS-PTC and catalog maintenance](release-notes/v0.5.11.md)
 
