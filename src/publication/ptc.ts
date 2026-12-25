@@ -42,7 +42,7 @@ import { visibleNames } from './surface.js'
 import { publicationRegistration, publicationReady } from './reentry.js'
 import { retired as retiredLegacyRow } from '../settings/legacy-rows.js'
 import { emitToolChange, withToolChange } from './changes.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup, type ToolStepLike } from '../host/tool-registry.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, stepAdmitsDefinition, toolExecutable, toolLookup, type ToolStepLike } from '../host/tool-registry.js'
 export { resolvePtcConfig } from '../config.js'
 export const name = 'dsh-ops-ptc'
 
@@ -333,7 +333,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       const stepOrSet = executionToolStep(exec)
       const current = () => entries.get(entry.agent) === entry && exec.agent === entry.agent && !exec.signal.aborted
         && revision === presentationRevision && permitted(entry.agent, api) && selected(entry, api)
-        && (capability(api)?.component === 'file' || toolExecutable(tools, publicToolName(api), entry.agent, stepOrSet) === entry.definitions.get(publicToolName(api)))
+        && (capability(api)?.component === 'file'
+          || stepAdmitsDefinition(tools, publicToolName(api), entry.agent, stepOrSet, entry.definitions.get(publicToolName(api))))
       // P5 (#997): a refusal is one of four verdicts — usable never lands here;
       // loadable points at the loader only when one exists; permission-forbidden
       // never suggests loading; and an admission that existed and was withdrawn
@@ -343,7 +344,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           return failure('POLICY_DENIED', 'This PTC scope has been withdrawn; the retained admission is revoked. No action executed.')
         }
         if (exec.agent !== entry.agent || exec.signal.aborted
-          || (capability(api)?.component !== 'file' && toolExecutable(tools, publicToolName(api), entry.agent, stepOrSet) !== entry.definitions.get(publicToolName(api)))) {
+          || (capability(api)?.component !== 'file'
+            && !stepAdmitsDefinition(tools, publicToolName(api), entry.agent, stepOrSet, entry.definitions.get(publicToolName(api))))) {
           return failure('POLICY_DENIED', 'This API must be admitted for the calling PTC scope; no action executed.')
         }
         if (!ptc || revision !== presentationRevision) {

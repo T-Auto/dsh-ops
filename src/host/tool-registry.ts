@@ -344,6 +344,35 @@ export function toolLookup(tools: unknown, name: string, scope?: object): ToolDe
   return candidate.registered(name, scope)
 }
 
+/**
+ * Whether a caller's model step admits exactly `definition`.
+ *
+ * The host registry answers through the selected root: a native entry or an
+ * admitted PTC binding, and `toolExecutable` is the normal check. A host that
+ * dispatches a declared conditional definition while ignoring its current scope
+ * admission (#934 shape) still names that definition in the step; that direct
+ * declaration is the same step identity, and the projection's own refusal then
+ * decides between deferred selection and denial instead of reading as an
+ * unrelated registration.
+ * @param tools - the host tools service.
+ * @param name - the definition's public name.
+ * @param scope - the agent whose step is executing.
+ * @param stepOrSet - the captured model step on the execution context.
+ * @param definition - the exact definition the caller is about to run.
+ * @returns whether this step names that definition.
+ */
+export function stepAdmitsDefinition(
+  tools: unknown,
+  name: string,
+  scope: object | undefined,
+  stepOrSet: ToolStepLike | undefined,
+  definition: ToolDefinition | undefined,
+): boolean {
+  if (definition === undefined || stepOrSet === undefined) return false
+  if (toolExecutable(tools, name, scope, stepOrSet) === definition) return true
+  return stepOrSet.agent === scope && stepOrSet.declares(definition) === true
+}
+
 /** Resolve the executable tool definition for `name` in `scope` and optional step. */
 export function toolExecutable(tools: unknown, name: string, scope?: object, stepOrSet?: ToolStepLike): ToolDefinition | undefined {
   const candidate = asTools(tools)

@@ -5,7 +5,7 @@ import { loadScopes } from '../host/service.js'
 import { publicationReady, publicationRegistration } from './reentry.js'
 import { rootOf } from '../host/service.js'
 import { onToolChange } from './changes.js'
-import { assertToolsService, executionToolStep, registerConditional, toolDefinitions, toolExecutable } from '../host/tool-registry.js'
+import { assertToolsService, executionToolStep, registerConditional, stepAdmitsDefinition, toolDefinitions, toolExecutable } from '../host/tool-registry.js'
 
 export interface PublicationGrant {
   readonly consumer: object
@@ -237,7 +237,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
       if (retired || grants.size === 0 || unregister) return
       const next: ToolDefinition = { ...canonical, name, execute: async (args, exec) => {
         const step = executionToolStep(exec)
-        if (definition !== next || !exec.agent || !step || toolExecutable(tools, name, exec.agent, step) !== next) {
+        if (definition !== next || !exec.agent || !step || !stepAdmitsDefinition(tools, name, exec.agent, step, next)) {
           return denied('PUBLICATION_IDENTITY_MISMATCH')
         }
         const matching = eligible(exec.agent)
