@@ -54,8 +54,12 @@ cp.spawn = (command, args, options) => {
       lines.push('dsh-ops test: ' + total + ' suite(s) passed');
     }
     output = lines.join('\\n');
+    const artifact = options.env.DSH_OPS_GATE_TARBALL;
+    if (!artifact || fs.readFileSync(artifact, 'utf8') !== 'orchestration fixture'
+        || fs.readFileSync(artifact + '.json', 'utf8').trim() !== 'pack report') code = 32;
     if (options.env.DSH_OPS_SUITE_TIMEOUT_MS !== '300000') code = 31;
   }
+  if (args[0] === 'pack' && args.includes('--json')) output = 'pack report';
   if (args[0] === 'pack') fs.writeFileSync(path.join(args[args.indexOf('--pack-destination') + 1], 'fixture.tgz'), 'orchestration fixture');
   if (process.env.GATE_ARTIFACT_FAILURE === 'unpack' && args[0] === '-xzf') code = 23;
   if (process.env.GATE_ARTIFACT_FAILURE === 'closure' && args.includes('--root')) code = 29;
@@ -65,11 +69,14 @@ cp.spawn = (command, args, options) => {
 require('node:module').syncBuiltinESMExports();
 `)
     const loader = path.join(root, 'pinned-fixture.mjs')
+    const payloadUrl = pathToFileURL(path.join(PACKAGE_ROOT, 'lib/cli/niubash-payload.js')).href
     const pinnedUrl = pathToFileURL(path.join(PACKAGE_ROOT, 'lib/shells/pinned.js')).href
     // This is an orchestration test, not a payload verifier. Isolate the in-process
     // fixture-acquisition seam as well as subprocess steps; never borrow a host Bash.
     fs.writeFileSync(loader, `
 export async function load(url, context, next) {
+  if (url === ${JSON.stringify(payloadUrl)}) return { format: 'module', shortCircuit: true,
+    source: 'export const NIUBASH_PIN = { archive: "fixture.zip" }, NIUBASH_PACKAGE_PATH = "runtime/fixture"; export function verifyNiubashTree() { return "fixture-niu.exe" }' };
   if (url === ${JSON.stringify(pinnedUrl)}) return { format: 'module', shortCircuit: true,
     source: 'export function pinnedBashExecutable(options = {}) { return options.file ?? "fixture-bash.exe" }' };
   return next(url, context);

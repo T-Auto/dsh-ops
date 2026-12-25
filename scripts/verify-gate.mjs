@@ -135,7 +135,12 @@ async function run(title, command, args, { env = {}, optional = false, cwd = PAC
   })
   let output = ''
   try {
-    output = await collectProcessOutput(child)
+    if (args[0] === 'pack') {
+      // Keep lifecycle diagnostics on stderr out of the npm JSON report.
+      const chunks = []
+      await collectProcessOutput(child, { stdout: { write: chunk => chunks.push(chunk) } })
+      output = Buffer.concat(chunks).toString('utf8')
+    } else output = await collectProcessOutput(child)
   } catch (error) {
     spawnError ??= error
   }
@@ -248,7 +253,15 @@ async function main() {
   // Keep the external-checkout suites as skips: `DSH_OPS_REQUIRE_RUNTIME=1` would otherwise
   // count them as failures and make this gate permanently red on a machine without that checkout.
   env.DSH_OPS_ALLOW_SKIPS = [...EXTERNAL_SUITE_DEPS, ...ALLOWED_SKIPS].join(',')
-  // Release validation executes every supported suite.
+  // Pack once with the real lifecycle. Suites extract into private directories.
+  const packDir = mkdtempSync(path.join(tmpdir(), 'dsh-ops-pack-'))
+  const packed = await run('pack the release artifact', 'npm', ['pack', '--json', '--pack-destination', packDir])
+  const artifacts = readdirSync(packDir).filter(entry => entry.endsWith('.tgz'))
+  const tarball = artifacts.length === 1 ? artifacts[0] : undefined
+  if (packed.code === 0 && tarball) {
+    env.DSH_OPS_GATE_TARBALL = path.join(packDir, tarball)
+    writeFileSync(env.DSH_OPS_GATE_TARBALL + '.json', packed.output)
+  }
   // Plugin and manifest were already built/validated above; do not repeat npm verify's prelude.
   const verify = await run('full suite verification', 'node', ['test/run.mjs'], { env })
   const summary = parseSummary(verify.output)
@@ -266,10 +279,7 @@ async function main() {
   // `runtime/` installs fine and then fails in the user's profile — so check the thing users get.
   // Share the collection: --keep-going artifact failures must reach the final verdict too.
   const failures = stepFailures
-  const packDir = mkdtempSync(path.join(tmpdir(), 'dsh-ops-pack-'))
-  await run('pack the release artifact', 'npm', ['pack', '--pack-destination', packDir])
-  const tarball = readdirSync(packDir).find(entry => entry.endsWith('.tgz'))
-  if (tarball === undefined) failures.push('npm pack produced no .tgz in the pack destination')
+  if (tarball === undefined) failures.push('npm pack did not produce exactly one .tgz in the pack destination')
   else {
     // Relative to the pack directory on purpose: Git for Windows ships GNU tar, which reads a
     // `C:\...` argument as a remote host ("Cannot connect to C: resolve failed").

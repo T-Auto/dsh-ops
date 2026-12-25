@@ -31,7 +31,7 @@ function mainArchive(file, directory) {
       fs.mkdirSync(path.dirname(target), { recursive: true })
       fs.writeFileSync(target, 'fixture worker', { mode: 0o755 })
     }
-    tar.c({ file, gzip: true, sync: true, cwd: directory, prefix: 'package' }, ['runtime', 'lib'])
+    tar.c({ file, gzip: { level: 1 }, sync: true, cwd: directory, prefix: 'package' }, ['runtime', 'lib'])
     return
   }
   const blocks = []

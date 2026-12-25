@@ -74,19 +74,23 @@ await test('default provision uses fixed Niubash home, verifies reuse, rejects c
   }
 })
 await test('npm pack carries every frozen file; consumer verifies and runs Niubash and bundled tools', async () => withTempDir('niu-pack', async root => {
-  const source = path.join(root, 'source'), runtime = path.join(source, NIUBASH_PACKAGE_PATH)
-  stageNiubashArchive(archive, runtime)
+  let artifact = process.env.DSH_OPS_GATE_TARBALL
+  const runtime = path.join(artifact ? PACKAGE_ROOT : path.join(root, 'source'), NIUBASH_PACKAGE_PATH)
+  if (!artifact) stageNiubashArchive(archive, runtime)
   for (const face of NIUBASH_GENERATED_FACES) {
     assert.equal(fs.statSync(path.join(runtime, face)).nlink, 1, `pack ${face} as a regular file`)
   }
-  fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name: 'niubash-payload-test', version: '1.0.0', files: ['runtime'] }))
-  const result = npm(['pack', '--ignore-scripts', '--json', '--pack-destination', root], { cwd: source })
-  assert.equal(result.status, 0, result.stderr)
-  // npm's JSON report differs across versions. Inspect the one fresh artifact
-  // and its actual members, retaining the full frozen-byte verification.
-  const artifacts = fs.readdirSync(root).filter(name => name.endsWith('.tgz'))
-  assert.equal(artifacts.length, 1, result.stdout)
-  const artifact = path.join(root, artifacts[0])
+  if (!artifact) {
+    const source = path.join(root, 'source')
+    fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name: 'niubash-payload-test', version: '1.0.0', files: ['runtime'] }))
+    const result = npm(['pack', '--ignore-scripts', '--json', '--pack-destination', root], { cwd: source })
+    assert.equal(result.status, 0, result.stderr)
+    // npm's JSON report differs across versions. Inspect the one fresh artifact
+    // and its actual members, retaining the full frozen-byte verification.
+    const artifacts = fs.readdirSync(root).filter(name => name.endsWith('.tgz'))
+    assert.equal(artifacts.length, 1, result.stdout)
+    artifact = path.join(root, artifacts[0])
+  }
   checkNiubashTarball(artifact)
   const listed = new Set()
   tar.list({ file: artifact, sync: true, strict: true, onentry(entry) { listed.add(entry.path.replace(/^package\//u, '')) } })

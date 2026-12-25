@@ -101,7 +101,7 @@ const COLD_PAYLOAD_SUITES = new Set(['package-source.test.mjs',
   'niubash-consumer.test.mjs', 'niubash-payload-integration.test.mjs',
   'niubash-preparation.test.mjs', 'niubash-security-host.test.mjs'])
 // Measured Windows long tail: start expensive independent suites before the short tail.
-const HEAVY = ['permissions', 'bash-ipc', 'niubash-preparation', 'niubash-security-host',
+const HEAVY = ['pwsh-upgrade', 'permissions', 'bash-ipc', 'niubash-preparation', 'niubash-security-host',
   'wsl-readonly', 'bin', 'niubash-payload-integration', 'release-tar-modes', 'prepack', 'ptc', 'file-operations']
 const weight = suite => {
   const index = HEAVY.indexOf(path.basename(suite).replace(/\.test\.mjs$/, ''))
