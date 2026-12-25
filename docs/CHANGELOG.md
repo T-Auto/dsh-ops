@@ -7,6 +7,14 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Fix Native rendering of `joined: true` `ops_inspect_local_file` results so `inspect(r)` renders
+  numbered lines instead of `(no lines in this range)`, and clarify the OPS Outcome
+  `{ status, data, coverage }` envelope, distinct-file edit concurrency, and `r.data.revision`
+  reuse in `opsRules`.
+- 修复 `joined: true` 下 `ops_inspect_local_file` 结果在 Native 渲染（如 PTC `inspect(r)`）中误报
+  `(no lines in this range)` 的问题，并在 `opsRules` 中明确 `{ status, data, coverage }` 返回信封、
+  不同文件并发编辑与复用 `r.data.revision` 的规则。
+
 - Upgrade `@deepseek-ai/dsh-*` devDependencies (plus matching Cordis `4.2.1` / plugins `1.2.1` and
   Schemastery `3.20.1`) to `0.3.0-rc.5` and include `0.3.0-rc.5` in the manifest and host-metadata
   compatibility checks.

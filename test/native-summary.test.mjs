@@ -122,4 +122,38 @@ await test('the same canonical fixtures shrink only duplicated Native text', () 
   }
 })
 
+await test('joined inspect_local_file text payloads render numbered lines instead of empty range', () => {
+  const filled = render(
+    'inspect_local_file',
+    {
+      status: 'completed',
+      complete: true,
+      path: 'src/pipeline.js',
+      lineCount: 4200,
+      nextOffset: 4142,
+      text: 'line A\nline B',
+    },
+    { path: 'src/pipeline.js', offset: 4140, limit: 81, joined: true },
+  )
+  assert.match(filled, /Lines 4140-4141 of 4200/)
+  assert.match(filled, /4140 \| line A/)
+  assert.match(filled, /4141 \| line B/)
+  assert.match(filled, /2 items displayed/)
+  assert.doesNotMatch(filled, /\(no lines in this range\)/)
+
+  const empty = render(
+    'inspect_local_file',
+    {
+      status: 'completed',
+      complete: true,
+      path: 'src/pipeline.js',
+      lineCount: 4200,
+      nextOffset: 4201,
+      text: '',
+    },
+    { path: 'src/pipeline.js', offset: 4201, limit: 10, joined: true },
+  )
+  assert.match(empty, /\(no lines in this range\)/)
+})
+
 report('native-summary')

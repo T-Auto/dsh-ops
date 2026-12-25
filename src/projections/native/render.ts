@@ -80,8 +80,25 @@ function notices(value: Row, displayed: number, represented: readonly string[] =
   return output
 }
 
+/** Expand a `joined: true` text payload back into line rows so Native rendering shows the range. */
+function joinedItems(args: Row, value: Row): Row[] {
+  if (typeof value.text !== 'string') return []
+  const lines = value.text.split('\n')
+  const startLine = count(args.offset) && args.offset >= 1
+    ? args.offset
+    : count(value.nextOffset) && value.text.length > 0
+      ? Math.max(1, value.nextOffset - lines.length)
+      : 1
+  if (value.text === '' && (value.lineCount === 0 || (count(value.nextOffset) && value.nextOffset <= startLine))) {
+    return []
+  }
+  const filePath = typeof value.path === 'string' ? value.path : String(args.path ?? '(path unavailable)')
+  return lines.map((text, index) => ({ path: filePath, line: startLine + index, text }))
+}
+
 function inspect(args: Row, value: Row): string[] {
-  const items = rows(value.items)
+  const rawItems = rows(value.items)
+  const items = rawItems.length === 0 && typeof value.text === 'string' ? joinedItems(args, value) : rawItems
   const textTotal = args.view !== 'hex' && !items.some(item => item.view === 'hex')
     ? count(value.lineCount) ? value.lineCount : count(value.total) ? value.total : undefined : undefined
   const output: string[] = []
