@@ -224,7 +224,11 @@ fn panicking_read_is_isolated_and_later_groups_reuse_the_bounded_workers() {
     );
     assert_eq!(seen.len(), 4);
     let ids: HashSet<ThreadId> = seen.iter().copied().collect();
-    assert_eq!(ids.len(), 2, "both bounded workers stay alive after one read panics");
+    assert_eq!(
+        ids.len(),
+        2,
+        "both bounded workers stay alive after one read panics"
+    );
     assert!(
         !seen.contains(&caller),
         "a later group must be served by a bounded worker, not by the caller or a lost slot"
