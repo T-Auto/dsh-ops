@@ -12,7 +12,6 @@ import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
 import { createScope, scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
@@ -48,55 +47,10 @@ async function scopedContext(parent, key, parentKey) {
   return scoped
 }
 
-/**
- * Delegate every service call to the real subprocess service except a Bash
- * `-c` spawn, which is recorded and settled without starting a process.
- * PTC's worker still runs through the real service.
- */
-function captureBashSubprocess(real, specs) {
-  return new Proxy(real, {
-    get(target, prop) {
-      if (prop === 'spawn') {
-        return spec => {
-          // A host may wrap the shell differently per platform (the executable is
-          // argv[0] and `-c` can follow wrapper arguments); identify the Bash
-          // command spawn by the presence of `-c` and its command string rather
-          // than assuming a fixed argv index or stdin shape.
-          const commandIndex = Array.isArray(spec?.argv) ? spec.argv.indexOf('-c', 1) : -1
-          if (commandIndex > 0 && typeof spec.argv[commandIndex + 1] === 'string') {
-            specs.push(spec)
-            return {
-              collected: {
-                stdout: { readFrom: from => ({ text: from === 0 ? 'ptc-ok' : '', nextOffset: 6, lossy: false }) },
-                stderr: { readFrom: from => ({ text: '', nextOffset: 0, lossy: false }) },
-              },
-              done: Promise.resolve({ exitCode: 0, signal: null }),
-            }
-          }
-          return target.spawn(spec)
-        }
-      }
-      const value = Reflect.get(target, prop, target)
-      return typeof value === 'function' ? value.bind(target) : value
-    },
-  })
-}
-
 /** One real host: services, a preset-identity stub, and helper accessors. */
-async function boot({ captureBash = false } = {}) {
+async function boot() {
   const { ctx } = await bootHost()
-  let bashSpecs
-  if (captureBash) {
-    // The real subprocess service lives in its own context so the PTC worker
-    // can still run while the session-facing service intercepts only Bash.
-    const bridge = new Context(); bridge.logger.level = 0
-    await bridge.plugin(Subprocess)
-    ctx.effect(() => () => bridge.fiber.dispose(), 'fixture: real subprocess lifetime')
-    bashSpecs = []
-    ctx.provide('subprocess', captureBashSubprocess(bridge.get('subprocess'), bashSpecs))
-  } else {
-    await ctx.plugin(Subprocess)
-  }
+  await ctx.plugin(Subprocess)
   await ctx.plugin(Sandbox, {})
   // The native file row's injection prerequisites; a missing service would leave
   // it mounted but never activated, which looks exactly like a gating bug.
@@ -126,7 +80,7 @@ async function boot({ captureBash = false } = {}) {
     return agent
   }
   const before = () => ctx.get('tools')
-  return { ctx, presets, names, assemble, sections, mint, tools: before, bashSpecs }
+  return { ctx, presets, names, assemble, sections, mint, tools: before }
 }
 
 /** The activation targets are pure data; assert them without a host or worker. */
@@ -463,7 +417,7 @@ await test('mode-ops-ptc serves its own preset with the JSON directory, not the 
   } finally { await shutdown(ctx) }
 }))
 await test('mode-ops-ptc PTC Bash passes literal special characters to Bash verbatim', () => withTempDir('mode-ops-ptc-literals', async cwd => {
-  const { ctx, names, mint, bashSpecs } = await boot({ captureBash: true })
+  const { ctx, names, mint } = await boot()
   try {
     const NodePtc = (await import('@deepseek-ai/dsh-ptc-runtime-node')).default
     const FileSystem = (await import('@deepseek-ai/dsh-fs-local')).default
@@ -481,20 +435,22 @@ await test('mode-ops-ptc PTC Bash passes literal special characters to Bash verb
       "const result = await tools.ops_bash({ description: 'verify literal fidelity', command });",
       "return { stdout: result.stdout.text };",
     ].join('\n')
-    const expected = [
-      "printf '%s ' '$$' '${HOME}' $$ ${HOME} '<tag>' 'a//b' 'https://example.invalid/?a=1&b=2' '\"dq\"' \"'sq'\" 'C:\\tmp\\name' 'line1",
-      "line2' '中文'",
-    ].join('\n')
-
     const result = await executeCall(ctx, { agent, name: 'run_code', arguments: { description: 'verify special-character fidelity', code } })
     assert.equal(result.isError, false, JSON.stringify(result))
-    assert.deepEqual(result.value.result, { stdout: 'ptc-ok' }, JSON.stringify(result.value))
-    assert.equal(bashSpecs.length, 1, 'one Bash spawn for one PTC call')
-    const commandIndex = bashSpecs[0].argv.indexOf('-c', 1)
-    assert.ok(commandIndex > 0, JSON.stringify(bashSpecs[0].argv))
-    assert.equal(bashSpecs[0].argv[commandIndex + 1], expected, 'no automatic escaping and no altered Bash expansions')
-    assert.deepEqual(bashSpecs[0].stdio.stdin, { data: '' })
-    assert.equal(bashSpecs[0].cwd, cwd)
+    // PTC Bash runs through the native worker, so assert the end-to-end text:
+    // the two expansions outside single quotes are the PID and HOME, and every
+    // literal byte — including the newline, backslashes and Chinese — reaches
+    // Bash and comes back unchanged.
+    const stdout = result.value.result.stdout
+    assert.equal(typeof stdout, 'string', JSON.stringify(result.value))
+    const prefix = '$$ ${HOME} '
+    const suffix = ' <tag> a//b https://example.invalid/?a=1&b=2 "dq" \'sq\' C:\\tmp\\name line1\nline2 中文 '
+    assert.ok(stdout.startsWith(prefix), `the quoted $$ and \\${HOME} stay literal: ${JSON.stringify(stdout)}`)
+    assert.ok(stdout.endsWith(suffix), `special characters reach Bash verbatim: ${JSON.stringify(stdout)}`)
+    const expanded = stdout.slice(prefix.length, stdout.length - suffix.length).split(' ')
+    assert.equal(expanded.length, 2, `only $$ and HOME expand: ${JSON.stringify(stdout)}`)
+    assert.match(expanded[0], /^\d+$/u, 'unquoted $$ expands to the Bash PID')
+    assert.ok(expanded[1].length > 0, 'unquoted HOME expands to the host home')
   } finally { await shutdown(ctx) }
 }))
 
