@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { PACKAGE_ROOT, TEST_HOME, assert, report, test, withTempDir, skipSuite } from './lib/harness.mjs'
-import { NIUBASH_PIN, NIUBASH_PACKAGE_PATH, NIUBASH_HOME_PATH, stageNiubashArchive,
+import { NIUBASH_GENERATED_FACES, NIUBASH_PIN, NIUBASH_PACKAGE_PATH, NIUBASH_HOME_PATH, stageNiubashArchive,
 verifyNiubashTree } from '../lib/cli/niubash-payload.js'
 import { managedBashInventory, removeManagedBash, selectBashRuntime } from '../lib/shells/manager.js'
 import { provisionNiubash } from '../lib/cli/provision-shells.js'
@@ -76,6 +76,9 @@ await test('default provision uses fixed Niubash home, verifies reuse, rejects c
 await test('npm pack carries every frozen file; consumer verifies and runs Niubash and bundled tools', async () => withTempDir('niu-pack', async root => {
   const source = path.join(root, 'source'), runtime = path.join(source, NIUBASH_PACKAGE_PATH)
   stageNiubashArchive(archive, runtime)
+  for (const face of NIUBASH_GENERATED_FACES) {
+    assert.equal(fs.statSync(path.join(runtime, face)).nlink, 1, `pack ${face} as a regular file`)
+  }
   fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name: 'niubash-payload-test', version: '1.0.0', files: ['runtime'] }))
   const result = npm(['pack', '--ignore-scripts', '--json', '--pack-destination', root], { cwd: source })
   assert.equal(result.status, 0, result.stderr)

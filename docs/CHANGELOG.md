@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Package Niubash command aliases as regular files so Windows installs retain every executable.
+  将 Niubash 命令别名打包为普通文件，避免 Windows 安装时丢失可执行文件。
+
 - A read closure that panics now fails only its own prefetched item: the bounded read worker stays
   alive and later groups keep using the same two threads, so no read is lost or repeated.
 - 预取读取闭包发生 panic 时，仅当前条目返回失败；受界限读取线程保持存活，后续分组继续复用同一对线程，不丢失也不重复读取。

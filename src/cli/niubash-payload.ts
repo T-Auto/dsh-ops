@@ -234,7 +234,8 @@ export function stageNiubashArchive(archive: string, target: string) {
     for (const name of NIUBASH_GENERATED_FACES) {
       const face = path.join(scratch, name)
       fs.mkdirSync(path.dirname(face), { recursive: true })
-      try { fs.linkSync(winuxcmd, face) } catch { fs.copyFileSync(winuxcmd, face) }
+      // Package managers can drop tar hardlinks during installation.
+      fs.copyFileSync(winuxcmd, face, fs.constants.COPYFILE_FICLONE)
     }
     fs.writeFileSync(path.join(scratch, NIUBASH_RECEIPT), `${JSON.stringify({
       version: 1, backend: 'niubash', upstreamVersion: manifest.upstreamVersion,
