@@ -88,6 +88,8 @@ jobs:
       # It builds the plugin before its CLI, then builds/tests the worker and Windows IPC proxies
       # using the pinned Bash payload installed by npm ci (or DSH_OPS_TEST_BASH).
       # Build success is not behaviour.
+      - name: Pin npm for hard-linked Niubash archives
+        run: npm install --global npm@11.6.2 --ignore-scripts
       - name: Functional gate (skips, suite inventory, packed artifact)
         shell: bash
         env:
@@ -161,6 +163,8 @@ jobs:
           node-version: '24.22.3'
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.org
+      - name: Pin npm for hard-linked Niubash archives
+        run: npm install --global npm@11.6.2 --ignore-scripts
       - name: Functional gate (skips, suite inventory, packed artifact)
         shell: bash
         run: node scripts/verify-gate.mjs --skip-install

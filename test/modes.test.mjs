@@ -445,7 +445,7 @@ await test('mode-ops-ptc PTC Bash passes literal special characters to Bash verb
     assert.equal(typeof stdout, 'string', JSON.stringify(result.value))
     const prefix = '$$ ${HOME} '
     const suffix = ' <tag> a//b https://example.invalid/?a=1&b=2 "dq" \'sq\' C:\\tmp\\name line1\nline2 中文 '
-    assert.ok(stdout.startsWith(prefix), `the quoted $$ and \\${HOME} stay literal: ${JSON.stringify(stdout)}`)
+    assert.ok(stdout.startsWith(prefix), `quoted shell expressions stay literal: ${JSON.stringify(stdout)}`)
     assert.ok(stdout.endsWith(suffix), `special characters reach Bash verbatim: ${JSON.stringify(stdout)}`)
     const expanded = stdout.slice(prefix.length, stdout.length - suffix.length).split(' ')
     assert.equal(expanded.length, 2, `only $$ and HOME expand: ${JSON.stringify(stdout)}`)

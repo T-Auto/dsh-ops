@@ -81,7 +81,7 @@ for (const bash of [false, true]) for (const pwsh of [false, true]) {
         const text = bashSections(assembly)[0].text
         assert.match(text, /D:\/repo or \/d\/repo/)
         assert.doesNotMatch(text, /foreground includes status, exitCode/, 'result fields are in the tool contract')
-        assert.match(text, /missing exitCode or failed status is not success/)
+        assert.match(text, /Missing exitCode or failed status is not success/)
         assert.match(text, /Host jobs are unavailable/)
         assert.doesNotMatch(text, /Check the \[exit code: N\] marker|→ host PowerShell/)
         assert.equal(bashSections(await assemble(agent)).length, 1)
