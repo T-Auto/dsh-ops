@@ -1,7 +1,8 @@
 /** Shared metadata scoring: all providers compete in one pool before applying the result limit. */
 export function ranked<T>(query: string, pool: readonly T[], name: (item: T) => string, text: (item: T) => string, maximum: number): T[] {
-  if (query.startsWith('select:')) return pool.filter(item => name(item).toLowerCase() === query.slice(7).trim()).slice(0, maximum)
-  const terms = [...new Set(query.match(/[a-z0-9_]+/gu) ?? [])]
+  const normalized = query.toLowerCase()
+  if (normalized.startsWith('select:')) return pool.filter(item => name(item).toLowerCase() === normalized.slice(7).trim()).slice(0, maximum)
+  const terms = [...new Set(normalized.match(/[a-z0-9]+/gu) ?? [])]
   return pool.map((item, order) => {
     const words = `${name(item)} ${text(item)}`.toLowerCase().split(/[\s_.-]+/u)
     return { item, order, score: terms.reduce((sum, term) => sum + Number(words.includes(term)), 0) }
