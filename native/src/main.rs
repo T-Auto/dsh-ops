@@ -144,7 +144,11 @@ mod tests {
         serve_stream(&mut reader, &mut out).expect("serve_stream should exit cleanly on EOF");
         let text = String::from_utf8(out).expect("utf-8 output");
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 2, "expected one response per non-empty request line");
+        assert_eq!(
+            lines.len(),
+            2,
+            "expected one response per non-empty request line"
+        );
         for line in lines {
             let value: serde_json::Value = serde_json::from_str(line).expect("valid JSON line");
             assert_eq!(value["status"], "error");

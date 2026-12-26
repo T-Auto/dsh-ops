@@ -221,7 +221,7 @@ async function invokeTrusted(ctx: Context, file: string, tool: string, args: unk
       transportInput = JSON.stringify({ ...envelope, budget: { ...envelope.budget, timeoutMs: delegated.remainingMs } })
     }
     const result = delegated.handled ? { readers: true, interrupted: false, lossy: false, exitCode: 0, stderr: '', value: delegated.value, invalid: undefined }
-      : await exchangePooled(ctx, subprocess, file, cwd, transportInput, envelope.budget.maxBytes, signal, () => { spawned = true })
+      : await exchangePooled(ctx, subprocess, file, cwd, transportInput, envelope.budget.maxBytes, delegated.remainingMs, signal, () => { spawned = true })
     if (!result.readers) return failure('RESULT_UNKNOWN', mutates ? 'Worker output readers are unavailable; inspect postconditions.' : 'Read-only worker output readers are unavailable; no files were changed.', 'verify', mutates ? 'unknown' : 'none')
     if (result.interrupted) {
       const code = mutates ? 'RESULT_UNKNOWN' : signal.reason instanceof InvocationDeadlineError ? 'TIMEOUT' : signal.aborted ? 'ABORTED' : 'RESULT_UNKNOWN'

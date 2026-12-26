@@ -384,11 +384,11 @@ export function bashToolDefinition({ file, source, subprocess, prepareArgv, env 
       args: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Optional positional arguments ($1, $2, ...) passed as separate argv entries without shell interpolation.',
+        description: 'Positional args ($1, $2, ...) passed as argv without shell interpolation.',
       },
       stdin: {
         type: 'string',
-        description: 'Optional UTF-8 text passed verbatim to standard input (no newline added, no shell expansion).',
+        description: 'UTF-8 text piped verbatim to stdin.',
       },
       workdir: {
         type: 'string',

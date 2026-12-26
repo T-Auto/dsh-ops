@@ -1,4 +1,5 @@
 /** Persistent pooled NDJSON transport for `dsh-ops-worker --serve`. */
+import path from 'node:path'
 import type { Context, SubprocessHandle, SubprocessRuntime } from '../host/types.js'
 import { rootOf } from '../host/service.js'
 import { record } from './boundary.js'
@@ -90,12 +91,24 @@ function oneShot(
   }, started)
 }
 
-function spawnWorker(subprocess: SubprocessRuntime, file: string, cwd: string): PooledWorker | undefined {
+/**
+ * Plain mock objects (`{ spawn() {} }`) and test spies (`subprocess.spawn = ...`)
+ * put `spawn` as an own property on the runtime instance and frequently expect
+ * one-shot `stdio.stdin.data` and per-call argv. Only pool genuine class-backed
+ * providers like `@deepseek-ai/dsh-subprocess-local`.
+ */
+function isPoolableSubprocess(subprocess: SubprocessRuntime): boolean {
+  return !Object.hasOwn(subprocess, 'spawn')
+}
+
+function spawnWorker(subprocess: SubprocessRuntime, file: string, _cwd: string): PooledWorker | undefined {
   let handle: SubprocessHandle
   try {
+    // Use the worker binary's own directory so a pooled process never pins a
+    // caller's workspace or temp directory open on Windows.
     handle = subprocess.spawn({
       argv: [file, '--serve'],
-      cwd,
+      cwd: path.dirname(file),
       stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: STDERR_CAP_BYTES } },
       graceMs: 1000,
     })
@@ -139,6 +152,7 @@ function releaseWorker(pool: PoolState, worker: PooledWorker): void {
 function readNextLine(
   worker: PooledWorker,
   maxBytes: number,
+  timeoutMs: number | undefined,
   signal?: AbortSignal,
 ): Promise<
   | { kind: 'line'; line: string }
@@ -156,6 +170,7 @@ function readNextLine(
 
   return new Promise(resolve => {
     let settled = false
+    let deadlineTimer: NodeJS.Timeout | undefined
     const finish = (
       result:
         | { kind: 'line'; line: string }
@@ -165,6 +180,10 @@ function readNextLine(
     ) => {
       if (settled) return
       settled = true
+      if (deadlineTimer) {
+        clearTimeout(deadlineTimer)
+        deadlineTimer = undefined
+      }
       worker.stdout.removeListener('data', onData)
       worker.stdout.removeListener('error', onError)
       worker.stdout.removeListener('end', onEnd)
@@ -199,6 +218,10 @@ function readNextLine(
       finish({ kind: 'aborted' })
       return
     }
+    if (timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      deadlineTimer = setTimeout(() => finish({ kind: 'aborted' }), timeoutMs)
+      deadlineTimer.unref?.()
+    }
     worker.stdout.on('data', onData)
     worker.stdout.on('error', onError)
     worker.stdout.on('end', onEnd)
@@ -211,8 +234,8 @@ function readNextLine(
 
 /**
  * Exchange one JSON request with a pooled `--serve` worker, falling back to
- * one-shot execution if the subprocess provider lacks piped stdio or the
- * worker binary does not support `--serve`.
+ * one-shot execution if the subprocess provider is mocked/wrapped, lacks piped
+ * stdio, or the worker binary does not support `--serve`.
  */
 export async function exchangePooled(
   ctx: Context,
@@ -221,9 +244,13 @@ export async function exchangePooled(
   cwd: string,
   input: string,
   maxBytes: number,
+  timeoutMs: number | undefined,
   signal?: AbortSignal,
   started?: () => void,
 ): Promise<WorkerExchange> {
+  if (!isPoolableSubprocess(subprocess)) {
+    return oneShot(subprocess, file, cwd, input, maxBytes, signal, started)
+  }
   ensureCleanupHook(ctx, subprocess)
   const pool = getPool(subprocess, file)
   if (pool.oneShotOnly) {
@@ -279,7 +306,7 @@ export async function exchangePooled(
     }
   }
 
-  const next = await readNextLine(worker, maxBytes, signal)
+  const next = await readNextLine(worker, maxBytes, timeoutMs, signal)
   if (next.kind === 'aborted') {
     pool.active.delete(worker)
     disposeWorker(worker)

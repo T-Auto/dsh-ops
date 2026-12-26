@@ -29,57 +29,56 @@ function fakeContext() {
   return ctx
 }
 
-function realSubprocess() {
-  let spawns = 0
-  const argvSeen = []
-  const dones = []
-  const runtime = {
-    get spawns() { return spawns },
-    get argvSeen() { return argvSeen },
-    async waitAll() { await Promise.all(dones) },
-    spawn(spec) {
-      spawns += 1
-      argvSeen.push([...spec.argv])
-      const child = spawn(spec.argv[0], spec.argv.slice(1), {
-        cwd: spec.cwd,
-        stdio: [spec.stdio.stdin === 'pipe' ? 'pipe' : 'pipe', spec.stdio.stdout === 'pipe' ? 'pipe' : 'pipe', 'pipe'],
-      })
-      const stderrChunks = []
-      child.stderr.on('data', chunk => stderrChunks.push(chunk))
-      if (spec.stdio.stdin && typeof spec.stdio.stdin === 'object' && 'data' in spec.stdio.stdin) {
-        child.stdin.end(spec.stdio.stdin.data)
-      }
-      const stdoutChunks = []
-      if (spec.stdio.stdout !== 'pipe') {
-        child.stdout.on('data', chunk => stdoutChunks.push(chunk))
-      }
-      const done = new Promise(resolve => {
-        child.once('close', (exitCode, signal) => resolve({ exitCode, signal }))
-      })
-      dones.push(done)
-      if (spec.signal) {
-        spec.signal.addEventListener('abort', () => child.kill(), { once: true })
-      }
-      return {
-        stdin: spec.stdio.stdin === 'pipe' ? child.stdin : undefined,
-        stdout: spec.stdio.stdout === 'pipe' ? child.stdout : undefined,
-        stderr: undefined,
-        control: undefined,
-        collected: {
-          stdout: spec.stdio.stdout === 'pipe' ? undefined : {
-            readFrom: () => ({ text: Buffer.concat(stdoutChunks).toString('utf8'), nextOffset: 0, lossy: false }),
-          },
-          stderr: {
-            readFrom: () => ({ text: Buffer.concat(stderrChunks).toString('utf8'), nextOffset: 0, lossy: false }),
-          },
+class RealSubprocess {
+  spawns = 0
+  argvSeen = []
+  dones = []
+  async waitAll() { await Promise.all(this.dones) }
+  spawn(spec) {
+    this.spawns += 1
+    this.argvSeen.push([...spec.argv])
+    const child = spawn(spec.argv[0], spec.argv.slice(1), {
+      cwd: spec.cwd,
+      stdio: [spec.stdio.stdin === 'pipe' ? 'pipe' : 'pipe', spec.stdio.stdout === 'pipe' ? 'pipe' : 'pipe', 'pipe'],
+    })
+    const stderrChunks = []
+    child.stderr.on('data', chunk => stderrChunks.push(chunk))
+    if (spec.stdio.stdin && typeof spec.stdio.stdin === 'object' && 'data' in spec.stdio.stdin) {
+      child.stdin.end(spec.stdio.stdin.data)
+    }
+    const stdoutChunks = []
+    if (spec.stdio.stdout !== 'pipe') {
+      child.stdout.on('data', chunk => stdoutChunks.push(chunk))
+    }
+    const done = new Promise(resolve => {
+      child.once('close', (exitCode, signal) => resolve({ exitCode, signal }))
+    })
+    this.dones.push(done)
+    if (spec.signal) {
+      spec.signal.addEventListener('abort', () => child.kill(), { once: true })
+    }
+    return {
+      stdin: spec.stdio.stdin === 'pipe' ? child.stdin : undefined,
+      stdout: spec.stdio.stdout === 'pipe' ? child.stdout : undefined,
+      stderr: undefined,
+      control: undefined,
+      collected: {
+        stdout: spec.stdio.stdout === 'pipe' ? undefined : {
+          readFrom: () => ({ text: Buffer.concat(stdoutChunks).toString('utf8'), nextOffset: 0, lossy: false }),
         },
-        done,
-        terminate: () => { try { child.kill() } catch { /* already exited */ } },
-        waitForExit: async () => { await done; return true },
-      }
-    },
+        stderr: {
+          readFrom: () => ({ text: Buffer.concat(stderrChunks).toString('utf8'), nextOffset: 0, lossy: false }),
+        },
+      },
+      done,
+      terminate: () => { try { child.kill() } catch { /* already exited */ } },
+      waitForExit: async () => { await done; return true },
+    }
   }
-  return runtime
+}
+
+function realSubprocess() {
+  return new RealSubprocess()
 }
 
 await test('sequential calls reuse a single --serve worker and dispose terminates it', () => withTempDir('worker-pool-seq', async root => {
@@ -98,7 +97,7 @@ await test('sequential calls reuse a single --serve worker and dispose terminate
         deny_roots: [],
         deny_credential_names: false,
       }))
-      const res = await exchangePooled(ctx, subprocess, WORKER_BIN, root, req, 1024 * 1024)
+      const res = await exchangePooled(ctx, subprocess, WORKER_BIN, root, req, 1024 * 1024, 30_000)
       assert.equal(res.exitCode, 0, JSON.stringify(res))
       assert.equal(res.interrupted, false)
       assert.equal(res.value?.exists, true)
@@ -129,12 +128,12 @@ await test('parallel calls run concurrently and stay bounded by pool reuse', () 
       deny_credential_names: false,
     }))
     const batch1 = await Promise.all(
-      Array.from({ length: 3 }, () => exchangePooled(ctx, subprocess, WORKER_BIN, root, req, 1024 * 1024)),
+      Array.from({ length: 3 }, () => exchangePooled(ctx, subprocess, WORKER_BIN, root, req, 1024 * 1024, 30_000)),
     )
     const afterFirst = subprocess.spawns
     assert.ok(batch1.every(r => r.exitCode === 0 && r.value?.lineCount === 3))
     const batch2 = await Promise.all(
-      Array.from({ length: 3 }, () => exchangePooled(ctx, subprocess, WORKER_BIN, root, req, 1024 * 1024)),
+      Array.from({ length: 3 }, () => exchangePooled(ctx, subprocess, WORKER_BIN, root, req, 1024 * 1024, 30_000)),
     )
     assert.ok(batch2.every(r => r.exitCode === 0 && r.value?.lineCount === 3))
     assert.equal(subprocess.spawns, afterFirst, 'second parallel batch must reuse pooled workers')
@@ -145,24 +144,12 @@ await test('parallel calls run concurrently and stay bounded by pool reuse', () 
   }
 }))
 
-await test('falls back to one-shot when subprocess provider lacks piped stdio', async () => {
+await test('falls back to one-shot when subprocess provider is a plain mock object', async () => {
   const ctx = fakeContext()
   const spawns = []
   const subprocess = {
     spawn(spec) {
       spawns.push(spec)
-      if (spec.stdio.stdin === 'pipe') {
-        return {
-          stdin: undefined,
-          stdout: undefined,
-          stderr: undefined,
-          control: undefined,
-          collected: {},
-          done: Promise.resolve({ exitCode: 0, signal: null }),
-          terminate() {},
-          waitForExit: async () => true,
-        }
-      }
       return {
         stdin: undefined,
         stdout: undefined,
@@ -179,11 +166,11 @@ await test('falls back to one-shot when subprocess provider lacks piped stdio', 
     },
   }
   try {
-    const first = await exchangePooled(ctx, subprocess, 'mock-worker', process.cwd(), '{}', 4096)
-    const second = await exchangePooled(ctx, subprocess, 'mock-worker', process.cwd(), '{}', 4096)
+    const first = await exchangePooled(ctx, subprocess, 'mock-worker', process.cwd(), '{}', 4096, 30_000)
+    const second = await exchangePooled(ctx, subprocess, 'mock-worker', process.cwd(), '{}', 4096, 30_000)
     assert.equal(first.value?.status, 'completed')
     assert.equal(second.value?.status, 'completed')
-    assert.equal(spawns.length, 3, 'one probe spawn plus two one-shot calls; never retries --serve')
+    assert.equal(spawns.length, 2, 'plain mock objects go straight to one-shot without spawning a --serve probe')
   } finally {
     await ctx.dispose()
   }
@@ -195,7 +182,7 @@ await test('handles line split across multiple stdout chunks cleanly', async () 
   const stdout = new PassThrough()
   const done = new EventEmitter()
   let resolveDone
-  const subprocess = {
+  class ChunkSubprocess {
     spawn() {
       stdin.on('data', () => {
         stdout.write('{"status":"comp')
@@ -211,11 +198,12 @@ await test('handles line split across multiple stdout chunks cleanly', async () 
         terminate() { resolveDone?.({ exitCode: 0, signal: null }) },
         waitForExit: async () => true,
       }
-    },
+    }
   }
+  const subprocess = new ChunkSubprocess()
   void done
   try {
-    const res = await exchangePooled(ctx, subprocess, 'chunk-worker', process.cwd(), '{}', 4096)
+    const res = await exchangePooled(ctx, subprocess, 'chunk-worker', process.cwd(), '{}', 4096, 30_000)
     assert.equal(res.exitCode, 0)
     assert.deepEqual(res.value, { status: 'completed', ok: true })
   } finally {

@@ -33,11 +33,20 @@ await test('four audited reads preserve typed data, Native text and single worke
   try {
     class ObservedSubprocess extends Subprocess {
       spawn(spec) {
+        const handle = super.spawn(spec)
         if (path.resolve(spec.argv[0]) === path.resolve(WORKER)) {
           const input = spec.stdio?.stdin?.data
           if (input) envelopes.push(JSON.parse(input))
+          else if (spec.stdio?.stdin === 'pipe' && handle.stdin) {
+            const write = handle.stdin.write.bind(handle.stdin)
+            handle.stdin.write = (chunk, ...rest) => {
+              const line = String(chunk).trim()
+              if (line) envelopes.push(JSON.parse(line))
+              return write(chunk, ...rest)
+            }
+          }
         }
-        return super.spawn(spec)
+        return handle
       }
     }
     for (const plugin of [ObservedSubprocess, Sandbox, FileSystem, NodePtc]) await ctx.plugin(plugin)
