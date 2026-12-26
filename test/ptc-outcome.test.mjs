@@ -18,6 +18,7 @@ await test('failures use stable retry policies and retain effect-bearing data', 
   for (const [code, effectState, status, retry] of [
     ['POLICY_DENIED','none','rejected','never'], ['REVISION_CONFLICT','none','conflict','after-state-change'],
     ['INVALID_ARGUMENT','none','error','after-input-change'], ['JOB_BUSY','none','error','bounded-transient'],
+    ['PUBLISH_LOCKED','none','error','bounded-transient'], ['PUBLISH_LOCKED','applied','error','never'],
     ['REVISION_CONFLICT','applied','error','never'], ['IO_ERROR','partial','error','never'],
     ['IO_ERROR','unknown','unknown','never'],
   ]) {
