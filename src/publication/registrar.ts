@@ -49,13 +49,20 @@ export interface PublicationLease {
  */
 const synchronousPresentation = (present: NonNullable<PublicationGrant['present']>): boolean =>
   Object.prototype.toString.call(present) !== '[object AsyncFunction]'
-const denied = (code: 'PUBLICATION_IDENTITY_MISMATCH' | 'PUBLICATION_GRANT_UNAVAILABLE' | 'PUBLICATION_GRANT_REVOKED'): Outcome<never> => ({
-  status: 'rejected', error: { code, effectState: 'none', retry: 'never',
+const denied = (code: 'PUBLICATION_IDENTITY_MISMATCH' | 'PUBLICATION_GRANT_UNAVAILABLE' | 'PUBLICATION_GRANT_REVOKED', nextAction?: string): Outcome<never> => ({
+  status: 'rejected', error: { code, effectState: 'none',
+    // Only a missing or conflicting grant can be repaired in a later model step; a stale
+    // definition and a revoked grant cannot (#1066).
+    retry: code === 'PUBLICATION_GRANT_UNAVAILABLE' ? 'after-state-change' : 'never',
     message: code === 'PUBLICATION_IDENTITY_MISMATCH'
       ? 'Publication definition is stale or is not admitted for this agent and tool set.'
       : code === 'PUBLICATION_GRANT_REVOKED'
         ? 'Publication grants for this agent have been revoked and cannot serve this call; reassembly cannot reinstate them.'
-        : 'Publication has no eligible grant or has conflicting dispatch grants for this agent.' },
+        : 'Publication has no eligible grant or has conflicting dispatch grants for this agent.',
+    // The message stays byte-identical for both unavailable cases. A dispatch conflict can be
+    // settled locally, so its pointer names the refused tool and what to release; the no-grant
+    // fallback gets no pointer unless an owner's advisor supplied one above.
+    ...(nextAction === undefined ? {} : { nextAction }) },
 })
 const cancelled = (started: boolean): Outcome<never> => ({ status: started ? 'unknown' : 'rejected', error: {
   code: started ? 'RESULT_UNKNOWN' : 'ABORTED', effectState: started ? 'unknown' : 'none', retry: 'never',
@@ -253,9 +260,15 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
               if (outcome !== undefined && 'error' in outcome) return outcome
             } catch { /* an unavailable advisor falls through to the next one */ }
           }
-          return denied(everEntitled.has(exec.agent) ? 'PUBLICATION_GRANT_REVOKED' : 'PUBLICATION_GRANT_UNAVAILABLE')
+          // None of the advisors could name a recovery, so this keeps the honest generic body:
+          // a nextAction here would be a pointer no component is known to honor (#764, #784,
+          // #968 review finding).
+          if (everEntitled.has(exec.agent)) return denied('PUBLICATION_GRANT_REVOKED')
+          return denied('PUBLICATION_GRANT_UNAVAILABLE')
         }
-        if (matching.some(grant => grant.dispatch !== matching[0].dispatch)) return denied('PUBLICATION_GRANT_UNAVAILABLE')
+        if (matching.some(grant => grant.dispatch !== matching[0].dispatch)) {
+          return denied('PUBLICATION_GRANT_UNAVAILABLE', `'${name}' has conflicting dispatch grants for this agent, so no single publisher can serve it. Let the session settle one publisher first (release the stale registration, or unload the component that registered it), then call it again; retrying in this step fails the same way.`)
+        }
         const controller = new AbortController()
         const caller = exec.signal
         const abort = () => controller.abort(caller?.reason)

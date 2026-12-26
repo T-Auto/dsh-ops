@@ -223,6 +223,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 发布授权准入现在只走同步路径：`whenSync` 只求值同步呈现谓词，异步呈现必须提供 `presentSync`，缺少它的 `async present` 既不会被调用，也不会被当作准入结论。Native、PTC 与渐进发现的准入都通过同步 `isPtcScopeSync` 探测判定 PTC scope，包括执行宿主包装根的情况。
 - Runtime prompts, release checks, the NOTICE source note and both READMEs now name the pinned 1.5.8 payload; code reads that version from the loaded manifest instead of repeating it.
 - 运行提示、发布检查、NOTICE 来源说明与双语 README 现在统一指向固定的 1.5.8 载荷；代码从已加载的清单读取版本，不再重复书写。
+- A publication refused for a missing or conflicting grant is now classified as `retry: after-state-change` rather than `retry: never`; the native and PTC renderers take the classification from `ERROR_POLICIES`. A conflicting dispatch also carries a `nextAction` naming the refused tool and the publisher to settle. A missing grant with no owner's recovery advisor keeps the honest generic denial without a pointer, and a revoked grant keeps `retry: never` with no pointer (#1066).
+- 因缺少授权或授权分派冲突而被拒的发布调用，现在分类为 `retry: after-state-change`，不再是无处可去的 `retry: never`；native 与 PTC 渲染器从 `ERROR_POLICIES` 取到同一分类。分派冲突还会在 `nextAction` 中点名被拒工具及需要收敛的发布者。缺少授权且没有任何 owner 的恢复顾问时，保持诚实的通用拒绝且不给指针；已撤销的授权保持 `retry: never` 且不给指针（#1066）。
 
 ## [0.5.11] — [OPS-PTC and catalog maintenance](release-notes/v0.5.11.md)
 
