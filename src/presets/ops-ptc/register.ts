@@ -17,8 +17,8 @@ import { readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { Context } from '../../adapter/dsh/types.js'
-import { hostEntry, hostEntryAnchor, profileLayer, sameModule, service } from '../../adapter/dsh/host.js'
+import type { Context } from '../../host/types.js'
+import { hostEntry, hostEntryAnchor, profileLayer, sameModule, service } from '../../host/service.js'
 
 /** Diagnostic prefix the host prints for this package's patch loads. */
 const BIN_NAME = 'dsh-ops'
@@ -43,9 +43,7 @@ export const PRESET_ID = 'ops-ptc'
  * group stays kept for the same reason (#1139); its workflow plugins are already
  * disabled upstream.
  *
- * The PTC row is named by the shipped fragment's dialect (`tool-registry-ptc`);
- * `adaptPresetForHost` renames it to `tool-executor-ptc` before this projection on
- * a 0.2.2 / 0.2.3-alpha.2 host, so `PTC_TOOL_ROWS` accepts either id.
+ * The PTC row is named by the shipped 0.3.0 fragment (`tool-registry-ptc`).
  */
 export const COMPACT_PLUGIN_DROP: readonly string[] = Object.freeze([
   'tool-bash', 'tool-pwsh', 'tool-fs', 'tool-fs-search', 'tool-jobs', 'tool-schedule',
@@ -636,67 +634,19 @@ export function registerOpsPtcPreset(root: Context, options: RegistrationOptions
   return { applyDefault: () => applyDefaultPreset(live, options) }
 }
 
-/** Resolved package presence for dual-version preset row compatibility. */
-function packageResolvable(packageName: string, anchors: readonly string[]): boolean {
-  for (const anchor of anchors) {
-    try {
-      createRequire(anchor).resolve(`${packageName}/package.json`)
-      return true
-    } catch (error) {
-      if ((error as { code?: string } | null)?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return true
-    }
-  }
-  return false
-}
-
-const REGISTRY_PTC_PLUGIN = '@deepseek-ai/dsh-tool-registry-ptc'
-const EXECUTOR_PTC_PLUGIN = '@deepseek-ai/dsh-tool-executor-ptc'
-const DOCUMENT_PLUGIN = '@deepseek-ai/dsh-tool-document'
-
-/** The PTC tool row ids across host dialects: alpha.3 registry vs legacy executor. */
-const PTC_TOOL_ROWS: ReadonlySet<string> = new Set(['tool-registry-ptc', 'tool-executor-ptc'])
-
-/**
- * Adapt the registry-based `ops-ptc` preset plugin list when mounted on a legacy DSH
- * `0.2.2` / `0.2.3-alpha.2` host where `dsh-tool-registry-ptc` and
- * `dsh-tool-document` are absent and `dsh-tool-executor-ptc` owns PTC.
- * @param definition - parsed preset definition from `presets/ops-ptc.patch.yml`.
- * @param hostEntryPath - optional host entry override (tests only).
- * @param anchorsOverride - explicit resolution anchors (tests only).
- * @returns the original or legacy-adapted preset definition.
- */
-export function adaptPresetForHost(definition: PresetDefinition, hostEntryPath?: string, anchorsOverride?: readonly string[]): PresetDefinition {
-  const anchors = anchorsOverride ?? appBootAnchors(hostEntryPath)
-  if (packageResolvable(REGISTRY_PTC_PLUGIN, anchors) || !packageResolvable(EXECUTOR_PTC_PLUGIN, anchors)) {
-    return definition
-  }
-  const hasDocument = packageResolvable(DOCUMENT_PLUGIN, anchors)
-  const plugins: PresetPlugin[] = []
-  for (const plugin of definition.plugins) {
-    if (plugin.name === REGISTRY_PTC_PLUGIN) {
-      plugins.push({ id: 'tool-executor-ptc', name: EXECUTOR_PTC_PLUGIN })
-      continue
-    }
-    if (plugin.name === DOCUMENT_PLUGIN && !hasDocument) continue
-    plugins.push(plugin)
-  }
-  return { ...definition, plugins }
-}
-
 /**
  * Project a host preset definition onto the compact ops-ptc surface by removing
  * only {@link COMPACT_PLUGIN_DROP}. Identity rows, delegation, the restored
- * official core rows, and the PTC tool row of whichever host dialect stay
- * mounted (#1139, #1209).
- * @param definition - a parsed fragment already adapted to the host dialect.
+ * official core rows, and the PTC registry row stay mounted (#1139, #1209).
+ * @param definition - a parsed fragment for the 0.3.0 host line.
  * @returns the plugins the host registry should see.
- * @throws {Error} names the missing row when neither PTC dialect is present, so
+ * @throws {Error} names the missing row when the PTC registry row is absent, so
  * a broken fragment fails here instead of inside the loader's AggregateError.
  */
 export function compactPresetPlugins(definition: PresetDefinition): PresetPlugin[] {
   const dropped = new Set(COMPACT_PLUGIN_DROP)
   const plugins = definition.plugins.filter(plugin => !dropped.has(plugin.id ?? ''))
-  if (!plugins.some(plugin => PTC_TOOL_ROWS.has(plugin.id ?? ''))) throw new Error('PTC tool row is missing')
+  if (!plugins.some(plugin => plugin.id === 'tool-registry-ptc')) throw new Error('PTC tool row is missing')
   return plugins
 }
 
@@ -711,11 +661,8 @@ export function compactPresetPlugins(definition: PresetDefinition): PresetPlugin
  * @param contribution - the `ops-ptc` row's own YAML-only overrides that shape the declaration.
  */
 async function activate(ctx: Context, registry: PresetRegistry, slot: Slot, options: RegistrationOptions, live: LiveRegistration, served: LiveRegistration, contribution: PresetContribution): Promise<void> {
-  const parsed = await readOpsPtcDefinition(options, ctx)
-  if (parsed === undefined || slot.disposed) return
-  // Adapt the alpha.3 plugin list before projecting it: a 0.2.2 / 0.2.3-alpha.2
-  // host has no tool-registry-ptc and owns PTC through tool-executor-ptc (#1084).
-  const definition = adaptPresetForHost(parsed, options.hostEntry)
+  const definition = await readOpsPtcDefinition(options, ctx)
+  if (definition === undefined || slot.disposed) return
   const kept = compactPresetPlugins(definition)
   const compactionRequested = contribution.compactionThresholdRatio !== undefined || contribution.compactionRetries !== undefined
   const candidates = contribution.instructionFileCandidates

@@ -14,10 +14,11 @@
 import { ConfigError } from '../config.js'
 import { resolveModeConfig, type ModeConfig } from '../presets/config.js'
 import { MODE_IDS } from '../presets/types.js'
+import { MODE_PLANS } from '../presets/defaults.js'
 import { resolveDiscoveryConfig } from '../discovery/config.js'
 import { resolveConfig, resolveResultCacheConfig, type DownloadGuardConfig, type ResultCacheConfig } from '../config.js'
-import { resolvePanelConfig } from '../panel/collect.js'
-import { resolveActivityConfig } from '../tui/activity.js'
+import { resolvePanelConfig } from '../ui/panel/collect.js'
+import { resolveActivityConfig } from '../ui/tui/activity.js'
 import { resolveDiskConfig, type DiskConfig } from '../disk/ownership.js'
 import { PRESET_SETTINGS } from './preset-schema.js'
 import { customPresets, type CustomPreset } from './presets.js'
@@ -168,7 +169,7 @@ function modeState(name: ModeKey, value: unknown): FeatureState<ModeConfig> {
   const { enabled, rest, resolved } = split(name, value)
   return resolved === undefined
     ? { enabled, config: resolveModeConfig(rest, name), raw: rest }
-    : { enabled, config: { ...resolved as ModeConfig, ...(name === 'minimal' ? { residentTools: false } : {}) }, raw: resolved as Record<string, unknown> }
+    : { enabled, config: { ...resolved as ModeConfig, ...(MODE_PLANS[name].residentTools ? {} : { residentTools: false }) }, raw: resolved as Record<string, unknown> }
 }
 
 function discoveryState(value: unknown): FeatureState<DiscoveryConfig> {
@@ -262,7 +263,8 @@ const MODE_SWITCHES: Record<string, Field> = {
 }
 
 function modeSection(mode: ModeKey): Field {
-  if (mode === 'ops-ptc') return { type: 'object', dict: {
+  const plan = MODE_PLANS[mode]
+  if (plan.settings === 'directory') return { type: 'object', dict: {
     enabled: boolean('Apply this mode to its sessions.'),
     dynamicTools: boolean('Publish the JSON tool directory to this mode (bundle switch must be on).'),
     // The wizard's write target. Editable here because the catalog wizard supplies the
@@ -271,11 +273,11 @@ function modeSection(mode: ModeKey): Field {
     toolIndexFile: editable('string', 'User catalog document, relative to the DSH home, appended to the bundled catalog.'),
   } }
   return { type: 'object', dict: { enabled: boolean('Apply this mode to its sessions.'),
-    ...(mode === 'minimal' ? {} : { residentTools: boolean('Publish baseline file tools independently of dynamic loading.') }),
+    ...(plan.residentTools ? { residentTools: boolean('Publish baseline file tools independently of dynamic loading.') } : {}),
     // Only the PTC rows own a disclosure tier; the key is volatile because the
     // row page's disclosure card writes it, exactly like the executor card
     // writes bashPath. Absent stays the on-demand default (#989).
-    ...(mode === 'ptc'
+    ...(plan.ptc
       ? { disclosurePolicy: editable('string', 'Optional explicit first-round disclosure tier selected on the row page.') }
       : {}),
     bashPath: editable('string', 'Optional explicit Bash executable selected on the runtime page.'),

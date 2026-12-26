@@ -199,7 +199,7 @@ await test('each component owns its marker, and concurrent config edits are pres
 })
 await test('real component mount migrates before publication and preserves manual opt-in after restart', async () => {
   const { bootHost, shutdown, scopedToolNames } = await import('./lib/host.mjs')
-  const { applyComponent } = await import('../lib/index.js')
+  const { applyComponent } = await import('./lib/retired-rows.mjs')
   const { createScope } = await import('@deepseek-ai/dsh-scope')
   const { ctx } = await bootHost()
   const snapshots = [], effective = []

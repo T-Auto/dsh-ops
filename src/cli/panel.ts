@@ -25,8 +25,8 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
-import { PANEL_FORMAT } from '../panel/collect.js'
-import { renderPanelHtml } from '../panel/render.js'
+import { PANEL_FORMAT } from '../ui/panel/collect.js'
+import { renderPanelHtml } from '../ui/panel/render.js'
 
 /** The only interface this command binds. */
 export const PANEL_SERVE_HOST = '127.0.0.1'

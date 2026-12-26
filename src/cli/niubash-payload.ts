@@ -22,7 +22,29 @@ export const niubashFileHash = (file: string) => digest(fs.readFileSync(file))
 const files: Readonly<Record<string, string>> = manifest.files
 const sizes: Readonly<Record<string, number>> = manifest.sizes
 
-/** Digest of the compiled inventory, also the version key of the prepared runtime. */
+/** argv0 faces the installation tree must carry beside winuxcmd.exe; generated once from the pin. */
+export const NIUBASH_GENERATED_FACES: readonly string[] = Object.freeze(
+  NIUBASH_FACES.map(niubashFacePath).filter(name => !Object.hasOwn(files, name)),
+)
+const WINUXCMD_SIZE: number = sizes[NIUBASH_WINUXCMD]
+
+/** One metadata-only member check. The name stays verbatim for diagnostics; the relative path is
+ * normalized once from the frozen manifest and only joined with the live tree directory per call. */
+interface NiubashMemberCheck {
+  readonly name: string
+  readonly relative: string
+  readonly size: number
+}
+const memberCheck = (name: string, size: number): NiubashMemberCheck =>
+  Object.freeze({ name, relative: path.join(name), size })
+/** Immutable module-level checklist: no filesystem state is cached, every selection still lstats
+ * every member. Packaged members come first in manifest order, then generated argv0 faces. */
+const NIUBASH_MEMBER_CHECKS: readonly NiubashMemberCheck[] = Object.freeze([
+  ...Object.entries(sizes).map(([name, size]) => memberCheck(name, size)),
+  ...NIUBASH_GENERATED_FACES.map(name => memberCheck(name, WINUXCMD_SIZE)),
+])
+
+/** Digest of the compiled inventory; also the legacy prepared-cache version key used only by offline cleanup. */
 export const NIUBASH_MANIFEST_SHA256 = createHash('sha256')
   .update(JSON.stringify({ directories: manifest.directories, files, sizes })).digest('hex')
 
@@ -78,14 +100,15 @@ export function readNiubashTar(tar: Buffer): TarEntry[] {
   throw Error('Missing Niubash tar terminator')
 }
 
-/** The archive hash is checked before decompression; every file is checked against the frozen inventory. */
-export function verifiedNiubashArchive(archive: string) {
+/** Verify the archive hash and every member, preserving upstream tar hardlink relationships. */
+export function readVerifiedNiubashArchive(archive: string): { contents: Map<string, Buffer>; hardlinks: Map<string, string> } {
   const bytes = fs.readFileSync(archive)
   if (bytes.length !== manifest.archiveBytes || digest(bytes) !== manifest.archiveSha256) {
     throw Error('Niubash archive checksum/size mismatch; refusing unpinned bytes')
   }
   const entries = readNiubashTar(gunzipSync(bytes, { maxOutputLength: 80 * 1024 * 1024 }))
   const contents = new Map<string, Buffer>()
+  const hardlinks = new Map<string, string>()
   const directories = new Set<string>()
   for (const entry of entries) {
     if (entry.name === manifest.prefix.slice(0, -1) && entry.type === '5') continue
@@ -96,20 +119,74 @@ export function verifiedNiubashArchive(archive: string) {
     if (!data) throw Error(`Invalid Niubash hardlink: ${entry.name}`)
     if (!Object.hasOwn(files, relative) || data.length !== sizes[relative] || digest(data) !== files[relative]) throw Error(`Niubash member checksum mismatch: ${relative}`)
     contents.set(entry.name, data)
+    if (entry.type === '1') hardlinks.set(relative, entry.link.slice(manifest.prefix.length))
   }
   if (contents.size !== Object.keys(files).length || directories.size !== manifest.directories.length
     || manifest.directories.some(name => !directories.has(name))) throw Error('Incomplete Niubash archive tree')
-  return contents
+  return { contents, hardlinks }
+}
+
+/** The archive hash is checked before decompression; every file is checked against the frozen inventory. */
+export function verifiedNiubashArchive(archive: string) {
+  return readVerifiedNiubashArchive(archive).contents
 }
 
 function noLinks(directory: string) {
   for (let current = path.resolve(directory); ; current = path.dirname(current)) {
-    if (fs.existsSync(current) && fs.lstatSync(current).isSymbolicLink()) throw Error(`Niubash path is a link: ${current}`)
+    // Only a genuinely absent path continues to its ancestors. Links, dangling links and
+    // permission or I/O errors from lstatSync are refused instead of being skipped.
+    const entry = fs.lstatSync(current, { throwIfNoEntry: false })
+    if (entry?.isSymbolicLink()) throw Error(`Niubash path is a link: ${current}`)
     if (path.dirname(current) === current) break
   }
 }
 
 export const NIUBASH_EXECUTION_DIRECTORIES = ['winuxcmd/usr/local', 'winuxcmd/usr/local/bin', 'winuxcmd/etc', 'winuxcmd/var', 'winuxcmd/dev', 'winuxcmd/dev/shm']
+
+/** Path of the bundled pinned archive inside a package runtime directory. */
+export function niubashBundledArchivePath(directory: string): string {
+  return path.join(directory, manifest.archive)
+}
+
+/** Descriptive receipt written alongside the bundled compressed archive. */
+export function niubashArchiveReceipt() {
+  return {
+    version: 1,
+    backend: 'niubash',
+    layout: 'archive',
+    upstreamVersion: manifest.upstreamVersion,
+    archive: manifest.archive,
+    url: manifest.url,
+    archiveSha256: manifest.archiveSha256,
+    archiveBytes: manifest.archiveBytes,
+    executable: manifest.executable,
+    executableSha256: manifest.executableSha256,
+  }
+}
+
+/** Validate the descriptive receipt that accompanies a bundled archive. */
+export function assertArchiveProvenanceReceipt(value: unknown): void {
+  const receipt = (value !== null && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const expected = niubashArchiveReceipt()
+  for (const [key, want] of Object.entries(expected)) {
+    if (receipt[key] !== want) throw Error(`Invalid Niubash archive provenance receipt: ${key}`)
+  }
+}
+
+/** Metadata-only check for a bundled archive directory (used at mount time). */
+export function inspectNiubashArchiveDir(directory: string): string {
+  noLinks(directory)
+  const archive = niubashBundledArchivePath(directory)
+  let archiveStat: fs.Stats
+  try { archiveStat = fs.lstatSync(archive) } catch { throw Error(`Incomplete Niubash archive payload: ${manifest.archive} is missing`) }
+  if (!archiveStat.isFile() || archiveStat.isSymbolicLink()) throw Error(`Unsafe Niubash archive member: ${manifest.archive}`)
+  if (archiveStat.size !== manifest.archiveBytes) throw Error(`Niubash archive size mismatch: ${manifest.archive}`)
+  const receiptPath = path.join(directory, NIUBASH_RECEIPT)
+  let receiptStat: fs.Stats
+  try { receiptStat = fs.lstatSync(receiptPath) } catch { throw Error(`Incomplete Niubash archive payload: ${NIUBASH_RECEIPT} is missing`) }
+  if (!receiptStat.isFile() || receiptStat.isSymbolicLink()) throw Error(`Unsafe Niubash archive member: ${NIUBASH_RECEIPT}`)
+  return archive
+}
 
 /** The local receipt must restate the compiled inventory; it never authorizes bytes itself. */
 function assertProvenanceReceipt(value: unknown) {
@@ -120,12 +197,17 @@ function assertProvenanceReceipt(value: unknown) {
     || JSON.stringify(receipt.sizes) !== JSON.stringify(sizes)) throw Error('Invalid Niubash provenance receipt')
 }
 
-/** One regular file of the expected size, judged by metadata alone. */
-export function expectNiubashFile(directory: string, name: string, size: number): void {
+/** Judge one regular file by metadata alone; the live path is joined on every call. */
+function assertNiubashMember(directory: string, name: string, relative: string, size: number): void {
   let stat: fs.Stats
-  try { stat = fs.lstatSync(path.join(directory, name)) } catch { throw Error(`Incomplete Niubash payload: ${name} is missing`) }
+  try { stat = fs.lstatSync(path.join(directory, relative)) } catch { throw Error(`Incomplete Niubash payload: ${name} is missing`) }
   if (!stat.isFile()) throw Error(`Unsafe Niubash payload member: ${name}`)
   if (stat.size !== size) throw Error(`Niubash payload size mismatch: ${name}`)
+}
+
+/** One regular file of the expected size, judged by metadata alone. */
+export function expectNiubashFile(directory: string, name: string, size: number): void {
+  assertNiubashMember(directory, name, name, size)
 }
 
 /**
@@ -133,51 +215,109 @@ export function expectNiubashFile(directory: string, name: string, size: number)
  * Bytes are trusted at the point they enter this machine ({@link stageNiubashArchive} and the
  * package build); every later writer is the same account that could equally edit this module,
  * so rehashing here would add cost, not protection. Paths outside the inventory are not inspected.
+ * The checklist is immutable module state derived from the frozen manifest; each call still checks
+ * the live tree from the first member on, without retaining any disk state.
  * @returns the absolute `niu.exe` path.
  */
 export function inspectNiubashTree(directory: string): string {
   noLinks(directory)
-  for (const [name, size] of Object.entries(sizes)) expectNiubashFile(directory, name, size)
+  for (const { name, relative, size } of NIUBASH_MEMBER_CHECKS) assertNiubashMember(directory, name, relative, size)
   return path.join(directory, manifest.executable)
 }
 
 /**
- * Installation verification: rehash every byte of a pristine tree against the compiled inventory
- * and reject anything the inventory does not name. Used where bytes enter or leave this machine,
- * never on the mount or command path (see {@link inspectNiubashTree}).
+ * Installation verification: rehash every byte of a pristine tree against the compiled inventory,
+ * require the generated argv0 faces, and reject anything else except shell-written state
+ * directories. Used where bytes enter or leave this machine, never on the command path (see
+ * {@link inspectNiubashTree}).
  */
 export function verifyNiubashTree(directory: string) {
   noLinks(directory)
   const seenFiles = new Set<string>()
+  const seenFaces = new Set<string>()
+  const generatedFaces = new Set(NIUBASH_GENERATED_FACES)
   const walk = (relative: string) => {
     for (const entry of fs.readdirSync(path.join(directory, relative), { withFileTypes: true })) {
       const name = relative ? `${relative}/${entry.name}` : entry.name
       const file = path.join(directory, name)
       if (entry.isDirectory()) {
-        if (!manifest.directories.includes(name) && !NIUBASH_EXECUTION_DIRECTORIES.includes(name)) throw Error(`Unknown Niubash directory: ${name}`)
+        // State directories are written by the shell at run time; a directly used
+        // installation tree acquires them and their contents are never payload.
+        if (NIUBASH_EXECUTION_DIRECTORIES.includes(name)) continue
+        if (!manifest.directories.includes(name)) throw Error(`Unknown Niubash directory: ${name}`)
         walk(name)
       }
       // pnpm may hardlink package members into its store; byte hashes remain the trust anchor.
       else if (!entry.isFile() || fs.lstatSync(file).isSymbolicLink()) throw Error(`Unsafe Niubash tree member: ${name}`)
       else if (name === NIUBASH_RECEIPT) continue
       else {
-        // Trees older releases ran in place may still carry faces; they hash as winuxcmd.exe.
-        const original = Object.hasOwn(files, name) ? name : NIUBASH_FACES.some(face => name === niubashFacePath(face)) ? NIUBASH_WINUXCMD : undefined
+        const original = Object.hasOwn(files, name) ? name : generatedFaces.has(name) ? NIUBASH_WINUXCMD : undefined
         if (original === undefined || fs.statSync(file).size !== sizes[original] || niubashFileHash(file) !== files[original]) throw Error(`Niubash tree checksum mismatch: ${name}`)
         if (Object.hasOwn(files, name)) seenFiles.add(name)
+        if (generatedFaces.has(name)) seenFaces.add(name)
       }
     }
   }
   walk('')
   // npm omits empty directories; required parents are enforced by the complete file inventory.
   if (seenFiles.size !== Object.keys(files).length) throw Error('Incomplete Niubash payload tree')
+  if (seenFaces.size !== generatedFaces.size) throw Error('Incomplete Niubash payload tree: generated argv0 faces are missing')
   assertProvenanceReceipt(JSON.parse(fs.readFileSync(path.join(directory, NIUBASH_RECEIPT), 'utf8')))
   return path.join(directory, manifest.executable)
 }
 
-/** Build in a fresh sibling, verify before rename, and preserve the previous payload on failure. */
+/** Verify a packaged Niubash directory in either archive layout (default) or unpacked tree layout. */
+export function verifyNiubashPackageDir(directory: string): string {
+  noLinks(directory)
+  const entries = fs.readdirSync(directory, { withFileTypes: true }).map(entry => entry.name).sort()
+  const archiveOnly = [NIUBASH_RECEIPT, manifest.archive].sort()
+  if (entries.length === archiveOnly.length && entries.every((name, index) => name === archiveOnly[index])) {
+    const archive = inspectNiubashArchiveDir(directory)
+    const bytes = fs.readFileSync(archive)
+    if (bytes.length !== manifest.archiveBytes || digest(bytes) !== manifest.archiveSha256) {
+      throw Error('Niubash archive checksum/size mismatch; refusing unpinned bytes')
+    }
+    assertArchiveProvenanceReceipt(JSON.parse(fs.readFileSync(path.join(directory, NIUBASH_RECEIPT), 'utf8')))
+    return path.join(directory, manifest.executable)
+  }
+  return verifyNiubashTree(directory)
+}
+
+/** Atomically stage the verified compressed archive + receipt into a package runtime directory. */
+export function stageNiubashPackageArchive(archive: string, target: string): string {
+  verifiedNiubashArchive(archive)
+  noLinks(target)
+  unsealDirectorySync(target)
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  const scratch = fs.mkdtempSync(`${target}.stage-`)
+  const previous = `${target}.previous-${randomUUID()}`
+  let moved = false
+  try {
+    fs.copyFileSync(archive, path.join(scratch, manifest.archive))
+    fs.writeFileSync(path.join(scratch, NIUBASH_RECEIPT), `${JSON.stringify(niubashArchiveReceipt(), null, 2)}\n`)
+    verifyNiubashPackageDir(scratch)
+    if (fs.existsSync(target)) { fs.renameSync(target, previous); moved = true }
+    try { fs.renameSync(scratch, target) } catch (error) {
+      if (moved) { fs.renameSync(previous, target); moved = false }
+      throw error
+    }
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
+  if (moved) {
+    try {
+      unsealDirectorySync(previous)
+      fs.rmSync(previous, { recursive: true, force: true })
+    } catch (error) {
+      console.error('dsh-ops: could not remove the previous Niubash tree ' + previous + ': ' + errorText(error))
+    }
+  }
+  return path.join(target, manifest.executable)
+}
+
+/** Build in a fresh sibling using hardlinks where supported, verify before rename, and preserve the previous payload on failure. */
 export function stageNiubashArchive(archive: string, target: string) {
-  const contents = verifiedNiubashArchive(archive)
+  const { contents, hardlinks } = readVerifiedNiubashArchive(archive)
   noLinks(target)
   // A previous execution sealed the shared inodes read-only; clear that before the
   // target is replaced or its previous tree is removed.
@@ -188,7 +328,25 @@ export function stageNiubashArchive(archive: string, target: string) {
   let moved = false
   try {
     for (const directory of manifest.directories) fs.mkdirSync(path.join(scratch, directory), { recursive: true })
-    for (const [name, bytes] of contents) fs.writeFileSync(path.join(scratch, name.slice(manifest.prefix.length)), bytes)
+    for (const [name, bytes] of contents) {
+      const relative = name.slice(manifest.prefix.length)
+      const destination = path.join(scratch, relative)
+      const linkTarget = hardlinks.get(relative)
+      if (linkTarget !== undefined) {
+        const source = path.join(scratch, linkTarget)
+        try { fs.linkSync(source, destination) } catch { fs.writeFileSync(destination, bytes) }
+      } else {
+        fs.writeFileSync(destination, bytes)
+      }
+    }
+    // Materialize the argv0 faces using hardlinks to winuxcmd.exe on the local filesystem
+    // (falling back to copy when cross-device or unsupported) to avoid ~1.6 GiB of duplicates.
+    const winuxcmd = path.join(scratch, NIUBASH_WINUXCMD)
+    for (const name of NIUBASH_GENERATED_FACES) {
+      const face = path.join(scratch, name)
+      fs.mkdirSync(path.dirname(face), { recursive: true })
+      try { fs.linkSync(winuxcmd, face) } catch { fs.copyFileSync(winuxcmd, face) }
+    }
     fs.writeFileSync(path.join(scratch, NIUBASH_RECEIPT), `${JSON.stringify({
       version: 1, backend: 'niubash', upstreamVersion: manifest.upstreamVersion,
       archive: manifest.archive, url: manifest.url, archiveSha256: manifest.archiveSha256,

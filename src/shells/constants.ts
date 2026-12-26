@@ -40,6 +40,12 @@ export const DEFAULT_MAX_OUTPUT_BYTES = 64_000
 /** Per-stream spill-file cap; a larger stream keeps only its in-memory tail. */
 export const DEFAULT_MAX_SPILL_BYTES = 64 * 1024 * 1024
 
+/** Maximum number of positional `args` entries accepted by `ops_bash`. */
+export const MAX_BASH_ARGS = 256
+
+/** Maximum UTF-8 byte length accepted for `ops_bash` `stdin`. */
+export const MAX_BASH_STDIN_BYTES = 2 * 1024 * 1024
+
 /**
  * Every argument `ops_bash` declares, in schema order.
  *
@@ -49,7 +55,7 @@ export const DEFAULT_MAX_SPILL_BYTES = 64 * 1024 * 1024
  * schema drops it would silently pass through. `test/shells-bash-tool.test.mjs`
  * pins the two against each other.
  */
-export const BASH_ARGUMENTS = Object.freeze(['command', 'description', 'script_path', 'workdir', 'timeoutMs', 'graceMs', 'includeDiagnostics'])
+export const BASH_ARGUMENTS = Object.freeze(['command', 'description', 'script_path', 'args', 'stdin', 'workdir', 'timeoutMs', 'graceMs', 'includeDiagnostics'])
 
 /**
  * Model-friendly environment overrides: disable colors, pagers, and interactive

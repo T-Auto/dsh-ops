@@ -1,9 +1,9 @@
 /** The 0.4.0 rename keeps saved profiles and pre-rename requests working through one alias table. */
-import { RENAMED_TOOLS, migrateRawName, migrateRawNames } from '../lib/compat/alias.js'
+import { RENAMED_TOOLS, migrateRawName, migrateRawNames } from '../lib/settings/alias.js'
 import { resolveDiscoveryConfig } from '../lib/discovery/config.js'
 import { search } from '../lib/discovery/search.js'
 import { parsePtcConfig } from '../lib/ptc/config.js'
-import { requestedApis } from '../lib/ptc/sdk.js'
+import { requestedApis } from '../lib/projections/ptc/loader.js'
 import { assert, test, report } from './lib/harness.mjs'
 
 const RENAMES = {

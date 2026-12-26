@@ -1,6 +1,6 @@
 [package]
 name = "ops-mac-index"
-version = "0.5.0-alpha3"
+version.workspace = true
 edition = "2024"
 license = "MIT"
 rust-version = "1.88"

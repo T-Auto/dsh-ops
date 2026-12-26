@@ -7,7 +7,7 @@
  *
  * @module dsh-ops/settings/wizard-contract
  */
-import type { RemoteResult } from '../adapter/dsh/types.js'
+import type { RemoteResult } from '../host/types.js'
 import type { ProposedTool } from './wizard-parse.js'
 
 /** One selectable model: one option in the operator's dropdown. */

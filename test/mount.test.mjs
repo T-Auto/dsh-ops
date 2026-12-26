@@ -7,10 +7,10 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BASH_TOOL, FILE_TOOLS, TOOLING_SECTION, publicToolName } from '../lib/policy.js'
 import { NATIVE_RESIDENT_FILE_TOOLS } from '../lib/capabilities/registry.js'
-import * as discovery from '../lib/components/discovery/index.js'
-import { applyComponent } from '../lib/index.js'
-import * as ptc from '../lib/ptc/index.js'
-import { resolveWorker } from '../lib/ptc/runtime.js'
+import * as discovery from '../lib/discovery/index.js'
+import { applyComponent } from './lib/retired-rows.mjs'
+import * as ptc from '../lib/publication/ptc.js'
+import { resolveWorker } from '../lib/execution/runtime.js'
 import { PACKAGE_ROOT, assert, report, skipSuite, test, waitFor, withTempDir } from './lib/harness.mjs'
 import { executableOf, lookupOf, schemasOf } from './lib/tools-service.mjs'
 import { bootHost, callTool, mountPlugin, mountScopedToolPlugin, preExecute, publicToolNames,
@@ -331,31 +331,7 @@ await test('a file row written by an earlier bundle still mounts and publishes i
     assert.deepEqual(publicToolNames(ctx), [])
   } finally { await shutdown(ctx) }
 })
-await test('an old background row loads as a no-op: no tools, no section, one warning', async () => {
-  const { ctx } = await bootHost()
-  const warnings = []
-  ctx.logger.exporter({ levels: { default: 4 }, export(message) { warnings.push(message.args.join(' ')) } })
-  try {
-    const url = pathToFileURL(path.join(PACKAGE_ROOT, 'lib', 'components', 'background', 'index.js')).href
-    const stub = await import(`${url}?tag=${Date.now()}`)
-    assert.equal(stub.name, 'dsh-ops-background')
-    // Any config is accepted, including keys no component has ever validated.
-    const fiber = await ctx.plugin(stub, { ...LEGACY_ROWS.background, serverName: 'fastctx', bashPath: '/x', unknownKey: 1 })
-    await new Promise(resolve => setImmediate(resolve))
-    assert.deepEqual(registryNames(ctx), [])
-    assert.deepEqual(publicToolNames(ctx), [])
-    const shown = await agent(ctx, 'background-stub')
-    for (const name of ['ops_run', 'ops_run_background', 'ops_job_output', 'ops_job_list', 'ops_job_kill']) {
-      assert.equal(scopedToolNames(ctx, shown).includes(name), false, `${name} is not published`)
-    }
-    assert.equal((await sections(ctx, shown)).has(BG_SECTION), false)
-    const removed = warnings.filter(message => message.includes('saved "background" row is retired'))
-    assert.equal(removed.length, 1, `exactly one removal warning: ${JSON.stringify(warnings)}`)
-    assert.match(removed[0], /Remove that patch entry/)
-    await fiber.dispose()
-  } finally { await shutdown(ctx) }
-})
-await test('the host half refuses to mount a background component itself', () => {
+await test('the host half refuses to mount a removed background component itself', () => {
   assert.throws(() => applyComponent({}, {}, 'background'), /unknown component "background"/)
 })
 await test('selected replacements fail closed when the file row publishes only its resident core', async () => {

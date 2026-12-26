@@ -11,9 +11,9 @@
  */
 import { assert, test, report } from './lib/harness.mjs'
 import { parsePtcConfig } from '../lib/ptc/config.js'
-import { modeConfigForm, modeFields, resolveModeConfig } from '../lib/modes/config.js'
+import { modeConfigForm, modeFields, resolveModeConfig } from '../lib/presets/config.js'
 import { Config, effectiveMode, hostConfig, resolveMergedConfig } from '../lib/settings/merged.js'
-import { changedFields, readRowValues } from '../lib/client/row-schema.js'
+import { changedFields, readRowValues } from '../lib/ui/settings/row-schema.js'
 
 await test('input class 1 (key absent): every surface keeps the legacy default and slice', () => {
   // The parsed contract gains a defaulted field; the effective slice and every

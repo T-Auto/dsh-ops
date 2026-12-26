@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { CallBudgetError } from './call-budget.js'
 import { completeCleanupRoot, recordCleanupFailure, type CleanupReason } from './result-cleanup-registry.js'
 import { runConfiguredResultCacheGc, scheduleStartupResultCacheGc } from './result-cache-gc.js'
-import { rootOf } from '../adapter/dsh/root.js'
+import { rootOf } from '../host/service.js'
 
 export interface ResultSession { id: string; header?: { cwd?: string } }
 export interface LifecycleHost {

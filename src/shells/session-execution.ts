@@ -1,9 +1,11 @@
 /** Resolve and confine every invocation using the current session authority. */
 import path from 'node:path'
 import { sameAuthority } from '../authority-paths.js'
-import type { ConfinedArgv } from '../adapter/dsh/types.js'
-import type { ShellContext, ShellCall, ShellPolicy, ExecutionOptions, ShellExecution, ShellResult } from './types.js'
-import { bashToolDefinition, withBashStatus } from './tool.js'
+import type { ConfinedArgv } from '../host/types.js'
+import type { ShellContext, ShellCall, ShellPolicy, BashExecutionOptions, ShellExecution, ShellResult } from './types.js'
+import { VALIDATED_BASH_INVOCATION } from './types.js'
+import { resolveBashInvocation, withBashStatus } from './tool.js'
+import { startBashExecution } from './execution.js'
 import { confinedBash } from '../bash-ipc.js'
 import { executorUnavailableMessage } from '../bash-runtime-failure.js'
 import { prepareWorkspace } from '../workspace-preparation.js'
@@ -11,7 +13,7 @@ import { executionRestriction } from '../permissions.js'
 import { isNiubashExecutable, prepareNiubash } from '../niubash/runtime.js'
 
 export function startSessionBash({ ctx, bash, active }: { ctx: ShellContext; bash: { file: string; source: string }; active(): boolean },
-  args: Record<string, unknown>, exec: ShellCall, standing: ShellPolicy, policy: ShellPolicy, dshEnv: NodeJS.ProcessEnv, options: ExecutionOptions): ShellExecution {
+  args: Record<string, unknown>, exec: ShellCall, standing: ShellPolicy, policy: ShellPolicy, dshEnv: NodeJS.ProcessEnv, options: BashExecutionOptions): ShellExecution {
   if (!exec.agent?.session) throw new Error('EXECUTOR_UNAVAILABLE: an authoritative session is required.')
   const session = exec.agent.session
   const assertAuthority = () => {
@@ -25,12 +27,16 @@ export function startSessionBash({ ctx, bash, active }: { ctx: ShellContext; bas
   const native = process.platform === 'win32' && isNiubashExecutable(bash.file)
   const env = { ...dshEnv }
   let confinement: ConfinedArgv | undefined
-  const definition = bashToolDefinition({ file: bash.file, source: bash.source,
+  // The host projection hands over the invocation it validated before approval; a raw
+  // direct caller still gets its one validation here. No command resolves it twice.
+  const spec = options[VALIDATED_BASH_INVOCATION] ?? resolveBashInvocation(args)
+  return startBashExecution({ file: bash.file, source: bash.source,
     env, subprocess: ctx.get('subprocess'),
     prepareArgv: async (argv: string[], signal: AbortSignal) => {
       signal.throwIfAborted()
       assertAuthority()
       try {
+        // The selected Niubash installation tree is executed in place; no per-call copy is prepared.
         const runtime = native ? await prepareNiubash(bash.file, dshEnv.PATH ?? dshEnv.Path ?? process.env.PATH, signal,
           { workspaceRoot: typeof policy.workspaceRoot === 'string' ? policy.workspaceRoot : undefined, mode: policy.mode })
           : policy.mode === 'danger-full-access' ? { file: bash.file } : confinedBash(bash.file, { source: bash.source })
@@ -69,6 +75,5 @@ export function startSessionBash({ ctx, bash, active }: { ctx: ShellContext; bas
           ...(confinement ? { enforcement: confinement.enforcement } : {}), ...(unavailable ? { runnerFailed: true } : {}) },
       })
     },
-  })
-  return definition.start(args, exec, options)
+  }, { ...spec, onExpiry: options.onExpiry }, exec)
 }

@@ -1,4 +1,4 @@
-import type { Agent, AssembleContext, UserMessage } from '../adapter/dsh/types.js'
+import type { Agent, AssembleContext, UserMessage } from '../host/types.js'
 
 /** Stable identity within one agent and contribution kind. Dispose before replacing a revision. */
 export interface PromptContribution {

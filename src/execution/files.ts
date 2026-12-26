@@ -1,10 +1,10 @@
 /** Native file worker bridge. The host owns path resolution and DSH authority. */
-import type { Context } from '../adapter/dsh/types.js'
-import type { SubprocessRuntime } from '../adapter/dsh/types.js'
-import type { SandboxPolicyService } from '../adapter/dsh/types.js'
-import type { ToolRunContext } from '../adapter/dsh/types.js'
-import type { FileSystem, FsTarget, FsInfo, FsObservation } from '../adapter/dsh/types.js'
-import type { SandboxExecutionPolicy } from '../adapter/dsh/types.js'
+import type { Context } from '../host/types.js'
+import type { SubprocessRuntime } from '../host/types.js'
+import type { SandboxPolicyService } from '../host/types.js'
+import type { ToolRunContext } from '../host/types.js'
+import type { FileSystem, FsTarget, FsInfo, FsObservation } from '../host/types.js'
+import type { SandboxExecutionPolicy } from '../host/types.js'
 import type { EffectState } from '../kernel/outcome.js'
 import type { WorkerInvokeConfig } from './boundary.js'
 import { record, errorText } from './boundary.js'
@@ -14,7 +14,7 @@ import { credentialPath, credentialRefusal, credentialRoots } from '../credentia
 import { ensureSessionTemp, sessionTempDir } from '../session-temp.js'
 import { denied, authorityChanged, normalizeNativeDenial, credentialDenied } from '../permissions.js'
 import { inside, anchoredPath, sessionAnchors, sameAuthority, fileWriteRoots } from '../authority-paths.js'
-import { exchange } from './transport.js'
+import { exchangePooled } from './worker-pool.js'
 import { resolveWorker } from './runtime.js'
 import { FILE_MUTATIONS } from '../policy.js'
 import { normalizeArguments } from '../capabilities/arguments.js'
@@ -23,9 +23,9 @@ import { withCallBudget, CallBudgetError } from '../kernel/call-budget.js'
 import { InvocationDeadlineError } from '../lifecycle/invocations.js'
 import { withResultSession } from '../kernel/result-lifecycle.js'
 import { resultStorage } from '../kernel/result-storage.js'
-import { resolveSessionDirectory } from '../adapter/dsh/working-directory.js'
+import { resolveSessionDirectory } from '../host/service.js'
 import { tryWslRead } from './wsl-worker.js'
-import { rootOf } from '../adapter/dsh/root.js'
+import { rootOf } from '../host/service.js'
 
 export { resolveWorker }
 
@@ -221,7 +221,7 @@ async function invokeTrusted(ctx: Context, file: string, tool: string, args: unk
       transportInput = JSON.stringify({ ...envelope, budget: { ...envelope.budget, timeoutMs: delegated.remainingMs } })
     }
     const result = delegated.handled ? { readers: true, interrupted: false, lossy: false, exitCode: 0, stderr: '', value: delegated.value, invalid: undefined }
-      : await exchange(subprocess, { argv, cwd, stdio: { stdin: { data: transportInput }, stdout: { maxBytes: envelope.budget.maxBytes }, stderr: { maxBytes: 16 * 1024 } }, graceMs: 1000, signal }, () => { spawned = true })
+      : await exchangePooled(ctx, subprocess, file, cwd, transportInput, envelope.budget.maxBytes, delegated.remainingMs, signal, () => { spawned = true })
     if (!result.readers) return failure('RESULT_UNKNOWN', mutates ? 'Worker output readers are unavailable; inspect postconditions.' : 'Read-only worker output readers are unavailable; no files were changed.', 'verify', mutates ? 'unknown' : 'none')
     if (result.interrupted) {
       const code = mutates ? 'RESULT_UNKNOWN' : signal.reason instanceof InvocationDeadlineError ? 'TIMEOUT' : signal.aborted ? 'ABORTED' : 'RESULT_UNKNOWN'

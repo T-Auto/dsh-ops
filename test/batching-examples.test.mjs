@@ -5,7 +5,7 @@ import ts from 'typescript'
 import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { renderToolsSdk } from './lib/executor-packages.mjs'
 import { definition } from '../lib/projections/ptc/contract.js'
-import { loadBatchingGuidance, renderBatchingGuidance } from '../lib/ptc/batching-guidance.js'
+import { loadBatchingGuidance, renderBatchingGuidance } from '../lib/ptc/teaching.js'
 import { callTool, envelopeOf, requireWorker } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 requireWorker('batching-examples')

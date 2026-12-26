@@ -24,6 +24,8 @@ import {
   shellUpstreamPin,
 } from '../lib/shells.js'
 import { gitBashCandidates } from '../lib/shells/manager.js'
+import { NIUBASH_GENERATED_FACES, NIUBASH_PACKAGE_PATH, NIUBASH_PIN } from '../lib/cli/niubash-payload.js'
+import { syntheticNiubashTree } from './lib/niubash-distribution-fixture.mjs'
 import { assert, TEST_HOME, report, test, withTempDir } from './lib/harness.mjs'
 import {
   config,
@@ -210,6 +212,30 @@ await test('legacy bundled Bash cannot substitute for a missing verified Niubash
   })
 })
 
+await test('Windows resolution selects the complete pinned Niubash tree after one metadata pass and no legacy rung', async () => {
+  await withTempDir('shells-niubash-select', async (dir) => {
+    const bundleRoot = path.join(dir, 'plugin')
+    const source = syntheticNiubashTree(path.join(bundleRoot, NIUBASH_PACKAGE_PATH))
+    const env = { DSH_HOME: path.join(dir, 'home'), PATH: onlyPath(makeExecutable(path.join(dir, 'git', 'bin', 'bash.exe'))) }
+    const members = new Set([...Object.keys(NIUBASH_PIN.files), ...NIUBASH_GENERATED_FACES].map(name => path.join(source, name)))
+    const original = fs.lstatSync
+    let inspected = 0
+    fs.lstatSync = (target, ...rest) => {
+      if (members.has(target)) inspected++
+      return original.call(fs, target, ...rest)
+    }
+    try {
+      const resolved = resolveShells(config({ allowSystemShellFallback: true }), { bundleRoot, env, platform: 'win32', arch: 'x64' })
+      assert.equal(resolved.bash.available, true, resolved.bash.detail)
+      assert.equal(resolved.bash.source, 'bundled')
+      assert.equal(resolved.bash.file, path.join(source, 'niu.exe'))
+      assert.match(resolved.bash.detail, new RegExp(`Niubash v${NIUBASH_PIN.upstreamVersion}`))
+      assert.equal(inspected, members.size, 'mount resolution inspects the pinned tree once')
+      assert.equal(fs.existsSync(env.DSH_HOME), false, 'mount resolution prepares no DSH_HOME copy')
+    } finally { fs.lstatSync = original }
+  })
+})
+
 await test('publishBashTool:false disables only the bash rung', async () => {
   await withTempDir('shells-publish-off', async (dir) => {
     makeExecutable(bundledShellPath({
@@ -325,7 +351,7 @@ await test('a package the registry never carried and a broken tree get different
   await withTempDir('shells-cause-missing', async (dir) => {
     missing = detailFor(dir, { install: false, binary: false })
     assert.match(missing, /Niubash.*missing/)
-    assert.ok(missing.includes('provision-shells --bash'), missing)
+    assert.ok(missing.includes('Reinstall the plugin package'), missing)
     assert.equal(/\brepair(s|ing)?\b/u.test(missing), false, missing)
   })
 
@@ -333,7 +359,7 @@ await test('a package the registry never carried and a broken tree get different
   await withTempDir('shells-cause-corrupt', async (dir) => {
     corrupt = detailFor(dir, { install: true, binary: false })
     assert.match(corrupt, /Niubash.*missing/)
-    assert.ok(corrupt.includes('provision-shells --bash'), corrupt)
+    assert.ok(corrupt.includes('Reinstall the plugin package'), corrupt)
   })
 
   assert.equal(missing, corrupt, 'legacy npm package state cannot change the native-backend remedy')

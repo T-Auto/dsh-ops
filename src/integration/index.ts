@@ -1,10 +1,10 @@
 /** Stable opt-in preset entry. Consumers share the same assembler as built-in presets. */
-import type { Agent, Context } from '../adapter/dsh/types.js'
-import { mountConsumer } from '../consumer/mount.js'
-import { replacementTargets } from '../consumer/replacements.js'
-import { resolveIntegrationConfig, type IntegrationOptions, type IntegrationConfig } from '../consumer/options.js'
+import type { Agent, Context } from '../host/types.js'
+import { mountConsumer } from '../assembly/mount.js'
+import { replacementTargets } from '../assembly/replacements.js'
+import { resolveIntegrationConfig, type IntegrationOptions, type IntegrationConfig } from '../assembly/options.js'
 import { mountDiagnostics } from './diagnostics.js'
-import { joinIntegration, integrationFor } from '../consumer/registry.js'
+import { joinIntegration, integrationFor } from '../assembly/registry.js'
 import { modeOf } from '../presets/detect.js'
 import { onModesChange } from '../presets/registry.js'
 import type { ModeId } from '../presets/types.js'
@@ -12,8 +12,8 @@ export { diagnose } from './diagnostics.js'
 export type { Diagnostic } from './diagnostics.js'
 export { registerNativeCapability } from '../discovery/providers.js'
 export type { NativeCapability } from '../discovery/providers.js'
-export { resolveIntegrationConfig } from '../consumer/options.js'
-export type { IntegrationOptions, IntegrationProfile } from '../consumer/options.js'
+export { resolveIntegrationConfig } from '../assembly/options.js'
+export type { IntegrationOptions, IntegrationProfile } from '../assembly/options.js'
 export const name = 'dsh-ops-integration'
 export async function apply(ctx: Context, raw: unknown): Promise<void> {
   return mountIntegration(ctx, resolveIntegrationConfig(raw))
@@ -29,7 +29,7 @@ export async function mountIntegration(ctx: Context, config: IntegrationConfig):
   if (config.enabled) mountConsumer(ctx, {
     id: config.preset, gate, core: config.core, files: config.files, shell: config.shell,
     presentation: config.presentation, residentTools: config.residentTools, residentNames: config.residentNames,
-    discovery: config.discovery, native: config.native, ptc: config.ptc,
+    discovery: config.discovery, native: config.native, ptc: config.ptc, directory: false,
     replaceOfficial: config.replaceOfficial || config.hidePwsh,
     // Both host presentations are covered: a native consumer keeps the old path,
     // and a PTC consumer resolves reachability through the publisher accessor.

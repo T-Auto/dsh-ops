@@ -1,8 +1,8 @@
 /** Row draft and status lifetimes under host revision and language changes. */
 import { JSDOM } from 'jsdom'
 import { assert, test, report } from './lib/harness.mjs'
-import { RowForm } from '../lib/client/row-form.js'
-import { en, zh } from '../lib/client/locales.js'
+import { RowForm } from '../lib/ui/settings/row-form.js'
+import { en, zh } from '../lib/ui/settings/locales.js'
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
 for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'MouseEvent']) globalThis[name] = dom.window[name]

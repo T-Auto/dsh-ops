@@ -1,8 +1,8 @@
 /** Public execution events prove a live run_code parent, not merely a truthy token. */
-import type { Context, ToolRunContext, ToolExecution } from '../adapter/dsh/types.js'
+import type { Context, ToolRunContext, ToolExecution } from '../host/types.js'
 import { inspectPresentation } from './presentation.js'
-import { rootOf } from '../adapter/dsh/root.js'
-import { executionToolStep } from '../adapter/dsh/tools-compat.js'
+import { rootOf } from '../host/service.js'
+import { executionToolStep } from '../host/tool-registry.js'
 // 0.2 passes the token directly; 0.3 wraps it with the inherited host.
 function parentToken(parent: symbol | { readonly token: symbol } | undefined): symbol | undefined {
   const token = typeof parent === 'symbol' ? parent : parent?.token

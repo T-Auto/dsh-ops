@@ -120,7 +120,7 @@ const REMOVED_COMMANDS = Object.freeze({
  * @returns {Promise<number>} the exit code.
  */
 async function main() {
-  if (process.argv[2] === 'review') return (await import('../lib/review/cli.js')).commandReview(process.argv.slice(3))
+  if (process.argv[2] === 'review') return (await import('../lib/cli/review.js')).commandReview(process.argv.slice(3))
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2),
     allowPositionals: true,

@@ -1,4 +1,4 @@
-import type { ToolDefinition } from '../../adapter/dsh/types.js'
+import type { ToolDefinition } from '../../host/types.js'
 import { publicToolName } from '../../policy.js'
 import { capability } from '../../capabilities/registry.js'
 import type { FileToolName } from '../../capabilities/registry.js'

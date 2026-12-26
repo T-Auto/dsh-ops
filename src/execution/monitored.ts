@@ -1,5 +1,5 @@
-import type { Context } from '../adapter/dsh/types.js'
-import type { ToolRunContext } from '../adapter/dsh/types.js'
+import type { Context } from '../host/types.js'
+import type { ToolRunContext } from '../host/types.js'
 import { FILE_TOOLS } from '../capabilities/registry.js'
 import { invoke as fileInvoke } from './files.js'
 import { invoke } from './jobs.js'

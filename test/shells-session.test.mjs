@@ -79,7 +79,7 @@ async function publishOpsBash(ctx, id, workspace) {
   agent.ctx = scope.ctx
   await ctx.plugin(Subprocess)
   await ctx.plugin(inner => inner.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access', workspaceRoot: workspace }) }))
-  await ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { mountSessionBash(inner, { publishBashTool: true }, { bash }) } })
+  await ctx.plugin({ inject: ['tools', 'systemPrompt', 'workingDirectory'], apply(inner) { mountSessionBash(inner, { publishBashTool: true }, { bash }) } })
   await ctx.serial('agent/created', { agent, source: 'startup' })
   await waitFor(() => ctx.get('tools').get('ops_bash', agent) !== undefined, { what: 'ops_bash publication to the session' })
   const tool = ctx.get('tools').get('ops_bash', agent)

@@ -7,7 +7,7 @@
  * @module dsh-ops/build/lib/publish-dir
  */
 
-import { NIUBASH_PACKAGE_PATH, verifyNiubashTree } from '../../../lib/cli/niubash-payload.js'
+import { NIUBASH_PACKAGE_PATH, verifyNiubashPackageDir } from '../../../lib/cli/niubash-payload.js'
 import { checkNiubash } from './niubash.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -85,7 +85,7 @@ export async function stepPublishDir(context, assembled) {
     const target = path.join(directory, NIUBASH_PACKAGE_PATH)
     fs.rmSync(target, { recursive: true, force: true })
     fs.cpSync(checkNiubash(context), target, { recursive: true, dereference: false })
-    verifyNiubashTree(target)
+    verifyNiubashPackageDir(target)
   }
 
   const publishable = { ...manifest, optionalDependencies: injectedOptionalDependencies(context) }

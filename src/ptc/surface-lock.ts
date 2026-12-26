@@ -13,8 +13,8 @@
  *
  * @module dsh-ops/ptc/surface-lock
  */
-import type { Agent } from '../adapter/dsh/types.js'
-import { toolNameView } from '../adapter/dsh/tools-compat.js'
+import type { Agent } from '../host/types.js'
+import { toolNameView } from '../host/tool-registry.js'
 import { TOOL_PREFIX } from '../policy.js'
 
 /** The restriction surface this module needs; narrowed because the host ships no types for it. */
@@ -122,7 +122,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     let restrictable: ReadonlySet<string> | undefined
     try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
-    if (!restrictable) return notice('unavailable (missing tools.view and tools.names)')
+    if (!restrictable) return notice('unavailable (missing tools.names)')
     const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
     const catalogOnly = directory()

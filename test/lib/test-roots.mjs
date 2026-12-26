@@ -23,7 +23,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -148,6 +148,25 @@ export function rootIsUsable(root, sid = currentUserSid()) {
 }
 
 /**
+ * Run directories this process created. Removal is restricted to these paths
+ * and re-checks their identity first: a caller-supplied path must never make
+ * cleanup delete the shared fixed root, a user directory or another run's
+ * directory. The map is keyed by the resolved spelling because Windows paths
+ * compare case-insensitively.
+ */
+const createdRuns = new Map()
+
+function runKey(run) {
+  const resolved = path.resolve(run)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+function rememberRun(run) {
+  const stats = lstatSync(run, { bigint: true })
+  createdRuns.set(runKey(run), { path: path.resolve(run), dev: stats.dev, ino: stats.ino })
+}
+
+/**
  * Create a run-private directory below the first usable fixed root.
  * @param {object} options - inputs.
  * @param {string} options.packageRoot - the checkout to stay outside.
@@ -163,21 +182,53 @@ export function createRunRoot({ packageRoot, ambient = tmpdir(), env = process.e
   for (const root of rootCandidates(packageRoot, { ambient, env, home })) {
     if (isInside(packageRoot, root)) { rejected.push(`${root} (inside the checkout)`); continue }
     if (!rootIsUsable(root, sid)) { rejected.push(`${root} (fixture ownership unavailable)`); continue }
-    return { root, run: mkdtempSync(path.join(root, 'run-')) }
+    const run = mkdtempSync(path.join(root, 'run-'))
+    try {
+      rememberRun(run)
+    } catch (error) {
+      try { rmSync(run, { recursive: true, force: true }) } catch { /* best effort */ }
+      throw error
+    }
+    return { root, run }
   }
   throw new Error(`no temporary root outside the checkout can host fixtures; refused: ${rejected.join('; ')}`)
 }
 
 /**
- * Remove one run-private directory. The fixed root is left in place: it is the
- * stable, documented location, and deleting it while another run is using it
- * would defeat the point.
+ * Remove one run-private directory created by {@link createRunRoot} in this
+ * process. The fixed root is left in place: it is the stable, documented
+ * location, and deleting it while another run is using it would defeat the
+ * point.
+ *
+ * Everything this process did not create is refused: the shared fixed root,
+ * a user path, another run's directory and non-string targets. A created path
+ * whose directory has since been replaced by a link or a different directory
+ * is refused as well; the device and file id recorded at creation are checked
+ * before deleting, so swapping the path cannot redirect cleanup.
  * @param {string} run - the directory {@link createRunRoot} returned.
- * @returns {boolean} whether the directory is gone.
+ * @returns {boolean} whether this call removed the registered directory (or
+ * found the one it created already gone).
  */
 export function removeRunRoot(run) {
+  if (typeof run !== 'string' || run === '') return false
+  const key = runKey(run)
+  const created = createdRuns.get(key)
+  if (created === undefined) return false
+  let stats
   try {
-    rmSync(run, { recursive: true, force: true, maxRetries: 3 })
+    stats = lstatSync(created.path, { bigint: true, throwIfNoEntry: false })
+  } catch {
+    return false
+  }
+  if (stats === undefined) {
+    createdRuns.delete(key)
+    return true
+  }
+  if (stats.isSymbolicLink() || !stats.isDirectory()) return false
+  if (stats.dev !== created.dev || stats.ino !== created.ino) return false
+  try {
+    rmSync(created.path, { recursive: true, force: true, maxRetries: 3 })
+    createdRuns.delete(key)
     return true
   } catch {
     return false

@@ -100,7 +100,7 @@ await test('an ENOENT names the directory that is actually gone (#180)', async (
     const missingBash = await bashToolDefinition({ file: path.join(dir, 'absent-bash'), source: 'bundled', subprocess: goneBash })
       .execute({ command: 'echo hi', workdir: dir }, exec)
     assert.match(missingBash.error, /bash executable is unavailable \(ENOENT\)/)
-    assert.match(missingBash.error, /provision-shells --bash/)
+    assert.match(missingBash.error, /restore the profile's dependencies/)
     assert.doesNotMatch(missingBash.error, /working directory is unavailable/)
   })
 })

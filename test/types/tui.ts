@@ -1,12 +1,12 @@
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import type { BusinessOutcome } from '../../src/tui/result.js'
-import type { ActivityRow, ActivitySnapshot } from '../../src/tui/activity.js'
-import type { OpsPanelProps, PanelKeyEvent } from '../../src/tui/panel.js'
-import { createActivityStore, resolveActivityConfig } from '../../src/tui/activity.js'
-import { createAttentionStore } from '../../src/tui/attention.js'
-import { resultDetails } from '../../src/tui/result.js'
-import { activityView, createOpsPanel } from '../../src/tui/panel.js'
-import { renderPanelHtml } from '../../src/panel/render.js'
+import type { BusinessOutcome } from '../../src/ui/tui/result.js'
+import type { ActivityRow, ActivitySnapshot } from '../../src/ui/tui/activity.js'
+import type { OpsPanelProps, PanelKeyEvent } from '../../src/ui/tui/panel.js'
+import { createActivityStore, resolveActivityConfig } from '../../src/ui/tui/activity.js'
+import { createAttentionStore } from '../../src/ui/tui/attention.js'
+import { resultDetails } from '../../src/ui/tui/result.js'
+import { activityView, createOpsPanel } from '../../src/ui/tui/panel.js'
+import { renderPanelHtml } from '../../src/ui/panel/render.js'
 
 declare const event: SessionEvent
 const config = resolveActivityConfig({ recentLimit: 4 })

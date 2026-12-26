@@ -1,7 +1,7 @@
 /** An unrecoverable replacement executor failure must fail open to the official tools (#962). */
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { mountReplacements } from '../lib/publication/replacements.js'
-import { mountConsumer } from '../lib/consumer/mount.js'
+import { mountConsumer } from '../lib/assembly/mount.js'
 import { resolveConfig } from '../lib/config.js'
 import { resolveShells } from '../lib/shells.js'
 import { BASH_TOOL } from '../lib/policy.js'

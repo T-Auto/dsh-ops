@@ -1,6 +1,6 @@
 [package]
 name = "dsh-ops-core"
-version = "0.5.4"
+version.workspace = true
 edition = "2024"
 license = "MIT"
 rust-version = "1.88"
@@ -29,3 +29,16 @@ unsafe_code = "forbid"
 [workspace]
 members = ["windows-metadata", "darwin-metadata", "crates/*"]
 resolver = "3"
+
+# The package version this Rust workspace follows. `package.json` is the single
+# authority for the plugin version, and `scripts/validate-manifest.mjs` fails
+# when this copy drifts from `package.json.version`; the worker crate below
+# reads it through `version.workspace = true`, so the crate never declares a
+# version of its own.
+[workspace.package]
+version = "0.5.11"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

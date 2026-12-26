@@ -8,8 +8,8 @@ import { pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { Writable, PassThrough } from 'node:stream'
 import { assert, test, report, skipSuite, TEST_HOME, PACKAGE_ROOT, waitFor, tick } from './lib/harness.mjs'
-import { NativeFileTools } from '../lib/file/runtime.js'
-import { createActivityStore } from '../lib/tui/activity.js'
+import { NativeFileTools } from '../lib/projections/native/runtime.js'
+import { createActivityStore } from '../lib/ui/tui/activity.js'
 
 if (!process.env.DSH_OPS_TUI_ROOT || !process.env.DSH_OPS_TUI_WORKER) {
   const reason = 'set DSH_OPS_TUI_ROOT and DSH_OPS_TUI_WORKER (an explicitly source-built native worker)'
@@ -68,7 +68,9 @@ try {
   await root.plugin(Loader, { baseUrl: pathToFileURL(join(composition, 'cordis.yml')).href })
   await root.plugin({ name: hostRow.name, apply: hostRow.apply }); await root.plugin(TuiPanelRuntime)
   armAdmissionLoader(root)
-  await root.loader.create({ id: 'ops-sidebar', name: 'dsh-ops/tui', config: { recentLimit: 3 } })
+  // The retired `dsh-ops/tui` row is no longer exported; load the sidebar
+  // contributor by its published module path to exercise the same admission.
+  await root.loader.create({ id: 'ops-sidebar', name: './node_modules/dsh-ops/lib/ui/tui/mount.js', config: { recentLimit: 3 } })
   await root.loader.await()
   await waitFor(() => panelStore.get(id) !== undefined, { what: 'admitted native-test sidebar' })
   await root.plugin(Agents); await root.plugin(Sessions); await root.plugin(Projections)

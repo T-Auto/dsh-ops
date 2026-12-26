@@ -1,5 +1,5 @@
 /** Batch and PTC result schemas; the same result capability also owns a Native projection. */
-import type { JsonSchemaNode } from '../adapter/dsh/types.js'
+import type { JsonSchemaNode } from '../host/types.js'
 import { STORAGE_REFERENCE, NATIVE_RESULT_PARAMETERS } from './result.js'
 import type { ParameterSchema } from './types.js'
 

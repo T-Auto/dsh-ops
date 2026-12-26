@@ -55,9 +55,10 @@ Supported: Windows x64, Linux x64, and macOS 13+ on Apple Silicon or Intel
   Bash, file replacement and Windows host-PowerShell hiding are independently controlled; panel
   capture and TUI start off. Custom presets use the same assembler as built-ins, while unlisted
   presets remain unchanged. Move legacy row overrides into the single row; the Compatibility row
-  is removed. See [settings](docs/configuration-reference.md) and [architecture](docs/internal-architecture.md).
+  is removed, and retired row specifiers are no longer exported (a saved override naming one is
+  skipped without failing boot). See [settings](docs/configuration-reference.md) and [architecture](docs/internal-architecture.md).
 - Built-in preset consumers are enabled by default: on Windows the package embeds the pinned
-  **official Niubash 1.5.0 portable payload** and downloads no Git Bash optional package; the
+  **official Niubash 1.5.8 portable payload** and downloads no Git Bash optional package; the
   settings page's **Bash executor** card switches between that payload and a Git Bash/MSYS
   executable you scan or type in (saved as `bashPath`). Linux/macOS use the distribution's own
   Bash, overridable with `config.bashPath`. `dsh-ops bash-runtime install` remains the path for
@@ -130,7 +131,7 @@ Replace `desktop` with `web` or `tui` as needed. You can also uninstall from the
 
 Old files explicitly provisioned by earlier versions under `<DSH_HOME>/dsh-ops/` (provisioned shells, and the FastCtx runtime earlier versions could provision) need separate cleanup: `npx --yes dsh-ops@latest uninstall --yes`. The `~/.fastctx/` state left by the removed background component is not deleted by default; add `--purge-fastctx` when needed.
 
-The former `dsh-ops/background` component (FastCtx background jobs) has been removed. A profile that still has its row keeps loading: the row publishes nothing and logs one warning, and can be deleted.
+The former `dsh-ops/background` component (FastCtx background jobs) has been removed and its row specifier is no longer exported. A profile that still names it is skipped by the Loader without failing boot, and the entry can be deleted.
 
 ## Optional read-only OPS sidebar
 

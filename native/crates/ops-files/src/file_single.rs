@@ -53,9 +53,20 @@ struct DiffArgs {
     limit: usize,
 }
 
+/// Facts for text that was already validated as UTF-8 and line-counted by the
+/// caller, so inspection neither validates nor scans the same bytes again.
+pub(super) fn content_facts_with_lines(bytes: &[u8], line_count: usize) -> Value {
+    content_facts_from_line_count(bytes, Some(line_count))
+}
 pub(super) fn content_facts(bytes: &[u8]) -> Value {
+    let line_count = std::str::from_utf8(bytes)
+        .ok()
+        .map(|text| text.lines().count());
+    content_facts_from_line_count(bytes, line_count)
+}
+fn content_facts_from_line_count(bytes: &[u8], line_count: Option<usize>) -> Value {
     json!({"revision":format!("{:x}", Sha256::digest(bytes)), "bytes":bytes.len(),
-        "lineCount":std::str::from_utf8(bytes).ok().map(|s| s.lines().count())})
+        "lineCount":line_count})
 }
 fn streamed_facts(facts: &FileFacts) -> Value {
     json!({"revision":facts.revision,"bytes":facts.bytes,"lineCount":facts.line_count})
@@ -294,13 +305,27 @@ fn check_applied_file_revision(raw: &str, expected: &str, conflict: &str) -> Res
 }
 fn stat_file(request: &Request) -> Result<Value> {
     let args: StatArgs = serde_json::from_value(request.args.clone())?;
-    let checked = crate::file_path::checked_leaf(&args.path, true)?;
-    let Some(facts) = optional_facts(&args.path)? else {
-        return Ok(
-            json!({"status":"completed","complete":true,"exists":false,"revision":"absent","items":[]}),
-        );
-    };
-    let metadata = crate::file_path::read_file(&checked)?.metadata()?;
+    stat_checked(&args.path, crate::file_path::read_file)
+}
+/// The content facts and the platform fields of `stat` come from one checked
+/// handle: reopening the path for metadata could pair one file's revision with
+/// a replacement's permissions. `open` is the only open point, so a counting
+/// opener in the tests pins that invariant.
+fn stat_checked(
+    raw: &str,
+    open: impl FnOnce(&crate::file_path::Target) -> Result<cap_std::fs::File>,
+) -> Result<Value> {
+    let checked = crate::file_path::checked_leaf(raw, true)?;
+    match checked.parent.symlink_metadata(&checked.name) {
+        Ok(_) => (),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(
+                json!({"status":"completed","complete":true,"exists":false,"revision":"absent","items":[]}),
+            );
+        }
+        Err(error) => return Err(error.into()),
+    }
+    let (facts, metadata) = crate::file::facts_and_metadata(|| open(&checked))?;
     let mut output = streamed_facts(&facts);
     output["status"] = json!("completed");
     output["complete"] = json!(true);
@@ -935,3 +960,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "file_stat_tests.rs"]
+mod stat_tests;

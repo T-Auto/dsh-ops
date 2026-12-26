@@ -1,4 +1,5 @@
 /** Native-only summary aliases; canonical values and independent facts stay intact. */
+import path from 'node:path'
 import { renderNative } from '../lib/projections/native/render.js'
 import { assert, test, report } from './lib/harness.mjs'
 
@@ -120,6 +121,64 @@ await test('the same canonical fixtures shrink only duplicated Native text', () 
     assert.ok(after < before, `${name}: ${before} -> ${after} bytes`)
     console.log(`  Native ${name}: ${before} -> ${after} UTF-8 bytes`)
   }
+})
+
+await test('joined inspect_local_file text payloads render numbered lines instead of empty range', () => {
+  const filled = render(
+    'inspect_local_file',
+    {
+      status: 'completed',
+      complete: true,
+      path: 'src/pipeline.js',
+      lineCount: 4200,
+      nextOffset: 4142,
+      text: 'line A\nline B',
+    },
+    { path: 'src/pipeline.js', offset: 4140, limit: 81, joined: true },
+  )
+  assert.match(filled, /Lines 4140-4141 of 4200/)
+  assert.match(filled, /4140 \| line A/)
+  assert.match(filled, /4141 \| line B/)
+  assert.match(filled, /2 items displayed/)
+  assert.doesNotMatch(filled, /\(no lines in this range\)/)
+
+  const empty = render(
+    'inspect_local_file',
+    {
+      status: 'completed',
+      complete: true,
+      path: 'src/pipeline.js',
+      lineCount: 4200,
+      nextOffset: 4201,
+      text: '',
+    },
+    { path: 'src/pipeline.js', offset: 4201, limit: 10, joined: true },
+  )
+  assert.match(empty, /\(no lines in this range\)/)
+})
+
+await test('glob and grep shorten paths under resolvedFrom while preserving external paths', () => {
+  const root = path.resolve('/workspace/project')
+  const inside = path.join(root, 'src', 'core.js')
+  const outside = path.resolve('/other/file.js')
+  const globText = render('glob', search({
+    resolvedFrom: root,
+    items: [inside, outside],
+  }))
+  assert.ok(globText.includes('src/core.js'), globText)
+  assert.ok(!globText.includes(inside), globText)
+  assert.ok(globText.includes(outside), globText)
+
+  const grepText = render('grep', search({
+    resolvedFrom: root,
+    items: [
+      { path: inside, line: 2, text: 'export function a() {}' },
+      { path: outside, line: 4, text: 'export function b() {}' },
+    ],
+  }))
+  assert.ok(grepText.includes('src/core.js:2 | export function a() {}'), grepText)
+  assert.ok(!grepText.includes(inside), grepText)
+  assert.ok(grepText.includes(`${outside}:4 | export function b() {}`), grepText)
 })
 
 report('native-summary')

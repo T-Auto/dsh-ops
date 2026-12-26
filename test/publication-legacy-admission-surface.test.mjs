@@ -1,10 +1,10 @@
 /** The retained file row must advertise admitted tools, not registered-but-unadmitted ones (#934). */
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { applyComponent } from '../lib/legacy/host.js'
+import { applyComponent } from './lib/retired-rows.mjs'
 import { assert, test, report, waitFor } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep } from './lib/executor.mjs'
-import { registerConditional } from '../lib/adapter/dsh/tools-compat.js'
+import { registerConditional } from '../lib/host/tool-registry.js'
 
 const SECTION = 'dsh-ops:repository-tooling:file'
 const tick = () => new Promise(resolve => setImmediate(resolve))
@@ -18,16 +18,15 @@ await test('a registered-but-unadmitted tool stays out of the legacy tooling tab
     applyComponent(ctx, { promptPolicy: true }, 'file')
     const agent = { id: 'legacy-surface', session: { id: 'legacy-surface', header: { cwd: process.cwd() }, append() {}, read() { return [] } } }
     agent.ctx = createScope(ctx, agent).ctx
-    // The host-bug shape from #934: a same-scope registration whose `when` fails. A host that
-    // ignores `when` in definitions() reads it as declared while the step excludes it.
+    // The host-bug shape from #934: a same-scope registration whose admission
+    // condition fails. A host that ignores the condition reads it as declared
+    // while the step excludes it.
     let admitted = false
     await agent.ctx.plugin({ inject: ['tools'], apply(inner) {
-      // One conditional registration expressed in each host dialect: `when`
-      // on 0.2, the adapter's inclusion condition (`whenSync`) on 0.3. Both keep
-      // the same step admission the fixture's assertions describe.
+      // The 0.3.0 inclusion view gates admission per scope through `whenSync`.
       registerConditional(inner.tools, { name: 'read_image', description: 'fixture image reader', parameters: { type: 'object', properties: {} },
         output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({ ran: 'read_image' }) },
-      { when: () => admitted, whenSync: () => admitted })
+      { whenSync: () => admitted })
     } })
     await tick(); await tick()
     await waitFor(() => ctx.get('tools').get('ops_read_files', agent), { what: 'legacy file row publication' })

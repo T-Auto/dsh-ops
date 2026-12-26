@@ -1,10 +1,10 @@
 /** Live Bash command over the host subprocess service; no service registration. */
 import { Buffer } from 'node:buffer'
 import path from 'node:path'
-import type { SubprocessHandle, SubprocessOutputReader, SubprocessOutputRead } from '../adapter/dsh/types.js'
+import type { SubprocessHandle, SubprocessOutputReader, SubprocessOutputRead } from '../host/types.js'
 import type { ShellExecutorOptions, ShellExecutionSpec, ShellCall, ShellExecution, ShellResult, ShellStream } from './types.js'
 import { errorMessage } from './types.js'
-import { DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_MAX_SPILL_BYTES, shellEnvOverrides } from './constants.js'
+import { BASH_TOOL_NAME, DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_MAX_SPILL_BYTES, shellEnvOverrides } from './constants.js'
 import { recordSettledSpill } from './spill-ledger.js'
 import { noteSpillSettled } from './spill-retention-runtime.js'
 import { formatBashSpawnError } from './spawn-error.js'
@@ -121,7 +121,12 @@ export function startBashExecution({ file, source, subprocess, prepareArgv, env 
     let phase: 'preparation' | 'spawn' = 'preparation'
     try {
       assertRunning()
-      const argv = spec.command === undefined ? [file, spec.scriptPath!] : [file, '-c', spec.command]
+      const extraArgs = spec.args ?? []
+      const argv = spec.command === undefined
+        ? [file, spec.scriptPath!, ...extraArgs]
+        : extraArgs.length > 0
+          ? [file, '-c', spec.command, BASH_TOOL_NAME, ...extraArgs]
+          : [file, '-c', spec.command]
       // Race preparation so an unavailable provider cannot strand a cancelled job.
       let preparedArgv = argv
       if (prepareArgv) {
@@ -144,7 +149,7 @@ export function startBashExecution({ file, source, subprocess, prepareArgv, env 
         cwd: spec.workdir!,
         stdio: {
           // A closed pipe supplies EOF without exposing Windows NUL to MSYS as a device.
-          stdin: { data: '' },
+          stdin: { data: spec.stdin ?? '' },
           stdout: { maxBytes: DEFAULT_MAX_OUTPUT_BYTES, spill: { maxBytes: DEFAULT_MAX_SPILL_BYTES } },
           stderr: { maxBytes: DEFAULT_MAX_OUTPUT_BYTES, spill: { maxBytes: DEFAULT_MAX_SPILL_BYTES } },
         },

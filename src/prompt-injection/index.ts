@@ -1,5 +1,5 @@
-import type { Agent, Context, Message, PreStepDecision, UserMessage } from '../adapter/dsh/types.js'
-import { loadUserMessage } from '../adapter/dsh/host.js'
+import type { Agent, Context, Message, PreStepDecision, UserMessage } from '../host/types.js'
+import { loadUserMessage } from '../host/service.js'
 import { PromptProviderError } from './types.js'
 import type { PromptContribution, PromptDisposer, StepTailContext, StepTailProviderOptions, SystemSectionOptions, VisibleContribution } from './types.js'
 export type { PromptContribution, PromptDisposer, StepTailContext, StepTailProviderOptions, SystemSectionOptions, VisibleContribution } from './types.js'

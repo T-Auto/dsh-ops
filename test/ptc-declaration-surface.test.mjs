@@ -53,8 +53,8 @@ async function loadRaw(ctx, agent, raw) {
   } finally { step.dispose() }
 }
 
-/** An isolated admitted view over one definition, the way a retained step binding sees it. */
-const isolated = (name, definition) => ({ view: () => new Map([[name, definition]]) })
+/** An isolated captured step that admits exactly one definition, the way a retained binding sees it. */
+const isolated = (agent, definition) => ({ agent, declarations: [definition], declares: candidate => candidate === definition })
 
 await test('a loader-less scope declares no selectable API even without a step tool set', async () => {
   const { ctx, agent } = await setup({ resident: false, dynamic: false })
@@ -173,7 +173,7 @@ await test('calling an unloaded pool member through the dispatcher points at the
     // Isolate the dispatch verdict: the call runs through the definition's own
     // dispatcher over an admitted view, exactly like a retained step binding.
     const verdict = await def.execute({ action: 'plan', operations: [] },
-      { agent, toolSet: isolated('ops_batch', def), signal: new AbortController().signal })
+      { agent, toolSet: isolated(agent, def), signal: new AbortController().signal })
     // The result-lifecycle admission classifies the raw refusal; assert the
     // four-verdict error envelope rather than its wrapper status.
     assert.equal(verdict.error.code, 'SDK_NOT_LOADED', JSON.stringify(verdict))
@@ -203,7 +203,7 @@ await test('a permission-forbidden API answers denial without a load suggestion'
     // Through an isolated dispatch view: the same permission verdict, not a loader pointer.
     const def = lookupOf(ctx.get('tools'), 'ops_batch', agent)
     const direct = await def.execute({ action: 'plan', operations: [] },
-      { agent, toolSet: isolated('ops_batch', def), signal: new AbortController().signal })
+      { agent, toolSet: isolated(agent, def), signal: new AbortController().signal })
     assert.equal(direct.error.code, 'POLICY_DENIED', JSON.stringify(direct))
     assert.match(direct.error.message, /sandbox policy/)
     assert.ok(!direct.error.message.includes('ops_load_sdk'), 'a permission refusal never suggests loading the same tool')
@@ -259,7 +259,7 @@ await test('a pulled publication grant answers revoked rather than never availab
     const def = lookupOf(ctx.get('tools'), 'registrar_revoked', agent)
     assert.ok(def, 'the current generation stays registered after the rotation')
     const verdict = await def.execute({},
-      { agent, toolSet: isolated('registrar_revoked', def), signal: new AbortController().signal })
+      { agent, toolSet: isolated(agent, def), signal: new AbortController().signal })
     assert.equal(verdict.status, 'rejected', JSON.stringify(verdict))
     assert.equal(verdict.error.code, 'PUBLICATION_GRANT_REVOKED', JSON.stringify(verdict))
     assert.equal(verdict.error.effectState, 'none')

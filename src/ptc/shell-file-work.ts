@@ -34,8 +34,20 @@ export function shellFileWork(command: string): boolean {
     }
     return operands.some(arg => arg !== '-') || (name === 'rg' && !piped)
   }
-  for (const token of [...tokens, ';']) {
+  const stream = [...tokens, ';']
+  const isNullDevice = (raw: string | undefined): boolean => {
+    if (!raw) return false
+    const unquoted = raw.replace(/^(['"])(.*)\1$/su, '$2')
+    return /^(?:\/dev\/(?:null|stdin|stdout|stderr)|nul)$/iu.test(unquoted)
+  }
+  for (let index = 0; index < stream.length; index++) {
+    const token = stream[index]!
     if (['|', ';', '&', '<', '>', '>>', '<<', '<<<'].includes(token)) {
+      if ((token === '<' || token === '>' || token === '>>') && isNullDevice(stream[index + 1])) {
+        if (words.length > 0 && /^\d+$/u.test(words[words.length - 1]!)) words.pop()
+        index++
+        continue
+      }
       if (readsFiles()) return true
       if (token === '<<' || token === '<<<') return false
       if (token === '<' || token === '>' || token === '>>') return true

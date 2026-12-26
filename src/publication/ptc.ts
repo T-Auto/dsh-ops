@@ -1,6 +1,6 @@
 /** Stable, scoped PTC definitions; DSH resolves selection once per model step. */
-import type { Agent, Context, Fiber, ToolActivationContext, ToolDefinition, ToolRunContext } from '../adapter/dsh/types.js'
-import { loadUserMessage, service } from '../adapter/dsh/host.js'
+import type { Agent, Context, Fiber, ToolActivationContext, ToolDefinition, ToolRunContext } from '../host/types.js'
+import { loadUserMessage, service } from '../host/service.js'
 import { resolvePtcConfig } from '../config.js'
 import { acquirePtcFile, acquireSharedFile, isSharedFileApi } from './scope-owner.js'
 import { publishedDefinition, type PublicationLease } from './registrar.js'
@@ -25,9 +25,11 @@ import { disclosurePlan } from '../ptc/disclosure.js'
 import { ownPtcScopes } from '../ptc/ownership.js'
 import {
   BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_GUIDANCE_SOURCE_KIND, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND,
-  createProgramLatch, loadBatchingGuidance, noticeText, opsRules, outputModeFromInstructions, renderBatchingGuidance,
-} from '../ptc/batching-guidance.js'
-import type { BatchingCategory, GuidanceSurface } from '../ptc/batching-guidance.js'
+  loadBatchingGuidance, noticeText, opsRules, outputModeFromInstructions, renderBatchingGuidance,
+} from '../ptc/teaching.js'
+import type { GuidanceSurface } from '../ptc/teaching.js'
+import { createProgramLatch } from '../ptc/latch.js'
+import type { BatchingCategory } from '../ptc/latch.js'
 import { InvocationLifetime, InvocationNotStarted } from '../lifecycle/invocations.js'
 import { monitoredInvoke } from '../execution/monitored.js'
 import { failure, resolveWorker } from '../execution/jobs.js'
@@ -38,9 +40,9 @@ import { mountResultLifecycle } from '../kernel/result-lifecycle.js'
 import { activationIsPtc, inspectPresentation, isPresentationProbe } from './presentation.js'
 import { visibleNames } from './surface.js'
 import { publicationRegistration, publicationReady } from './reentry.js'
-import { retired as retiredLegacyRow } from '../settings/legacy.js'
+import { retired as retiredLegacyRow } from '../settings/legacy-rows.js'
 import { emitToolChange, withToolChange } from './changes.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, stepAdmitsDefinition, toolExecutable, toolLookup, type ToolStepLike } from '../host/tool-registry.js'
 export { resolvePtcConfig } from '../config.js'
 export const name = 'dsh-ops-ptc'
 
@@ -122,8 +124,8 @@ export interface PtcGate {
   guidance?: boolean
   resident?: boolean
   dynamic?: boolean
-  /** Replace the loader with exact-name typed discovery. */
-  typedDiscovery?: boolean
+  /** Replace the SDK loader with the JSON tool directory and exact-name discovery. */
+  directory?: boolean
   /** Deliver the one-time lesson and program-shape notices as user messages. */
   batching?: boolean
   /** Emit one structured line per delivered notice; observation only, never context. */
@@ -171,13 +173,13 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // Leave profile tools to the host unless a custom directory was explicitly set.
     // Check the configured path, not the parsed contents: an unreadable or malformed
     // custom catalog must not accidentally expose previously restricted tools.
-    const catalog = gate.typedDiscovery === true && gate.dynamic !== false
+    const catalog = gate.directory === true && gate.dynamic !== false
     let lockProfile = catalog && config.toolIndexFile !== undefined
     const full = plan.full
     // OPS PTC has a stable SDK baseline even when its optional directory is off.
     // Explicit residentTools:false retains the directory-only contract.
-    const baseline = gate.typedDiscovery === true && gate.resident !== false
-    const extras = new Set<ApiName>(['grep', 'glob', 'edit_file', 'write_file', 'stat', 'remove'])
+    const baseline = gate.directory === true && gate.resident !== false
+    const extras = new Set<ApiName>(['grep', 'glob', 'read_files', 'edit_file', 'write_file', 'stat', 'remove'])
     const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
     if (baseline) {
       for (const api of [...PTC_RESIDENT_TOOLS, ...config.alwaysLoaded, 'result' as const]) resident.add(api)
@@ -312,7 +314,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         outputMode: outputModeFromInstructions(ctx.get('ptcRuntime')?.executionInstructions ?? ''),
       }
     }
-    const scopedRules = gate.typedDiscovery === true && gate.batching === true && gate.guidance !== false
+    const scopedRules = gate.directory === true && gate.batching === true && gate.guidance !== false
     const shapeLatch = createProgramLatch(surfaceFor, scopedRules)
 
     /** Point a declared-but-unselected pool API at the loader; undefined when loading cannot help (#968). */
@@ -331,7 +333,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       const stepOrSet = executionToolStep(exec)
       const current = () => entries.get(entry.agent) === entry && exec.agent === entry.agent && !exec.signal.aborted
         && revision === presentationRevision && permitted(entry.agent, api) && selected(entry, api)
-        && (capability(api)?.component === 'file' || toolExecutable(tools, publicToolName(api), entry.agent, stepOrSet) === entry.definitions.get(publicToolName(api)))
+        && (capability(api)?.component === 'file'
+          || stepAdmitsDefinition(tools, publicToolName(api), entry.agent, stepOrSet, entry.definitions.get(publicToolName(api))))
       // P5 (#997): a refusal is one of four verdicts — usable never lands here;
       // loadable points at the loader only when one exists; permission-forbidden
       // never suggests loading; and an admission that existed and was withdrawn
@@ -341,7 +344,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           return failure('POLICY_DENIED', 'This PTC scope has been withdrawn; the retained admission is revoked. No action executed.')
         }
         if (exec.agent !== entry.agent || exec.signal.aborted
-          || (capability(api)?.component !== 'file' && toolExecutable(tools, publicToolName(api), entry.agent, stepOrSet) !== entry.definitions.get(publicToolName(api)))) {
+          || (capability(api)?.component !== 'file'
+            && !stepAdmitsDefinition(tools, publicToolName(api), entry.agent, stepOrSet, entry.definitions.get(publicToolName(api))))) {
           return failure('POLICY_DENIED', 'This API must be admitted for the calling PTC scope; no action executed.')
         }
         if (!ptc || revision !== presentationRevision) {
@@ -474,8 +478,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         revoke?.()
         file.revoke = file.lease.grant({ consumer: entry, agent: entry.agent, token: {},
           entitled,
-          present: activation => activation.agent === entry.agent && permitted(entry.agent, api)
-            && selected(entry, api) && activationIsPtc(prompt, activation, tools),
           presentSync: activationScope => activationScope === entry.agent && permitted(entry.agent, api)
             && selected(entry, api) && isPtcScopeSync(tools, activationScope) === true,
           dispatch: file.dispatch,
@@ -664,8 +666,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         const publish = (api: ApiName | 'load_sdk' | 'discover_tool' | 'tool_info', def: ToolDefinition): void => {
           entry.definitions.set(def.name, def)
           entry.disposers.push(publicationRegistration(entry.ctx!, () => registerConditional(getTools(entry.ctx!) ?? tools, def, {
-            when: async activation => activation.agent === agent && permitted(agent, api) && selected(entry, api)
-              && await activationIsPtc(prompt, activation, tools),
             whenSync: activationScope => activationScope === agent && permitted(agent, api) && selected(entry, api)
               && isPtcScopeSync(tools, activationScope) === true,
           })))
@@ -855,7 +855,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     if (catalog || baseline) ctx.effect(() => ctx.on('tools/change', () => {
       for (const [, entry] of entries) entry.surface?.refresh()
     }), 'dsh-ops: surface lock registry watch')
-    const renderGuidance = (agent: Agent, stepOrSet?: ToolStepOrSet): string => {
+    const renderGuidance = (agent: Agent, stepOrSet?: ToolStepLike): string => {
       const entry = entries.get(agent)
       if (gate.guidance === false || !entry || !owns(agent)) return ''
       const callable = new Set(visibleNames(tools, agent, stepOrSet))

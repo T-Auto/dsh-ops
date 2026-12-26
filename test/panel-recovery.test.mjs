@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { createPanelCollector, foldRecords, parseAppendLog, resolvePanelConfig } from '../lib/panel/collect.js'
+import { createPanelCollector, foldRecords, parseAppendLog, resolvePanelConfig } from '../lib/ui/panel/collect.js'
 import { assert, report, test, withTempDir } from './lib/harness.mjs'
 
 const config = resolvePanelConfig({ capture: true, textLimit: 100000, maxSessionBytes: 65536 })

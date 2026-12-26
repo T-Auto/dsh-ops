@@ -6,13 +6,13 @@ import ts from 'typescript'
 const external = new Set(['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives/client'])
 
 /** The stylesheet path the renderer reports as `data-path` for this bundle's CSS. */
-const STYLES_PATH = 'src/client/styles.ts'
+const STYLES_PATH = 'src/ui/settings/styles.ts'
 
 /**
  * Produce the bundle's deferred module metadata: the CSS text the Host's
  * renderer installs and removes with the module record.
  *
- * The text comes from the compiled `client/styles.js` module, so the single
+ * The text comes from the compiled `ui/settings/styles.js` module, so the single
  * source of truth stays in TypeScript and the bundle carries no second copy of
  * the CSS authored by hand. A minimal fixture that has no styles module (the
  * bundler's own boundary fixtures) simply publishes no stylesheet.
@@ -20,11 +20,11 @@ const STYLES_PATH = 'src/client/styles.ts'
  * @returns the metadata expression to append to the registration, or `''`.
  */
 async function moduleMeta(root) {
-  const compiled = path.join(root, 'lib/client/styles.js')
+  const compiled = path.join(root, 'lib/ui/settings/styles.js')
   if (!fs.existsSync(compiled)) return ''
   const { SETTINGS_CSS } = await import(pathToFileURL(compiled).href)
   if (typeof SETTINGS_CSS !== 'string' || SETTINGS_CSS === '') {
-    throw new Error('build: lib/client/styles.js must export a non-empty SETTINGS_CSS string')
+    throw new Error('build: lib/ui/settings/styles.js must export a non-empty SETTINGS_CSS string')
   }
   return `,meta:()=>({stylesheets:{${JSON.stringify(STYLES_PATH)}:{text:()=>${JSON.stringify(SETTINGS_CSS)}}}})`
 }
@@ -35,12 +35,12 @@ async function moduleMeta(root) {
  * The registration is a lazy CommonJS table: the Host materializes the entry on
  * first use and installs `meta().stylesheets` itself, so a disabled or replaced
  * module takes its styles away with it instead of leaving them in the document.
- * @param root - checkout root whose `lib/client/index.js` is the entry.
+ * @param root - checkout root whose `lib/ui/settings/index.js` is the entry.
  * @returns the written byte length, or `undefined` when the entry is absent.
  * @throws when the source names an unsupported external or a dynamic import.
  */
 export async function bundleClient(root) {
-  const output = path.join(root, 'lib'), entry = 'client/index.js'
+  const output = path.join(root, 'lib'), entry = 'ui/settings/index.js'
   if (!fs.existsSync(path.join(output, entry))) return undefined
   const modules = new Map(), visiting = new Set()
   function collect(id) {

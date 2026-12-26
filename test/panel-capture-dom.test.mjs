@@ -1,6 +1,6 @@
 import { assert, test, report } from './lib/harness.mjs'
 import { flush, panelDom, response } from './lib/panel-dom.mjs'
-import { foldRecords, projectEvent } from '../lib/panel/collect.js'
+import { foldRecords, projectEvent } from '../lib/ui/panel/collect.js'
 
 await test('real product trace rendering keeps PR700 text inert while scripts and event handlers are enabled', async () => {
   const view = panelDom('?data=trace.json')

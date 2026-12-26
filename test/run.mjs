@@ -97,10 +97,11 @@ try { jobs = testJobs() } catch (error) {
   process.exit(2)
 }
 
-const COLD_PAYLOAD_SUITES = new Set(['niubash-consumer.test.mjs', 'niubash-payload-integration.test.mjs',
+const COLD_PAYLOAD_SUITES = new Set(['package-source.test.mjs',
+  'niubash-consumer.test.mjs', 'niubash-payload-integration.test.mjs',
   'niubash-preparation.test.mjs', 'niubash-security-host.test.mjs'])
 // Measured Windows long tail: start expensive independent suites before the short tail.
-const HEAVY = ['permissions', 'bash-ipc', 'niubash-preparation', 'niubash-security-host',
+const HEAVY = ['pwsh-upgrade', 'permissions', 'bash-ipc', 'niubash-preparation', 'niubash-security-host',
   'wsl-readonly', 'bin', 'niubash-payload-integration', 'release-tar-modes', 'prepack', 'ptc', 'file-operations']
 const weight = suite => {
   const index = HEAVY.indexOf(path.basename(suite).replace(/\.test\.mjs$/, ''))
@@ -108,6 +109,14 @@ const weight = suite => {
 }
 selected.sort((a, b) => weight(a) - weight(b) || a.localeCompare(b))
 const EXCLUSIVE = new Set([
+  // Windows also repairs the worker modes and recompresses the upgrade fixture.
+  // Starting it under full pool load exceeded its 300s deadline.
+  ...(process.platform === 'win32' ? ['pwsh-upgrade.test.mjs'] : []),
+  // These suites each compress the full runtime and compete for CPU and disk.
+  'niubash-payload-integration.test.mjs',
+  'release-tar-modes.test.mjs',
+  // Even a dry run compresses the full payload. Avoid competing with other pack jobs.
+  'package-source.test.mjs',
   // Only prepack rebuilds shared lib/; other Niubash suites copy into their own DSH_HOME.
   'niubash-consumer.test.mjs',
   // The permission matrix drives real PowerShell ACL work, a DSH host and PTC
@@ -156,7 +165,7 @@ console.log(`dsh-ops test: exclusive suites run afterwards${exclusiveNames.lengt
 await runPool(selected, { jobs, exclusive: EXCLUSIVE, run: async suite => {
   const label = path.basename(suite)
   const result = await runSuite(suite, { cwd: root, runRoot: runRoots.run,
-    env: bashFixture ? { DSH_OPS_TEST_BASH: bashFixture } : {},
+    env: { DSH_OPS_NO_WARMUP: process.env.DSH_OPS_NO_WARMUP ?? '1', ...(bashFixture ? { DSH_OPS_TEST_BASH: bashFixture } : {}) },
     payloadSource: PRIVATE_PAYLOAD.has(label) ? payloadSource(label) : undefined,
     warmLegacyBash: label === 'permissions.test.mjs' ? bashFixture : undefined,
     timeoutMs: SUITE_TIMEOUT_MS ?? (COLD_PAYLOAD_SUITES.has(label) ? 300_000 : 120_000) })

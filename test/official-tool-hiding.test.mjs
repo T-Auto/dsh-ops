@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import { ConfigError, resolveHidingConfig } from '../lib/config.js'
 import { OFFICIAL_REPLACEMENTS, platformSurface } from '../lib/official-tool-catalog.js'
-import { Config } from '../lib/components/hide-official/index.js'
+import { Config } from '../lib/official-tool-hiding.js'
 import { assert, PACKAGE_ROOT, report, test } from './lib/harness.mjs'
 import { officialToolHidingMountChecks } from './lib/official-tool-hiding.mjs'
 

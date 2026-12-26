@@ -21,6 +21,8 @@ import {
   withBashStatus,
 } from '../lib/shells.js'
 import { BASH_PARSE_CONTRACT } from '../lib/shells/prompt.js'
+import { hostBashDefinition } from '../lib/shells/host-tool.js'
+import { startSessionBash } from '../lib/shells/session-execution.js'
 import { sessionWorkdir } from '../lib/session-shells.js'
 import { assert, TEST_HOME, report, test, withTempDir } from './lib/harness.mjs'
 import { config, fakeSubprocess, makeExecutable } from './lib/shells-fixtures.mjs'
@@ -70,6 +72,39 @@ await test('ops_bash runs the resolved bash as `bash -c <command>` through ctx.s
     const rendered = definition.output.render({}, value)
     assert.equal(rendered[0].text, 'out\n[stderr]\nerr\n\n[exit code: 3]')
   })
+})
+
+await test('ops_bash preserves Bash literal special characters verbatim at the argv entry', async () => {
+  const bash = process.execPath
+  const { service, specs, settle } = fakeSubprocess()
+  const definition = bashToolDefinition({ file: bash, source: 'config', subprocess: service })
+  const command = [
+    "printf '%s '",
+    "'$$'",
+    '$$',
+    "'${HOME}'",
+    '${HOME}',
+    "'<tag>'",
+    "'a//b'",
+    "'https://example.invalid/?a=1&b=2'",
+    "'\"dq\"'",
+    "\"'sq'\"",
+    "'C:\\tmp\\name'",
+    "'line1\nline2'",
+    "'中文'",
+  ].join(' ')
+  for (const literal of ['$$', '${HOME}', '<tag>', '//', 'https://example.invalid/?a=1&b=2', '"dq"', "'sq'", 'C:\\tmp\\name', 'line1\nline2', '中文']) {
+    assert.equal(command.includes(literal), true, `fixture lost literal ${JSON.stringify(literal)}`)
+  }
+
+  const running = definition.execute({ command }, { signal: new AbortController().signal })
+  settle()
+  const value = await running
+
+  assert.equal(value.status, 'completed')
+  assert.equal(specs.length, 1)
+  assert.deepEqual(specs[0].argv, [bash, '-c', command])
+  assert.equal(specs[0].argv[2], command, 'the command reaches Bash with no automatic escaping')
 })
 
 await test('ops_bash diagnostics are opt-in and cancellation before spawn has no effect', async () => {
@@ -254,7 +289,7 @@ await test('ops_bash turns a missing executable into the remedy its source deser
   // single line sent all of them to "repair the profile installation", which is
   // the wrong move for a configured path and for a system bash.
   const bundled = await runFor('bundled')
-  assert.equal(bundled.value.error, `${head}The bundled bash left the profile after it was resolved; restore the profile's dependencies, or run \`dsh-ops provision-shells --bash\` to fetch the pinned copy from upstream releases instead.`)
+  assert.equal(bundled.value.error, `${head}The bundled bash left the profile after it was resolved; restore the profile's dependencies so the plugin installation carries its complete payload again.`)
   assert.equal(bundled.value.timedOut, false)
   assert.deepEqual(bundled.value.stdout, { text: '', truncated: false })
   assert.deepEqual(bundled.value.stderr, { text: '', truncated: false })
@@ -264,7 +299,7 @@ await test('ops_bash turns a missing executable into the remedy its source deser
   assert.equal(provisioned.value.error, `${head}The provisioned copy under this DSH_HOME is gone; run \`dsh-ops provision-shells --bash\` again to reinstall the pinned upstream copy.`)
 
   const config = await runFor('config')
-  assert.equal(config.value.error, `${head}The configured bashPath no longer exists; point bashPath at a real executable, or clear it and run \`dsh-ops provision-shells --bash\`.`)
+  assert.equal(config.value.error, `${head}The configured bashPath no longer exists; point bashPath at a real executable, or clear it so the plugin uses its bundled payload.`)
 
   const errors = [bundled.value.error, provisioned.value.error, config.value.error]
   assert.equal(new Set(errors).size, 3, 'one wording per source')
@@ -301,6 +336,18 @@ await test('ops_bash requires exactly one command input', async () => {
 })
 
 await test('ops_bash accepts empty optional input placeholders without discarding real inputs', async () => {
+  // Omission is the reference: each empty placeholder must produce the same
+  // argv as leaving that optional command input out.
+  const omittedArgv = {}
+  for (const script of [false, true]) {
+    const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
+    settle()
+    const definition = bashToolDefinition({ file: 'bash', source: 'config', subprocess: service })
+    const args = script ? { script_path: 'test.sh' } : { command: 'echo ok' }
+    const value = await definition.execute(args)
+    assert.equal(value.error, undefined)
+    omittedArgv[script] = specs[0].argv
+  }
   for (const placeholder of ['', '   ', null, undefined]) {
     for (const script of [false, true]) {
       const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
@@ -310,9 +357,23 @@ await test('ops_bash accepts empty optional input placeholders without discardin
         : { command: 'echo ok', script_path: placeholder }
       const value = await definition.execute(args)
       assert.equal(value.error, undefined)
-      assert.deepEqual(specs[0].argv, script ? ['bash', 'test.sh'] : ['bash', '-c', 'echo ok'])
+      assert.deepEqual(specs[0].argv, omittedArgv[script])
     }
   }
+  // Omitted and null/undefined budgets are the same defaulted call.
+  const budgets = []
+  for (const placeholder of [undefined, null]) {
+    const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
+    settle()
+    const definition = bashToolDefinition({ file: 'bash', source: 'config', subprocess: service })
+    const args = placeholder === undefined ? { command: 'echo ok' }
+      : { command: 'echo ok', timeoutMs: placeholder, graceMs: placeholder }
+    const value = await definition.execute(args)
+    assert.equal(value.error, undefined)
+    assert.equal(value.timeoutMs, DEFAULT_BASH_TIMEOUT_MS)
+    budgets.push({ argv: specs[0].argv, graceMs: specs[0].graceMs })
+  }
+  assert.deepEqual(budgets[1], budgets[0])
   const { service, specs, settle } = fakeSubprocess()
   settle()
   const definition = bashToolDefinition({ file: 'bash', source: 'config', subprocess: service })
@@ -322,6 +383,8 @@ await test('ops_bash accepts empty optional input placeholders without discardin
     { command: false, script_path: 'test.sh' },
     { command: '', script_path: '' },
     { command: null, script_path: null },
+    { command: 'echo ok', timeoutMs: 'soon' },
+    { command: 'echo ok', run_in_background: true },
   ]) await assert.rejects(() => definition.execute(args), /invalid/)
   assert.equal(specs.length, 0)
 })
@@ -416,7 +479,9 @@ await test('the ops_bash argument guard and its schema cannot drift apart', asyn
     const definition = bashToolDefinition({ file: bash, source: 'config', subprocess: service })
 
     assert.deepEqual(Object.keys(definition.parameters.properties), [...BASH_ARGUMENTS])
-    assert.equal(definition.parameters.additionalProperties, false)
+    // `defineTool` compiles the implicit open object root (no additionalProperties
+    // key); the guard above is what still refuses an undeclared argument by name.
+    assert.equal(Object.hasOwn(definition.parameters, 'additionalProperties'), false)
     // Neither input is `required`: exactly one of command/script_path must be
     // present, which a JSON Schema `required` list cannot express. The guard
     // deliberately does not add a required-check the schema does not state.
@@ -440,8 +505,60 @@ await test('the standalone Bash description preserves its fresh-shell and foregr
 })
 
 // A definition whose subprocess service is missing cannot exist in a real
-// deployment: `publishShellTools` refuses to register one (see
-// test/shells-bash-tool.test.mjs), so there is deliberately no "the tool throws
-// when the service is gone" case to pin — the registration gate is the contract.
+// deployment: `mountSessionBash` publishes only while the host's subprocess
+// service is injected, so there is deliberately no "the tool throws when the
+// service is gone" case to pin — the registration gate is the contract.
+
+await test('one ops_bash call validates and stats its workdir once in the host and session layers', async () => {
+  await withTempDir('shells-single-resolve', async (dir) => {
+    const bash = makeExecutable(path.join(dir, 'bash'))
+    const policy = { mode: 'danger-full-access', workspaceRoot: dir }
+    const agent = { id: 'single-resolve', session: { id: 'single-resolve', header: { cwd: dir } } }
+    const ctxFor = subprocess => ({ get: name => name === 'subprocess' ? subprocess : name === 'sandboxPolicy' ? { resolve: () => policy } : undefined })
+    const countWorkdirStats = async (run) => {
+      const original = fs.statSync
+      let stats = 0
+      fs.statSync = (target, ...rest) => {
+        if (target === dir) stats++
+        return original.call(fs, target, ...rest)
+      }
+      try { await run() } finally { fs.statSync = original }
+      return stats
+    }
+    // The host projection validates once before approval and hands that invocation to the session.
+    {
+      const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
+      const base = bashToolDefinition({ file: bash, source: 'config', subprocess: service })
+      const definition = hostBashDefinition(ctxFor(service), base, (args, exec, standing, approved, env, options) =>
+        startSessionBash({ ctx: ctxFor(service), bash: { file: bash, source: 'config' }, active: () => true },
+          args, exec, standing, approved, env, options), sessionWorkdir)
+      let value
+      const stats = await countWorkdirStats(async () => {
+        const running = definition.execute({ command: 'echo hi', description: 'Prove one validation', workdir: dir },
+          { agent, signal: new AbortController().signal })
+        settle()
+        value = await running
+      })
+      assert.equal(value.status, 'completed', JSON.stringify(value))
+      assert.equal(specs.length, 1)
+      assert.equal(stats, 1, 'host validation stats the workdir once; the session reuses that invocation')
+    }
+    // A direct session caller still validates its raw arguments exactly once.
+    {
+      const { service, specs, settle } = fakeSubprocess({ stdout: 'ok\n' })
+      const ctx = ctxFor(service)
+      let value
+      const stats = await countWorkdirStats(async () => {
+        const execution = startSessionBash({ ctx, bash: { file: bash, source: 'config' }, active: () => true },
+          { command: 'echo hi', workdir: dir }, { agent, signal: new AbortController().signal }, policy, policy, {}, {})
+        settle()
+        value = await execution.result()
+      })
+      assert.equal(value.status, 'completed', JSON.stringify(value))
+      assert.equal(specs.length, 1)
+      assert.equal(stats, 1)
+    }
+  })
+})
 
 report('shells-bash-run')

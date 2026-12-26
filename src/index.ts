@@ -1,23 +1,22 @@
 /** Single-row composition root. All presets consume the same assembly pipeline. */
-import type { Context } from './adapter/dsh/types.js'
+import type { Context } from './host/types.js'
 import { applyResolvedMode } from './presets/builtin.js'
 import { resolveModeConfig } from './presets/config.js'
 import { resolveMergedConfig, effectiveMode, dynamicForMode } from './settings/merged.js'
 import { MODE_IDS } from './presets/types.js'
-import { beginMergedRow, endMergedRow } from './settings/legacy.js'
+import { beginMergedRow, endMergedRow } from './settings/legacy-rows.js'
 import { mountIntegration, mountModeDiagnostics } from './integration/index.js'
-import { gateConsumer } from './consumer/gates.js'
-import { resolveIntegrationConfig } from './consumer/options.js'
+import { gateConsumer } from './assembly/gates.js'
+import { resolveIntegrationConfig } from './assembly/options.js'
 import { mountRuntimeSettings } from './settings/runtime-host.js'
 import { companionVersion } from './settings/companion.js'
-import * as panelModule from './components/panel/index.js'
-import * as tuiModule from './components/tui/index.js'
-import * as downloadGuardModule from './components/download-guard/index.js'
+import * as panelModule from './ui/panel/mount.js'
+import * as tuiModule from './ui/tui/mount.js'
+import * as downloadGuardModule from './download-guard/mount.js'
 import { configureResultCacheGc } from './kernel/result-cache-gc.js'
 import { registerOpsPtcPreset } from './presets/ops-ptc/register.js'
-import { assertHostFloor } from './adapter/dsh/host-floor.js'
+import { warmupBundledNiubash } from './niubash/runtime.js'
 export { Config } from './settings/merged.js'
-export { applyComponent } from './legacy/host.js'
 export const name = 'dsh-ops'
 
 /**
@@ -31,12 +30,10 @@ export const name = 'dsh-ops'
  */
 
 export async function apply(root: Context, rawConfig: unknown): Promise<void> {
+  // Start non-blocking background extraction of the bundled Niubash archive on Windows x64
+  // so first-time ops_bash calls are ready without stalling plugin mount or the UI.
+  void warmupBundledNiubash()
   const config = resolveMergedConfig(rawConfig)
-  // Activation-time host support boundary (#701): an older host hears one named
-  // diagnosis here instead of loading halfway and failing with TypeError scope
-  // errors backstage and EXECUTOR_UNAVAILABLE in front. An unknown host version
-  // cannot be proven below the floor, so it loads as before.
-  await assertHostFloor(root)
   const host = root
   const mount = async (module: { apply(...args: unknown[]): unknown }, state: { enabled: boolean; raw?: Record<string, unknown>; config: unknown }, slice?: Record<string, unknown>): Promise<void> => {
     if (!state.enabled) return

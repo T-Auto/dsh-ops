@@ -3,7 +3,7 @@ import { isHostToolName, MAX_ENTRIES } from './tool-index.js'
 import { FILE_TOOLS, PTC_TOOLS, PTC_RESIDENT_TOOLS } from '../capabilities/registry.js'
 export { PTC_RESIDENT_TOOLS } from '../capabilities/registry.js'
 import type { FileToolName, PtcToolName } from '../capabilities/registry.js'
-import { migrateRawNames } from '../compat/alias.js'
+import { migrateRawNames } from '../settings/alias.js'
 export type ApiName = FileToolName | PtcToolName
 export const PTC_LOADABLE_TOOLS: readonly ApiName[] = [...FILE_TOOLS, ...PTC_TOOLS].filter(tool => !PTC_RESIDENT_TOOLS.includes(tool))
 /** The explicit first-round disclosure tier of a PTC row (#986/#979). */

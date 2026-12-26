@@ -1,4 +1,4 @@
-import { anomalyLevel, createAttentionStore, ALERT_CAP } from '../lib/tui/attention.js'
+import { anomalyLevel, createAttentionStore, ALERT_CAP } from '../lib/ui/tui/attention.js'
 import { assert, test, report } from './lib/harness.mjs'
 
 await test('only actionable anomalies notify; unknown effects and transport failures have error severity', () => {

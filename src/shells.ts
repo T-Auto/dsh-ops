@@ -4,14 +4,10 @@
  * **This module is a barrel.** The implementation lives under `lib/shells/`:
  * the frozen numbers in `lib/shells/constants.js`, the upstream pins in
  * `lib/shells/pins.js`, the layout probes in `lib/shells/paths.js`, resolution
- * in `lib/shells/resolve.js`, the tool definition and renderer in
- * `lib/shells/tool.js`, and publishing in `lib/shells/publish.js`. This file
- * re-exports the public names so every existing importer keeps its import path
- * and the exported surface is unchanged.
- *
- * The two halves of the contract are {@link resolveShells}
- * (`lib/shells/resolve.js`) and {@link publishShellTools}
- * (`lib/shells/publish.js`).
+ * in `lib/shells/resolve.js`, and the tool definition and renderer in
+ * `lib/shells/tool.js`. This file re-exports the names product callers and the
+ * test suites consume; session publication itself lives in
+ * `lib/session-shells.js`.
  *
  * Invariants the package keeps as a whole (PLAN §2.7):
  * - the child environment is exactly the terminal overrides; credential-shaped
@@ -28,9 +24,6 @@ export {
   BASH_ARGUMENTS,
   BASH_TOOL_NAME,
   DEFAULT_BASH_TIMEOUT_MS,
-  DEFAULT_GRACE_MS,
-  DEFAULT_MAX_OUTPUT_BYTES,
-  DEFAULT_MAX_SPILL_BYTES,
   ENV_OVERRIDES,
   MAX_BASH_TIMEOUT_MS,
   shellEnvOverrides,
@@ -46,13 +39,10 @@ export {
 } from './shells/pins.js'
 
 export {
-  BUNDLED_LAYOUT_ORDER,
   POSIX_BASH_REMEDY,
   POSIX_BASH_WELL_KNOWN,
-  PWSH_LAYOUT_ORDER,
   bundledShell,
   bundledShellPath,
-  preferredBundledFile,
   provisionedShell,
 } from './shells/paths.js'
 
@@ -64,7 +54,5 @@ export {
   renderBashResult,
   withBashStatus,
 } from './shells/tool.js'
-
-export { publishShellTools } from './shells/publish.js'
 
 export type { ShellResolution } from './shells/paths.js'

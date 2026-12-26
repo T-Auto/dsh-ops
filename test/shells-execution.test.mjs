@@ -74,10 +74,12 @@ await test('the first stop cause wins when timeout and caller cancellation race'
   } })
   const execution = definition.start({ command: 'true', timeoutMs: 1 }, { signal: caller.signal })
   const keepAlive = setTimeout(() => {}, 1000)
-  await timeout.promise
+  // A deadline reached during preparation settles without spawning a child.
+  const result = execution.result()
+  await Promise.race([timeout.promise, result])
   caller.abort(new Error('later cancellation'))
   finished.resolve({ exitCode: null, signal: 'SIGTERM' })
-  const value = await execution.result()
+  const value = await result
   clearTimeout(keepAlive)
   assert.equal(value.timedOut, true)
   assert.equal(value.cancelled, undefined)

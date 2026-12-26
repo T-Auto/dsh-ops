@@ -499,21 +499,29 @@ impl Scan {
                 self.skip("credential", file, false);
                 continue;
             }
-            let started = self.profile.start();
-            let host = fs::symlink_metadata(&child);
-            self.profile.record("absoluteMetadata", started);
-            let host = match host {
-                Ok(metadata) => metadata,
-                Err(error) => {
-                    self.skip_io("unreadable-entry", &child, file, &error);
-                    continue;
-                }
-            };
             #[cfg(windows)]
-            let reparse = host.file_attributes() & 0x400 != 0;
+            let linked = {
+                let started = self.profile.start();
+                let host = fs::symlink_metadata(&child);
+                self.profile.record("absoluteMetadata", started);
+                let host = match host {
+                    Ok(metadata) => metadata,
+                    Err(error) => {
+                        self.skip_io("unreadable-entry", &child, file, &error);
+                        continue;
+                    }
+                };
+                let reparse = host.file_attributes() & 0x400 != 0;
+                file_path::link(&metadata) || host.file_type().is_symlink() || reparse
+            };
+            // The opened directory is the authority for the entry it enumerated:
+            // the relative metadata already answers the link question, and later
+            // reads revalidate through `file_path::checked`. Re-resolving the
+            // display path would only re-traverse ancestors that may have been
+            // renamed, turning a valid handle into a spurious lookup error.
             #[cfg(not(windows))]
-            let reparse = false;
-            if file_path::link(&metadata) || host.file_type().is_symlink() || reparse {
+            let linked = file_path::link(&metadata);
+            if linked {
                 self.skip("symlink", file, false);
                 continue;
             }

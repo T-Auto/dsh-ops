@@ -18,7 +18,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { apply } from '../lib/index.js'
 import { publicToolName } from '../lib/policy.js'
 import { MODE_IDS } from '../lib/presets/types.js'
-import { BATCHING_GUIDANCE_ID, BATCHING_NOTICE_ID } from '../lib/ptc/batching-guidance.js'
+import { BATCHING_GUIDANCE_ID, BATCHING_NOTICE_ID } from '../lib/ptc/teaching.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { prepareStep, executeCall, selectExecutor } from './lib/executor.mjs'
 import { assert, test, report, waitFor, withTempDir } from './lib/harness.mjs'
@@ -154,10 +154,10 @@ await test('the lesson is spent only after its durable commit, survives reattach
     assert.equal(run.isError, false, JSON.stringify(run))
     assert.equal((run.additionalContexts ?? []).length, 0, 'guidance never rides the tool result')
     await setExecutor(resumed, 'native')
-    assert.equal(resumed.prepared.toolSet.view(resumed).has('run_code'), false)
+    assert.equal(resumed.prepared.toolSet.declarations.some(definition => definition.name === 'run_code'), false)
     assert.equal(noticesOf(await drivePreStep(resumed, 3)).length, 0, 'Native gets no queued notice')
     await setExecutor(resumed, 'ptc')
-    assert.equal(resumed.prepared.toolSet.view(resumed).has('run_code'), true)
+    assert.equal(resumed.prepared.toolSet.declarations.some(definition => definition.name === 'run_code'), true)
     const noticeBatch = await drivePreStep(resumed, 3)
     const notice = noticesOf(noticeBatch)
     assert.equal(notice.length, 1, JSON.stringify(noticeBatch.decision.messages))

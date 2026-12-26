@@ -1,10 +1,10 @@
 /** Typed OPS shell boundary; host classes are borrowed through services, never imported as values. */
 import type { OpsErrorPayload } from '../kernel/outcome.js'
-import type { ToolDefinition, ToolRunContext } from '../adapter/dsh/types.js'
-import type { JsonSchemaNode } from '../adapter/dsh/types.js'
-import type { SandboxExecutionPolicy, SandboxProvider } from '../adapter/dsh/types.js'
-import type { SandboxPolicyService } from '../adapter/dsh/types.js'
-import type { SubprocessRuntime, SubprocessOutputReader } from '../adapter/dsh/types.js'
+import type { ToolDefinition, ToolRunContext } from '../host/types.js'
+import type { JsonSchemaNode } from '../host/types.js'
+import type { SandboxExecutionPolicy, SandboxProvider } from '../host/types.js'
+import type { SandboxPolicyService } from '../host/types.js'
+import type { SubprocessRuntime, SubprocessOutputReader } from '../host/types.js'
 
 export type ShellCall = Partial<Pick<ToolRunContext, 'agent' | 'callId' | 'rootCallId' | 'signal' | 'token' | 'parent'>>
 export type ShellPolicy = SandboxExecutionPolicy
@@ -43,9 +43,16 @@ export interface ShellExecution {
   sandbox?: ShellResult['sandbox']
 }
 export interface ExecutionOptions { onExpiry?: 'none' }
+/** Private hand-off of the invocation the host projection already validated for this call. */
+export const VALIDATED_BASH_INVOCATION = Symbol('dsh-ops.validatedBashInvocation')
+export interface BashExecutionOptions extends ExecutionOptions {
+  [VALIDATED_BASH_INVOCATION]?: ShellExecutionSpec
+}
 export interface ShellExecutionSpec extends ExecutionOptions {
   command?: string
   scriptPath?: string
+  args?: readonly string[]
+  stdin?: string
   workdir?: string
   timeoutMs: number
   graceMs: number
@@ -68,11 +75,16 @@ export interface ShellBase {
   parameters: JsonSchemaNode & Record<string, unknown> & { properties: Record<string, JsonSchemaNode> }
   resolve(args: Record<string, unknown>): unknown
 }
-export interface LegacyShellDefinition extends ShellBase {
-  resolve(args: unknown): ShellExecutionSpec
-  output: ToolDefinition['output']
+/**
+ * `ops_bash`'s `defineTool` definition plus the invocation helpers the session
+ * host projection borrows. The helpers are not part of the model-facing tool
+ * contract; they let the host shell tool resolve and start the same validated
+ * invocation without re-reading the arguments.
+ */
+export interface LegacyShellDefinition extends ToolDefinition {
+  parameters: JsonSchemaNode & Record<string, unknown> & { properties: Record<string, JsonSchemaNode> }
+  resolve(args: Record<string, unknown>): ShellExecutionSpec
   start(args: Record<string, unknown>, exec?: ShellCall, options?: ExecutionOptions): ShellExecution
-  execute(args: Record<string, unknown>, exec?: ShellCall): Promise<ShellResult>
 }
 export type HostShellDefinition = Omit<ToolDefinition, 'execute'> & {
   execute(args: unknown, exec?: ShellCall): Promise<HostBashResult>

@@ -45,99 +45,12 @@
     },
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
-    "./shell": {
-      "default": "./lib/components/shell/index.js"
-    },
-    "./shell/package.json": "./lib/components/shell/package.json",
-    "./shell/locale/*.json": "./lib/components/shell/locale/*.json",
-    "./shell/icon": "./lib/components/shell/icon.png",
-    "./file": {
-      "default": "./lib/components/file/index.js"
-    },
-    "./file/package.json": "./lib/components/file/package.json",
-    "./file/locale/*.json": "./lib/components/file/locale/*.json",
-    "./file/icon": "./lib/components/file/icon.png",
-    "./background": {
-      "default": "./lib/components/background/index.js"
-    },
-    "./background/package.json": "./lib/components/background/package.json",
-    "./background/locale/*.json": "./lib/components/background/locale/*.json",
-    "./background/icon": "./lib/components/background/icon.png",
-    "./ptc": {
-      "default": "./lib/components/ptc/index.js"
-    },
     "./ptc-sdk": {
       "types": "./lib/ptc/sdk.d.ts"
     },
-    "./ptc/package.json": "./lib/components/ptc/package.json",
-    "./ptc/locale/*.json": "./lib/components/ptc/locale/*.json",
-    "./ptc/icon": "./lib/components/ptc/icon.png",
-    "./panel": {
-      "default": "./lib/components/panel/index.js"
-    },
-    "./panel/package.json": "./lib/components/panel/package.json",
-    "./panel/locale/*.json": "./lib/components/panel/locale/*.json",
-    "./panel/icon": "./lib/components/panel/icon.png",
-    "./tui": {
-      "default": "./lib/components/tui/index.js"
-    },
-    "./tui/package.json": "./lib/components/tui/package.json",
-    "./tui/locale/*.json": "./lib/components/tui/locale/*.json",
-    "./tui/icon": "./lib/components/tui/icon.png",
-    "./discovery": {
-      "default": "./lib/components/discovery/index.js"
-    },
-    "./discovery/package.json": "./lib/components/discovery/package.json",
-    "./discovery/locale/*.json": "./lib/components/discovery/locale/*.json",
-    "./discovery/icon": "./lib/components/discovery/icon.png",
-    "./download-guard": {
-      "default": "./lib/components/download-guard/index.js"
-    },
-    "./download-guard/package.json": "./lib/components/download-guard/package.json",
-    "./download-guard/locale/*.json": "./lib/components/download-guard/locale/*.json",
-    "./download-guard/icon": "./lib/components/download-guard/icon.png",
-    "./hide-official": {
-      "default": "./lib/components/hide-official/index.js"
-    },
-    "./hide-official/package.json": "./lib/components/hide-official/package.json",
-    "./hide-official/locale/*.json": "./lib/components/hide-official/locale/*.json",
-    "./hide-official/icon": "./lib/components/hide-official/icon.png",
-    "./mode-minimal": {
-      "default": "./lib/components/mode-minimal/index.js"
-    },
-    "./mode-minimal/package.json": "./lib/components/mode-minimal/package.json",
-    "./mode-minimal/locale/*.json": "./lib/components/mode-minimal/locale/*.json",
-    "./mode-minimal/icon": "./lib/components/mode-minimal/icon.png",
-    "./mode-standard": {
-      "default": "./lib/components/mode-standard/index.js"
-    },
-    "./mode-standard/package.json": "./lib/components/mode-standard/package.json",
-    "./mode-standard/locale/*.json": "./lib/components/mode-standard/locale/*.json",
-    "./mode-standard/icon": "./lib/components/mode-standard/icon.png",
-    "./mode-ptc": {
-      "default": "./lib/components/mode-ptc/index.js"
-    },
-    "./mode-ptc/package.json": "./lib/components/mode-ptc/package.json",
-    "./mode-ptc/locale/*.json": "./lib/components/mode-ptc/locale/*.json",
-    "./mode-ptc/icon": "./lib/components/mode-ptc/icon.png",
-    "./mode-ops-ptc": {
-      "default": "./lib/components/mode-ops-ptc/index.js"
-    },
-    "./mode-ops-ptc/package.json": "./lib/components/mode-ops-ptc/package.json",
-    "./mode-ops-ptc/locale/*.json": "./lib/components/mode-ops-ptc/locale/*.json",
-    "./mode-ops-ptc/icon": "./lib/components/mode-ops-ptc/icon.png",
-    "./mode-cordis": {
-      "default": "./lib/components/mode-cordis/index.js"
-    },
-    "./mode-cordis/package.json": "./lib/components/mode-cordis/package.json",
-    "./mode-cordis/locale/*.json": "./lib/components/mode-cordis/locale/*.json",
-    "./mode-cordis/icon": "./lib/components/mode-cordis/icon.png",
     "./integration": {
       "types": "./lib/integration/index.d.ts",
       "default": "./lib/integration/index.js"
-    },
-    "./adapter/dsh": {
-      "default": "./lib/adapter/dsh/host.js"
     },
     "./client": {
       "default": "./lib/client.js"
@@ -172,7 +85,6 @@
     "dsh-plugin.json",
     "docs/assets/icon.png",
     "locale",
-    "docs",
     "LICENSE",
     "NOTICE",
     "licenses",
@@ -180,6 +92,8 @@
     "README.en.md",
     "docs/PROVENANCE.md",
     "docs/CHANGELOG.md",
+    "docs/plugin-detail.en.md",
+    "docs/plugin-detail.zh.md",
     "runtime",
     "native/Cargo.toml",
     "native/Cargo.lock",
@@ -205,12 +119,6 @@
     "test": "node test/run.mjs",
     "verify:release": "npm run verify && node bin/check-release.mjs",
     "verify": "node scripts/build.mjs && node scripts/validate-manifest.mjs && node test/run.mjs",
-    "bench:cli": "node -e \"const fs=require('node:fs');if(!fs.existsSync('bench/cli.mjs')){console.error('bench/ is repository-only and never shipped in the npm package (bench 只存在于仓库,不随包发布); run npm run bench:* from a dsh-ops checkout');process.exit(2)};process.exit(require('node:child_process').spawnSync(process.execPath,['bench/cli.mjs',...process.argv.slice(1)],{stdio:'inherit'}).status??1)\" --",
-    "bench:setup": "node -e \"const fs=require('node:fs');if(!fs.existsSync('bench/cli.mjs')){console.error('bench/ is repository-only and never shipped in the npm package (bench 只存在于仓库,不随包发布); run npm run bench:* from a dsh-ops checkout');process.exit(2)};process.exit(require('node:child_process').spawnSync(process.execPath,['bench/cli.mjs','setup',...process.argv.slice(1)],{stdio:'inherit'}).status??1)\" --",
-    "bench:ab": "node -e \"const fs=require('node:fs');if(!fs.existsSync('bench/cli.mjs')){console.error('bench/ is repository-only and never shipped in the npm package (bench 只存在于仓库,不随包发布); run npm run bench:* from a dsh-ops checkout');process.exit(2)};process.exit(require('node:child_process').spawnSync(process.execPath,['bench/cli.mjs','ab',...process.argv.slice(1)],{stdio:'inherit'}).status??1)\" --",
-    "bench:report": "node -e \"const fs=require('node:fs');if(!fs.existsSync('bench/cli.mjs')){console.error('bench/ is repository-only and never shipped in the npm package (bench 只存在于仓库,不随包发布); run npm run bench:* from a dsh-ops checkout');process.exit(2)};process.exit(require('node:child_process').spawnSync(process.execPath,['bench/cli.mjs','report',...process.argv.slice(1)],{stdio:'inherit'}).status??1)\" --",
-    "bench:panel": "node -e \"const fs=require('node:fs');if(!fs.existsSync('bench/cli.mjs')){console.error('bench/ is repository-only and never shipped in the npm package (bench 只存在于仓库,不随包发布); run npm run bench:* from a dsh-ops checkout');process.exit(2)};process.exit(require('node:child_process').spawnSync(process.execPath,['bench/cli.mjs','panel',...process.argv.slice(1)],{stdio:'inherit'}).status??1)\" --",
-    "bench:tools": "node -e \"const fs=require('node:fs');if(!fs.existsSync('bench/cli.mjs')){console.error('bench/ is repository-only and never shipped in the npm package (bench 只存在于仓库,不随包发布); run npm run bench:* from a dsh-ops checkout');process.exit(2)};process.exit(require('node:child_process').spawnSync(process.execPath,['bench/cli.mjs','tools',...process.argv.slice(1)],{stdio:'inherit'}).status??1)\" --",
     "stage:niubash": "node scripts/lib/build/niubash.mjs"
   },
   "dependencies": {
@@ -218,7 +126,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.3 || 4.2.0-alpha.4 || ~4.2.0",
-    "@deepseek-ai/dsh": ">=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0"
+    "@deepseek-ai/dsh": ">=0.3.0-rc.1 <0.3.1-0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
@@ -229,44 +137,44 @@
     }
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.0",
-    "@deepseek-ai/cordis-plugin-group": "1.2.0",
-    "@deepseek-ai/cordis-plugin-include": "1.2.0",
-    "@deepseek-ai/cordis-plugin-loader": "1.2.0",
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/cordis-plugin-group": "1.2.1",
+    "@deepseek-ai/cordis-plugin-include": "1.2.1",
+    "@deepseek-ai/cordis-plugin-loader": "1.2.1",
     "@deepseek-ai/cosmokit": "1.10.0",
-    "@deepseek-ai/dsh-agent-loop": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-api-gateway": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-api-remotes": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-client-locale": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-client-modules": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-client-store": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-client-ui-settings": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-config-editor": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-fs-local": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-fs-observation-policy": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-jobs-local": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-ptc-runtime-node": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-sandbox-local": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-scope": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-settings": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-subprocess": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-subprocess-local": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-call-timeout-policy": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-fs": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-fs-search": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-registry-ptc": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-typert-registry": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.2",
-    "@deepseek-ai/schemastery": "3.20.0",
+    "@deepseek-ai/dsh-agent-loop": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-api-gateway": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-api-remotes": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-locale": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-modules": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-store": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-settings": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-config-editor": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-fs-local": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-fs-observation-policy": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-jobs-local": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-ptc-runtime-node": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-sandbox-local": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-settings": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-subprocess": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-subprocess-local": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-tool-call-timeout-policy": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-tool-fs": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-tool-fs-search": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-tool-registry-ptc": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-typert-registry": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.5",
+    "@deepseek-ai/schemastery": "3.20.1",
     "@dsh-std/manifest": "0.1.1-rc.3",
     "@types/node": "22.20.5",
     "@types/react": "~19.3",
@@ -281,6 +189,6 @@
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0"
+    "dsh": ">=0.3.0-rc.1 <0.3.1-0"
   }
 }

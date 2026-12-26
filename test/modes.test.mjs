@@ -15,18 +15,20 @@ import path from 'node:path'
 import { createScope, scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
-import * as Standard from '../lib/components/mode-standard/index.js'
-import * as Cordis from '../lib/components/mode-cordis/index.js'
-import * as Ptc from '../lib/components/mode-ptc/index.js'
-import * as OpsPtc from '../lib/components/mode-ops-ptc/index.js'
-import { MODE_IDS, MODE_PRESET } from '../lib/modes/types.js'
+import { modeRow } from './lib/mode-row.mjs'
+const Standard = modeRow('standard')
+const Cordis = modeRow('cordis')
+const Ptc = modeRow('ptc')
+const OpsPtc = modeRow('ops-ptc')
+import { MODE_IDS, MODE_PRESET } from '../lib/presets/types.js'
 import { PTC_RESIDENT_TOOLS } from '../lib/ptc/config.js'
 process.env.DSH_OPS_LEGACY_ROWS = '1'
-import * as Discovery from '../lib/components/discovery/index.js'
+import * as Discovery from '../lib/discovery/index.js'
 import { BASH_TOOL, modeSectionName, publicToolName } from '../lib/policy.js'
-import { MODE_PLANS, residentTools } from '../lib/modes/plan.js'
-import { replacementTargets } from '../lib/modes/apply.js'
+import { MODE_PLANS, residentTools } from '../lib/presets/defaults.js'
+import { replacementTargets } from '../lib/presets/builtin.js'
 import { publishesBash } from '../lib/presets/builtin.js'
+import * as builtin from '../lib/presets/builtin.js'
 import { mountReplacements } from '../lib/publication/replacements.js'
 import { WORKER } from './lib/boundary.mjs'
 import { countDefinitionReads, definitionNamesOf } from './lib/tools-service.mjs'
@@ -82,6 +84,10 @@ async function boot() {
 }
 
 /** The activation targets are pure data; assert them without a host or worker. */
+await test('the built-in assembler exposes no legacy applyMode forwarding wrapper', () => {
+  assert.equal('applyMode' in builtin, false)
+  assert.equal(typeof builtin.applyResolvedMode, 'function')
+})
 await test('replacement targets map each mode to the tools it hides, platform by platform', () => {
   const win = replacementTargets('standard', 'win32', true)
   assert.equal(win.get('read'), publicToolName('inspect_local_file'))
@@ -116,7 +122,8 @@ await test('replacement targets map each mode to the tools it hides, platform by
   assert.equal(MODE_IDS.includes('ops-ptc'), true)
   assert.equal(MODE_PRESET['ops-ptc'], 'ops-ptc')
   assert.deepEqual(residentTools('ops-ptc'), [])
-  assert.deepEqual(MODE_PLANS['ops-ptc'], { ...MODE_PLANS.ptc, shell: true, typedDiscovery: true, section: 'ops-ptc' })
+  assert.deepEqual(MODE_PLANS['ops-ptc'], { ...MODE_PLANS.ptc, shell: true, shellOnPosix: true, hidePwsh: false,
+    directory: true, replacementsController: false, defaultBatchingGuidance: true, settings: 'directory', section: 'ops-ptc' })
   assert.equal(publishesBash('ops-ptc', true, true, 'linux'), true, 'POSIX OPS PTC opts into system Bash')
   assert.equal(publishesBash('ops-ptc', true, true, 'win32'), true, 'Windows OPS PTC keeps its Niubash lane')
   assert.equal(publishesBash('ops-ptc', true, false, 'win32'), false, 'bash:false disables Windows OPS PTC Bash too')
@@ -139,7 +146,9 @@ await test('mode-standard publishes resident OPS tools only for its preset and h
     await waitFor(() => names(own).includes('ops_inspect_local_file'), { what: 'standard resident publication' })
     for (const name of RESIDENT) assert.ok(names(own).includes(name), `${name} in ${names(own).join(', ')}`)
     assert.ok(names(own).includes('write'), 'unreplaced official mutation tools stay visible')
-    for (const name of OFFICIAL) assert.ok(names(own).includes(name), 'conditional counterpart retains official visibility')
+    for (const name of ['read', 'glob', 'grep']) assert.equal(names(own).includes(name), false,
+      'a published counterpart hides its replaced official tool on the scope view')
+    for (const name of ['write']) assert.ok(names(own).includes(name), 'an unreplaced official mutation tool stays visible')
     const held = await prepareStep(ctx, own)
     try { for (const name of ['read','glob','grep']) assert.equal((await executeCall(ctx, { agent: own, name, arguments: {}, toolSet: held.toolSet })).isError, true) } finally { held.dispose() }
     assert.equal(names(own).includes('ops_bash'), process.platform === 'win32', 'the Windows shell replacement publishes ops_bash')
@@ -245,7 +254,7 @@ await test('disposing a mode row withdraws both its OPS surface and its replacem
   try {
     const row = await ctx.plugin(Standard, { required: true, promptPolicy: true })
     const agent = await mint({ preset: 'standard', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file') && names(agent).includes('read'), { what: 'mode applied' })
+    await waitFor(() => names(agent).includes('ops_inspect_local_file'), { what: 'mode applied' })
     await row.dispose()
     await waitFor(() => RESIDENT.every(name => !names(agent).includes(name)), { what: 'resident tools withdrawn with the row' })
     await waitFor(() => OFFICIAL.every(name => names(agent).includes(name)), { what: 'official tools restored with the row' })
@@ -258,7 +267,7 @@ await test('mode-cordis serves its own preset with the same resident surface and
   try {
     const row = await ctx.plugin(Cordis, { required: true, promptPolicy: true })
     const agent = await mint({ preset: 'cordis', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file') && names(agent).includes('read'), { what: 'cordis mode applied' })
+    await waitFor(() => names(agent).includes('ops_inspect_local_file'), { what: 'cordis mode applied' })
     for (const name of RESIDENT) assert.ok(names(agent).includes(name), name)
     assert.ok((await sections(agent)).some(section => section.name === modeSectionName('mode-cordis') && String(section.text).includes('ops_inspect_local_file')), 'cordis routing section')
     // The Standard row is not mounted here, so a Standard-preset agent stays untouched.
@@ -334,7 +343,7 @@ await test('a preset selection change withdraws the old mode surface and the new
     await ctx.plugin(Standard, { required: true, promptPolicy: true })
     await ctx.plugin(Cordis, { required: true, promptPolicy: true })
     const agent = await mint({ preset: 'standard', cwd })
-    await waitFor(() => names(agent).includes('ops_inspect_local_file') && names(agent).includes('read'), { what: 'standard mode applied' })
+    await waitFor(() => names(agent).includes('ops_inspect_local_file'), { what: 'standard mode applied' })
     assert.ok((await sections(agent)).some(section => section.name === modeSectionName('mode-standard') && String(section.text).length > 0))
     // A blank session may select another preset before its first turn.
     presets.set(scopeParentOf(scopeOf(agent.ctx)), 'cordis')
@@ -346,10 +355,10 @@ await test('a preset selection change withdraws the old mode surface and the new
       }
       throw new Error(`timed out waiting for ${what}`)
     }
-    assert.ok(names(agent).includes('read'), 'conditional replacement leaves official schema visible')
     await waitForSection(modeSectionName('mode-cordis'), 'the cordis routing section')
     assert.ok(names(agent).includes('ops_inspect_local_file'), 'the new matching row publishes the resident surface')
-    assert.equal(names(agent).includes('read'), true, 'conditional counterpart is guarded, not statically hidden')
+    assert.equal(names(agent).includes('read'), false, 'the new matching row hides the replaced official tool')
+    assert.equal(names(agent).includes('write'), true, 'an unreplaced official tool stays visible')
     presets.set(scopeParentOf(scopeOf(agent.ctx)), 'standard')
     await ctx.serial('session/event', agent.session, { type: 'agent-preset/selected' })
     await waitForSection(modeSectionName('mode-standard'), 'the standard routing section to return')
@@ -358,7 +367,7 @@ await test('a preset selection change withdraws the old mode surface and the new
 
 await test('a mode row keeps one consumer state per Cordis root', async () => {
   const { Context } = await import('@deepseek-ai/cordis')
-  const { joinMode, enabledModes } = await import('../lib/modes/registry.js')
+  const { joinMode, enabledModes } = await import('../lib/presets/registry.js')
   const ctx = new Context(); ctx.logger.level = 0
   try {
     const firstConfig = { residentTools: true }, secondConfig = { residentTools: false }
@@ -407,6 +416,44 @@ await test('mode-ops-ptc serves its own preset with the JSON directory, not the 
     await bashOffRow.dispose()
   } finally { await shutdown(ctx) }
 }))
+await test('mode-ops-ptc PTC Bash passes literal special characters to Bash verbatim', () => withTempDir('mode-ops-ptc-literals', async cwd => {
+  const { ctx, names, mint } = await boot()
+  try {
+    const NodePtc = (await import('@deepseek-ai/dsh-ptc-runtime-node')).default
+    const FileSystem = (await import('@deepseek-ai/dsh-fs-local')).default
+    await ctx.plugin(FileSystem, {})
+    await ctx.plugin(NodePtc, {})
+    await ctx.plugin(OpsPtc, { required: true })
+    const agent = await mint({ preset: 'ops-ptc', presentation: 'ptc', cwd })
+    await waitFor(() => names(agent).includes(BASH_TOOL), { what: 'ops-ptc Bash publication' })
+    // The PTC code itself uses a TS template literal: ${url} must interpolate
+    // before Bash sees the command, while \${HOME} must survive as Bash text.
+    const code = [
+      "const url = 'https://example.invalid/?a=1&b=2';",
+      "const command = `printf '%s ' '$$' '\\${HOME}' $$ \\${HOME} '<tag>' 'a//b' '${url}' '\"dq\"' \"'sq'\" 'C:\\\\tmp\\\\name' 'line1",
+      "line2' '中文'`;",
+      "const result = await tools.ops_bash({ description: 'verify literal fidelity', command });",
+      "return { stdout: result.stdout.text };",
+    ].join('\n')
+    const result = await executeCall(ctx, { agent, name: 'run_code', arguments: { description: 'verify special-character fidelity', code } })
+    assert.equal(result.isError, false, JSON.stringify(result))
+    // PTC Bash runs through the native worker, so assert the end-to-end text:
+    // the two expansions outside single quotes are the PID and HOME, and every
+    // literal byte — including the newline, backslashes and Chinese — reaches
+    // Bash and comes back unchanged.
+    const stdout = result.value.result.stdout
+    assert.equal(typeof stdout, 'string', JSON.stringify(result.value))
+    const prefix = '$$ ${HOME} '
+    const suffix = ' <tag> a//b https://example.invalid/?a=1&b=2 "dq" \'sq\' C:\\tmp\\name line1\nline2 中文 '
+    assert.ok(stdout.startsWith(prefix), `quoted shell expressions stay literal: ${JSON.stringify(stdout)}`)
+    assert.ok(stdout.endsWith(suffix), `special characters reach Bash verbatim: ${JSON.stringify(stdout)}`)
+    const expanded = stdout.slice(prefix.length, stdout.length - suffix.length).split(' ')
+    assert.equal(expanded.length, 2, `only $$ and HOME expand: ${JSON.stringify(stdout)}`)
+    assert.match(expanded[0], /^\d+$/u, 'unquoted $$ expands to the Bash PID')
+    assert.ok(expanded[1].length > 0, 'unquoted HOME expands to the host home')
+  } finally { await shutdown(ctx) }
+}))
+
 await test('mode-ops-ptc dynamicTools off withdraws the directory entirely', () => withTempDir('mode-ops-ptc-static', async cwd => {
   const { ctx, names, mint } = await boot()
   try {

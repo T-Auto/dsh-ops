@@ -3,6 +3,7 @@ pub mod capture;
 pub mod envelope;
 pub mod search;
 pub mod storage;
+pub mod tool;
 pub mod windows_paths;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

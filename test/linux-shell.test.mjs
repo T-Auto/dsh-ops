@@ -37,7 +37,7 @@ import path from 'node:path'
 
 import { assert, report, skipSuite, test, withTempDir } from './lib/harness.mjs'
 import { bootHost, publicToolNames, shutdown } from './lib/host.mjs'
-import { applyComponent } from '../lib/index.js'
+import { applyComponent } from './lib/retired-rows.mjs'
 import { POSIX_BASH_REMEDY, POSIX_BASH_WELL_KNOWN, resolveShells } from '../lib/shells.js'
 import { BASH_TOOL } from '../lib/policy.js'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'

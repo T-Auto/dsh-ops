@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
-import { createPanelCollector, foldRecords, parseAppendLog, projectEvent } from '../lib/panel/collect.js'
+import { createPanelCollector, foldRecords, parseAppendLog, projectEvent } from '../lib/ui/panel/collect.js'
 import { assert, report, test, withTempDir } from './lib/harness.mjs'
 const message = { record: 'event', seq: 0, time: 1, type: 'assistant/message',
   payload: { text: 'kept exactly', chars: 12, truncated: false, droppedChars: 0 },

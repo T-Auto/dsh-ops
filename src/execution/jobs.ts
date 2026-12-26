@@ -1,9 +1,9 @@
 /** Native worker bridge. Every execution uses DSH policy, confinement and process governance. */
-import type { Context } from '../adapter/dsh/types.js'
-import type { SubprocessRuntime } from '../adapter/dsh/types.js'
-import type { SandboxPolicyService } from '../adapter/dsh/types.js'
-import type { ToolRunContext } from '../adapter/dsh/types.js'
-import type { SandboxExecutionPolicy, ConfinedArgv, RunnerFailureRule } from '../adapter/dsh/types.js'
+import type { Context } from '../host/types.js'
+import type { SubprocessRuntime } from '../host/types.js'
+import type { SandboxPolicyService } from '../host/types.js'
+import type { ToolRunContext } from '../host/types.js'
+import type { SandboxExecutionPolicy, ConfinedArgv, RunnerFailureRule } from '../host/types.js'
 import type { EffectState } from '../kernel/outcome.js'
 import type { WorkerInvokeConfig } from './boundary.js'
 import { record, errorText } from './boundary.js'
@@ -21,7 +21,7 @@ import { sessionTempDir } from '../session-temp.js'
 import { denied, authorityChanged, executionRestriction, normalizeNativeDenial, credentialDenied } from '../permissions.js'
 import { inside, canonicalAnchor, sameAuthority } from '../authority-paths.js'
 import { prepareWorkspace } from '../workspace-preparation.js'
-import { rootOf } from '../adapter/dsh/root.js'
+import { rootOf } from '../host/service.js'
 export { resolveWorker } from './runtime.js'
 export function failure(code: string, message: string, effectState: EffectState = 'none') {
   return { status: 'error', error: { code, phase: effectState === 'none' ? 'preflight' : 'execute', retryable: false, effectState,

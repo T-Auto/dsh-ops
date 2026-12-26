@@ -9,7 +9,7 @@
 import { createScope } from '@deepseek-ai/dsh-scope'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
-import { mountConsumer } from '../lib/consumer/mount.js'
+import { mountConsumer } from '../lib/assembly/mount.js'
 import { resolveConfig } from '../lib/config.js'
 import { resolveShells } from '../lib/shells.js'
 import { BASH_TOOL } from '../lib/policy.js'

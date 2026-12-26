@@ -1,9 +1,9 @@
 // Adapted from @deepseek-ai/dsh-tool-bash 0.2.0-rc.2 (MIT). See licenses/deepseek-harness/LICENSE.
 /** Host-compatible consumer over an OPS-owned executor; host services stay scoped and borrowed. */
-import type { ToolDefinition } from '../adapter/dsh/types.js'
-import type { JsonSchemaNode } from '../adapter/dsh/types.js'
-import type { ShellContext, ShellBase, ShellCall, ShellPolicy, CreateShellExecution, StartShell, ShellExecution, ShellJobs, HostBashResult, HostShellDefinition } from './types.js'
-import { errorMessage } from './types.js'
+import type { ToolDefinition } from '../host/types.js'
+import type { JsonSchemaNode } from '../host/types.js'
+import type { ShellContext, ShellBase, ShellCall, ShellPolicy, ShellExecutionSpec, CreateShellExecution, StartShell, ShellExecution, ShellJobs, HostBashResult, HostShellDefinition } from './types.js'
+import { errorMessage, VALIDATED_BASH_INVOCATION } from './types.js'
 import { BashArgumentError, isBashArgumentError } from './argument-error.js'
 import { approveBashPolicy } from './approval.js'
 import { HOST_BASH_OUTPUT_SCHEMA, hostFailure, hostForeground, renderHostBash } from './host-contract.js'
@@ -12,7 +12,7 @@ import { createJsonDigestProjection } from './json-digest.js'
 import { BASH_PARSE_CONTRACT, bashOperationDescription } from './prompt.js'
 
 import { bashPresentationMeta, presentBashCall, presentBashResult } from './presentation.js'
-import type { DirectoryBasis } from '../adapter/dsh/working-directory.js'
+import type { DirectoryBasis } from '../host/service.js'
 
 export const HOST_MAX_BASH_TIMEOUT_MS = 600_000
 
@@ -25,11 +25,11 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
   // decide whether background work is available.
   const parameters: JsonSchemaNode & { properties: Record<string, JsonSchemaNode> } = { ...base.parameters, required: ['description'], properties: {
     ...base.parameters.properties,
-    description: { type: 'string', description: 'Required: clear active-voice description of this command, 5–10 words.' },
-    timeoutMs: { type: 'number', description: 'Defaults to 120000 ms; capped at 600000 ms. With host jobs, expiry hands the running command to job_output/job_kill; otherwise it stops the command.' },
-    ...(jobs ? { run_in_background: { type: 'boolean', description: 'Return a host job id immediately; collect with job_output and stop with job_kill. No execution timeout.' } } : {}),
-    sandbox_permissions: { type: 'string', enum: ['workspace-write', 'danger-full-access'], description: 'After a real denial, request the narrowest wider mode for this exact command with justification. Approval applies only to this call. Do not bypass a rejection.' },
-    justification: { type: 'string', description: 'One sentence explaining why this command needs wider access, in the user’s language. Required when changing sandbox_permissions.' },
+    description: { type: 'string', description: 'Required: clear active-voice description, 5–10 words.' },
+    timeoutMs: { type: 'number', description: 'Defaults to 120000 ms; max 600000 ms. With jobs, expiry hands the command to job_output/job_kill; otherwise stops it.' },
+    ...(jobs ? { run_in_background: { type: 'boolean', description: 'Return a job id; collect with job_output and stop with job_kill. No execution timeout.' } } : {}),
+    sandbox_permissions: { type: 'string', enum: ['workspace-write', 'danger-full-access'], description: 'After a denial, request the narrowest wider mode for this command with justification; approval applies only to this call. Do not bypass a rejection.' },
+    justification: { type: 'string', description: 'One sentence explaining why this command needs wider access, in the user’s language; required with sandbox_permissions.' },
   } }
   const projection = createJsonDigestProjection()
   return {
@@ -64,7 +64,9 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
           local.workdir = resolved.workdir
         } else local.workdir = resolved
         // Pure validation occurs before approval, job admission or physical preparation.
-        base.resolve(local)
+        // The session layer starts from this validated invocation instead of resolving
+        // the same arguments (and statting the same workdir) a second time in one call.
+        const spec = base.resolve(local) as ShellExecutionSpec
         if (typeof args.description !== 'string' || !args.description.trim()) throw new BashArgumentError('invalid description: expected a non-empty string', 'description')
         if (!exec.agent?.session?.id) return hostFailure('EXECUTOR_UNAVAILABLE: an authoritative session is required.', timeoutMs)
         const standing = ctx.get('sandboxPolicy')?.resolve({ session: exec.agent.session })
@@ -74,7 +76,8 @@ export function hostBashDefinition(ctx: ShellContext, base: ShellBase, createExe
         const dshEnv = ctx.get('shellEnv')?.collect(exec) ?? {}
         const approvedPolicy = policy
         const start: StartShell = async (execution, options) => {
-          process = await createExecution(local, execution, standing, approvedPolicy, dshEnv, options)
+          const executionOptions = { ...options, [VALIDATED_BASH_INVOCATION]: spec }
+          process = await createExecution(local, execution, standing, approvedPolicy, dshEnv, executionOptions)
           return process
         }
         if (jobs) {

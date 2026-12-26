@@ -13,14 +13,14 @@
  */
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { service } from '../adapter/dsh/host.js'
+import { service } from '../host/service.js'
 import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS } from '../ptc/surface-lock.js'
 import { candidate, nextBatch, type Candidate } from './maintenance-batch.js'
 import { propose } from './maintenance-model.js'
 import { verifyBindings } from './maintenance-verify.js'
 import { parseMaintenance, type MaintenanceRequest, type MaintenanceReport } from './maintenance-contract.js'
-import type { Context } from '../adapter/dsh/types.js'
-import { isMissingToolReader, toolCatalog } from '../adapter/dsh/tools-compat.js'
+import type { Context } from '../host/types.js'
+import { isMissingToolReader, toolCatalog } from '../host/tool-registry.js'
 import { CATALOG_EXECUTORS, catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, MAX_ENTRIES, MAX_FILE_BYTES, parseToolIndex } from '../ptc/tool-index.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
@@ -45,7 +45,6 @@ type WizardDefinitions = readonly { name: string; description?: string }[]
 export interface WizardToolRegistry {
   definitions?(): WizardDefinitions
   getAll?(): WizardDefinitions
-  setHosts?: unknown
   registered?: unknown
   registrations?: { getAll?(): WizardDefinitions }
 }

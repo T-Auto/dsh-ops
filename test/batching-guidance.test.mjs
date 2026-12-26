@@ -12,7 +12,9 @@ import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
-import { createProgramLatch, opsRules, analyzeProgram, violationsOf, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
+import { createProgramLatch } from '../lib/ptc/latch.js'
+import { analyzeProgram, violationsOf } from '../lib/ptc/analyzer.js'
+import { opsRules, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/teaching.js'
 
 /** The editable guidance file shipped at the package root, outside the build output. */
 const GUIDANCE_FILE = path.join(PACKAGE_ROOT, 'prompts', 'batching-guidance.md')
@@ -31,6 +33,13 @@ await test('OPS system examples require step admission and the correct runtime o
   assert.match(text, /via inspect/); assert.match(text, /id:read/); assert.match(text, /Delegate only/)
   assert.match(text, /clipped lines/); assert.match(text, /investigate without changing state/)
   assert.match(text, /Partial coverage is not proof of absence/)
+  assert.match(text, /\{ status, data, coverage \}/)
+  assert.match(text, /r\.data\.text/)
+  assert.match(text, /never top-level r\.text or r\.items/)
+  assert.match(text, /distinct-file edits with Promise\.all/)
+  assert.match(text, /do not call unlisted names such as tools\.read/)
+  assert.match(text, /r\.data\.revision is already included/)
+  assert.match(text, /without joined:true, lines are in r\.data\.items/)
   assert.doesNotMatch(text, /ops_bash|ops_grep|ops_read_files|snippets/)
   assert.doesNotMatch(text, /expectedRevision|return\(/)
   assert.doesNotMatch(render(['ops_discover_tool'], 'return', false), /id:read/)
@@ -52,7 +61,7 @@ await test('OPS guidance tracks capabilities, not registrations or model identit
   assert.doesNotMatch(render('workspace-write', 'neutral'), /via inspect|via console|via return/)
   names.clear(); names.add('ops_discover_tool'); names.add('ops_read_files')
   const active = opsRules({ outputMode: 'inspect' }, names, true)
-  assert.match(active, /ops_read_files/); assert.doesNotMatch(active, /id:read|ops_bash|ops_remove/)
+  assert.match(active, /ops_read_files/); assert.match(active, /in one call instead of looping/); assert.doesNotMatch(active, /id:read|ops_bash|ops_remove/)
   assert.equal(text.split('## Available this step')[0], active.split('## Available this step')[0])
 })
 
@@ -88,7 +97,7 @@ await test('an unreadable guidance file degrades to an empty string without thro
 await test('the ops-ptc row is the one row configured to deliver the guidance', async () => {
   const { parse } = await import('yaml')
   const { resolveMergedConfig } = await import('../lib/settings/merged.js')
-  const { resolveModeConfig } = await import('../lib/modes/config.js')
+  const { resolveModeConfig } = await import('../lib/presets/config.js')
   const { modeGate } = await import('../lib/presets/builtin.js')
   // Only ops-ptc defaults on; the row-level switch remains an explicit override.
   const defaults = resolveMergedConfig()
