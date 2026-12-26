@@ -13,6 +13,7 @@
  * @module dsh-ops/shells/tool
  */
 
+import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
 import type { JsonSchemaNode, ToolDefinition, ToolRunContext } from '../host/types.js'
 import { defineTool } from '../host/tool-definition.js'
@@ -32,6 +33,8 @@ import {
   BASH_TOOL_NAME,
   DEFAULT_BASH_TIMEOUT_MS,
   DEFAULT_GRACE_MS,
+  MAX_BASH_ARGS,
+  MAX_BASH_STDIN_BYTES,
   MAX_BASH_TIMEOUT_MS,
 } from './constants.js'
 import { BashArgumentError } from './argument-error.js'
@@ -231,7 +234,7 @@ function dropOptionalEmptyPlaceholders(args: unknown): unknown {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return args
   const record = args as Record<string, unknown>
   let normalized: Record<string, unknown> | undefined
-  for (const key of ['command', 'script_path', 'timeoutMs', 'graceMs']) {
+  for (const key of ['command', 'script_path', 'args', 'stdin', 'timeoutMs', 'graceMs']) {
     if (record[key] !== null && record[key] !== undefined) continue
     normalized ??= { ...record }
     delete normalized[key]
@@ -311,7 +314,38 @@ export function resolveBashInvocation(args: Record<string, unknown>): ShellExecu
     }
   }
 
-  return { command, scriptPath, workdir, timeoutMs, graceMs, includeDiagnostics }
+  const rawArgs = args?.args
+  let extraArgs: string[] | undefined
+  if (rawArgs !== undefined) {
+    if (!Array.isArray(rawArgs)) {
+      throw new BashArgumentError('invalid args: expected an array of strings', 'args')
+    }
+    if (rawArgs.length > MAX_BASH_ARGS) {
+      throw new BashArgumentError(`invalid args: must have at most ${MAX_BASH_ARGS} entries`, 'args')
+    }
+    for (let i = 0; i < rawArgs.length; i++) {
+      const item = rawArgs[i]
+      if (typeof item !== 'string') {
+        throw new BashArgumentError(`invalid args[${i}]: expected a string`, 'args')
+      }
+      if (item.includes('\0')) {
+        throw new BashArgumentError(`invalid args[${i}]: NUL bytes are not allowed in argv`, 'args')
+      }
+    }
+    if (rawArgs.length > 0) extraArgs = [...rawArgs]
+  }
+  const rawStdin = args?.stdin
+  let stdin: string | undefined
+  if (rawStdin !== undefined) {
+    if (typeof rawStdin !== 'string') {
+      throw new BashArgumentError('invalid stdin: expected a string', 'stdin')
+    }
+    if (Buffer.byteLength(rawStdin, 'utf8') > MAX_BASH_STDIN_BYTES) {
+      throw new BashArgumentError(`invalid stdin: exceeds ${MAX_BASH_STDIN_BYTES} byte limit`, 'stdin')
+    }
+    stdin = rawStdin
+  }
+  return { command, scriptPath, ...(extraArgs ? { args: extraArgs } : {}), ...(stdin !== undefined ? { stdin } : {}), workdir, timeoutMs, graceMs, includeDiagnostics }
 }
 
 /**
@@ -346,6 +380,15 @@ export function bashToolDefinition({ file, source, subprocess, prepareArgv, env 
       script_path: {
         type: 'string',
         description: 'Existing script path, always run by Bash regardless of extension; omit when using command, never /dev/null. PowerShell scripts need host pwsh.',
+      },
+      args: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optional positional arguments ($1, $2, ...) passed as separate argv entries without shell interpolation.',
+      },
+      stdin: {
+        type: 'string',
+        description: 'Optional UTF-8 text passed verbatim to standard input (no newline added, no shell expansion).',
       },
       workdir: {
         type: 'string',

@@ -7,6 +7,16 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Add a persistent pooled `dsh-ops-worker --serve` NDJSON transport, make `ops_read_files` resident
+  in `ops-ptc`, and shorten `resolvedFrom`-contained paths in Native `glob`/`grep` listings.
+- 新增 `dsh-ops-worker --serve` 常驻复用池（NDJSON），在 `ops-ptc` 中常驻 `ops_read_files`，并在
+  Native `glob`/`grep` 输出中将 `resolvedFrom` 内的路径缩短为相对路径。
+
+- Add optional `args` (separate positional argv entries) and `stdin` (raw UTF-8 input) parameters
+  to `ops_bash`, and ignore harmless null/stdio device redirects in `shell-file-work.ts`.
+- 为 `ops_bash` 新增可选 `args`（独立位置参数）和 `stdin`（原始 UTF-8 输入）参数，并修复
+  `shell-file-work.ts` 对空设备/标准流重定向的误判。
+
 - Fix Native rendering of `joined: true` `ops_inspect_local_file` results so `inspect(r)` renders
   numbered lines instead of `(no lines in this range)`, and clarify the OPS Outcome
   `{ status, data, coverage }` envelope, distinct-file edit concurrency, and `r.data.revision`

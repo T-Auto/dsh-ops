@@ -319,7 +319,7 @@ await test('the OPS baseline remains when the row withholds loading', () => with
     assert.equal(surface.includes('ops_discover_tool'), false, JSON.stringify(surface))
     assert.equal(surface.includes('ops_tool_info'), false)
     assert.equal(toolDefinitions(ctx.get('tools'), owner).some(tool => tool.name === 'read'), false)
-    assert.deepEqual(surface, ['inspect_local_file', 'grep', 'glob', 'write_file', 'edit_file', 'stat', 'remove', 'result'].map(publicToolName).sort())
+    assert.deepEqual(surface, ['inspect_local_file', 'grep', 'glob', 'read_files', 'write_file', 'edit_file', 'stat', 'remove', 'result'].map(publicToolName).sort())
     assert.doesNotMatch(await text(ctx, owner), /### Available tools/u)
     // An unselected profile tool stays visible instead of vanishing
     // with no directory line to select it by.
@@ -482,11 +482,11 @@ await test('a completed idle turn releases dynamic bindings, preserving discover
     assert.match(initial, /weather_probe — Read the forecast/u)
     assert.doesNotMatch(initial, /weather_probe: weather_probe/u)
     await beginTurn(ctx, a, 1)
-    for (const id of [name, 'alias', 'read']) assert.equal((await select(a, id)).status, 'completed')
+    for (const id of [name, 'alias', 'diff']) assert.equal((await select(a, id)).status, 'completed')
     await select(b, name); await step(ctx, b)
     for (let i = 0; i < 5; i++) await step(ctx, a)
     assert.equal(await has(a), 'function')
-    assert.ok((await visible(ctx, a)).includes('ops_read_files'))
+    assert.ok((await visible(ctx, a)).includes('ops_diff'))
     const sdk = (await assemblyFor(ctx, a)).sections.find(s => s.name === 'tools:sdk').text
     assert.doesNotMatch(sdk, /tools\.ops_load_sdk/u, 'catalog scopes do not expose a loader')
     await code(ctx, a, 'return await tools.weather_probe({})')

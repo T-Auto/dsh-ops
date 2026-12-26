@@ -39,6 +39,7 @@ await test('OPS system examples require step admission and the correct runtime o
   assert.match(text, /distinct-file edits with Promise\.all/)
   assert.match(text, /do not call unlisted names such as tools\.read/)
   assert.match(text, /r\.data\.revision is already included/)
+  assert.match(text, /without joined:true, lines are in r\.data\.items/)
   assert.doesNotMatch(text, /ops_bash|ops_grep|ops_read_files|snippets/)
   assert.doesNotMatch(text, /expectedRevision|return\(/)
   assert.doesNotMatch(render(['ops_discover_tool'], 'return', false), /id:read/)
@@ -60,7 +61,7 @@ await test('OPS guidance tracks capabilities, not registrations or model identit
   assert.doesNotMatch(render('workspace-write', 'neutral'), /via inspect|via console|via return/)
   names.clear(); names.add('ops_discover_tool'); names.add('ops_read_files')
   const active = opsRules({ outputMode: 'inspect' }, names, true)
-  assert.match(active, /ops_read_files/); assert.doesNotMatch(active, /id:read|ops_bash|ops_remove/)
+  assert.match(active, /ops_read_files/); assert.match(active, /in one call instead of looping/); assert.doesNotMatch(active, /id:read|ops_bash|ops_remove/)
   assert.equal(text.split('## Available this step')[0], active.split('## Available this step')[0])
 })
 

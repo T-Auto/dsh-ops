@@ -51,6 +51,8 @@ export interface BashExecutionOptions extends ExecutionOptions {
 export interface ShellExecutionSpec extends ExecutionOptions {
   command?: string
   scriptPath?: string
+  args?: readonly string[]
+  stdin?: string
   workdir?: string
   timeoutMs: number
   graceMs: number

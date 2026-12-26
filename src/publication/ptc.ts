@@ -179,7 +179,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // OPS PTC has a stable SDK baseline even when its optional directory is off.
     // Explicit residentTools:false retains the directory-only contract.
     const baseline = gate.directory === true && gate.resident !== false
-    const extras = new Set<ApiName>(['grep', 'glob', 'edit_file', 'write_file', 'stat', 'remove'])
+    const extras = new Set<ApiName>(['grep', 'glob', 'read_files', 'edit_file', 'write_file', 'stat', 'remove'])
     const resident = new Set<ApiName>(catalog ? [] : plan.firstRound)
     if (baseline) {
       for (const api of [...PTC_RESIDENT_TOOLS, ...config.alwaysLoaded, 'result' as const]) resident.add(api)
