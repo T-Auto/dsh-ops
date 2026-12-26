@@ -28,7 +28,7 @@ export function continueReading(continuation: string): string | undefined {
 
 function directoryStep(path: string, surface: NextStepSurface | undefined): string {
   if (admitted(surface, 'glob')) {
-    return `The path is a directory, not a file. List its immediate entries with ${call('glob', { path, pattern: ['*'] })}, then read one concrete file path.`
+    return `The path is a directory, not a file. List its immediate entries with ${call('glob', { path })}, then read one concrete file path.`
   }
   return 'The path is a directory, not a file, and no directory-listing API is callable in this step; supply one concrete file path.'
 }
@@ -43,8 +43,8 @@ function encodingStep(tool: string, path: string, surface: NextStepSurface | und
 }
 
 function revisionStep(path: string, surface: NextStepSurface | undefined): string {
-  const reader = admitted(surface, 'stat') ? 'stat' : admitted(surface, 'inspect_local_file') ? 'inspect_local_file' : undefined
-  const resubmit = surface?.readOnly === true ? '' : ', then re-submit with that expectedRevision'
+  const reader = admitted(surface, 'inspect_local_file') ? 'inspect_local_file' : admitted(surface, 'stat') ? 'stat' : undefined
+  const resubmit = surface?.readOnly === true ? '' : '; review current contents before using a new expectedRevision'
   return reader !== undefined
     ? `The file changed since the revision you observed; nothing was applied. Read the current revision with ${call(reader, { path })}${resubmit}.`
     : `The file changed since the revision you observed; nothing was applied. Read the current revision of ${JSON.stringify(path)} with a callable read API${resubmit}.`
@@ -66,6 +66,14 @@ export function nextStepFor(tool: string, rawArgs: unknown, error: { code: strin
     const failed = data.items.map(record).find(item => record(item?.error)?.code === 'ERR_INVALID_ENCODING')
     const failedPath = failed !== undefined && typeof failed.path === 'string' ? failed.path : undefined
     if (failedPath !== undefined) return encodingStep(tool, failedPath, surface)
+  }
+  if (error.code === 'NOT_FOUND' && path !== undefined && tool === 'inspect_local_file') {
+    const browse = admitted(surface, 'glob') ? ` List the current directory with ${call('glob', {})}.` : ''
+    return 'Check the path relative to the agent working directory. Shell workdir affects one call only.' + browse
+  }
+  if (error.code === 'EDIT_CONFLICT' && tool === 'edit_file' && path !== undefined) {
+    const read = admitted(surface, 'inspect_local_file') ? ` with ${call('inspect_local_file', { path })}` : ''
+    return `Check the current text and revision${read}. Each oldText must match exactly once.`
   }
   if (error.code === 'REVISION_CONFLICT' && path !== undefined) return revisionStep(path, surface)
   return undefined

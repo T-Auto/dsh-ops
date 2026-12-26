@@ -189,19 +189,33 @@ catalogued nor reached through the directory. The `source` tag (`ops` for the bu
 `user` for the appended file) still records where an entry came from, but it no longer decides
 prompt admission — the parse gate does.
 
-## Maintain the catalog in official PTC
+## Organize tools in OPS PTC
 
-Choose **Maintain in official PTC** on the plugin detail page. DSH may reuse a blank `ptc` session in the workspace. Instructions are appended to the draft for review. The button neither calls a model nor writes a file.
+A blank, active OPS PTC conversation suggests additions and tracked description or parameter changes. **Skip this session**, Escape and closing the draft dismiss it for this conversation. Outstanding changes reappear in the next conversation. Legacy entries without revision metadata are preserved.
 
-The draft includes the configured `toolIndexFile`, reserved IDs and validation steps. If unset, review the proposed `ops-tools.user.json` and configure the path through host settings after merging. Remount and check `ops_tool_info` in a new `ops-ptc` session. Select with `ops_discover_tool` and verify the binding on the next step.
+Review the model and draft. **Send and apply** shares the names and short descriptions for one batch. Whole sources are combined as close to 50 tools as possible. When plugin metadata is missing, OPS uses an MCP namespace or a labeled name-prefix estimate. The model can only submit labels for validation. It has no shell, sandbox or file tools. OPS backs up an existing catalog, merges accepted entries, and sets `toolIndexFile` if needed. Enabling the catalog can hide unlisted tools.
+
+If a single source exceeds 64 entries or cannot fit, each send handles at most 50 entries from it. A whole source of 51–64 that fits gets one batch. Updates reuse slots. The card shows collected and unlisted tools, free slots, overflow and the last check for the unchanged catalog. It stops at 256 entries; make room before adding more. No automatic follow-up call.
+
+OPS checks next-step bindings in an isolated PTC scope without running the tools. Conditional tools such as Team tasks may remain unverified. Retry failed items or send the next batch explicitly. To confirm a particular session, inspect `ops_tool_info`, select its ID with `ops_discover_tool`, then check the binding on the next step.
+
+Selection lifts the OPS restriction. The host still evaluates availability at each step. Team task tools require Team mode in the root session.
+
+A completed user turn releases dynamic tools that received no call in that turn. Intermediate steps, directory lookups and cancelled or failed turns never trigger release. Resident tools and other sessions are unaffected. Select a released ID again to use it on the next step. The catalog stays on disk.
+
+The prompt lists equal IDs and labels once. Both PTC modes share identical OPS output types in the SDK. Runtime schemas and other plugins’ declarations stay unchanged.
 
 Resident declarations increase first-step SDK size. Calling a resident tool does not change those declarations. Selecting additional tools or changing authority may update the SDK. Prefix reuse depends on how the provider serializes later system messages.
 
+The first save checks bindings in an isolated scope and rechecks the file before configuring the row. A failed activation is not reported as a successful mount. Every model request uses a fresh routing ID, not a chat session.
+
 ## Optional legacy wizard
 
-Open **Legacy catalog wizard** to list models. Only **Generate catalog** calls a model. Live refresh below applies to wizard saves, not external edits. Resident tools and their aliases stay out of the directory for both existing and new agents.
+The legacy wizard is for at most 20 tools. Above that, **Generate catalog** opens the review flow without a model request or write. A small run requests low reasoning and an output ceiling of 128,000 tokens, not a fixed spend. Providers can enforce a lower limit or reject unsupported requests. An exhausted budget, empty answer or invalid response never triggers an automatic retry.
 
-- **Generate and review.** Choose a model and click **Generate catalog** to spend quota on one model request.
+Open **Legacy catalog wizard** to list models. Live refresh below applies to wizard saves, not external edits. Resident tools and their aliases stay out of the directory for both existing and new agents.
+
+- **Generate and review.** For at most 20 tools, choose a model and click **Generate catalog** to spend quota on one model request.
   The first run writes accepted entries. For changes to an existing catalog, review additions, proposed edits and entries
   missing from the answer before saving. Cancel to leave the file alone. Saving uses no further model quota.
   A preview expires after ten minutes. A new run, a file edit or a path change requires a fresh review.

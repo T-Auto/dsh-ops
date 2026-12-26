@@ -1,4 +1,4 @@
-import type { JsonSchemaNode, ObjectJsonSchema } from '../adapter/dsh/types.js'
+import type { JsonSchemaNode, ObjectJsonSchema } from '../host/types.js'
 
 /** OPS kernel projections, independent of the host's executor configuration. */
 export type CapabilityPresentation = 'native' | 'ptc'

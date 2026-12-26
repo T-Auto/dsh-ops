@@ -1,12 +1,12 @@
 /**
  * What each mode contributes to a session of its preset.
  *
- * This table is the product contract between the five mode rows and the shared
- * publication controllers: resident OPS tools, official tools replaced once
- * their OPS counterpart is visible, and whether the mode consumes the advanced
- * file tools through the discovery entry.
+ * This table is the single product contract between the five mode plans and the
+ * shared assembly pipeline: resident OPS tools, whether the replacement
+ * controller owns official-tool hiding, whether the mode consumes advanced file
+ * tools through discovery, and which settings surface it exposes. Consumers read
+ * these fields instead of branching on mode ids.
  */
-import type { OfficialReplacement } from '../capabilities/replacements.js'
 import { publicToolName } from '../policy.js'
 import type { ModeId } from './types.js'
 
@@ -17,33 +17,50 @@ export { NATIVE_RESIDENT_RAW } from '../capabilities/profiles.js'
 export interface ModePlan {
   /** Publish the resident native file tools for matching Agents. */
   nativeFiles: boolean
-  /** Official file tools replaced once their OPS counterpart is visible in the same scope. */
-  replacements: readonly OfficialReplacement[]
   /** Publish the independent OPS Bash tool when the row is on. */
   shell: boolean
+  /** Publish Bash on POSIX as well as Windows. */
+  shellOnPosix: boolean
+  /** Replace the official Windows shell while Bash is visible. */
+  hidePwsh: boolean
   /** Publish the PTC SDK APIs for matching Agents. */
   ptc: boolean
-  /** Progressive discovery population for matching Agents. */
-  discovery: 'none' | 'advanced' | 'all'
   /** Publish the JSON tool directory instead of the typed SDK loader. */
-  typedDiscovery?: boolean
+  directory: boolean
+  /** The replacement controller hides replaced official tools (otherwise the surface lock owns hiding). */
+  replacementsController: boolean
+  /** Accept and publish baseline resident file tools. */
+  residentTools: boolean
+  /** Deliver batching guidance unless the row explicitly turns it off. */
+  defaultBatchingGuidance: boolean
+  /** The settings surface this mode exposes. */
+  settings: 'directory' | 'minimal' | 'enhanced'
   /** The mode's routing section suffix; null publishes no routing text. */
   section: string | null
 }
-
-const NATIVE_REPLACEMENTS: readonly OfficialReplacement[] = Object.freeze(['read', 'glob', 'grep'])
 
 /** Everything one mode publishes; consumers read this instead of branching on ids. */
 export const MODE_PLANS: Readonly<Record<ModeId, ModePlan>> = Object.freeze({
   // Minimal keeps its terse prompts: OPS Bash is published independently, and
   // advanced tools arrive through the discovery entry when that row is on.
-  minimal: Object.freeze({ nativeFiles: false, replacements: [], shell: true, ptc: false, discovery: 'all', section: null }),
-  standard: Object.freeze({ nativeFiles: true, replacements: NATIVE_REPLACEMENTS, shell: true, ptc: false, discovery: 'advanced', section: 'standard' }),
-  ptc: Object.freeze({ nativeFiles: false, replacements: [], shell: true, ptc: true, discovery: 'none', section: 'ptc' }),
-  // OPS PTC publishes resident OPS tools and selects profile tools for the next step.
-  // It keeps batching guidance and publishes no native routing text.
-  'ops-ptc': Object.freeze({ nativeFiles: false, replacements: [], shell: false, ptc: true, discovery: 'none', typedDiscovery: true, section: 'ops-ptc' }),
-  cordis: Object.freeze({ nativeFiles: true, replacements: NATIVE_REPLACEMENTS, shell: true, ptc: false, discovery: 'advanced', section: 'cordis' }),
+  minimal: Object.freeze({ nativeFiles: false, shell: true, shellOnPosix: false, hidePwsh: true, ptc: false,
+    directory: false, replacementsController: true, residentTools: false, defaultBatchingGuidance: false,
+    settings: 'minimal', section: null }),
+  standard: Object.freeze({ nativeFiles: true, shell: true, shellOnPosix: false, hidePwsh: true, ptc: false,
+    directory: false, replacementsController: true, residentTools: true, defaultBatchingGuidance: false,
+    settings: 'enhanced', section: 'standard' }),
+  ptc: Object.freeze({ nativeFiles: false, shell: true, shellOnPosix: false, hidePwsh: true, ptc: true,
+    directory: false, replacementsController: true, residentTools: true, defaultBatchingGuidance: false,
+    settings: 'enhanced', section: 'ptc' }),
+  // OPS PTC publishes the JSON directory and Bash on every platform for the next
+  // step; the surface lock owns official-tool hiding instead of the replacement
+  // controller. It keeps batching guidance and publishes no native routing text.
+  'ops-ptc': Object.freeze({ nativeFiles: false, shell: true, shellOnPosix: true, hidePwsh: false, ptc: true,
+    directory: true, replacementsController: false, residentTools: true, defaultBatchingGuidance: true,
+    settings: 'directory', section: 'ops-ptc' }),
+  cordis: Object.freeze({ nativeFiles: true, shell: true, shellOnPosix: false, hidePwsh: true, ptc: false,
+    directory: false, replacementsController: true, residentTools: true, defaultBatchingGuidance: false,
+    settings: 'enhanced', section: 'cordis' }),
 })
 
 /**

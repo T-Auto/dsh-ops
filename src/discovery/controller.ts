@@ -1,9 +1,9 @@
 /** Stable Native discovery definitions with next-step conditional admission. */
-import type { Agent, Context, Fiber, ToolDefinition } from '../adapter/dsh/types.js'
+import type { Agent, Context, Fiber, ToolDefinition } from '../host/types.js'
 import { resolveDiscoveryConfig } from '../config.js'
 import { NativeFileTools } from '../projections/native/runtime.js'
 import { ownScopes } from '../publication/ownership.js'
-import { activationIsPtc, isNativePresentation, isPresentationProbe } from '../publication/presentation.js'
+import { isNativePresentation, isPresentationProbe } from '../publication/presentation.js'
 import { visibleNames } from '../publication/surface.js'
 import { mountResultLifecycle } from '../kernel/result-lifecycle.js'
 import { failure, resolveWorker } from '../execution/files.js'
@@ -23,7 +23,7 @@ import { observeSelection } from './observations.js'
 import { acquireSharedFile, isSharedFileApi } from '../publication/scope-owner.js'
 import type { PublicationLease } from '../publication/registrar.js'
 import { publicationReady, publicationRegistration } from '../publication/reentry.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup } from '../adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup } from '../host/tool-registry.js'
 
 export interface DiscoveryGate {
   allows(agent: Agent): boolean
@@ -143,8 +143,6 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         file.entitled = undefined
         file.revoke = file.lease.grant({ consumer: entry, agent, token: {}, entitled,
           dispatch: async () => undefined,
-          present: async activation => activation.agent === agent && entries.get(agent) === entry
-            && permitted(agent, api) && !await activationIsPtc(prompt, activation, tools),
           presentSync: activationScope => activationScope === agent && entries.get(agent) === entry
             && permitted(agent, api) && isPtcScopeSync(tools, activationScope) === false,
           deferred: () => deferredRejection(agent, entry, publicToolName(api)),
@@ -175,8 +173,6 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         }
       } }
       const dispose = publicationRegistration(entry.ctx, () => registerConditional(getTools(entry.ctx) ?? tools, definition, {
-        when: async activation => activation.agent === agent
-          && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && !await activationIsPtc(prompt, activation, tools),
         whenSync: activationScope => activationScope === agent
           && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && isPtcScopeSync(tools, activationScope) === false,
       }))
@@ -205,15 +201,27 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
         const request = parseRequest(args)
         if (typeof request === 'string') return failure('INVALID_ARGUMENT', request)
         const candidates = searchCapabilities(request.query, config.allowedTools.filter(api => selectable(agent, api)), externalDiscoverable(agent), Math.min(request.maxResults, config.maxResults))
-        const activated = candidates.builtins.filter(api => !entry.selected.has(api) && !config.alwaysLoaded.includes(api))
+        const pendingBuiltins = candidates.builtins.filter(api => entry.pending.has(api))
+        const pendingExternal = candidates.providers.filter(provider => entry.externalPending.has(provider.token))
+        const activated = candidates.builtins.filter(api => !entry.selected.has(api) && !config.alwaysLoaded.includes(api) && !entry.pending.has(api))
         const externalActivated = candidates.providers.filter(provider => !entry.externalSelected.has(provider.token)
+          && !entry.externalPending.has(provider.token)
           && !gate.external?.alwaysLoaded.includes(provider.capability.definition.name) && provider.capability.disclosure !== 'resident')
         for (const api of activated) entry.pending.add(api)
         for (const provider of externalActivated) entry.externalPending.add(provider.token)
         const names = [...candidates.builtins.map(publicToolName), ...candidates.providers.map(provider => provider.capability.definition.name)]
-        return { status: 'completed', activated: [...activated.map(publicToolName), ...externalActivated.map(provider => provider.capability.definition.name)],
-          alreadyActive: [...candidates.builtins.filter(api => !activated.includes(api)).map(publicToolName), ...candidates.providers.filter(provider => !externalActivated.includes(provider)).map(provider => provider.capability.definition.name)],
-          message: names.length ? `Selected ${names.join(', ')}. Newly selected tools become available on the next model step; no tool action was executed.` : 'No allowed, implemented capability matched. Refine the query; unavailable formats cannot be activated.' }
+        const activatedNames = [...activated.map(publicToolName), ...externalActivated.map(provider => provider.capability.definition.name)]
+        const alreadyActiveNames = [...candidates.builtins.filter(api => !activated.includes(api)).map(publicToolName),
+          ...candidates.providers.filter(provider => !externalActivated.includes(provider)).map(provider => provider.capability.definition.name)]
+        const pendingNames = [...pendingBuiltins.map(publicToolName), ...pendingExternal.map(provider => provider.capability.definition.name)]
+        const availableNames = alreadyActiveNames.filter(name => !pendingNames.includes(name))
+        const message = !names.length ? 'No allowed, implemented capability matched. Refine the query; unavailable formats cannot be activated.'
+          : [
+              activatedNames.length ? `Selected ${activatedNames.join(', ')}. Newly selected tools become available on the next model step; no tool action was executed.` : '',
+              pendingNames.length ? `Already pending for the next model step: ${pendingNames.join(', ')}. These tools are not callable in this step yet; no tool action was executed.` : '',
+              availableNames.length ? `Already available: ${availableNames.join(', ')}; no tool action was executed.` : '',
+            ].filter(Boolean).join(' ')
+        return { status: 'completed', activated: activatedNames, alreadyActive: alreadyActiveNames, message }
       },
     })
     const attach = (agent: Agent): Promise<void> => {
@@ -294,13 +302,10 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       const result = await next()
       // The registry renders its PTC-only section only for a declared step, while
-      // this retirement check may ride on an assembly with no step at all. The
-      // synchronous root answer names the presentation on both dialects that have
-      // one; a legacy host without it keeps the section probe.
-      const ptcNow = isPtcScopeSync(tools, context.scope as Agent)
-      const ptcPresentation = ptcNow === undefined
-        ? result.sections.some(section => section.name === 'tools:ptc-only' && Boolean(section.text.trim()))
-        : ptcNow === true
+      // this retirement check may ride on an assembly with no step at all. Read
+      // the selected root synchronously: on DSH 0.3.0 a scope selects either the
+      // native or the PTC root, with no legacy section probe to fall back to.
+      const ptcPresentation = isPtcScopeSync(tools, context.scope as Agent)
       if (!isPresentationProbe(context) && ptcPresentation) {
         const entry = entries.get(context.scope as Agent)
         if (entry) {

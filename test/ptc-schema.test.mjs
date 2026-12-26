@@ -2,7 +2,7 @@
 import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import { jsonSchemaToTs } from './lib/executor-packages.mjs'
 import { assert, test, report } from './lib/harness.mjs'
-import { PTC_TOOLS, PARAMETERS, OUTPUT } from '../lib/ptc/contract.js'
+import { PTC_TOOLS, PARAMETERS, OUTPUT } from '../lib/projections/ptc/contract.js'
 
 await test('both PTC arguments and outputs render real SDK shapes, never unknown', () => {
   for (const tool of PTC_TOOLS) {
@@ -21,7 +21,7 @@ await test('every typed reference schema tells the model how to load result with
   const { STORAGE_REFERENCE } = await import('../lib/capabilities/result.js')
   for (const tool of PTC_API_TOOLS) {
     const reference = canonicalOutput(tool).properties.reference
-    assert.match(reference.description, /ops_load_sdk\(\{tools:\['result'\]\}\)/, tool)
+    assert.match(reference.description, /result binding|current SDK/i, tool)
     assert.deepEqual(reference.properties, STORAGE_REFERENCE.properties, tool)
     assert.deepEqual(reference.required, STORAGE_REFERENCE.required, tool)
   }

@@ -61,14 +61,15 @@ for (const full of [false, true]) await test(`OPS first round full=${full}`, () 
     try {
       // Only run_code reaches the wire: every OPS API is a program binding.
       assert.deepEqual(step.assembly.tools.map(tool => tool.name), ['run_code'])
-      const baseline = (full ? loadToolIndex().entries.map(entry => entry.executor) : ['inspect_local_file', 'grep', 'glob', 'write_file', 'edit_file', 'stat', 'result']).map(publicToolName)
-      assert.deepEqual(declaredOps(step.assembly), [...baseline, 'ops_discover_tool', 'ops_tool_info'].sort())
+      const baseline = (full ? loadToolIndex().entries.map(entry => entry.executor) : ['inspect_local_file', 'grep', 'glob', 'read_files', 'write_file', 'edit_file', 'stat', 'remove', 'result']).map(publicToolName)
+      assert.deepEqual(declaredOps(step.assembly), [...baseline, 'ops_bash', 'ops_discover_tool', 'ops_tool_info'].sort())
       assert.doesNotMatch(JSON.stringify(step.assembly.sections), /- stat: Inspect file metadata/)
       const sdk = sdkText(step.assembly)
       assert.equal(sdk.includes('ops_load_sdk:'), false, 'the directory row has no typed loader')
       assert.equal(sdk.includes('ops_inspect_local_file'), true)
       assert.equal(JSON.stringify(step.assembly.sections).includes('- batch: Run a bounded tool batch'), !full)
-      assert.ok(Buffer.byteLength(sdk) < (full ? 50000 : 25000), `SDK grew to ${Buffer.byteLength(sdk)} bytes`)
+      console.log(`OPS SDK full=${full}: ${Buffer.byteLength(sdk)} bytes`)
+      assert.ok(Buffer.byteLength(sdk) < (full ? 50000 : 28000), `SDK grew to ${Buffer.byteLength(sdk)} bytes`)
     } finally { step.dispose() }
   } finally { await host.close() }
 }))
@@ -123,17 +124,15 @@ await test('the shipped rows decide batching guidance: ops-ptc teaches the direc
         let seen
         await host.run(agent, [request => { seen = request; return [] }])
         const lessons = seen.messages.filter(message => message.source?.kind === 'dsh-ops:batching-guidance')
-        if (preset === 'ptc') {
-          assert.equal(lessons.length, 0, 'the ptc row ships batching guidance off')
-        } else {
-          assert.equal(lessons.length, 1, 'the pts row ships it on: ' + JSON.stringify(seen.messages.map(message => message.source?.kind)))
-          assert.equal(lessons[0].role, 'user')
-          const text = lessons[0].content.map(part => part.text ?? '').join('')
-          // It must teach the directory surface this scope actually publishes; the
-          // loader branch would name an API that does not exist in this mode.
-          assert.match(text, /## Step 3 - choose a tool/)
-          assert.match(text, /ops_discover_tool/)
-          assert.doesNotMatch(text, /ops_load_sdk/)
+        assert.equal(lessons.length, 0)
+        const system = requestText({ messages: seen.messages.filter(m => m.role === 'system') })
+        if (preset === 'ptc') assert.doesNotMatch(system, /Work toward the requested outcome/)
+        else {
+          assert.match(system, /Work toward the requested outcome/)
+          assert.match(system, /ops_discover_tool/)
+          assert.match(system, /joined:true/)
+          assert.match(system, /workdir applies to one call/)
+          assert.doesNotMatch(system, /ops_load_sdk/)
         }
       } finally { await host.close() }
     })
@@ -166,8 +165,8 @@ await test('a re-enabled production row uses a merged wizard catalog in the same
     const before = await prepareStep(host.ctx, agent)
     const directory = step => step.assembly.sections.map(section => section.text).join('\n')
     try {
-      assert.match(directory(before), /- original: /)
-      assert.doesNotMatch(directory(before), /- live: /)
+      assert.match(directory(before), /- original — Profile fixture/)
+      assert.doesNotMatch(directory(before), /- live — Profile fixture/)
     } finally { before.dispose() }
     let wizard
     await host.ctx.plugin({ name: 'ops-catalog-operator', apply(inner) {
@@ -181,8 +180,8 @@ await test('a re-enabled production row uses a merged wizard catalog in the same
     const merged = await wizard.apply({ id: proposal.preview.id, mode: 'merge' })
     assert.equal(merged.status, 'written', JSON.stringify(merged))
     const run = await host.run(agent, [request => {
-      assert.match(requestText(request), /- original: /)
-      assert.match(requestText(request), /- live: /)
+      assert.match(requestText(request), /- original — Profile fixture/)
+      assert.match(requestText(request), /- live — Profile fixture/)
       return [{ name: 'run_code', args: { description: 'Select the new tool',
         code: "inspect(await tools.ops_discover_tool({ query: 'id:live' }))" } }]
     }, () => [{ name: 'run_code', args: { description: 'Use the new tool and the native worker',

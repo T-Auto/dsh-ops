@@ -13,8 +13,8 @@ const definition = (name, execute = () => ({ status: 'completed', answer: 42 }))
   name, description: 'Look up project inventory.', parameters: { type: 'object', properties: {} },
   output: { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] }, execute,
 })
-/** The minimal tool-set view the registry's executable check accepts for one definition. */
-const soloView = definition => ({ view: () => new Map([[definition.name, definition]]) })
+/** The minimal captured model step that admits exactly one definition. */
+const soloStep = (agent, definition) => ({ agent, declarations: [definition], declares: candidate => candidate === definition })
 
 async function setup() {
   const { ctx, tools } = await bootHost()
@@ -53,7 +53,7 @@ async function setup() {
 const dispatch = async (ctx, agent, name) => {
   const definition = lookupOf(ctx.get('tools'), name, agent) ?? definitionsOf(ctx.get('tools'), agent).find(def => def.name === name)
   assert.ok(definition, name + ' must be registered for this scenario')
-  return definition.execute({}, { agent, signal: new AbortController().signal, toolSet: soloView(definition) })
+  return definition.execute({}, { agent, signal: new AbortController().signal, toolSet: soloStep(agent, definition) })
 }
 
 await test('an unselected builtin discovery capability answers with the select: query path', async () => {

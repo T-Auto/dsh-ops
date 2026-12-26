@@ -1,6 +1,6 @@
-import type { JsonSchemaNode } from '../../adapter/dsh/types.js'
+import type { JsonSchemaNode } from '../../host/types.js'
 import type { ParameterSchema } from '../../capabilities/types.js'
-import type { ToolDefinition } from '../../adapter/dsh/types.js'
+import type { ToolDefinition } from '../../host/types.js'
 import { publicToolName } from '../../policy.js'
 import { isIndexedToolId } from '../../ptc/tool-index.js'
 import { toOutcome } from './outcome.js'

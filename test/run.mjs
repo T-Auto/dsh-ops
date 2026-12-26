@@ -54,29 +54,9 @@ function suites() {
 // Test homes stay isolated; only the explicitly acquired executable is shared read-only.
 const bashFixture = process.platform === 'win32'
   ? (await import('../lib/shells/pinned.js')).pinnedBashExecutable({ file: process.env.DSH_OPS_TEST_BASH, required: false }) : undefined
-/**
- * Registered exclusions from the release gate: the list and the maintainer decision
- * live in `scripts/verify-gate.mjs`, and `docs/TASK-0143-rc.1发布门禁口径.md` records
- * the basis. The gate passes the names in this variable; `npm test` and
- * `npm run verify` leave it unset and still sweep every suite. An excluded suite is
- * never executed, is reported as skipped, and is never counted as passed — the gate's
- * discovery assertion still counts every test file on disk.
- */
-const excludedSuites = new Set((process.env.DSH_OPS_EXCLUDE_SUITES ?? '')
-  .split(',').map((name) => name.trim()).filter(Boolean)
-  .map((name) => name.replace(/\.test\.mjs$/, '')))
-const suiteName = (suite) => path.basename(suite).replace(/\.test\.mjs$/, '')
 
-const requestedSuites = suites()
-const excluded = requestedSuites.filter((suite) => excludedSuites.has(suiteName(suite)))
-const selected = requestedSuites.filter((suite) => !excludedSuites.has(suiteName(suite)))
-const reportExcluded = () => {
-  for (const suite of excluded) {
-    console.log(`--- ${path.basename(suite)} skipped (registered exclusion: outside the supported host surface, TASK-0143)`)
-  }
-}
+const selected = suites()
 if (selected.length === 0) {
-  reportExcluded()
   console.error('dsh-ops test: no suites matched')
   process.exit(1)
 }
@@ -117,10 +97,11 @@ try { jobs = testJobs() } catch (error) {
   process.exit(2)
 }
 
-const COLD_PAYLOAD_SUITES = new Set(['niubash-consumer.test.mjs', 'niubash-payload-integration.test.mjs',
+const COLD_PAYLOAD_SUITES = new Set(['package-source.test.mjs',
+  'niubash-consumer.test.mjs', 'niubash-payload-integration.test.mjs',
   'niubash-preparation.test.mjs', 'niubash-security-host.test.mjs'])
 // Measured Windows long tail: start expensive independent suites before the short tail.
-const HEAVY = ['permissions', 'bash-ipc', 'niubash-preparation', 'niubash-security-host',
+const HEAVY = ['pwsh-upgrade', 'permissions', 'bash-ipc', 'niubash-preparation', 'niubash-security-host',
   'wsl-readonly', 'bin', 'niubash-payload-integration', 'release-tar-modes', 'prepack', 'ptc', 'file-operations']
 const weight = suite => {
   const index = HEAVY.indexOf(path.basename(suite).replace(/\.test\.mjs$/, ''))
@@ -128,6 +109,14 @@ const weight = suite => {
 }
 selected.sort((a, b) => weight(a) - weight(b) || a.localeCompare(b))
 const EXCLUSIVE = new Set([
+  // Windows also repairs the worker modes and recompresses the upgrade fixture.
+  // Starting it under full pool load exceeded its 300s deadline.
+  ...(process.platform === 'win32' ? ['pwsh-upgrade.test.mjs'] : []),
+  // These suites each compress the full runtime and compete for CPU and disk.
+  'niubash-payload-integration.test.mjs',
+  'release-tar-modes.test.mjs',
+  // Even a dry run compresses the full payload. Avoid competing with other pack jobs.
+  'package-source.test.mjs',
   // Only prepack rebuilds shared lib/; other Niubash suites copy into their own DSH_HOME.
   'niubash-consumer.test.mjs',
   // The permission matrix drives real PowerShell ACL work, a DSH host and PTC
@@ -170,14 +159,13 @@ process.once('exit', () => removeRunRoot(runRoots.run))
 const started = Date.now()
 const durations = []
 const exclusiveNames = selected.filter(suite => EXCLUSIVE.has(path.basename(suite))).map(suite => path.basename(suite, '.test.mjs'))
-console.log(`dsh-ops test: ${selected.length} suites${excluded.length === 0 ? '' : `, ${excluded.length} registered exclusion(s)`}, ${jobs} worker(s); temp root ${runRoots.root}`)
+console.log(`dsh-ops test: ${selected.length} suites, ${jobs} worker(s); temp root ${runRoots.root}`)
 console.log(`dsh-ops test: exclusive suites run afterwards${exclusiveNames.length === 0 ? '' : `: ${exclusiveNames.join(', ')}`}`)
-reportExcluded()
 
 await runPool(selected, { jobs, exclusive: EXCLUSIVE, run: async suite => {
   const label = path.basename(suite)
   const result = await runSuite(suite, { cwd: root, runRoot: runRoots.run,
-    env: bashFixture ? { DSH_OPS_TEST_BASH: bashFixture } : {},
+    env: { DSH_OPS_NO_WARMUP: process.env.DSH_OPS_NO_WARMUP ?? '1', ...(bashFixture ? { DSH_OPS_TEST_BASH: bashFixture } : {}) },
     payloadSource: PRIVATE_PAYLOAD.has(label) ? payloadSource(label) : undefined,
     warmLegacyBash: label === 'permissions.test.mjs' ? bashFixture : undefined,
     timeoutMs: SUITE_TIMEOUT_MS ?? (COLD_PAYLOAD_SUITES.has(label) ? 300_000 : 120_000) })
@@ -210,13 +198,10 @@ for (const { label, durationMs } of durations.sort((a, b) => b.durationMs - a.du
 
 const seconds = Math.round((Date.now() - started) / 1000)
 const passed = selected.length - failed - skipped
-// Registered exclusions are reported as skipped: neither passed nor failed, and the
-// gate's discovery total (passed + skipped) still equals every test file on disk.
-const skippedTotal = skipped + excluded.length
-const skipNote = skippedTotal === 0 ? '' : `, ${skippedTotal} skipped`
+const skipNote = skipped === 0 ? '' : `, ${skipped} skipped`
 if (failed === 0) {
   console.log(`\ndsh-ops test: ${passed} suite(s) passed${skipNote} in ${seconds}s`)
   process.exit(0)
 }
-console.error(`\ndsh-ops test: ${failed} of ${selected.length + excluded.length} suite(s) failed${skipNote} in ${seconds}s`)
+console.error(`\ndsh-ops test: ${failed} of ${selected.length} suite(s) failed${skipNote} in ${seconds}s`)
 process.exit(1)

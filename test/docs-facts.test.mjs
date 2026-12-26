@@ -8,8 +8,10 @@ import { publicToolName } from '../lib/policy.js'
 import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
 
 const read = name => fs.readFileSync(path.join(PACKAGE_ROOT, name), 'utf8')
+// The rewrite blueprint is historical planning material that deliberately names
+// pre-rename tools and retired files; it is not current user-facing docs.
 const docs = fs.readdirSync(path.join(PACKAGE_ROOT, 'docs'))
-  .filter(name => name.endsWith('.md') && name !== 'CHANGELOG.md')
+  .filter(name => name.endsWith('.md') && name !== 'CHANGELOG.md' && name !== 'rewrite-plan.md')
   .map(name => 'docs/' + name)
 const CURRENT_DOCS = [...docs, 'README.md', 'README.en.md']
 // Derived from the catalogue, never hand-copied: a renamed or added tool must move these numbers.
@@ -35,10 +37,11 @@ await test('the catalogue counts in the current docs match the registry', () => 
   assert.match(read('README.en.md'), new RegExp(`${FILE_TOOLS.length} file/document tools`))
 })
 
-await test('the current token and byte budget matches the measured gate', () => {
+await test('the current token and byte budget matches the measured gate including joined-read help', () => {
+  assert.match(read('docs/discovery.md'), /289 tokens \/ 1302 bytes/u)
+  assert.match(read('docs/工具发现.md'), /289 tokens \/ 1302 字节/u)
   assert.match(read('docs/discovery.md'), /261 tokens \/ 1196 bytes/u)
   assert.match(read('docs/工具发现.md'), /261 tokens \/ 1196 字节/u)
-  assert.match(read('docs/benchmark-gates.md'), /261 tokens \/ 1,196 bytes/u)
   assert.doesNotMatch(read('docs/discovery.md'), /241 tokens/u)
 })
 

@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import path from 'node:path'
 import { publicToolName } from '../../policy.js'
 import { FILE_MUTATIONS } from '../../capabilities/registry.js'
 import { compactRanges } from './ranges.js'
@@ -80,8 +81,25 @@ function notices(value: Row, displayed: number, represented: readonly string[] =
   return output
 }
 
+/** Expand a `joined: true` text payload back into line rows so Native rendering shows the range. */
+function joinedItems(args: Row, value: Row): Row[] {
+  if (typeof value.text !== 'string') return []
+  const lines = value.text.split('\n')
+  const startLine = count(args.offset) && args.offset >= 1
+    ? args.offset
+    : count(value.nextOffset) && value.text.length > 0
+      ? Math.max(1, value.nextOffset - lines.length)
+      : 1
+  if (value.text === '' && (value.lineCount === 0 || (count(value.nextOffset) && value.nextOffset <= startLine))) {
+    return []
+  }
+  const filePath = typeof value.path === 'string' ? value.path : String(args.path ?? '(path unavailable)')
+  return lines.map((text, index) => ({ path: filePath, line: startLine + index, text }))
+}
+
 function inspect(args: Row, value: Row): string[] {
-  const items = rows(value.items)
+  const rawItems = rows(value.items)
+  const items = rawItems.length === 0 && typeof value.text === 'string' ? joinedItems(args, value) : rawItems
   const textTotal = args.view !== 'hex' && !items.some(item => item.view === 'hex')
     ? count(value.lineCount) ? value.lineCount : count(value.total) ? value.total : undefined : undefined
   const output: string[] = []
@@ -161,9 +179,17 @@ function diff(args: Row, value: Row): string[] {
   return output
 }
 
+function displayPath(raw: string, base: string | undefined): string {
+  if (typeof base !== 'string' || !path.isAbsolute(base) || !path.isAbsolute(raw)) return label(raw)
+  const rel = path.relative(base, raw)
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return label(rel.replaceAll('\\', '/'))
+  return label(raw)
+}
+
 function listing(tool: string, args: Row, value: Row): string[] {
   const output: string[] = []
   const represented: string[] = []
+  const base = typeof value.resolvedFrom === 'string' ? value.resolvedFrom : undefined
   // These aliases are established by the search kernel, not inferred from equal-looking counts.
   if ((tool === 'glob' || tool === 'grep') && value.scanComplete !== undefined) {
     represented.push('skippedFiles')
@@ -175,19 +201,19 @@ function listing(tool: string, args: Row, value: Row): string[] {
   if (typeof value.nextAction === 'string' && (!record(value.error) || value.error.nextAction !== value.nextAction)) output.push(`Next: ${label(value.nextAction)}`)
   const items = Array.isArray(value.items) ? value.items : []
   for (const item of items) {
-    if (typeof item === 'string') { output.push(label(item)); continue }
+    if (typeof item === 'string') { output.push(displayPath(item, base)); continue }
     if (!record(item)) continue
-    const path = label(item.path ?? '(path unavailable)')
+    const itemPath = typeof item.path === 'string' ? displayPath(item.path, base) : label(item.path ?? '(path unavailable)')
     if (tool === 'grep' && typeof item.text === 'string') {
       const numbered = count(item.line) && item.line > 0
       const start = numbered ? Math.max(1, Number(item.line) - (count(args.beforeContext) ? args.beforeContext : 0)) : 0
-      if (numbered && start !== item.line) output.push(`[Notice: Match starts at ${path}:${item.line}; context follows.]`)
+      if (numbered && start !== item.line) output.push(`[Notice: Match starts at ${itemPath}:${item.line}; context follows.]`)
       const kind = typeof item.kind === 'string' ? `${item.kind} ` : ''
-      for (const [index, line] of item.text.split('\n').entries()) output.push(`${path}${numbered ? `:${start + index}` : ''} | ${kind}${contentLine(line)}`)
+      for (const [index, line] of item.text.split('\n').entries()) output.push(`${itemPath}${numbered ? `:${start + index}` : ''} | ${kind}${contentLine(line)}`)
     } else {
       const rest = { ...item }
       delete rest.path
-      output.push(`${path}${Object.keys(rest).length ? `: ${facts(rest, Object.keys(rest))}` : ''}`)
+      output.push(`${itemPath}${Object.keys(rest).length ? `: ${facts(rest, Object.keys(rest))}` : ''}`)
     }
   }
   const omitZeroChange = (tool === 'glob' || tool === 'grep') && value.status === 'completed' && value.changed === 0

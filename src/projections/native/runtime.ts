@@ -1,24 +1,25 @@
-import type { Context } from '../../adapter/dsh/types.js'
-import type { ToolDefinition } from '../../adapter/dsh/types.js'
+import type { Context } from '../../host/types.js'
+import type { ToolDefinition } from '../../host/types.js'
 import type { FileToolName } from '../../capabilities/registry.js'
 import { WORKER_TIMEOUT_MS } from '../../execution/protocol.js'
 import { publicToolName } from '../../policy.js'
 import { definition } from './contract.js'
 import { NATIVE_FILE_TOOLS } from '../../capabilities/registry.js'
 import { resultDefinition, invokeResult } from './result.js'
-import { loadScopes } from '../../adapter/dsh/host.js'
+import { loadScopes } from '../../host/service.js'
 import { nativeProviderReady, registerNativeProviderAtScope } from '../../publication/providers.js'
 import { publicationRegistration } from '../../publication/reentry.js'
 import { safeDisposeAll } from '../../teardown.js'
 import { invoke, failure } from '../../execution/files.js'
 import { InvocationLifetime, InvocationNotStarted } from '../../lifecycle/invocations.js'
+import { withJoinedRead } from '../ptc/joined.js'
 import { canonicalOutput } from '../canonical-output.js'
 import { canonicalOutput as canonicalSchema } from '../ptc/canonical-schema.js'
 import type { NextStepSurface } from '../ptc/next-step.js'
 import { visibleNames } from '../../publication/surface.js'
 import { acquireResultAdmission } from '../../publication/result-admission.js'
 import { createNativeReadDedup } from './read-dedup.js'
-import { executionToolStep, getTools } from '../../adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools } from '../../host/tool-registry.js'
 
 type Execution = Parameters<ToolDefinition['execute']>[1]
 type NativeToolName = FileToolName | 'result'
@@ -96,9 +97,9 @@ export class NativeFileTools {
   }
 
   definition(rawName: NativeToolName): ToolDefinition {
-    const execute: ToolDefinition['execute'] = (args, exec) => this.call(rawName, args, exec)
+    const execute = withJoinedRead(rawName, (args, exec) => this.call(rawName, args, exec), true)
     const source = this.readDedup.wrap(rawName === 'result' ? resultDefinition(execute) : definition(rawName, execute))
-    const typed = rawName === 'glob' || rawName === 'grep' || rawName === 'read_files'
+    const typed = rawName === 'inspect_local_file' || rawName === 'glob' || rawName === 'grep' || rawName === 'read_files'
     return canonicalOutput(rawName, typed ? { ...source, output: { ...source.output, schema: canonicalSchema(rawName) } } : source, this.surfaceOf)
   }
 

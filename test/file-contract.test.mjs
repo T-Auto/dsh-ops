@@ -1,7 +1,7 @@
 /** Native file-tool descriptions must describe the schemas the worker enforces (#44). */
 import fs from 'node:fs'
-import { DESCRIPTIONS, PARAMETERS } from '../lib/file/contract.js'
-import { DESCRIPTIONS as PTC_DESCRIPTIONS } from '../lib/ptc/contract.js'
+import { DESCRIPTIONS, PARAMETERS } from '../lib/projections/native/contract.js'
+import { DESCRIPTIONS as PTC_DESCRIPTIONS } from '../lib/projections/ptc/contract.js'
 import { NATIVE_RESULT_DESCRIPTION, RESULT_PAGE_PARAMETERS } from '../lib/capabilities/result.js'
 import { assert, report, test } from './lib/harness.mjs'
 
@@ -14,7 +14,8 @@ await test('grep, glob and replace parameters are pinned exactly', () => {
   })
   assert.deepEqual(fields('glob'), { path: 'string', kind: 'string', pattern: 'array', outputMode: 'string', sort: 'string', offset: 'integer', limit: 'integer', includeHidden: 'boolean', continuation: 'string' })
   assert.deepEqual(PARAMETERS.glob.properties.kind.enum, ['file', 'directory', 'all'])
-  assert.deepEqual(PARAMETERS.glob.required, ['pattern'])
+  assert.deepEqual(PARAMETERS.glob.required, [])
+  assert.match(DESCRIPTIONS.glob, /\{\} lists immediate names.*\{path:"src"\}/)
   assert.match(PARAMETERS.glob.properties.kind.description, /default file/)
   assert.match(PARAMETERS.glob.properties.kind.description, /empty directories/)
   assert.deepEqual(PARAMETERS.glob.properties.outputMode.enum, ['paths', 'details'])
@@ -102,7 +103,8 @@ await test('result help keeps stored-row completeness while defaults live only i
 
 await test('every file tool states that failures are values, not thrown errors', () => {
   for (const tool of Object.keys(PARAMETERS)) {
-    assert.match(DESCRIPTIONS[tool], /Failures (?:resolve as \{status:"error"\|"rejected", error\.code\}; they are not thrown|return status:error\|rejected and error\.code; never throw)\.$/, tool)
+    if (tool === 'read_files') assert.match(DESCRIPTIONS[tool], /Failures return status:error\|rejected and error\.code, not exceptions\.$/)
+    else assert.match(DESCRIPTIONS[tool], /Failures (?:resolve as \{status:"error"\|"rejected", error\.code\}; they are not thrown|return status:error\|rejected and error\.code; never throw)\.$/, tool)
   }
   assert.doesNotMatch(PTC_DESCRIPTIONS.result, /legacy ops_\*/)
   assert.match(PTC_DESCRIPTIONS.result, /not thrown errors/)

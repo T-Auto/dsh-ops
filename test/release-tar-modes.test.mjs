@@ -6,7 +6,7 @@ import { tar, UNIX_WORKERS, fixUnixWorkerModes, checkUnixWorkerModes } from '../
 import { packDirectory, writeReleaseRecords } from '../scripts/lib/build/pack.js'
 import { bundledNpmCli, sha256File } from '../scripts/lib/build/util.js'
 import { stepCheck } from '../scripts/lib/build/check.js'
-import { copyFixtureModules, stageFixtureNiubash } from './lib/niubash-distribution-fixture.mjs'
+import { copyFixtureModules, stageFixtureNiubashPackage } from './lib/niubash-distribution-fixture.mjs'
 import { NIUBASH_PACKAGE_PATH } from '../lib/cli/niubash-payload.js'
 import { pathToFileURL } from 'node:url'
 
@@ -86,7 +86,7 @@ await test('actual npm pack hashes, provenance and SHA256SUMS describe repaired 
     fs.mkdirSync(stage)
     fs.mkdirSync(dist)
     fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({name:'dsh-ops',version:'0.0.0',type:'module',files:['runtime','lib']}))
-    stageFixtureNiubash(path.join(stage, NIUBASH_PACKAGE_PATH))
+    stageFixtureNiubashPackage(path.join(stage, NIUBASH_PACKAGE_PATH))
     copyFixtureModules(stage)
     for (const name of names.slice(0, 4)) {
       const file = path.join(stage, name.slice('package/'.length))
@@ -99,16 +99,26 @@ await test('actual npm pack hashes, provenance and SHA256SUMS describe repaired 
     fs.mkdirSync(extracted)
     await tar.x({ file: packed.path, cwd: extracted, strict: true })
     const consumer = path.join(extracted, 'package')
-    const { verifyNiubashTree } = await import(pathToFileURL(path.join(consumer, 'lib/cli/niubash-payload.js')).href)
+    const { NIUBASH_HOME_PATH, verifyNiubashPackageDir, verifyNiubashTree } = await import(pathToFileURL(path.join(consumer, 'lib/cli/niubash-payload.js')).href)
     const { prepareNiubash, selectNiubash } = await import(pathToFileURL(path.join(consumer, 'lib/niubash/runtime.js')).href)
-    const executable = verifyNiubashTree(path.join(consumer, NIUBASH_PACKAGE_PATH))
+    const executable = verifyNiubashPackageDir(path.join(consumer, NIUBASH_PACKAGE_PATH))
     assert.equal(selectNiubash(executable), executable, 'selection names the packaged payload')
     const signal = new AbortController().signal
-    const prepared = await prepareNiubash(executable, '', signal)
-    assert.notEqual(prepared.file, executable, 'the first command prepares a separate runtime without mutating the package')
-    assert.equal(path.basename(path.dirname(path.dirname(prepared.file))), 'niubash-prepared')
-    assert.equal((await prepareNiubash(executable, '', signal)).file, prepared.file, 'later commands reuse the version-keyed runtime')
-    assert.equal(verifyNiubashTree(path.join(consumer, NIUBASH_PACKAGE_PATH)), executable)
+    const dshHome = path.join(root, 'dsh-home')
+    fs.mkdirSync(dshHome)
+    const savedHome = process.env.DSH_HOME
+    // macOS aliases /var to /private/var; use a physical DSH_HOME under root so no-link ancestor checks pass.
+    process.env.DSH_HOME = dshHome
+    try {
+      const prepared = await prepareNiubash(executable, '', signal)
+      const expectedHomeExe = path.join(dshHome, NIUBASH_HOME_PATH, 'niu.exe')
+      assert.equal(prepared.file, expectedHomeExe, 'archive layout extracts into DSH_HOME on first prepare')
+      assert.equal((await prepareNiubash(executable, '', signal)).file, prepared.file, 'later commands reuse the extracted tree')
+      assert.equal(verifyNiubashTree(path.dirname(prepared.file)), prepared.file)
+    } finally {
+      if (savedHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = savedHome
+    }
     assert.equal(packed.sha256, await sha256File(packed.path))
     assert.equal(packed.bytes, fs.statSync(packed.path).size)
     await writeReleaseRecords({dist, packages:[], plan:{mainTarball:packed.path,

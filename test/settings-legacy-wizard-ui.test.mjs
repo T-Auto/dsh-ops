@@ -1,8 +1,8 @@
 /** The wizard card's browser half: one dropdown, one button, one reported outcome. */
 import { JSDOM } from 'jsdom'
 import { assert, test, report } from './lib/harness.mjs'
-import { en } from '../lib/client/locales.js'
-import { LegacyWizard } from '../lib/client/legacy-wizard.js'
+import { en } from '../lib/ui/settings/locales.js'
+import { LegacyWizard } from '../lib/ui/settings/legacy-wizard.js'
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' })
 for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'MouseEvent']) globalThis[name] = dom.window[name]
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator })
@@ -69,6 +69,9 @@ await test('a failed run reports the host text and an empty catalog disables the
   await act(async () => { button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   const status = second.container.querySelector('[role=status]')
   assert.match(status.textContent, /timeout/u, 'the host sentence reaches the operator')
+  conveyed.wizardRun = async () => ok({ status: 'failed', message: 'no JSON object', answerProblem: 'budget' })
+  await act(async () => { button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(second.container.querySelector('[role=status]').textContent, t('wizardBudget'))
   await second.close()
   await card.close()
 })
@@ -100,7 +103,7 @@ await test('a second click while the first run is pending does not spend the quo
 await test('every wizard string the card needs exists in both dictionaries', async () => {
   // Comparing en and zh key sets cannot catch a key both sides are missing; the card's
   // own keys are asserted literal so a rename shows up here rather than on the page.
-  const { zh } = await import('../lib/client/locales.js')
+  const { zh } = await import('../lib/ui/settings/locales.js')
   for (const key of ['legacyWizardTitle', 'legacyWizardHint', 'wizardModel', 'wizardNoModels', 'legacyWizardRun', 'legacyWizardBusy',
     'wizardWritten', 'wizardUnchanged', 'wizardFailed', 'wizardTargetUnset', 'wizardDiscarded',
     'wizardReview', 'wizardAdded', 'wizardChanged', 'wizardBefore', 'wizardAfter', 'wizardOmitted', 'wizardConfirm',

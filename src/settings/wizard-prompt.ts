@@ -18,7 +18,7 @@ export const WIZARD_SYSTEM = [
   '- "name": one line, at most 80 printable characters, no control or zero-width characters.',
   '- "description": one line, at most 96 printable characters, no control or zero-width characters; it is the only text the agent will read before deciding.',
   '- "kind": "host" for a tool the profile publishes, then a "target" field holding that exact tool name. Use "host" for every tool below.',
-  'Never invent a tool name. Never use the "ops_" prefix or "run_code" as a target. Prefer at most 20 entries.',
+  'Never invent a tool name. Never use the "ops_" prefix or "run_code" as a target.',
 ].join('\n')
 
 /**
@@ -31,5 +31,5 @@ export function wizardUserMessage(tools: readonly HostTool[]): string {
   return ['The profile publishes these tools:', ...lines,
     '',
     'Group or rename them as you see fit, but every "target" must be one of the names above, verbatim.',
-    'Write one entry per tool unless two tools are obviously used as one pair.'].join('\n')
+    'Write exactly one entry per supplied tool. Do not omit any targets.'].join('\n')
 }

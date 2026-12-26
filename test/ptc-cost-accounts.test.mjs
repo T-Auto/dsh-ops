@@ -31,7 +31,7 @@ import path from 'node:path'
 import * as FsTools from '@deepseek-ai/dsh-tool-fs'
 import * as SearchTools from '@deepseek-ai/dsh-tool-fs-search'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { noticeText } from '../lib/ptc/batching-guidance.js'
+import { noticeText } from '../lib/ptc/teaching.js'
 import { requireWorker } from './lib/boundary.mjs'
 import { bootEntryGroup, enterPtc } from './lib/ptc-entry.mjs'
 import { prepareStep } from './lib/executor.mjs'
@@ -184,9 +184,12 @@ async function runScenario(root, { hostPlugins = [] } = {}) {
     const firstBatch = await group.host.run(agent, [stepWith('first', THIN_PROGRAM), stepWith('after-notice')])
     executions.push({ label: 'first', isError: firstBatch.results[0]?.result.isError, result: firstBatch.results[0]?.result.value?.result })
     snapshots.steady = await snapshot('steady')
-    const loadBatch = await group.host.run(agent, [stepWith('before-load', LOAD_PROGRAM), stepWith('after-load')])
+    const loadBatch = await group.host.run(agent, [stepWith('before-load', LOAD_PROGRAM), async request => {
+      // Sample the admitted SDK before this load-only turn releases its unused bindings.
+      snapshots.loaded = await snapshot('loaded')
+      return stepWith('after-load')(request)
+    }])
     executions.push({ label: 'before-load', isError: loadBatch.results[0]?.result.isError, result: loadBatch.results[0]?.result.value?.result })
-    snapshots.loaded = await snapshot('loaded')
     await group.host.run(agent, [stepWith('repeat')])
     snapshots.repeat = await snapshot('repeat')
     return { environment: group.environment, official, snapshots, requests, executions }
@@ -294,8 +297,9 @@ await test('the four accounts of one PTC group: system, its SDK subset, the wire
   assert.equal(systemAt('after-notice'), snapshots.baseline.system.sha)
   assert.equal(systemAt('before-load'), snapshots.steady.system.sha)
   assert.equal(systemAt('after-load'), snapshots.loaded.system.sha)
-  assert.equal(systemAt('repeat'), snapshots.loaded.system.sha, 'the same config repeated is byte-identical')
-  assert.equal(snapshots.repeat.system.sha, snapshots.loaded.system.sha)
+  assert.equal(systemAt('repeat'), snapshots.steady.system.sha, 'unused bindings retire before the next turn')
+  assert.equal(snapshots.repeat.system.sha, snapshots.steady.system.sha)
+  assert.equal(snapshots.repeat.sdk.sha, snapshots.steady.sdk.sha)
   printLedger(first)
   // E: the same fixture and code reproduce every byte in a fresh group.
   const second = await withTempDir('ptc-cost-accounts-b', root => runScenario(root, { hostPlugins: HOST_PLUGINS }))

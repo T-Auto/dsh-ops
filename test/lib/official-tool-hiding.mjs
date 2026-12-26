@@ -1,6 +1,6 @@
 import { selectExecutor, executeCall, prepareStep, captureToolSet, assembleStep } from './executor.mjs'
 /** Real host mount checks, also run before the legacy mount suite's runtime gate. */
-import { registerNativeProvider } from '../../lib/file/result-provider.js'
+import { registerNativeProvider } from '../../lib/publication/providers.js'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import * as hiding from '../../lib/official-tool-hiding.js'
 import { legacyComponent } from './legacy-component.mjs'
@@ -417,7 +417,14 @@ export async function officialToolHidingMountChecks() {
     const { ctx } = await bootHost({ withTools: false })
     try {
       // API-drift fixture, not an override of any shared registry method.
-      ctx.provide('tools', { definitions: () => FILE_TOOLS.map(n => ({ name: publicToolName(n) })), schemas: () => [], get() {} })
+      ctx.provide('tools', {
+        registered: () => undefined,
+        registrations: { getAll: () => FILE_TOOLS.map(n => ({ name: publicToolName(n) })) },
+        getAll: () => [],
+        include: () => () => {},
+        register: () => () => {},
+        get() {},
+      })
       await mount(ctx)
       const agent = await mint(ctx, 'missing-host-api')
       await assert.rejects(() => assemble(ctx, agent), /missing host API: restrict, guard/)
@@ -479,12 +486,12 @@ export async function officialToolHidingMountChecks() {
     try {
       // Infrastructure fixture exposes a schema without a registered definition.
       ctx.provide('tools', {
-        definitions: () => [{ name: publicToolName('inspect_local_file') }],
-        schemas: () => [{ name: publicToolName('inspect_local_file') }],
+        registered: () => undefined,
+        registrations: { getAll: () => [{ name: publicToolName('inspect_local_file') }] },
+        getAll: () => [],
+        include: () => () => {},
+        register: () => () => {},
         get: () => undefined,
-        // A real 0.2 host publishes `executable`; the drift under test is the
-        // missing registration behind the schema, not a missing reader.
-        executable: () => undefined,
         restrict: () => () => {},
         guard: () => () => {},
       })

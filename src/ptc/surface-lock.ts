@@ -13,8 +13,8 @@
  *
  * @module dsh-ops/ptc/surface-lock
  */
-import type { Agent } from '../adapter/dsh/types.js'
-import { toolNameView } from '../adapter/dsh/tools-compat.js'
+import type { Agent } from '../host/types.js'
+import { toolNameView } from '../host/tool-registry.js'
 import { TOOL_PREFIX } from '../policy.js'
 
 /** The restriction surface this module needs; narrowed because the host ships no types for it. */
@@ -58,11 +58,11 @@ export const LOCK_ALWAYS_VISIBLE: readonly string[] = ['subagent', 'subagent_for
 
 /**
  * Official host tools mounted by the upstream core rows the compact preset keeps
- * (#1209): goal, todo, present, and plan mode. The OPS JSON directory has no
+ * (#1209, #1263): goal, todo, present, plan mode and user questions. The OPS JSON directory has no
  * replacement for them, so the lock must not hide them after those rows mount.
  */
 export const LOCK_CORE_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
-  'create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode',
+  'create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode', 'ask_user_question',
 ])
 
 /**
@@ -122,7 +122,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     let restrictable: ReadonlySet<string> | undefined
     try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
-    if (!restrictable) return notice('unavailable (missing tools.view and tools.names)')
+    if (!restrictable) return notice('unavailable (missing tools.names)')
     const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
     const catalogOnly = directory()

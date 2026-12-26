@@ -5,7 +5,10 @@
  * Validates the package-root `dsh-plugin.json` with the pinned Community v0.15
  * parser from `@dsh-std/manifest` — not with a hand-written check — then asserts
  * the facts this repository can get wrong about itself: the manifest version
- * matching `package.json`, the declared host entry existing, the bundle patch
+ * matching `package.json`, the Rust workspace version in `native/Cargo.toml`
+ * matching `package.json` (the single version authority) while every Rust
+ * workspace member inherits it and the lockfile records that same version, the
+ * declared host entry existing, the bundle patch
  * existing, the declared tool namespace matching `lib/policy.js`, every
  * prompt section the manifest advertises actually being registered by name, and
  * the display metadata the Plugin Manager reads without activating the plugin
@@ -19,7 +22,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { componentChecks, defaultChecks } from './lib/catalogue-checks.mjs'
+import { componentChecks } from './lib/catalogue-checks.mjs'
 import { parse as parseYaml } from 'yaml'
 import {
   IN_PROCESS_TOOLS,
@@ -30,14 +33,8 @@ import {
   renderToolingPolicy,
 } from '../lib/policy.js'
 import { CAPABILITIES, NATIVE_FILE_TOOLS } from '../lib/capabilities/registry.js'
-import { resolvePtcConfig } from '../lib/ptc/index.js'
-import { resolveTuiConfig } from '../lib/components/tui/index.js'
-import { resolvePanelConfig } from '../lib/components/panel/index.js'
-import { PTC_API_TOOLS, definition } from '../lib/ptc/contract.js'
-import { resolveConfig, resolveDiscoveryConfig } from '../lib/config.js'
+import { PTC_API_TOOLS, definition } from '../lib/projections/ptc/contract.js'
 import { resolveMergedConfig } from '../lib/settings/merged.js'
-import { COMPONENTS, componentEntry, componentEnabled } from '../lib/components/defaults.js'
-import { resolveHidingConfig } from '../lib/official-tool-hiding.js'
 import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot'
 import { composeBundle } from './lib/compose-bundle.mjs'
 
@@ -131,6 +128,142 @@ function addresses(key, subpath) {
   return new RegExp(`^${pattern}$`, 'u').test(subpath)
 }
 
+/**
+ * The comment and blank lines of one manifest section, without the header row.
+ * @param {string[]} lines - every line of the document.
+ * @param {string} header - the exact TOML table header, such as `[workspace.package]`.
+ * @returns {string[]} the body lines, in document order.
+ */
+function tomlSection(lines, header) {
+  const start = lines.findIndex((line) => line.trim() === header)
+  if (start === -1) return []
+  const next = lines.findIndex((line, index) => index > start && /^\[/u.test(line.trim()))
+  return lines.slice(start + 1, next === -1 ? lines.length : next)
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#'))
+}
+
+/**
+ * The single `version` a Cargo manifest section declares, as written. A dotted
+ * key (`version.workspace = true`) is a reference, not a declaration, and comes
+ * back as `{ kind: 'inherit' }`: a crate that follows the workspace must not
+ * also claim a version of its own.
+ * @param {string[]} lines - every line of the document.
+ * @param {string} header - the exact TOML table header, such as `[package]`.
+ * @returns {{kind: 'value', value: string} | {kind: 'inherit'} | {kind: 'duplicate'} | {kind: 'absent'}} what the section declares.
+ */
+function cargoDeclaredVersion(lines, header) {
+  const entries = tomlSection(lines, header)
+    .map((line) => {
+      const literal = /^version\s*=\s*"([^"]*)"$/u.exec(line)
+      return {
+        value: literal === null ? undefined : literal[1],
+        inherit: literal === null && /^version\s*\.\s*workspace\s*=\s*true$/u.test(line),
+      }
+    })
+    .filter((entry) => entry.value !== undefined || entry.inherit)
+  if (entries.some((entry) => entry.inherit)) return { kind: 'inherit' }
+  if (entries.length === 0) return { kind: 'absent' }
+  if (entries.length > 1) return { kind: 'duplicate' }
+  return { kind: 'value', value: entries[0].value }
+}
+
+/**
+ * The literal `version` string of one Cargo manifest section, or `undefined`
+ * when the section writes none (a missing section included).
+ * @param {string[]} lines - every line of the document.
+ * @param {string} header - the exact TOML table header, such as `[workspace.package]`.
+ * @returns {string | undefined} the declared value.
+ */
+function cargoLiteralVersion(lines, header) {
+  const declared = cargoDeclaredVersion(lines, header)
+  return declared.kind === 'value' ? declared.value : undefined
+}
+
+/**
+ * One literal string field of one Cargo manifest section, such as `name` or
+ * `rust-version` in `[package]`.
+ * @param {string[]} lines - every line of the document.
+ * @param {string} header - the exact TOML table header, such as `[package]`.
+ * @param {string} key - the bare key name.
+ * @returns {string | undefined} the declared value.
+ */
+function cargoStringField(lines, header, key) {
+  const pattern = new RegExp(`^${key}\\s*=\\s*"([^"]*)"$`, 'u')
+  for (const line of tomlSection(lines, header)) {
+    const match = pattern.exec(line)
+    if (match !== null) return match[1]
+  }
+  return undefined
+}
+
+/**
+ * The `[workspace] members` patterns of one Cargo workspace manifest.
+ * @param {string[]} lines - every line of the workspace manifest.
+ * @returns {string[] | undefined} the patterns, or `undefined` when the table or list is absent.
+ */
+function cargoWorkspaceMembers(lines) {
+  const start = lines.findIndex((line) => line.trim() === '[workspace]')
+  if (start === -1) return undefined
+  const next = lines.findIndex((line, index) => index > start && /^\[/u.test(line.trim()))
+  const body = lines.slice(start + 1, next === -1 ? lines.length : next).join('\n')
+  const match = /(?:^|\n)\s*members\s*=\s*\[([^\]]*)\]/u.exec(body)
+  if (match === null) return undefined
+  return [...match[1].matchAll(/"([^"]+)"/gu)].map((entry) => entry[1])
+}
+
+/**
+ * Expand one `[workspace] members` pattern under `native/` into the manifests
+ * it names. Only the exact directory and the trailing `*` wildcard this
+ * repository uses are understood; anything else is returned as an exact path,
+ * so the caller reports it as a missing manifest instead of silently ignoring it.
+ * @param {string} nativeRoot - the absolute `native/` directory.
+ * @param {string} pattern - one member pattern, such as `crates/*`.
+ * @returns {{relative: string, file: string}[]} the member directories and their manifests.
+ */
+function cargoMemberManifests(nativeRoot, pattern) {
+  if (!pattern.endsWith('/*')) {
+    return [{ relative: pattern, file: path.join(nativeRoot, pattern, 'Cargo.toml') }]
+  }
+  const prefix = pattern.slice(0, -2)
+  const directory = path.join(nativeRoot, prefix)
+  if (!fs.existsSync(directory)) return []
+  return fs.readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .map((name) => ({
+      relative: `${prefix}/${name}`,
+      file: path.join(directory, name, 'Cargo.toml'),
+    }))
+}
+
+/**
+ * Every `[[package]]` name and version in one Cargo lockfile.
+ * @param {string} text - the lockfile document.
+ * @returns {Map<string, string[]>} versions per package name, in file order.
+ */
+function cargoLockVersions(text) {
+  const versions = new Map()
+  let name
+  for (const line of text.split(/\r?\n/u)) {
+    const trimmed = line.trim()
+    if (trimmed === '[[package]]') {
+      name = undefined
+      continue
+    }
+    const field = /^(name|version)\s*=\s*"([^"]*)"$/u.exec(trimmed)
+    if (field === null) continue
+    if (field[1] === 'name') {
+      name = field[2]
+      continue
+    }
+    if (name === undefined) continue
+    versions.set(name, [...(versions.get(name) ?? []), field[2]])
+  }
+  return versions
+}
+
 const manifestFile = path.join(PACKAGE_ROOT, 'dsh-plugin.json')
 const packageFile = path.join(PACKAGE_ROOT, 'package.json')
 const manifestText = fs.readFileSync(manifestFile, 'utf8')
@@ -206,6 +339,125 @@ if (projection !== undefined) {
     'the host projection carries the package version',
     `projection ${projection.metadata.version}`,
   )
+}
+
+// The Rust workspace declares the plugin version too — the worker crate reads
+// `[workspace.package] version` through `version.workspace = true` so its
+// `--version` reports the package version. That copy has drifted before
+// (0.5.4 beside 0.5.11), because nothing read it at build time. `package.json`
+// stays the single authority: the Cargo copy may only repeat it, and the
+// assertion below fails on any difference.
+const cargoManifest = path.join(PACKAGE_ROOT, 'native', 'Cargo.toml')
+const pkgVersion = typeof pkg.version === 'string' ? pkg.version : ''
+check(
+  pkgVersion.trim() !== '',
+  'package.json.version is a non-empty string and is the single version authority',
+  `got ${JSON.stringify(pkg.version)}`,
+)
+let cargoLines
+try {
+  cargoLines = fs.readFileSync(cargoManifest, 'utf8').split(/\r?\n/u)
+} catch (error) {
+  cargoLines = undefined
+  check(false, 'native/Cargo.toml is readable', String(error?.message ?? error))
+}
+if (cargoLines !== undefined) {
+  const workspaceDeclared = cargoDeclaredVersion(cargoLines, '[workspace.package]')
+  const workspaceVersion = cargoLiteralVersion(cargoLines, '[workspace.package]')
+  const coreDeclared = cargoDeclaredVersion(cargoLines, '[package]')
+  check(
+    workspaceVersion !== undefined && workspaceVersion === pkgVersion && pkgVersion.trim() !== '',
+    'native/Cargo.toml [workspace.package] version matches package.json',
+    workspaceDeclared.kind === 'value'
+      ? `workspace ${workspaceVersion} vs package ${pkgVersion}`
+      : `workspace version declaration is ${workspaceDeclared.kind}`,
+  )
+  check(
+    coreDeclared.kind === 'inherit',
+    'the worker crate inherits the workspace version instead of declaring its own',
+    coreDeclared.kind === 'value'
+      ? `[package] declares version ${coreDeclared.value}; write version.workspace = true`
+      : `[package] version declaration is ${coreDeclared.kind}`,
+  )
+
+  // Every member of the workspace follows the same rule as the worker crate: it
+  // writes `version.workspace = true` and never keeps a literal of its own. The
+  // members drifted at 0.5.0 (some at 0.5.0-alpha3) while the package shipped
+  // 0.5.11, because nothing read them; the root check above alone could not see
+  // it. The lockfile is part of the same assertion: a member version recorded
+  // there has to be the package version too, or a `--locked` build goes stale.
+  const rootRustVersion = cargoStringField(cargoLines, '[package]', 'rust-version')
+  check(
+    rootRustVersion !== undefined && rootRustVersion.trim() !== '',
+    'native/Cargo.toml [package] rust-version is declared',
+    `got ${JSON.stringify(rootRustVersion)}`,
+  )
+
+  const workspaceNames = []
+  const rootName = cargoStringField(cargoLines, '[package]', 'name')
+  if (rootName !== undefined) workspaceNames.push(rootName)
+
+  const memberPatterns = cargoWorkspaceMembers(cargoLines)
+  check(
+    Array.isArray(memberPatterns) && memberPatterns.length > 0,
+    'native/Cargo.toml [workspace] declares its member patterns',
+    `got ${JSON.stringify(memberPatterns)}`,
+  )
+  const nativeRoot = path.join(PACKAGE_ROOT, 'native')
+  const memberManifests = (memberPatterns ?? []).flatMap((pattern) => cargoMemberManifests(nativeRoot, pattern))
+  check(
+    memberManifests.length > 0,
+    'the workspace member patterns resolve to at least one crate manifest',
+    `patterns ${JSON.stringify(memberPatterns)} matched no Cargo.toml`,
+  )
+  for (const member of memberManifests) {
+    let memberLines
+    try {
+      memberLines = fs.readFileSync(member.file, 'utf8').split(/\r?\n/u)
+    } catch (error) {
+      check(false, `workspace member ${member.relative} Cargo.toml is readable`, String(error?.message ?? error))
+      continue
+    }
+    const memberDeclared = cargoDeclaredVersion(memberLines, '[package]')
+    check(
+      memberDeclared.kind === 'inherit',
+      `workspace member ${member.relative} inherits the workspace version instead of declaring its own`,
+      memberDeclared.kind === 'value'
+        ? `[package] declares version ${memberDeclared.value}; write version.workspace = true`
+        : `[package] version declaration is ${memberDeclared.kind}`,
+    )
+    const memberName = cargoStringField(memberLines, '[package]', 'name')
+    check(
+      typeof memberName === 'string' && memberName.trim() !== '',
+      `workspace member ${member.relative} declares its package name`,
+      `got ${JSON.stringify(memberName)}`,
+    )
+    if (memberName !== undefined) workspaceNames.push(memberName)
+    const memberRustVersion = cargoStringField(memberLines, '[package]', 'rust-version')
+    check(
+      rootRustVersion !== undefined && memberRustVersion === rootRustVersion,
+      `workspace member ${member.relative} rust-version matches the workspace root`,
+      `member ${JSON.stringify(memberRustVersion)} vs root ${JSON.stringify(rootRustVersion)}`,
+    )
+  }
+
+  let lockVersions
+  try {
+    lockVersions = cargoLockVersions(fs.readFileSync(path.join(nativeRoot, 'Cargo.lock'), 'utf8'))
+  } catch (error) {
+    lockVersions = undefined
+    check(false, 'native/Cargo.lock is readable', String(error?.message ?? error))
+  }
+  if (lockVersions !== undefined) {
+    for (const name of workspaceNames) {
+      const locked = lockVersions.get(name) ?? []
+      check(
+        locked.length === 1 && locked[0] === pkgVersion,
+        `native/Cargo.lock records ${name} at the package version`,
+        `got ${JSON.stringify(locked)} vs package ${pkgVersion}`,
+      )
+    }
+  }
 }
 
 const patch = pkg.dsh?.bundle?.patch
@@ -428,6 +680,8 @@ if (display !== undefined) {
 
   /** Parsed display text per declared locale, keyed by path. */
   const texts = new Map()
+  /** Detail documents declared by locale `meta.detail`, as package-relative paths. */
+  const detailFiles = []
   for (const file of locales) {
     const document = path.join(PACKAGE_ROOT, file)
     let parsed
@@ -444,6 +698,33 @@ if (display !== undefined) {
       `the declared locale document carries meta.title and meta.description (${file})`,
       JSON.stringify(parsed?.meta),
     )
+    const detail = parsed?.meta?.detail
+    if (detail !== undefined) {
+      const detailPath = typeof detail === 'string' ? detail.replace(/^\.\//u, '') : undefined
+      const validSyntax = typeof detail === 'string' && detail.trim() !== '' && !path.isAbsolute(detail)
+      const resolvedDetail = validSyntax && detailPath !== undefined ? path.resolve(PACKAGE_ROOT, detailPath) : undefined
+      const withinPackage = resolvedDetail === undefined ? '' : path.relative(PACKAGE_ROOT, resolvedDetail)
+      const insidePackage = withinPackage !== '' && !withinPackage.startsWith('..') && !path.isAbsolute(withinPackage)
+      check(
+        validSyntax && insidePackage,
+        `the declared meta.detail stays inside the package directory (${file})`,
+        `got ${JSON.stringify(detail)}`,
+      )
+      if (validSyntax && insidePackage && resolvedDetail !== undefined && detailPath !== undefined) {
+        let detailStat
+        try {
+          detailStat = fs.statSync(resolvedDetail)
+        } catch {
+          detailStat = undefined
+        }
+        check(
+          detailStat?.isFile() === true && detailStat.size > 0,
+          `the declared meta.detail exists and is non-empty (${file})`,
+          detailStat === undefined ? `${detailPath} is missing` : `${detailStat.size} bytes`,
+        )
+        detailFiles.push(detailPath)
+      }
+    }
     texts.set(file, { title, description })
   }
 
@@ -490,11 +771,11 @@ if (display !== undefined) {
    * listed: npm always packs it, and the check above proves the host can resolve
    * it through this package's exports.
    */
-  const published = [...(iconPath === undefined ? [] : [iconPath]), ...locales]
+  const published = [...(iconPath === undefined ? [] : [iconPath]), ...locales, ...detailFiles]
   const uncovered = published.filter((file) => !(pkg.files ?? []).some((entry) => publishes(entry, file)))
   check(
     uncovered.length === 0,
-    'the files whitelist publishes the icon and every locale document',
+    'the files whitelist publishes the icon, every locale document, and every detail document',
     `uncovered: ${uncovered.join(', ') || '(none)'}`,
   )
 }
@@ -516,10 +797,10 @@ const claims = JSON.stringify(single?.platforms)
 check(claims === '["win32","linux","darwin"]', 'the row serves the declared platform matrix')
 check(!components.some(component => component.id === 'dsh-ops-background'),
   'the removed background component is no longer declared')
-check(claims === '["win32","linux","darwin"]' && fs.existsSync(path.join(PACKAGE_ROOT, 'lib/panel/panel.html')),
+check(claims === '["win32","linux","darwin"]' && fs.existsSync(path.join(PACKAGE_ROOT, 'lib/ui/panel/panel.html')),
   'the single row carries panel capture on the declared targets (static files, no platform payload)')
 /** The viewer is runtime output, so the template itself has to be in the package. */
-const panelTemplate = 'lib/panel/panel.html'
+const panelTemplate = 'lib/ui/panel/panel.html'
 check(
   fs.existsSync(path.join(PACKAGE_ROOT, panelTemplate)) && (pkg.files ?? []).some((entry) => publishes(entry, panelTemplate)),
   'the panel viewer template ships inside the published package',
@@ -544,6 +825,8 @@ const REQUIRED_ENTRIES = [
   'README.en.md',
   'docs/PROVENANCE.md',
   'docs/CHANGELOG.md',
+  'docs/plugin-detail.en.md',
+  'docs/plugin-detail.zh.md',
 ]
 const missingEntries = REQUIRED_ENTRIES.filter((entry) => !(pkg.files ?? []).includes(entry))
 check(
@@ -585,32 +868,52 @@ check(
   typeof pkg.engines?.dsh === 'string' && pkg.engines.dsh === pkg.peerDependencies?.['@deepseek-ai/dsh'],
   'engines.dsh and the legacy DSH peer declare the same compatibility range',
 )
-check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches DSH 0.3.0-alpha.1')
-// The matrix is the declaration's boundary, read through the host's own evaluator
-// (`includePrerelease: true`). The declaration is an exact allowlist of the
-// tested hosts, `0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2`, not an open range:
-// every 0.2.x release and preview, every other 0.3.0 prerelease, the 0.3.0
-// release and all later versions stay outside it. Listing every boundary version
-// here keeps `engines.dsh` and this gate from drifting apart in either direction.
+check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches supported DSH hosts')
+// Exercise the full supported interval: the 0.3.0 release-candidate line through
+// its stable release, with build metadata, and nothing outside it.
 for (const version of [
-  '0.3.0-alpha.1', '0.3.0-alpha.1+build.42', '0.3.0-rc.1', '0.3.0-rc.1+build.7',
-  '0.3.0-rc.2', '0.3.0-rc.2+build.1',
+  '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1',
+  '0.3.0-rc.3', '0.3.0-rc.3+build.1', '0.3.0-rc.4', '0.3.0-rc.4+build.1',
+  '0.3.0-rc.5', '0.3.0-rc.5+build.1', '0.3.0', '0.3.0+build.42',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
 }
 for (const version of [
   '0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0',
-  '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.2.99-beta.2',
-  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.2', '0.3.0-rc.3', '0.3.0', '0.3.0+build.42',
-  '0.3.1', '0.4.0-0', '0.4.0', '1.0.0',
+  '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.2+build.42', '0.2.3-0', '0.2.3', '0.2.4', '0.2.99',
+  '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.0',
+  '0.3.1-0', '0.3.1-rc.0', '0.3.1-rc.1', '0.3.1', '0.3.1+build.42', '0.4.0-0', '0.4.0', '1.0.0',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }
-for (const component of [...COMPONENTS, 'background']) {
-  const resource = pkg.exports?.[`./${component}/icon`]
-  check(typeof resource === 'string' && fs.existsSync(path.join(PACKAGE_ROOT, resource)),
-    `the ${component} icon is exported for subpath metadata readers`)
+/** Row subpath exports are gone: the package root is the only component entry. */
+const rowNames = ['shell', 'file', 'background', 'ptc', 'panel', 'tui', 'discovery', 'download-guard', 'hide-official',
+  'mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']
+for (const row of rowNames) {
+  const exported = Object.keys(pkg.exports ?? {}).some(key => key === `./${row}` || key.startsWith(`./${row}/`))
+  check(!exported, `the retired component row ${row} is no longer exported`)
 }
+check(!Object.keys(pkg.exports ?? {}).some(key => key.startsWith('./adapter/')),
+  'the retired adapter subpath is no longer exported')
+/** The removed component row modules and compatibility forwarders stay deleted. */
+for (const directory of ['components', 'legacy', 'compat', 'modes', 'file', 'adapter']) {
+  check(!fs.existsSync(path.join(PACKAGE_ROOT, 'src', directory)), `the retired source directory src/${directory} is removed`)
+}
+const sourceFiles = []
+const collectSources = (directory) => {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const from = path.join(directory, entry.name)
+    if (entry.isDirectory()) collectSources(from)
+    else if (entry.isFile() && /\.[cm]?[jt]sx?$/u.test(entry.name)) sourceFiles.push(from)
+  }
+}
+// A published package ships compiled lib/ and no host sources, so the source
+// scan runs only when a checkout (or a fixture carrying src/) actually has one.
+const sourceRoot = path.join(PACKAGE_ROOT, 'src')
+if (fs.existsSync(sourceRoot)) collectSources(sourceRoot)
+const forwarders = sourceFiles.filter(file => /^\s*export \* from /mu.test(fs.readFileSync(file, 'utf8')))
+check(forwarders.length === 0, 'src/ carries no pure export-star forwarder',
+  forwarders.map(file => path.relative(PACKAGE_ROOT, file)).join(', '))
 
 for (const line of notes) console.log(line)
 if (failures.length > 0) {

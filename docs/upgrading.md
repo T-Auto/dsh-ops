@@ -8,7 +8,7 @@ The short-lived top-level `lean-ptc` section is read once as `ops-ptc`; if both 
 
 ## Binary locations and update cleanup
 
-This candidate embeds complete Niubash 1.5.0; `@latest` remains the published release until publication. These locations apply equally to marketplace installs, `npx dsh-ops install --profile ...`, official `plugin ... add`, local tarballs, and direct npm/pnpm installs:
+This candidate embeds complete Niubash 1.5.8 (local candidate only, not published or tested, and different from the published release); `@latest` remains the published release until publication. These locations apply equally to marketplace installs, `npx dsh-ops install --profile ...`, official `plugin ... add`, local tarballs, and direct npm/pnpm installs:
 
 | Ownership | Binary location | Update/removal behavior |
 | --- | --- | --- |

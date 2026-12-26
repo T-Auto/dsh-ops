@@ -41,7 +41,7 @@ export function toOutcome(tool: string, args: unknown, value: unknown, surface?:
     const state = effect(error, 'unknown')
     const workerNext = typeof error.nextAction === 'string' ? error.nextAction : undefined
     const retry = errorPolicy(code, state).retry
-    const recommended = nextStepFor(tool, args, { code, message, retry }, data, surface)
+    const recommended = state !== 'none' ? undefined : nextStepFor(tool, args, { code, message, retry }, data, surface)
       ?? (workerNext === undefined && retry === 'after-input-change' ? CHANGE_FIRST : undefined)
     return failure(data, code, message, state, workerNext, recommended)
   }

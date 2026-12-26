@@ -1,6 +1,6 @@
 /** Read-only discovery observations; diagnostics consume this state, never own its lifecycle. */
-import type { Context, Agent } from '../adapter/dsh/types.js'
-import { rootOf } from '../adapter/dsh/root.js'
+import type { Context, Agent } from '../host/types.js'
+import { rootOf } from '../host/service.js'
 const observers = new WeakMap<object, Map<Agent, { pending: ReadonlySet<string> }>>()
 export function observeSelection(ctx: Context, agent: Agent, pending: ReadonlySet<string>): () => void {
   const key = rootOf(ctx)

@@ -5,7 +5,7 @@ import ts from 'typescript'
 import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { renderToolsSdk } from './lib/executor-packages.mjs'
 import { definition } from '../lib/projections/ptc/contract.js'
-import { loadBatchingGuidance, renderBatchingGuidance } from '../lib/ptc/batching-guidance.js'
+import { loadBatchingGuidance, renderBatchingGuidance } from '../lib/ptc/teaching.js'
 import { callTool, envelopeOf, requireWorker } from './lib/boundary.mjs'
 import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 requireWorker('batching-examples')
@@ -105,6 +105,28 @@ await test('the exact-path example reports a successful read and a missing file'
     fs.writeFileSync(path.join(root, 'package.json'), '{}\n')
     assert.deepEqual(await run(tools), { status: 'completed', lines: 1 })
   })
+})
+
+await test('partial search and mixed reads keep missing fields JSON-safe in every output mode', async () => {
+  for (const mode of OUTPUT_MODES) {
+    const { value } = await execute(mode, 'find the batching sites', {
+      ops_grep: async () => ({ status: 'partial', continuation: 'next', data: {
+        items: [{ path: 'ok.ts' }, { path: 'missing.ts' }], scanComplete: false, matchedObserved: 2,
+      } }),
+      ops_read_files: async ({ files }) => files[0].path === 'ok.ts'
+        ? { status: 'completed', data: { items: [{ lineCount: 0 }] } }
+        : { status: 'error', error: { code: 'NOT_FOUND' } },
+    })
+    assert.equal(value.search.continuation, 'next')
+    assert.equal(value.search.scanComplete, false)
+    assert.equal(value.search.matchedTotal, null)
+    assert.equal(value.search.nextOffset, null)
+    assert.equal(Object.hasOwn(value.search, 'error'), false)
+    assert.deepEqual(value.reads, [
+      { file: 'ok.ts', status: 'completed', lines: 0 },
+      { file: 'missing.ts', status: 'error', error: { code: 'NOT_FOUND' }, lines: null },
+    ])
+  }
 })
 
 await test('all five shipped plan blocks execute in every output mode', async () => {
@@ -209,7 +231,7 @@ await test('the host-rendered SDK retains typed modes and excludes unrelated sea
     return { ...tool, output: tool.output.schema }
   })
   const text = renderToolsSdk(schemas)
-  assert.match(text, /paths \(default\): string\[\]/)
+  assert.match(text, /string\[\] \(immediate names.*otherwise full paths/)
   assert.match(text, /files_with_matches: \{path\}\[\]/)
   for (const tool of schemas.filter(tool => ['ops_glob', 'ops_grep'].includes(tool.name))) {
     for (const branch of tool.output.oneOf) {

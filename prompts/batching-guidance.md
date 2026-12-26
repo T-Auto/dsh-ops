@@ -1,29 +1,12 @@
 # Batch tool calls
 
-Group independent calls in one run_code program and keep dependencies explicit.
-Display only the needed summary using the host runtime’s instructed output API: `inspect(...)`, a returned value, or `console.log(...)`. Never call an output API the host does not provide.
-
 ## Core rules
 
-1. **Call tools only inside run_code**: write `await tools.<name>(args)`.
-2. **No dependencies, run concurrently**: use Promise.all for independent calls.
-3. **Dependencies, run sequentially**: await the earlier call before using its result.
-4. **Per-call fault tolerance**: check each Outcome status and per-file error; failures
-   are values. Catch dispatch exceptions separately so one failure does not abort the rest.
-5. **Expose only what is needed**: use the active runtime’s instructed output API (`inspect(...)`, a returned value, or `console.log(...)`) to show only the summary needed for the next step.
-6. **OPS first for file work**: use the file APIs available in the current scope.
-   If none can do the task, use an authorized host tool. The shell starts
-   processes and reads environment facts; node:fs and node:child_process bypass path
-   policy, the sandbox and the audit trail, so they are never a workaround.
-7. **Load only missing APIs** when a loader is available. Call existing bindings
-   directly. A name outside the published pool is unavailable.
-8. **Recheck the SDK after a mode change**: a mode or component switch can change
-   the pool; read the current SDK before planning the next call.
-9. **Return JSON-safe summaries**: completion values must be lossless JSON: omit
-   absent fields, use `?? null` for a fixed-shape summary whose field may be
-   absent, and never return `key: undefined`, non-finite numbers, `-0`, class
-   instances or cycles. One invalid value fails the whole run without naming the
-   field.
+- Use `await tools.<name>(args)` inside run_code. Limit each program to 128 calls.
+- Check Outcome status and per-file errors. Catch dispatch exceptions per call and use `e.message`.
+- Prefer scoped OPS file APIs, then authorized host tools. Never bypass path policy, the sandbox or auditing with shell or Node IO.
+- **Load only missing APIs**. **Recheck the SDK after a mode change**.
+- **Return JSON-safe summaries** via the host output API. Use lossless JSON, omit `key: undefined` or use `?? null`. Avoid non-finite numbers, `-0`, class instances and cycles.
 
 ## Sandbox permissions
 
@@ -75,9 +58,7 @@ const [load, head] = await Promise.all([
 __DSH_OUTPUT__({ loaded: load.data?.tools ?? null, headLines: head.data?.items?.length ?? null });
 ```
 
-Calling an unloaded name throws "tools.ops_read_files is not a function". That is not a
-reason to fall back to the shell; it is one step spent loading. Loaded names remain
-selected in this live scope. Some host PTC runtimes retain bindings between calls; follow their instructions.
+Recheck bindings each turn. A completed user turn releases unused selections.
 
 ## Trajectory 1 - reconnaissance: independent probes in one program
 

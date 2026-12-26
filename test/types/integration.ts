@@ -1,6 +1,6 @@
-import { integration, registerNativeCapability, diagnose } from '../../src/integration/index.js'
+﻿import { integration, registerNativeCapability, diagnose } from '../../src/integration/index.js'
 import type { IntegrationOptions } from '../../src/integration/index.js'
-import type { Context, Agent } from '../../src/adapter/dsh/types.js'
+import type { Context, Agent } from '../../src/host/types.js'
 declare const ctx: Context
 declare const agent: Agent
 const config: IntegrationOptions = { preset: 'external', files: false, shell: true, discovery: false, replaceOfficial: false }

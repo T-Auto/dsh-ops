@@ -126,7 +126,7 @@ await test('grant diagnostics keep the generic refusal for a missing grant and p
     const check = async (agent, guidance) => {
       const definition = lookupOf(tools, name)
       // Isolate the grant boundary: real step resolution excludes these agents.
-      const toolSet = { view: () => new Map([[name, definition]]) }
+      const toolSet = { agent, declarations: [definition], declares: candidate => candidate === definition }
       const result = await definition.execute({}, { agent, toolSet })
       assert.equal(result.status, 'rejected')
       assert.equal(result.error.code, 'PUBLICATION_GRANT_UNAVAILABLE')
@@ -165,7 +165,7 @@ await test('a revoked grant keeps the honest never refusal and offers no pointer
     lease.grant(grant(a, 'was-entitled'))()
     lease.grant(grant(a, 'keeps-registration', { entitled: false }))
     const definition = lookupOf(tools, name)
-    const result = await definition.execute({}, { agent: a, toolSet: { view: () => new Map([[name, definition]]) } })
+    const result = await definition.execute({}, { agent: a, toolSet: { agent: a, declarations: [definition], declares: candidate => candidate === definition } })
     assert.equal(result.status, 'rejected')
     assert.equal(result.error.code, 'PUBLICATION_GRANT_REVOKED')
     assert.equal(result.error.retry, 'never', 'reassembly cannot reinstate a revoked grant')
@@ -195,7 +195,7 @@ await test('no-entitled advisors answer in grant order; undefined or throwing on
     lease.grant(grant(a, 'guiding', { entitled: false, deferred: guiding }))
     const definition = lookupOf(tools, name) ?? definitionsOf(tools).find(candidate => candidate.name === name)
     assert.ok(definition, 'a lease whose grants are all not-entitled still registers')
-    const result = await definition.execute({}, { agent: a, toolSet: { view: () => new Map([[name, definition]]) } })
+    const result = await definition.execute({}, { agent: a, toolSet: { agent: a, declarations: [definition], declares: candidate => candidate === definition } })
     assert.deepEqual(result, guidance, 'the third advisor must answer instead of the generic denial')
     assert.deepEqual(consulted, ['silent', 'broken', 'guiding'], 'every advisor is consulted once, in grant order')
     // Control: the first advisor that answers wins; consultation never runs past it.
@@ -205,14 +205,14 @@ await test('no-entitled advisors answer in grant order; undefined or throwing on
     ordered.grant(grant(a, 'answers-first', { entitled: false, deferred: () => firstOutcome }))
     ordered.grant(grant(a, 'never-asked', { entitled: false, deferred: () => { ++later; return guidance } }))
     const second = lookupOf(tools, name + '-order')
-    assert.deepEqual(await second.execute({}, { agent: a, toolSet: { view: () => new Map([[name + '-order', second]]) } }), firstOutcome)
+    assert.deepEqual(await second.execute({}, { agent: a, toolSet: { agent: a, declarations: [second], declares: candidate => candidate === second } }), firstOutcome)
     assert.equal(later, 0, 'consultation stops at the first advisor that answers')
     // Control: no advisor able to help keeps the honest generic denial.
     const helpless = await acquire(ctx, undefined, name + '-silent', canonical)
     helpless.grant(grant(a, 'cannot-help', { entitled: false, deferred: () => undefined }))
     helpless.grant(grant(a, 'explodes', { entitled: false, deferred: () => { throw new Error('no guidance') } }))
     const third = lookupOf(tools, name + '-silent')
-    const denied = await third.execute({}, { agent: a, toolSet: { view: () => new Map([[name + '-silent', third]]) } })
+    const denied = await third.execute({}, { agent: a, toolSet: { agent: a, declarations: [third], declares: candidate => candidate === third } })
     assert.equal(denied.status, 'rejected')
     assert.equal(denied.error.code, 'PUBLICATION_GRANT_UNAVAILABLE')
     assert.equal(denied.error.nextAction, undefined, 'no advisor could help, so no pointer is invented')

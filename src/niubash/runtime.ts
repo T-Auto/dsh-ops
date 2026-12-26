@@ -1,154 +1,53 @@
-/** Select a pinned payload by its metadata; prepare its runtime copy lazily, once per process. */
+/** Select the pinned payload in the plugin installation (unpacked tree or bundled archive).
+ * An unpacked tree executes directly in place; a bundled compressed archive extracts offline
+ * once on first command execution into `<DSH_HOME>/dsh-ops/shells/niubash` using hardlinks. */
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
-import { setTimeout as sleep } from 'node:timers/promises'
-import { NIUBASH_FACES, NIUBASH_WINUXCMD, niubashFacePath } from './faces.js'
-import { reclaimPreparedNiubash, retirePreparedNiubash } from './prepared-cache.js'
+import { fileURLToPath } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import { NIUBASH_WINUXCMD } from './faces.js'
+import { dshHome } from '../paths.js'
 import {
-  NIUBASH_EXECUTION_DIRECTORIES, NIUBASH_HOME_PATH, NIUBASH_PACKAGE_PATH,
-  NIUBASH_MANIFEST_SHA256, NIUBASH_PIN, expectNiubashFile, inspectNiubashTree,
+  NIUBASH_HOME_PATH, NIUBASH_PACKAGE_PATH, NIUBASH_PIN,
+  inspectNiubashArchiveDir, inspectNiubashTree, niubashBundledArchivePath, stageNiubashArchive,
 } from '../cli/niubash-payload.js'
 
+const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
 const UNAVAILABLE = 'EXECUTOR_UNAVAILABLE:'
-const unavailable = (detail: string): Error => new Error(`${UNAVAILABLE} Niubash payload is unusable: ${detail}. Restore the complete pinned v1.5.0 portable tree (dsh-ops provision-shells --bash); this is not a user authorization denial. Do not bypass confinement or fall back to another shell.`)
+const unavailable = (detail: string): Error => new Error(`${UNAVAILABLE} Niubash payload is unusable: ${detail}. Restore the complete pinned v${NIUBASH_PIN.upstreamVersion} portable tree inside the plugin installation (${NIUBASH_PACKAGE_PATH}) or configure an explicit absolute bashPath; this is not a user authorization denial. Do not bypass confinement or fall back to another shell.`)
 const asUnavailable = (error: unknown): Error => error instanceof Error && error.message.startsWith(UNAVAILABLE)
   ? error : unavailable(error instanceof Error ? error.message : String(error))
+
+interface InFlightExtraction {
+  target: string
+  promise: Promise<void>
+  ref: () => void
+}
+let extractionInFlight: InFlightExtraction | undefined
 
 export interface NativeShellRuntime { file: string; env: NodeJS.ProcessEnv }
 export function isNiubashExecutable(file: string): boolean {
   return path.basename(file).toLowerCase() === 'niu.exe'
 }
 
-export function niubashPreparedRoot(env: NodeJS.ProcessEnv = process.env): string {
-  const home = env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
-  return path.resolve(home, 'dsh-ops/shells/niubash-prepared', NIUBASH_MANIFEST_SHA256)
-}
-
 /** Mount-time selection: synchronous, read-only and content-free, so every mode may ask. */
 export function selectNiubash(file: string): string {
   try {
     if (!path.isAbsolute(file) || !isNiubashExecutable(file)) throw Error('expected an absolute niu.exe path')
-    return inspectNiubashTree(path.dirname(file))
+    const directory = path.dirname(file)
+    try { return inspectNiubashTree(directory) }
+    catch (treeError) {
+      if (fs.existsSync(niubashBundledArchivePath(directory))) {
+        inspectNiubashArchiveDir(directory)
+        return path.join(directory, NIUBASH_PIN.executable)
+      }
+      throw treeError
+    }
   } catch (error) { throw asUnavailable(error) }
 }
 
-/** A prepared runtime is the payload plus these: argv0 faces of winuxcmd.exe and the shell's state directories. */
-const GENERATED_FACES = NIUBASH_FACES.map(niubashFacePath).filter(name => !Object.hasOwn(NIUBASH_PIN.files, name))
-const WINUXCMD_SIZE: number = (NIUBASH_PIN.sizes as Readonly<Record<string, number>>)[NIUBASH_WINUXCMD]
-
-/** Metadata-only check of a prepared runtime; files the shell writes are never inspected. */
-function inspectPreparedNiubash(target: string): string {
-  const file = inspectNiubashTree(target)
-  for (const name of GENERATED_FACES) expectNiubashFile(target, name, WINUXCMD_SIZE)
-  // A face-list change must retire stale generated faces: an argv0 stub the
-  // current list no longer declares would keep shadowing the system command
-  // with a dispatch entry that cannot run it (#966). Naming it damaged moves
-  // the version aside and rebuilds it from the pinned source.
-  const declared = new Set([...GENERATED_FACES, ...Object.keys(NIUBASH_PIN.files)])
-  for (const entry of fs.readdirSync(path.join(target, 'winuxcmd', 'usr', 'bin'), { withFileTypes: true })) {
-    if (entry.isFile() && entry.name.toLowerCase().endsWith('.exe') && !declared.has(`winuxcmd/usr/bin/${entry.name}`)) {
-      throw Error(`Stale generated Niubash face: winuxcmd/usr/bin/${entry.name}`)
-    }
-  }
-  for (const name of NIUBASH_EXECUTION_DIRECTORIES) {
-    if (!fs.lstatSync(path.join(target, name), { throwIfNoEntry: false })?.isDirectory()) throw Error(`Incomplete Niubash state directory: ${name}`)
-  }
-  return file
-}
-
-/** Windows scanners can briefly hold a new executable without delete sharing. Only this
- * publication rename backs off (10 s at most); preparation and commands are never retried.
- * False means a racing preparer published the target first.
- */
-export async function publishNiubashVersion(from: string, to: string, {
-  platform = process.platform, rename = fs.promises.rename, now = Date.now, wait = sleep,
-}: { platform?: NodeJS.Platform; rename?: (from: string, to: string) => Promise<void>; now?: () => number; wait?: (ms: number) => Promise<unknown> } = {}): Promise<boolean> {
-  const deadline = now() + 10_000
-  for (let delay = 50; ; delay = Math.min(delay * 2, 1000)) {
-    try { await rename(from, to); return true }
-    catch (error) {
-      if (fs.existsSync(to)) return false
-      const remaining = deadline - now()
-      if (platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '') || remaining <= 0) {
-        throw new Error(`${UNAVAILABLE} Niubash version publication rename failed (${from} -> ${to}): ${error instanceof Error ? error.message : String(error)}`)
-      }
-      await wait(Math.min(delay, remaining))
-    }
-  }
-}
-
-/** Reuse or build one version outside the package and workspace, sharing no inode with the source.
- * A damaged version is moved aside and rebuilt once. Independent processes publish by directory
- * rename; the loser uses the winner's tree.
- */
-export async function prepareNiubashVersion(source: string, target: string, { retireOthers = true }: { retireOthers?: boolean } = {}): Promise<string> {
-  inspectNiubashTree(source)
-  let damage: Error | undefined, broken: string | undefined, scratch: string | undefined, file: string | undefined
-  try {
-    if (fs.existsSync(target)) {
-      try { return file = inspectPreparedNiubash(target) }
-      catch (error) {
-        // A bashPath naming the prepared root itself has no separate source to rebuild from.
-        if (path.resolve(source) === target) throw error
-        damage = error instanceof Error ? error : new Error(String(error))
-        const aside = `${target}.broken-${randomUUID()}`
-        try {
-          if (!await publishNiubashVersion(target, aside)) throw Error(`Could not move damaged prepared version aside: ${target}`)
-          broken = aside
-        } catch (renameError) {
-          // A concurrent repair may already have retired the same damaged version.
-          if (fs.existsSync(target)) throw renameError
-        }
-      }
-    }
-    await fs.promises.mkdir(path.dirname(target), { recursive: true })
-    scratch = await fs.promises.mkdtemp(`${target}.stage-`)
-    return file = await buildNiubashVersion(source, target, scratch)
-  } catch (error) {
-    if (damage) throw new Error(`${UNAVAILABLE} Niubash prepared runtime repair failed: existing version: ${damage.message}; fresh preparation: ${error instanceof Error ? error.message : String(error)}`)
-    throw error
-  } finally {
-    if (file && retireOthers) reclaimPreparedNiubash(target)
-    else {
-      if (scratch && fs.existsSync(scratch) && !retirePreparedNiubash(scratch)) console.error(`dsh-ops: could not retire Niubash preparation scratch ${scratch}`)
-      if (broken && !retirePreparedNiubash(broken)) console.error(`dsh-ops: could not retire damaged Niubash prepared version ${broken}`)
-    }
-  }
-}
-
-async function buildNiubashVersion(source: string, target: string, scratch: string): Promise<string> {
-  try {
-    for (const name of [...NIUBASH_PIN.directories, ...NIUBASH_EXECUTION_DIRECTORIES]) {
-      await fs.promises.mkdir(path.join(scratch, name), { recursive: true })
-    }
-    for (const name of Object.keys(NIUBASH_PIN.files)) await fs.promises.copyFile(path.join(source, name), path.join(scratch, name))
-    const winuxcmd = path.join(scratch, NIUBASH_WINUXCMD)
-    for (const name of GENERATED_FACES) {
-      try { await fs.promises.link(winuxcmd, path.join(scratch, name)) } catch { await fs.promises.copyFile(winuxcmd, path.join(scratch, name)) }
-    }
-    if (!await publishNiubashVersion(scratch, target)) return inspectPreparedNiubash(target)
-    return path.join(target, NIUBASH_PIN.executable)
-  } catch (error) {
-    // A winning preparer can retire our unfinished scratch after publishing the same version.
-    if (fs.existsSync(target)) return inspectPreparedNiubash(target)
-    throw error
-  }
-}
-
-/** One preparation per target per process; later calls cost one existence check. */
-const versions = new Map<string, { ready: boolean; work: Promise<string> }>()
-function preparedVersion(source: string, target: string): Promise<string> {
-  const known = versions.get(target)
-  if (known && (!known.ready || fs.existsSync(path.join(target, NIUBASH_PIN.executable)))) return known.work
-  // Profiles with different pins share DSH_HOME: one may retire ours. Recover without evicting theirs.
-  const entry = { ready: false, work: prepareNiubashVersion(source, target, { retireOthers: known === undefined }) }
-  entry.work.then(() => { entry.ready = true }, () => { if (versions.get(target) === entry) versions.delete(target) })
-  versions.set(target, entry)
-  return entry.work
-}
-
+/** The child environment for one selected installation tree. Paths name that tree; nothing is copied. */
 function runtime(file: string, inheritedPath: string): NativeShellRuntime {
   const root = path.dirname(file)
   return { file, env: { NIU_ROOT: path.join(root, 'winuxcmd'),
@@ -161,7 +60,7 @@ function inside(candidate: string, base: string): boolean {
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
 }
 
-/** Resolve missing prepared roots through their existing parent for the workspace boundary. */
+/** Resolve missing paths through their existing parent for the workspace boundary. */
 async function physicalPath(file: string): Promise<string> {
   try { return await fs.promises.realpath(file) }
   catch (error) {
@@ -171,30 +70,139 @@ async function physicalPath(file: string): Promise<string> {
   }
 }
 
+function runExtractionWorker(archivePath: string, target: string, background: boolean): InFlightExtraction {
+  let worker: Worker
+  try {
+    worker = new Worker(new URL('./extract-worker.js', import.meta.url), {
+      workerData: { archivePath, target },
+    })
+  } catch {
+    return {
+      target,
+      promise: Promise.resolve().then(() => { stageNiubashArchive(archivePath, target) }),
+      ref: () => {},
+    }
+  }
+  if (background) worker.unref()
+  const promise = new Promise<void>((resolve, reject) => {
+    let settled = false
+    let ok = false
+    worker.once('message', (message: { ok?: boolean }) => {
+      if (message?.ok === true) ok = true
+    })
+    worker.once('error', error => {
+      if (!settled) { settled = true; reject(error) }
+    })
+    worker.once('exit', code => {
+      if (settled) return
+      settled = true
+      if (code === 0 && ok) resolve()
+      else reject(new Error(`Niubash extraction worker exited with code ${code}`))
+    })
+  })
+  return { target, promise, ref: () => { worker.ref() } }
+}
+
+function startExtraction(archivePath: string, target: string, background: boolean): Promise<void> {
+  if (extractionInFlight && extractionInFlight.target === target) {
+    if (!background) extractionInFlight.ref()
+    return extractionInFlight.promise
+  }
+  const active = runExtractionWorker(archivePath, target, background)
+  extractionInFlight = active
+  active.promise.finally(() => {
+    if (extractionInFlight === active) extractionInFlight = undefined
+  }).catch(() => {})
+  return active.promise
+}
+
+async function ensureExtractedFromArchive(archivePath: string, target: string): Promise<string> {
+  try { return inspectNiubashTree(target) } catch { /* not extracted yet or incomplete */ }
+  while (extractionInFlight !== undefined && extractionInFlight.target !== target) {
+    await extractionInFlight.promise.catch(() => {})
+    try { return inspectNiubashTree(target) } catch { /* proceed */ }
+  }
+  await startExtraction(archivePath, target, false)
+  return inspectNiubashTree(target)
+}
+
+/**
+ * Trigger a non-blocking background extraction of the bundled Niubash archive on Windows x64.
+ * Runs in a detached (unref'd) worker thread so plugin mount never blocks the DSH event loop,
+ * and shares the in-flight lock with {@link prepareNiubash} so an early command seamlessly waits.
+ */
+export function warmupBundledNiubash(bundleRoot = PACKAGE_ROOT): Promise<void> | undefined {
+  if (process.platform !== 'win32' || process.arch !== 'x64') return undefined
+  if (process.env.DSH_OPS_NO_WARMUP === '1') return undefined
+  const directory = path.join(bundleRoot, NIUBASH_PACKAGE_PATH)
+  let archivePath: string
+  try {
+    if (!fs.existsSync(niubashBundledArchivePath(directory))) return undefined
+    archivePath = inspectNiubashArchiveDir(directory)
+  } catch {
+    return undefined
+  }
+  const target = path.join(dshHome(), NIUBASH_HOME_PATH)
+  try { inspectNiubashTree(target); return undefined } catch { /* not yet extracted */ }
+  return startExtraction(archivePath, target, true).catch(() => {})
+}
+
 /** Command-time runtime for a selected payload. Host workspace labeling must never reach an
- * executable through the workspace or a junction into it, so the prepared root is checked first.
- * Full access runs without confinement and keeps the account's own authority over every path
- * (#870); the refusal guards exactly the confined modes that label and gate the workspace.
+ * executable through the workspace or a junction into it, so the installation tree is checked
+ * first. Full access runs without confinement and keeps the account's own authority over every
+ * path (#870); the refusal guards exactly the confined modes that label and gate the workspace.
+ * Pre-unpacked trees run directly in place; bundled compressed archives extract once offline into
+ * `<DSH_HOME>/dsh-ops/shells/niubash` using hardlinks.
  */
 export async function prepareNiubash(selected: string, inheritedPath = process.env.PATH ?? process.env.Path ?? '', signal: AbortSignal,
-  { workspaceRoot, mode, env = process.env }: { workspaceRoot?: string; mode?: 'read-only' | 'workspace-write' | 'danger-full-access'; env?: NodeJS.ProcessEnv } = {}): Promise<NativeShellRuntime> {
+  { workspaceRoot, mode }: { workspaceRoot?: string; mode?: 'read-only' | 'workspace-write' | 'danger-full-access' } = {}): Promise<NativeShellRuntime> {
   signal.throwIfAborted()
   if (!path.isAbsolute(selected) || !isNiubashExecutable(selected)) throw unavailable('expected an absolute niu.exe path')
-  const source = path.dirname(selected), target = niubashPreparedRoot(env)
-  if (workspaceRoot && mode !== 'danger-full-access'
-    && (inside(target, path.resolve(workspaceRoot)) || inside(await physicalPath(target), await physicalPath(workspaceRoot)))) {
-    throw unavailable('the prepared payload must be outside the session workspace; move DSH_HOME outside the workspace')
+  const base = workspaceRoot !== undefined && workspaceRoot !== '' && mode !== 'danger-full-access' ? path.resolve(workspaceRoot) : undefined
+  // Check the workspace before the link refusal: a tree reached through a
+  // symlinked alias still sits inside the workspace, and that containment is
+  // the honest reason to refuse it in a confined mode.
+  const insideWorkspace = async (candidate: string): Promise<boolean> => {
+    if (base === undefined) return false
+    const physicalBase = await physicalPath(base)
+    return inside(path.dirname(candidate), base)
+      || inside(await physicalPath(path.dirname(candidate)), physicalBase)
+      || inside(await physicalPath(candidate), physicalBase)
   }
+  if (await insideWorkspace(selected)) {
+    throw unavailable('the Niubash installation tree must stay outside the session workspace in confined modes; install the plugin or configure bashPath outside the workspace')
+  }
+  const selectedDir = path.dirname(selected)
   let file: string
-  try { file = await preparedVersion(source, target) } catch (error) { throw asUnavailable(error) }
+  let archivePath: string | undefined
+  try { file = inspectNiubashTree(selectedDir) }
+  catch (treeError) {
+    try {
+      archivePath = inspectNiubashArchiveDir(selectedDir)
+      file = path.join(selectedDir, NIUBASH_PIN.executable)
+    } catch {
+      throw asUnavailable(treeError)
+    }
+  }
+  if (archivePath !== undefined) {
+    const target = path.join(dshHome(), NIUBASH_HOME_PATH)
+    const targetExe = path.join(target, NIUBASH_PIN.executable)
+    if (base !== undefined && (inside(target, base) || inside(await physicalPath(target), await physicalPath(base)))) {
+      throw unavailable('the Niubash installation tree must stay outside the session workspace in confined modes; install the plugin or configure bashPath outside the workspace')
+    }
+    try { file = await ensureExtractedFromArchive(archivePath, target) }
+    catch (error) { throw asUnavailable(error) }
+    if (file !== targetExe) file = targetExe
+  }
+  const root = path.dirname(file)
+  if (base !== undefined && (inside(root, base) || inside(await physicalPath(root), await physicalPath(base)))) {
+    throw unavailable('the Niubash installation tree must stay outside the session workspace in confined modes; install the plugin or configure bashPath outside the workspace')
+  }
   signal.throwIfAborted()
   return runtime(file, inheritedPath)
 }
 
-export function niubashCandidates(bundleRoot: string, env: NodeJS.ProcessEnv): { file: string; source: string }[] {
-  const home = env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
-  return [
-    { file: path.join(home, NIUBASH_HOME_PATH, 'niu.exe'), source: 'provisioned' },
-    { file: path.join(bundleRoot, NIUBASH_PACKAGE_PATH, 'niu.exe'), source: 'bundled' },
-  ]
+/** The one installation-tree candidate: the payload shipped inside the plugin package. */
+export function niubashCandidates(bundleRoot: string): { file: string; source: string }[] {
+  return [{ file: path.join(bundleRoot, NIUBASH_PACKAGE_PATH, 'niu.exe'), source: 'bundled' }]
 }

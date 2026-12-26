@@ -62,6 +62,8 @@ impl SourceKind {
 pub struct Scan {
     /// Directory queries use the walk; file indexes cannot prove empty entries.
     pub include_directories: bool,
+    /// Directory browsing stops before opening any child, even for file-only queries.
+    pub browse: bool,
     pub profile: crate::profile::Profile,
     pub scanned: usize,
     pub skipped: usize,
@@ -92,6 +94,7 @@ impl Scan {
     pub fn new() -> Self {
         Self {
             include_directories: false,
+            browse: false,
             profile: crate::profile::Profile::new(),
             scanned: 0,
             skipped: 0,
@@ -496,21 +499,29 @@ impl Scan {
                 self.skip("credential", file, false);
                 continue;
             }
-            let started = self.profile.start();
-            let host = fs::symlink_metadata(&child);
-            self.profile.record("absoluteMetadata", started);
-            let host = match host {
-                Ok(metadata) => metadata,
-                Err(error) => {
-                    self.skip_io("unreadable-entry", &child, file, &error);
-                    continue;
-                }
-            };
             #[cfg(windows)]
-            let reparse = host.file_attributes() & 0x400 != 0;
+            let linked = {
+                let started = self.profile.start();
+                let host = fs::symlink_metadata(&child);
+                self.profile.record("absoluteMetadata", started);
+                let host = match host {
+                    Ok(metadata) => metadata,
+                    Err(error) => {
+                        self.skip_io("unreadable-entry", &child, file, &error);
+                        continue;
+                    }
+                };
+                let reparse = host.file_attributes() & 0x400 != 0;
+                file_path::link(&metadata) || host.file_type().is_symlink() || reparse
+            };
+            // The opened directory is the authority for the entry it enumerated:
+            // the relative metadata already answers the link question, and later
+            // reads revalidate through `file_path::checked`. Re-resolving the
+            // display path would only re-traverse ancestors that may have been
+            // renamed, turning a valid handle into a spurious lookup error.
             #[cfg(not(windows))]
-            let reparse = false;
-            if file_path::link(&metadata) || host.file_type().is_symlink() || reparse {
+            let linked = file_path::link(&metadata);
+            if linked {
                 self.skip("symlink", file, false);
                 continue;
             }
@@ -543,7 +554,7 @@ impl Scan {
                 if self.include_directories && patterns.matches(root, &child) {
                     each(&child, &metadata, self)?;
                 }
-                if self.include_directories && patterns.shallow() {
+                if self.browse || (self.include_directories && patterns.shallow()) {
                     continue;
                 }
                 match directory.open_dir_nofollow(&name) {

@@ -7,12 +7,12 @@ import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import LocalJobs from '@deepseek-ai/dsh-jobs-local'
 import * as Bundle from '../lib/index.js'
 import { integration } from '../lib/integration/index.js'
-import { resolveIntegrationConfig } from '../lib/consumer/options.js'
-import { gateConsumer } from '../lib/consumer/gates.js'
+import { resolveIntegrationConfig } from '../lib/assembly/options.js'
+import { gateConsumer } from '../lib/assembly/gates.js'
 import { mountIntegration } from '../lib/integration/index.js'
 import { BASH_TOOL, modeSectionName } from '../lib/policy.js'
 import { BASH_PROMPT_SECTION, bashOperationDescription, renderBashGuidance } from '../lib/shells/prompt.js'
-import { readRowValues, changedFields } from '../lib/client/row-schema.js'
+import { readRowValues, changedFields } from '../lib/ui/settings/row-schema.js'
 import { mountDshOpsBridge } from './fixtures/shell-slot-pwsh7/dsh-ops-bridge.mjs'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { assert, report, test, withTempDir, waitFor } from './lib/harness.mjs'
@@ -81,7 +81,7 @@ for (const bash of [false, true]) for (const pwsh of [false, true]) {
         const text = bashSections(assembly)[0].text
         assert.match(text, /D:\/repo or \/d\/repo/)
         assert.doesNotMatch(text, /foreground includes status, exitCode/, 'result fields are in the tool contract')
-        assert.match(text, /missing exitCode or failed status is not success/)
+        assert.match(text, /Missing exitCode or failed status is not success/)
         assert.match(text, /Host jobs are unavailable/)
         assert.doesNotMatch(text, /Check the \[exit code: N\] marker|→ host PowerShell/)
         assert.equal(bashSections(await assemble(agent)).length, 1)
@@ -339,9 +339,9 @@ await test('Bash guidance keeps path and safety rules without repeating the tool
   assert.match(windows, /D:\/repo or \/d\/repo/)
   assert.match(windows, /drive-less \/tmp or \/ is not a Windows workdir/)
   assert.match(windows, /MSYS paths such as \/d\/repo/)
-  assert.match(windows, /longer than about 1 KB.*script_path/)
+  assert.match(windows, /scripts over ~1 KB.*script_path/)
   assert.match(windows, /exactly one of command or script_path/)
-  assert.match(windows, /sandbox remains authoritative.*must not be bypassed/)
+  assert.match(windows, /sandbox remains authoritative.*never bypass/)
   assert.match(windows, /spill paths describe retained output, not completeness/)
   assert.match(windows, /Promotion is not command completion.*job_output.*job_kill/)
   assert.doesNotMatch(windows, /fresh non-login|foreground includes status|description is required|run_in_background returns/)

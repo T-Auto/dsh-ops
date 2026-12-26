@@ -16,12 +16,12 @@ import { createHash } from 'node:crypto'
 import {
   PANEL_FORMAT, createPanelCollector, fitDocument, foldRecords, panelPaths,
   parseAppendLog, projectEvent, resolvePanelConfig, safeSessionId,
-} from '../lib/panel/collect.js'
-import { renderPanelHtml } from '../lib/panel/render.js'
-import * as panel from '../lib/components/panel/index.js'
+} from '../lib/ui/panel/collect.js'
+import { renderPanelHtml } from '../lib/ui/panel/render.js'
+import * as panel from '../lib/ui/panel/mount.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const { apply } = legacyComponent(panel)
-import { assert, PACKAGE_ROOT, report, test, waitFor, withTempDir } from './lib/harness.mjs'
+import { assert, report, test, waitFor, withTempDir } from './lib/harness.mjs'
 
 /** A DSH home outside every fixture, so a fixture workspace is never "inside the home". */
 const SYNTHETIC_HOME = Object.freeze({ DSH_HOME: path.join(tmpdir(), 'dsh-ops-panel-suite-home') })
@@ -501,7 +501,7 @@ await test('projection and fold are pure enough to pin without a filesystem', ()
   assert.equal(trimmed.verify.degraded, false, 'a view trim is reported in limits, not invented as verifier failure')
 })
 
-await test('the documented metric names are the bench schema names where the two describe the same fact', async () => {
+await test('the merged document writes only documented metric names and keeps the usage accounting exact', async () => {
   await withTempDir('panel-schema', async (cwd) => {
     const collector = createPanelCollector({ config: resolvePanelConfig({ capture: true }), env: SYNTHETIC_HOME, now: () => 1 })
     const session = sessionFixture(cwd, 'schema-1')
@@ -516,31 +516,33 @@ await test('the documented metric names are the bench schema names where the two
     await waitFor(() => fs.existsSync(data), { what: 'the merged JSON' })
     const document = JSON.parse(fs.readFileSync(data, 'utf8'))
 
-    const schema = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'bench', 'run.schema.json'), 'utf8'))
-    const usageProperties = Object.keys(schema.$defs.usage.properties)
+    const CORE_BUCKETS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens']
+    const USAGE_NAMES = [...CORE_BUCKETS, 'reasoningTokens', 'grandTotal']
     for (const key of Object.keys(document.metrics.usage)) {
-      assert.ok(usageProperties.includes(key), `usage.${key} is not a bench/run.schema.json usage name`)
+      assert.ok(USAGE_NAMES.includes(key), `usage.${key} is not a documented usage name`)
     }
-    for (const key of schema.$defs.usage.required) {
-      assert.ok(key in document.metrics.usage, `usage.${key} is required by the schema`)
+    for (const key of CORE_BUCKETS) {
+      assert.ok(key in document.metrics.usage, `usage.${key} is a required core bucket`)
     }
     assert.equal(
       document.metrics.usage.grandTotal,
-      ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens']
-        .reduce((total, key) => total + document.metrics.usage[key], 0),
-      'grandTotal is the four core buckets, exactly as the schema defines it',
+      CORE_BUCKETS.reduce((total, key) => total + document.metrics.usage[key], 0),
+      'grandTotal is the four core buckets, never including reasoningTokens',
     )
-    // Every metric this document writes is a schema metric name, except the two
+    assert.equal(document.metrics.usage.grandTotal, 2)
+    // Every metric this document writes is a documented metric name, except the two
     // deliberate differences the P14 PR lists (a live capture has no `exit`, and
     // `malformed` is this document's one-line count of unusable append records).
     const documentedDifferences = new Set(['malformed', 'endedAt'])
-    const metricProperties = Object.keys(schema.$defs.metrics.properties)
+    const metricNames = ['startedAt', 'durationMs', 'exit', 'timedOut', 'interrupted', 'spawnError', 'runnerError',
+      'steps', 'stepsWithUsage', 'turns', 'toolCalls', 'toolErrors', 'usage', 'usageReported', 'usageBucketsSeen',
+      'format', 'profile', 'sessionId', 'prompt', 'stepUsage', 'toolUsage', 'unattributedUsage', 'attribution',
+      'toolCallsByName', 'turnEndReason', 'textChars', 'thinkingChars', 'finalTextBytes', 'finalSeen', 'eventCount',
+      'malformedLines', 'truncatedLines', 'errorEvents', 'traceRows', 'milestones', 'narration', 'archiveErrors']
     for (const key of Object.keys(document.metrics)) {
-      assert.ok(metricProperties.includes(key) || documentedDifferences.has(key), `metrics.${key} has no bench counterpart and is not declared`)
+      assert.ok(metricNames.includes(key) || documentedDifferences.has(key), `metrics.${key} is not a documented metric name`)
     }
-    assert.deepEqual(schema.$defs.usage.required.filter((key) => key !== 'grandTotal').sort(), ['cacheReadTokens', 'cacheWriteTokens', 'inputTokens', 'outputTokens'])
-    assert.ok(schema.properties.events.properties.layout.enum.includes(document.events.layout))
-    assert.ok(schema.$defs.result.properties.events, 'the result row still owns its own event reference')
+    assert.ok(['ndjson-per-run', 'merged'].includes(document.events.layout))
     await collector.dispose()
   })
 })
@@ -552,7 +554,7 @@ await test('a real Cordis host mounts the row and the events reach the sink', as
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'dsh-ops-panel-host-'))
   try {
     const { ctx } = await bootHost({ withTools: false, withSystemPrompt: false })
-    const module = await import('../lib/components/panel/index.js')
+    const module = await import('../lib/ui/panel/mount.js')
     assert.equal(module.name, 'dsh-ops-panel')
     const silent = await ctx.plugin(legacyComponent(module), { capture: false })
     const session = sessionFixture(directory, 'host-silent')

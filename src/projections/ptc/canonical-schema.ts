@@ -1,9 +1,8 @@
 /** Typed fields describe canonical data, independently of the Native display projection. */
-import type { JsonSchemaNode } from '../../adapter/dsh/types.js'
+import type { JsonSchemaNode } from '../../host/types.js'
 import { DOCUMENT_FACTS, isDocumentTool } from '../../capabilities/documents.js'
 import { capability } from '../../capabilities/registry.js'
 import type { FileToolName, PtcToolName } from '../../capabilities/registry.js'
-import { publicToolName } from '../../policy.js'
 import { STORAGE_REFERENCE } from '../../capabilities/result.js'
 const string: JsonSchemaNode = { type: 'string' }
 const integer: JsonSchemaNode = { type: 'integer' }
@@ -24,7 +23,7 @@ const replacementReceipt = object({ path: string, revision: string, revisionAfte
   status: { type: 'string', enum: ['pending', 'completed', 'error'] },
   error: { type: 'object' }, metadataWarnings: array(string) })
 const facts = { revision: string, bytes: integer, lineCount: { oneOf: [integer, { type: 'null' }] } satisfies JsonSchemaNode }
-const cache = { reference: { ...STORAGE_REFERENCE, description: `Page ref:// via result; in ops-ptc use the resident result binding or select it if absent, in ptc load it with tools.${publicToolName('load_sdk')}({tools:['result']}) if absent.` }, referenceRoot: string,
+const cache = { reference: { ...STORAGE_REFERENCE, description: 'Page ref:// with the result binding. If absent, follow the current SDK’s selection instructions.' }, referenceRoot: string,
   storageError: object({ code: string, message: string, effectState: { type: 'string', enum: ['none', 'applied', 'partial', 'unknown'] } }) }
 const coverage = { scanComplete: boolean, pageComplete: boolean, scannedFiles: integer, skippedFiles: integer,
   skipReasons: { type: 'object', description: 'Nonnegative counts keyed by skip reason.' } satisfies JsonSchemaNode,
@@ -37,14 +36,14 @@ export function canonicalOutput(tool: FileToolName | PtcToolName): JsonSchemaNod
   if (!entry || !('output' in entry)) throw new Error(`Missing canonical schema: ${tool}`)
   const properties: Record<string, JsonSchemaNode> = { ...entry.output.properties, ...cache }
   if (isDocumentTool(tool)) return { ...entry.output, properties }
-  if (tool === 'inspect_local_file') Object.assign(properties, facts, { path: string, items: array(physicalLine) })
-  else if (tool === 'read_files') properties.items = array(object({ ...range, items: array(physicalLine) }))
+  if (tool === 'inspect_local_file') Object.assign(properties, facts, { path: string, text: string, bytesTotal: integer, items: array(physicalLine) })
+  else if (tool === 'read_files') properties.items = array(object({ ...range, skipped: integer, text: string, items: array(physicalLine) }))
   else if (tool === 'glob') properties.items = { ...array({ oneOf: [string,
     row({ path: string, bytes: integer, modified: nullableInteger, kind: { type: 'string', enum: ['file', 'directory'] } }, ['path', 'bytes', 'modified'])] }),
-    description: 'paths (default): string[]; details: {path,bytes,modified,kind?}[]. kind is included for directory/all queries.' }
+    description: 'string[] (immediate names with / for directories if both pattern and outputMode omitted, otherwise full paths); details: {path,bytes,modified,kind?}[], kind included without pattern or for directory/all.' }
   else if (tool === 'grep') properties.items = { ...array({ oneOf: [
     row({ path: string }, ['path']), row({ path: string, count: integer }, ['path', 'count']),
-    row({ path: string, line: integer, text: string, ...clipping }, ['path', 'line', 'text']),
+    row({ path: string, line: integer, text: string, ...clipping, matchByte: integer }, ['path', 'line', 'text']),
     row({ path: string, line: integer, text: string, kind: string, ...clipping }, ['path', 'line', 'text', 'kind']),
   ] }), description: 'files_with_matches: {path}[]; count: {path,count}[]; content (default): {path,line,text}[]; definitions adds kind; summary: [] with files/matches totals.' }
   else if (tool === 'stat') Object.assign(properties, facts, { exists: boolean, path: string, readonly: boolean, mode: string, modifiedMs: nullableInteger })

@@ -42,7 +42,9 @@ await test('the lock hides every profile tool the keep list does not name', asyn
 await test('the lock keeps skills and OPS tools but hides inherited official file tools', async () => {
   const { ctx, agent, names } = await scopeFixture(['read', 'read_image', 'grep', 'glob', 'edit', 'write', 'skill', 'webctl_tools', 'ops_status', 'ops_bash'])
   const lock = mountSurfaceLock(agent, () => [], () => {})
-  assert.deepEqual(await names(), ['skill', 'ops_bash', 'ops_status'].sort())
+  const visible = await names()
+  assert.deepEqual(visible, ['skill', 'ops_bash', 'ops_status'].sort())
+  assert.ok(visible.includes('ops_bash'), 'the PTC scope lock never hides the published Bash tool')
   lock.dispose()
   await ctx.fiber.dispose()
 })
@@ -77,8 +79,8 @@ await test('the delegation tools stay visible without being named by the keep li
   await ctx.fiber.dispose()
 })
 
-await test('the restored official goal, todo, present and plan-mode tools survive the lockdown', async () => {
-  const restored = ['create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode']
+await test('the official goal, todo, present, plan-mode and question tools survive the lockdown', async () => {
+  const restored = ['create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode', 'ask_user_question']
   assert.deepEqual([...LOCK_CORE_OFFICIAL_TOOLS].sort(), [...restored].sort(),
     'the lock allowlist covers every tool mounted by the restored upstream core rows (#1209)')
   const { ctx, agent, names } = await scopeFixture([...restored, 'webctl_tools', 'codeidx_tools'])
@@ -101,7 +103,7 @@ await test('a restriction that announces itself synchronously cannot recurse', a
   const kept = new Set()
   let lock
   const fake = {
-    view: () => ({ restrictableNames: new Set(['webctl_tools', 'codeidx_tools']) }),
+    names: () => ({ restrictable: new Set(['webctl_tools', 'codeidx_tools']) }),
     restrict({ deny }) {
       installs.push([...deny])
       // Exactly what dsh-tools does: announce synchronously, then return the disposer.
@@ -127,7 +129,7 @@ await test('a refused restriction degrades to no lock and says so once', async (
   const warnings = []
   const reports = []
   const fake = {
-    view: () => ({ restrictableNames: new Set(['webctl_tools', 'codeidx_tools']) }),
+    names: () => ({ restrictable: new Set(['webctl_tools', 'codeidx_tools']) }),
     restrict() { throw new Error('restriction refused by the host') },
   }
   const agent = { id: 'lock-refused', ctx: { get: name => name === 'tools' ? fake : undefined } }
@@ -173,7 +175,7 @@ await test('missing name views, empty filters and failed cleanup are diagnosed',
   lock.refresh()
   lock.dispose()
   assert.equal(warnings.length, 3)
-  assert.match(warnings[0], /missing tools.view and tools.names/)
+  assert.match(warnings[0], /missing tools.names/)
   assert.match(warnings[1], /no inherited tools/)
   assert.match(warnings[2], /cleanup failed/)
 })

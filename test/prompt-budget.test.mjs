@@ -20,7 +20,9 @@ import { definitionsOf } from './lib/tools-service.mjs'
 // disabled: 8045, 12469, 12469, 19026. The 174-201 byte difference is that tool's
 // own schema/guidance, so minimal and ptc carry the added allowance while standard
 // and cordis keep their previous, still-unused headroom.
-const budgets = { minimal: 8300, standard: 13700, cordis: 13700, ptc: 19300 }
+// Adding ops_bash args/stdin parameters and their concise separation rules adds
+// ~357 bytes to the win32 minimal surface (measured netBytes=5087 vs old 4730).
+const budgets = { minimal: 8700, standard: 13700, cordis: 13700, ptc: 19300 }
 // The budget above is an absolute ceiling measured against one host baseline. A
 // newer host ships its own tools (the 0.3 default bundle adds e.g. `apply_patch`)
 // and a taller baseline prompt, so the same OPS increment lands on a larger

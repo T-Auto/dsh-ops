@@ -1,5 +1,4 @@
 /** Runtime discovery is installation-relative; explicit selections never silently fall back. */
-import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,15 +30,20 @@ function readJson(file: string, what: string, shown: string): Record<string, unk
     throw new Error(`Native worker ${what} at ${shown} is not valid JSON (${(error as Error)?.name ?? 'unknown'})`)
   }
 }
-/** Shared receipt check for locally executed and delegated packaged payloads. */
-export function verifyPackagedWorker(file: string, packageRoot: string, platform: string, arch: string): string {
+/**
+ * Check a packaged payload's receipt identity and return the build-time payload digest.
+ * Runtime selection and continuation identity use only the receipt: the payload digest is
+ * verified when the runtime is staged, never by reading the whole worker binary on every
+ * resolution or WSL read.
+ */
+export function verifyPackagedReceipt(file: string, packageRoot: string, platform: string, arch: string): string {
   const receipt = readJson(path.join(path.dirname(file), 'provenance.json'), 'provenance receipt',
     path.posix.join('runtime', `${platform}-${arch}`, 'provenance.json'))
   const version = readJson(path.join(packageRoot, 'package.json'), 'package manifest', 'package.json').version
-  const digest = createHash('sha256').update(fs.readFileSync(file)).digest('hex')
   if (!fs.statSync(file).isFile() || receipt.target !== `${platform}-${arch}` || receipt.version !== version
-    || receipt.executable !== workerName(platform) || receipt.sha256 !== digest) throw new Error('Native worker provenance mismatch.')
-  return digest
+    || receipt.executable !== workerName(platform)
+    || typeof receipt.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.sha256)) throw new Error('Native worker provenance mismatch.')
+  return receipt.sha256
 }
 /**
  * Resolve the worker without throwing, for a caller that has to *report* an
@@ -103,16 +107,15 @@ export function resolveWorker(config: WorkerSelection = {}, { packageRoot = PACK
     if (platform !== 'win32' && (stat.mode & 0o111) === 0) {
       throw new Error(`Native worker ${file} is not executable (mode ${(stat.mode & 0o7777).toString(8).padStart(4, '0')}). Run chmod +x on it, or re-stage it with npm run build:ptc; dsh-ops never changes permissions on its own.`)
     }
-    // Verify the packaged candidate against its receipt. Two limits, stated so nobody
-    // mistakes this for a trust boundary:
-    //   · the receipt sits **beside** the payload, so whoever replaces both passes.
-    //     This catches a build/metadata mismatch (a stale or mistaken runtime), not a
-    //     deliberate substitution — that needs npm's integrity or a signature, which is
-    //     outside this plugin.
-    //   · the selection test is "is this the candidate we derived", not a substring of a
-    //     path: `includes('\runtime\')` let any absolute path opt itself in (or out).
+    // Check the packaged candidate's receipt identity, not its payload digest: resolving a
+    // worker must not read and hash the whole binary (the digest is a staging/build check).
+    // The receipt sits beside the payload, so this catches a build/metadata mismatch (a stale
+    // or mistaken runtime), not a deliberate substitution — that needs npm's integrity or a
+    // signature, which is outside this plugin. The selection test is "is this the candidate
+    // we derived", not a substring of a path: `includes('\runtime\')` let any absolute path
+    // opt itself in (or out).
     if (same(path.resolve(file), fromPackage)) {
-      verifyPackagedWorker(file, packageRoot, platform, arch)
+      verifyPackagedReceipt(file, packageRoot, platform, arch)
     } else {
       // Not silent: an unverified worker binary is a fact the operator should see.
       console.warn(`dsh-ops: native worker selected without provenance verification — ${note}: ${file}`)

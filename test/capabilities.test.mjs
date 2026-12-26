@@ -3,10 +3,10 @@ import { Context } from '@deepseek-ai/cordis'
 import { createHash } from 'node:crypto'
 import { CAPABILITIES, NATIVE_FILE_TOOLS, NATIVE_RESIDENT_FILE_TOOLS, FILE_CAPABILITIES, PTC_CAPABILITIES, SHELL_CAPABILITIES, capability, capabilitiesFor } from '../lib/capabilities/registry.js'
 import { FILE_TOOLS, FILE_MUTATIONS, IN_PROCESS_TOOLS, BASH_TOOL, publicToolName } from '../lib/policy.js'
-import { definition as fileDefinition, PARAMETERS as fileParameters, DESCRIPTIONS as fileDescriptions } from '../lib/file/contract.js'
-import { definition as ptcDefinition, PTC_TOOLS, PARAMETERS as ptcParameters, DESCRIPTIONS as ptcDescriptions } from '../lib/ptc/contract.js'
+import { definition as fileDefinition, PARAMETERS as fileParameters, DESCRIPTIONS as fileDescriptions } from '../lib/projections/native/contract.js'
+import { definition as ptcDefinition, PTC_TOOLS, PARAMETERS as ptcParameters, DESCRIPTIONS as ptcDescriptions } from '../lib/projections/ptc/contract.js'
 import { DISCOVERABLE_TOOLS } from '../lib/discovery/config.js'
-import { NativeFileTools } from '../lib/file/runtime.js'
+import { NativeFileTools } from '../lib/projections/native/runtime.js'
 import { BASH_TOOL_NAME } from '../lib/shells/constants.js'
 import { assert, test, report } from './lib/harness.mjs'
 
@@ -60,17 +60,16 @@ const snapshot = (names, definition) => names.map(name => {
 await test('business file and batch definitions retain their reviewed serialized contracts', () => {
   // Structural contracts stay pinned separately below; #866 removes the misleading directory-read routing hint.
   const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
-  assert.equal(hash(snapshot(FILE_TOOLS.filter(name => !['glob', 'grep', 'read_files', 'edit_file', 'read_table', 'read_docx', 'read_pdf'].includes(name)), fileDefinition)), 'a59d153dcb83555d4b9c724d0569a55b9cbea5ab87127a5c03ceeccf9b3eafb5')
+  assert.equal(hash(snapshot(FILE_TOOLS.filter(name => !['glob', 'grep', 'read_files', 'edit_file', 'read_table', 'read_docx', 'read_pdf'].includes(name)), fileDefinition)), '516448c89d4303e9cb77277ed3119b4774584cbbe1b2fbc5a5c156dcda8f8547')
   const batch = ptcDefinition('batch', async () => null)
   assert.equal(batch.parameters, ptcParameters.batch); assert.ok(batch.description.startsWith(ptcDescriptions.batch)); assert.match(batch.description, /PTC returns Outcome/)
   assert.ok(batch.output.schema.oneOf.every(branch => branch.properties.status))
 })
 
 await test('file parameter schemas preserve their reviewed structural constraints', () => {
-  // #865 adds only optional glob kind: file/directory/all; #734 adds the opt-in
-  // includeHidden boolean to glob and grep. Every other structural constraint stays pinned.
+  // #1283 adds joined to both reads and makes glob pattern optional. Other constraints stay pinned.
   const hash = createHash('sha256').update(JSON.stringify(withoutDescriptions(fileParameters))).digest('hex')
-  assert.equal(hash, '0e700929dff3eb37c6f9d2ddf23bc1fcf8337b57c4b772dcc79626865803db8d')
+  assert.equal(hash, 'a0b6c8151eb9dfff174e23e8988ee294a6c9cc781d31f15f1cdcbf69cbc04e25')
 })
 
 await test('create-only help names the required literal instead of suggesting an omitted revision', () => {
@@ -85,9 +84,11 @@ await test('create-only help names the required literal instead of suggesting an
 
 await test('native registration consumes the catalogue while execute values stay unchanged', async () => {
   const registered = [], disposed = []
-  const runtime = new NativeFileTools({ ctx: Object.assign(new Context(), { tools: { register(definition) {
+  const ctx = new Context()
+  ctx.provide('tools', { register(definition) {
     registered.push(definition); return () => disposed.push(definition.name)
-  } } }), config: { workerPath: 'fixture-worker' } })
+  } })
+  const runtime = new NativeFileTools({ ctx, config: { workerPath: 'fixture-worker' } })
   assert.deepEqual(await runtime.start(), NATIVE_FILE_TOOLS.map(publicToolName))
   assert.deepEqual(registered.map(item => item.name), NATIVE_FILE_TOOLS.map(publicToolName))
   const canonical = { status: 'completed', items: [{ path: '/file', line: 1, text: 'text' }], complete: false }

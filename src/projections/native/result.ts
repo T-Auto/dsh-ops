@@ -1,13 +1,13 @@
 /** Native page/release adapter over the same result kernel bridge used by PTC. */
 import path from 'node:path'
-import type { ToolDefinition } from '../../adapter/dsh/types.js'
+import type { ToolDefinition } from '../../host/types.js'
 import { capability } from '../../capabilities/registry.js'
 import { publicToolName } from '../../policy.js'
 import { PARAMETERS, OUTPUT } from '../../capabilities/ptc.js'
 import { invoke, failure } from '../../execution/jobs.js'
 import { renderNative } from './render.js'
 import { presentationMeta } from '../../kernel/presentation-outcome.js'
-import { resolveSessionDirectory } from '../../adapter/dsh/working-directory.js'
+import { resolveSessionDirectory } from '../../host/service.js'
 export function resultDefinition(execute: ToolDefinition['execute']): ToolDefinition {
   const entry = capability('result')
   if (!entry || !('nativeProjection' in entry) || !entry.nativeProjection) throw new Error('Native result projection is missing')

@@ -1,4 +1,4 @@
-import { createActivityStore } from '../lib/tui/activity.js'
+import { createActivityStore } from '../lib/ui/tui/activity.js'
 import { call, result, dispatch } from './lib/activity-events.mjs'
 import { assert, report, test } from './lib/harness.mjs'
 

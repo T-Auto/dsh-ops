@@ -6,9 +6,10 @@ import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
-import * as Ptc from '../lib/components/mode-ptc/index.js'
-import * as Standard from '../lib/components/mode-standard/index.js'
-import * as OpsPtc from '../lib/components/mode-ops-ptc/index.js'
+import { modeRow } from './lib/mode-row.mjs'
+const Ptc = modeRow('ptc')
+const Standard = modeRow('standard')
+const OpsPtc = modeRow('ops-ptc')
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
@@ -111,7 +112,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
           await ctx.serial('session/event', agent.session, { type: 'step/end' })
           const next = await capture('loaded')
           assert.ok(next.admitted.includes('ops_glob')); assert.ok(next.sdk.includes('ops_glob:'))
-          assert.match(next.sdk, /paths \(default\): string\[\]/u)
+          assert.match(next.sdk, /string\[\] \(immediate names.*otherwise full paths/u)
           assert.match(next.sdk, /files_with_matches: \{path\}\[\]/u)
           const value = await run("const kind = typeof tools.glob; return {kind, ops: await tools.ops_glob({pattern:['*.txt'],outputMode:'paths'})};")
           assert.equal(value.kind, 'undefined', 'the replaced official glob binding is gone from the SDK')

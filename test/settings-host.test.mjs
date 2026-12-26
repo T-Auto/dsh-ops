@@ -2,18 +2,19 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { Config as MergedConfig } from '../lib/settings/merged.js'
-import { disclosureOps, executorOps } from '../lib/client/row-schema.js'
+import { disclosureOps, executorOps } from '../lib/ui/settings/row-schema.js'
 import { parse } from 'yaml'
 import { profileFixture } from './lib/settings-profile.mjs'
 // These suites exercise the pre-merge component modules directly.
 process.env.DSH_OPS_LEGACY_ROWS = '1'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import * as Hiding from '../lib/components/hide-official/index.js'
-import { Config as DiscoveryConfig } from '../lib/components/discovery/index.js'
-import * as Shell from '../lib/components/shell/index.js'
-const ShellConfig = Shell.Config
+import * as Hiding from '../lib/official-tool-hiding.js'
+import { Config as DiscoveryConfig } from '../lib/discovery/index.js'
+import { Config as ShellConfig } from '../lib/settings/shell-form.js'
+// The retired shell row is represented by its settings descriptor and an inert apply.
+const Shell = { name: 'dsh-ops-shell-fixture', Config: ShellConfig, apply() {} }
 import { publicToolName } from '../lib/policy.js'
-import { registerNativeProvider } from '../lib/file/result-provider.js'
+import { registerNativeProvider } from '../lib/publication/providers.js'
 import { bootHost, shutdown, scopedToolNames } from './lib/host.mjs'
 import { assert, test, report, TEST_HOME } from './lib/harness.mjs'
 
@@ -158,9 +159,9 @@ await test('host descriptor projections cannot remove metadata from later descri
   }
 })
 for (const [label, modulePath, config, change, invalid] of [
-  ['file', '../lib/components/file/index.js', { extraGuidance: 'preserve ordinary config', promptPolicy: true }, ['promptPolicy', false], ['required', 'yes']],
-  ['ptc', '../lib/components/ptc/index.js', { required: false, allowedTools: ['glob', 'grep'], alwaysLoaded: [] }, ['alwaysLoaded', ['glob']], ['allowedTools', ['pdf']]],
-  ['tui', '../lib/components/tui/index.js', { maxSessions: 32, recentLimit: 8 }, ['recentLimit', 4], ['recentLimit', 100]],
+  ['file', '../lib/settings/file-config.js', { extraGuidance: 'preserve ordinary config', promptPolicy: true }, ['promptPolicy', false], ['required', 'yes']],
+  ['ptc', '../lib/settings/ptc-form.js', { required: false, allowedTools: ['glob', 'grep'], alwaysLoaded: [] }, ['alwaysLoaded', ['glob']], ['allowedTools', ['pdf']]],
+  ['tui', '../lib/ui/tui/mount.js', { maxSessions: 32, recentLimit: 8 }, ['recentLimit', 4], ['recentLimit', 100]],
 ]) await test(`builtin ${label} descriptor persists validated changes and reloads the owning configuration`, async () => {
   const module = await import(modulePath)
   let observed, mounts = 0
@@ -182,7 +183,7 @@ for (const [label, modulePath, config, change, invalid] of [
 })
 
 await test('real Cordis adapters preserve legacy null file/root/shell configuration defaults', async () => {
-  for (const modulePath of ['../lib/index.js', '../lib/components/file/index.js', '../lib/components/shell/index.js']) {
+  for (const modulePath of ['../lib/index.js', '../lib/settings/file-config.js', '../lib/settings/shell-form.js']) {
     const { Config } = await import(modulePath)
     const { ctx } = await bootHost()
     let observed

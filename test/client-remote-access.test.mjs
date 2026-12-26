@@ -8,7 +8,7 @@ import * as Cordis from '@deepseek-ai/cordis'
 import { loadRenderer } from './lib/client-renderer.mjs'
 import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
 import { shutdown } from './lib/host.mjs'
-import { en } from '../lib/client/locales.js'
+import { en } from '../lib/ui/settings/locales.js'
 
 const require = createRequire(import.meta.url)
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' })

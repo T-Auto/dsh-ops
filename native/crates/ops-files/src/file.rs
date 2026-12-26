@@ -171,6 +171,18 @@ pub(crate) fn stream_facts(
 pub(crate) fn read_facts(path: &Path) -> Result<FileFacts> {
     stream_facts(&mut open_read(path)?, None)
 }
+/// Stream the content facts and capture the platform metadata of one opened
+/// handle, so every field describes the same open file. `stat` supplies the
+/// single open; a test counts the calls to keep facts and metadata from being
+/// split across two opens again.
+pub(crate) fn facts_and_metadata(
+    open: impl FnOnce() -> Result<cap_std::fs::File>,
+) -> Result<(FileFacts, cap_std::fs::Metadata)> {
+    let mut file = open()?;
+    let metadata = file.metadata()?;
+    let facts = stream_facts(&mut file, None)?;
+    Ok((facts, metadata))
+}
 #[path = "file_many.rs"]
 mod many;
 #[path = "file_output.rs"]
@@ -290,20 +302,23 @@ fn inspect_prepared(
     capture: Option<(&ops_protocol::capture::OutputSink, bool)>,
 ) -> Result<Value> {
     let PreparedInspection { path, bytes } = prepared;
-    let mut facts = content_facts(&bytes);
-    if include_path {
-        facts["path"] = json!(path);
-    }
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(Failure::new(
             "OUTPUT_LIMIT",
             "file exceeds the 32 MiB in-memory content budget for text inspection",
         ));
     }
-    let text = String::from_utf8(bytes)
+    // Validate once and reuse the validated text and its line count for both
+    // pagination and facts; the hash still covers the original bytes.
+    let text = std::str::from_utf8(&bytes)
         .map_err(|_| Failure::new("ERR_INVALID_ENCODING", "File is not valid UTF-8"))?;
     // str::lines splits physical LF/CRLF, never bare CR or Unicode separators.
     // Empty files have zero lines; a final LF does not create a phantom line.
+    let line_count = text.lines().count();
+    let mut facts = content_facts_with_lines(&bytes, line_count);
+    if include_path {
+        facts["path"] = json!(path);
+    }
     let lines: Vec<_> = text
         .lines()
         .enumerate()
@@ -311,12 +326,15 @@ fn inspect_prepared(
         .take(args.limit)
         .map(|(i, line)| json!({"path":path,"line":i+1,"text":line}))
         .collect();
+    // `offset` is a 1-based line number, but 0 is legacy for "first line".
+    // Both therefore resume at line 1, so the next page must start at 2. Keep
+    // this base identical to the hex path's `end.div_ceil(16) + 1`.
     let value = output::bounded(
         lines,
-        text.lines().count(),
+        line_count,
         args.offset.saturating_sub(1),
-        args.offset,
-        text.lines().count(),
+        args.offset.max(1),
+        line_count,
         false,
         facts,
         budget,
@@ -717,7 +735,7 @@ pub use update_lock::UpdateLock;
 
 #[path = "file_single.rs"]
 mod single;
-use single::content_facts;
+use single::content_facts_with_lines;
 
 pub use publication::{authorize_write, check_revision};
 
@@ -778,6 +796,95 @@ mod tests {
     }
 
     #[test]
+    fn legacy_zero_offset_pages_like_the_first_line() {
+        // #1045 §1: 0 is legacy for "first line", so offset=0 and offset=1 must
+        // both resume at line 2 when limit=1. The base is the skipped line count
+        // plus one, matching the hex path's `end.div_ceil(16) + 1`.
+        let root = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("dsh-ops-zero-offset-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("lines.txt");
+        std::fs::write(&path, "alpha\nbeta\ngamma\n").unwrap();
+        let display = path.to_str().unwrap().to_string();
+
+        for offset in [0usize, 1] {
+            let value = inspect_args(
+                InspectArgs {
+                    path: display.clone(),
+                    offset,
+                    limit: 1,
+                    encoding: "utf-8".into(),
+                    view: "text".into(),
+                },
+                MAX_OUTPUT_BYTES,
+                false,
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                value["items"].as_array().unwrap().len(),
+                1,
+                "offset={offset}"
+            );
+            assert_eq!(value["items"][0]["line"], 1, "offset={offset}");
+            assert_eq!(value["nextOffset"], 2, "offset={offset}");
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn truncated_line_resumes_in_place_for_legacy_zero() {
+        // Reviewer follow-up on #1045 section 1: when a line is cut by the output
+        // budget it does not count as consumed, so nextOffset == next_base. At
+        // offset=1 that equals the requested offset (in-place resume), but at
+        // legacy offset=0 the base became 1, so the client is pointed at offset 1
+        // and reads the same cut line once more before the original failure.
+        let root = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("dsh-ops-trunc-line-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("wide.txt");
+        std::fs::write(&path, "x".repeat(64 * 1024)).unwrap();
+        let display = path.to_str().unwrap().to_string();
+
+        let mut observed = Vec::new();
+        for offset in [0usize, 1] {
+            let value = match inspect_args(
+                InspectArgs {
+                    path: display.clone(),
+                    offset,
+                    limit: 1,
+                    encoding: "utf-8".into(),
+                    view: "text".into(),
+                },
+                2048,
+                false,
+                None,
+            ) {
+                Ok(value) => value,
+                Err(error) => panic!("offset={offset} failed: {}", error.code),
+            };
+            let item = &value["items"][0];
+            observed.push((
+                offset,
+                value["nextOffset"].as_u64().unwrap(),
+                item["truncatedInLine"].as_bool().unwrap_or(false),
+            ));
+        }
+        std::fs::remove_dir_all(&root).ok();
+        println!("observed (offset, nextOffset, truncatedInLine): {observed:?}");
+        let zero = observed[0];
+        let one = observed[1];
+        assert!(
+            zero.2 && one.2,
+            "both pages should cut the line: {observed:?}"
+        );
+        assert_eq!(one.1, 1, "offset=1 resumes in place: {observed:?}");
+        assert_eq!(zero.1, 1, "offset=0 points at offset 1: {observed:?}");
+    }
+
+    #[test]
     fn hex_reads_a_bounded_window_beyond_the_content_budget() {
         let root = std::fs::canonicalize(std::env::temp_dir())
             .unwrap()
@@ -815,3 +922,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "file_text_tests.rs"]
+mod text_tests;

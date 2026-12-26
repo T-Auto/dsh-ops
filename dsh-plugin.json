@@ -3,7 +3,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-ops.native",
   "name": "dsh-ops",
-  "version": "0.5.8",
+  "version": "0.5.11",
   "license": "MIT",
   "facets": {
     "host": {
@@ -162,7 +162,7 @@
           "ops_load_sdk",
           "ops_discover_tools"
         ],
-        "notes": "A feature that is switched off in the row page is not mounted at all, exactly like the old per-row switch. Legacy component specifiers (mode-*, discovery, panel, tui, shell, file, ptc, hide-official, background) remain exported so a saved override still loads its module, but they are no longer inserted by the bundle."
+        "notes": "A feature that is switched off in the row page is not mounted at all. The package root is the only component entry: retired row specifiers (mode-*, discovery, panel, tui, shell, file, ptc, hide-official, background) are no longer exported, and a saved override for one is skipped without failing boot."
       }
     ]
   },

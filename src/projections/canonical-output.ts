@@ -1,5 +1,5 @@
 /** One execution contract with independent Native text and typed program output. */
-import type { ToolDefinition, ToolExecutionResult } from '../adapter/dsh/types.js'
+import type { ToolDefinition, ToolExecutionResult } from '../host/types.js'
 import type { Outcome } from '../kernel/outcome.js'
 import { toOutcome } from './ptc/outcome.js'
 import type { CanonicalData } from './ptc/outcome.js'

@@ -12,8 +12,8 @@ import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
 import { definitionsOf, executableOf } from './lib/tools-service.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { WORKER, requireWorker } from './lib/boundary.mjs'
-import { invoke } from '../lib/ptc/worker.js'
-import * as ptcModule from '../lib/ptc/index.js'
+import { invoke } from '../lib/execution/jobs.js'
+import * as ptcModule from '../lib/publication/ptc.js'
 import { legacyComponent } from './lib/legacy-component.mjs'
 const ptc = legacyComponent(ptcModule)
 import * as discoveryModule from '../lib/discovery/index.js'
@@ -39,7 +39,7 @@ function inventory(ctx) {
 }
 import { mountNativeCatalogue } from './lib/native-catalogue.mjs'
 import { resultStorage } from '../lib/kernel/result-storage.js'
-import { resultDefinition } from '../lib/file/result.js'
+import { resultDefinition } from '../lib/projections/native/result.js'
 import { CAPABILITIES, NATIVE_FILE_TOOLS } from '../lib/capabilities/registry.js'
 import { NATIVE_RESULT_PARAMETERS, STORAGE_REFERENCE } from '../lib/capabilities/result.js'
 import { isPresentationProbe } from '../lib/publication/presentation.js'
@@ -403,6 +403,17 @@ await test('Native page rendering preserves source/capture facts, complete chunk
   const failed = render({}, { status: 'error', error: { code: 'REFERENCE_EXPIRED', effectState: 'none', message: 'expired' } })[0].text
   assert.match(failed, /REFERENCE_EXPIRED/); assert.doesNotMatch(failed, /pageComplete=true/)
 })
+await test('Native result rendering relays put completeness without re-adding paging advice', () => {
+  const render = resultDefinition(async () => null).output.render
+  const empty = render({ action: 'put' }, { id: 'ref://session/result/1', total: 0, sourceTotal: 0, contentHash: 'sha256:empty', expires: 1, complete: true, omitted: 0 })[0].text
+  assert.match(empty, /pageComplete=true/); assert.match(empty, /omitted=0/)
+  assert.doesNotMatch(empty, /^Next:/m)
+  const stored = render({ action: 'put' }, { id: 'ref://session/result/2', total: 2, sourceTotal: 2, contentHash: 'sha256:rows', expires: 1, complete: false, omitted: 2,
+    nextAction: 'Use page with this id; references grant no filesystem authority.' })[0].text
+  assert.match(stored, /pageComplete=false/); assert.match(stored, /omitted=2/)
+  assert.match(stored, /^Next: Use page with this id/m)
+})
+
 await test('Native stored-reference output names the deferred pager selection route', async () => {
   const { renderNative } = await import('../lib/projections/native/render.js')
   const text = renderNative('grep', {}, { status: 'completed', items: [], reference: { refId: 'ref://s/grep/id' }, referenceRoot: '/work' })

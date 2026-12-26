@@ -7,7 +7,7 @@
  *
  * @module dsh-ops/settings/wizard-contract
  */
-import type { RemoteResult } from '../adapter/dsh/types.js'
+import type { RemoteResult } from '../host/types.js'
 import type { ProposedTool } from './wizard-parse.js'
 
 /** One selectable model: one option in the operator's dropdown. */
@@ -48,6 +48,7 @@ export function parseWizardDecision(value: unknown): WizardDecision {
 /** What one run did. */
 export interface WizardResult {
   status: 'written' | 'unchanged' | 'preview' | 'cancelled' | 'failed' | 'unavailable'
+  answerProblem?: 'budget' | 'empty' | 'format' | 'batch'
   preview?: WizardPreview
   backup?: string
   message: string
@@ -78,7 +79,24 @@ export interface WizardCatalog {
   problem?: string
 }
 
-export interface WizardTarget { file: string; configured: boolean; reservedIds: string[] }
+export interface WizardTarget {
+  file: string
+  configured: boolean
+  reservedIds: string[]
+  /** Absent if this host cannot reliably check the current catalog. */
+  pending?: string[]
+  /** User catalog host targets, not a claim that their bindings currently work. */
+  collected?: string[]
+  notListed?: string[]
+  /** Last batch checked by this service on this exact document. */
+  lastCheck?: { success: number; failed: number; unverified: number }
+  sources?: { source: string; inferred: boolean; count: number }[]
+  batchSize?: number
+  /** All catalog rows consume slots; only new targets need additional ones. */
+  capacity?: { used: number; limit: number; available: number; overflow: number }
+  updates?: number
+  revision?: string
+}
 
 /** The wizard's slice of the `opsSettings` remote. */
 export interface WizardRemote {

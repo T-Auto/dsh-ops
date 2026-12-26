@@ -7,8 +7,8 @@
  * profile or rename dsh-ops/file: name-qualified overrides would be skipped.
  * Explicit legacy panel capture:false is retained; no migration may start capture.
  */
-import type { Context } from './adapter/dsh/types.js'
-import type {} from './adapter/dsh/types.js'
+import type { Context } from './host/types.js'
+import type {} from './host/types.js'
 import { LEGACY_FASTCTX_KEYS } from './config.js'
 
 export const CONFIG_UPDATE_VERSION = 2
@@ -80,8 +80,7 @@ function warnSaveFailure(ctx: Context, error: unknown): void {
  * through the patch layer leaves every other row untouched.
  *
  * Errors, and a profile without the editor, degrade to an in-memory migration:
- * the effective config was already derived from `updatedConfig()` in
- * applyComponent, so the runtime stays confined either way and the next
+ * the effective config was already derived from `updatedConfig()` before validation, so the runtime stays confined either way and the next
  * activation retries the save. That degradation is #136's behaviour on purpose —
  * it never writes anything, never surfaces an error into the boot path, and never
  * needs an owning row to be correct — while the save itself is #138's channel.

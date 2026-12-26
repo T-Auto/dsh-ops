@@ -1,5 +1,5 @@
 /** Empty placeholders strict adapters send for optional file-tool fields. */
-import { normalizeArguments } from '../lib/file/contract.js'
+import { normalizeArguments } from '../lib/projections/native/contract.js'
 import { assert, report, test } from './lib/harness.mjs'
 
 await test('grep drops empty optional placeholders but keeps false and 0', () => {
@@ -22,8 +22,11 @@ await test('replace keeps an empty required pattern unchanged', () => {
   assert.deepEqual(normalizeArguments('replace', args), { pattern: '', replacement: 'b' })
 })
 
-await test('glob keeps a required empty pattern array', () => {
-  assert.deepEqual(normalizeArguments('glob', { pattern: [], path: '' }), { pattern: [] })
+await test('glob distinguishes omission from invalid explicit patterns', () => {
+  assert.deepEqual(normalizeArguments('glob', { path: '' }), {})
+  for (const pattern of [[], null, '', false]) {
+    assert.deepEqual(normalizeArguments('glob', { pattern, path: '' }), { pattern })
+  }
 })
 
 await test('unknown keys pass through untouched', () => {

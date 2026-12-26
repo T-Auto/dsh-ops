@@ -11,17 +11,12 @@ diagnostics, while external Native plugins may use the [provider contract](exter
 | Row `name` | Description | Default | Published tools |
 | --- | --- | --- | --- |
 | `dsh-ops` | Single-row bundle: built-in Standard/Cordis Native tools, PTC typed APIs, Minimal dynamic surface, and optional custom consumers | On | Depends on the selected preset and presentation |
-| `dsh-ops/panel` | Legacy entry retained for old profiles; use `panel.enabled` in the merged row | Off | None; see the [configuration reference](configuration-reference.md) |
-| `dsh-ops/tui` | Legacy entry retained for old profiles; use `tui.enabled` in the merged row | Off | None; see the [sidebar guide](tui-panel.md) |
-| `dsh-ops/mode-ops-ptc` | Legacy mode row retained for old profiles; use the merged row's `ops-ptc` section | On (inert and warns under the merged bundle) | Typed PTC APIs for `ops-ptc` sessions only; publishes nothing under the merged bundle |
 
-The `dsh-ops` row owns built-in and explicitly configured consumer plans. Native discovery and the PTC SDK loader are independent publication choices; file replacement and host-shell hiding are independent masks. Legacy entries remain only so old profiles can load; new configuration belongs to the single row. The former
-`dsh-ops/shell`, `dsh-ops/file`, `dsh-ops/ptc` and `dsh-ops/hide-official` modules remain as
-unsupported legacy exports for old profiles and are not part of the bundle.
+The `dsh-ops` row owns built-in and explicitly configured consumer plans. Native discovery and the PTC SDK loader are independent publication choices; file replacement and host-shell hiding are independent masks. The former `dsh-ops/panel`, `dsh-ops/tui`, `dsh-ops/mode-*`, `dsh-ops/discovery`, `dsh-ops/shell`, `dsh-ops/file`, `dsh-ops/ptc`, `dsh-ops/download-guard` and `dsh-ops/hide-official` rows are no longer exported: a saved profile entry naming one is skipped by the Loader without failing boot, and is never rewritten. Configure those features in the single row's own sections. Existing aliases for pre-rename tool names and the short-lived `lean-ptc` section keep migrating on load.
 
-`ops-ptc` is the merged row's fifth built-in mode: the plugin registers the preset at runtime through the host `agentPresets.register` (definition from the shipped `presets/ops-ptc.patch.yml` fragment parsed by the host's `loadOverlayPatches`), so the plugin manager has no matching preset row; disabling or unloading the plugin row removes the preset together with the tool surface. The default preset is never written automatically: the detail page's button makes `ops-ptc` the default once (`applied`/`no-update`/`unavailable`/`failed`), while apply, remount and unload leave the operator's own choice alone; see [Presets and the default mode](presets.md). It publishes only the JSON directory (`ops_discover_tool` and `ops_tool_info`) and adds the YAML-only `batchingGuidance`: the English lesson arrives once as a user-role message on the first accepted pre-step batch (from `prompts/batching-guidance.md`; source kind `dsh-ops:batching-guidance`, no plugin envelope, never the system prompt), and a **root** `run_code` program that breaks one of the three latched shape categories — `bypass`, `plan` or `shape` — queues one short notice (source kind `dsh-ops:batching-notice`) that the next pre-step appends as a user-role message; each category latches once per turn, a compliant program re-arms it, priority is `bypass` → `plan` → `shape`, and the program is never blocked or rewritten. A legacy profile that still names `dsh-ops/mode-ops-ptc` loads that module; under the merged bundle it only warns and stays inert, and its configuration belongs in the merged row's `ops-ptc` section.
+The plugin registers `ops-ptc` at runtime. It starts with permitted resident tools, a directory for additional tools when dynamic loading is on, and step-specific system guidance by default. Use the `ops-ptc` section of the single row; the retired `dsh-ops/mode-ops-ptc` row is no longer exported. See [Presets and the default mode](presets.md).
 
-The former `dsh-ops/background` component (FastCtx background jobs: `ops_run`, `ops_run_background`, `ops_job_output`, `ops_job_list`, `ops_job_kill`) has been removed. A profile row that still names it loads as a no-op: it accepts any config, publishes nothing, and logs one warning that the row can be deleted.
+The former `dsh-ops/background` component (FastCtx background jobs: `ops_run`, `ops_run_background`, `ops_job_output`, `ops_job_list`, `ops_job_kill`) has been removed. A profile row that still names it is skipped by the Loader without failing boot and can be deleted.
 
 ---
 
@@ -31,10 +26,10 @@ The shared catalogue has 20 entries. The generated PTC SDK contains 18 APIs: 15 
 
 | Tool | Purpose | Full-access requirement |
 | --- | --- | --- |
-| `ops_read_files` | Resident bounded UTF-8 ranges from 1-32 files | No command permission gate¹ |
+| `ops_read_files` | Bounded UTF-8 ranges from 1-32 files | No command permission gate¹ |
 | `ops_inspect_local_file` | Bounded UTF-8 text lines and hex | No command permission gate¹ |
 | `ops_grep` | Rust regex search, multiple file filters, counts/summaries | No command permission gate¹ |
-| `ops_glob` | Multiple path patterns with exclusions | No command permission gate¹ |
+| `ops_glob` | List immediate entries or search with patterns and exclusions | No command permission gate¹ |
 | `ops_replace` | Mechanical cross-file literal replacement; use host edit for precise changes | No command permission gate¹ |
 | `ops_write_file` / `ops_edit_file` | File writes and atomic edits within one file, retaining revision/CAS | Writes follow current authority¹ |
 | `ops_diff` / `ops_stat` | Compare text and inspect metadata | No command permission gate¹ |
@@ -58,7 +53,9 @@ no resident file tool; its sessions receive the dynamic-loading entry and activa
 through [tool discovery](discovery.md). PTC mode exposes the same capabilities through the typed SDK.
 Routing lists only the tools currently published in that scope.
 
-File paths resolve relative to the DSH session cwd. `ops_read_files` takes a `files` array of paths with independent 1-based offsets and limits; single-file operations take `path`. The Native reference pager accepts the original reference `root`. No file tool accepts `workspace`, `cwd` or `file_path` aliases. Text tools are UTF-8 first; document tools use their own bounded format/encoding contracts. glob and grep do not traverse symlinks, junctions, reparse points, hidden files or `.git`.
+Relative paths use the agent’s live DSH `workingDirectory`. In DSH 0.2.3-alpha.2, new in-process children inherit the parent’s current directory unless the host sets one. Shell `workdir` applies to one call. OPS does not accept model-selected workspace roots. DSH can restore the original project when a directory disappears; a replacement at the same path may be a different project. Check the active workspace before resuming edits. Host sandbox policy still applies.
+
+`ops_read_files` takes a `files` array of paths with independent 1-based offsets and limits; single-file operations take `path`. The Native reference pager accepts the original reference `root`. No file tool accepts `workspace`, `cwd` or `file_path` aliases. Text tools are UTF-8 first; document tools use their own bounded format/encoding contracts. glob and grep do not traverse symlinks, junctions, reparse points, or `.git`; dot-prefixed entries are hidden by default.
 
 When the host provides its `fs` service, `ops_inspect_local_file` reads and real `ops_replace` writes are recorded in the host's read-before-edit table (`fs/observed`) exactly like host `read`/`edit`: a file read with ops can be edited with host `edit` directly, and an ops write does not make the host's earlier read look like an external change. `ops_grep`, `ops_glob` and `dryRun` record nothing.
 
@@ -75,12 +72,15 @@ Native emits a file header, numbered escaped source lines and revision/continuat
 | `limit` | integer 1–10000 | Maximum lines returned |
 | `encoding` | `utf-8` | Encoding |
 | `view` | `text` \| `hex` | View mode |
+| `joined` | boolean | PTC text only, default `false`; also supported on `ops_read_files`. See [result contracts](ptc-outcomes.md). |
 
 ### `ops_glob`
 
-The discovered file-tool schemas include concise field-level help. `pattern` here is a JSON array of quoted strings, unlike the single regex string accepted by `ops_grep` or the literal strings accepted by `ops_replace`. Search defaults, output modes and preview flags are described on the corresponding fields; validation constraints are unchanged.
+**Browse one level.** `ops_glob({})` lists the current directory; `ops_glob({path:"src"})` lists only the children of `src`, including empty directories. When both `pattern` and `outputMode` are omitted, results are names such as `main.ts` and `lib/`, relative to the listed directory. Setting `outputMode` to `paths` or `details` returns full paths; browsing with `details` also reports `kind`.
 
-Find regular files below `path`. `pattern` is an **array** of globs matched segment by segment against paths relative to `path` (ASCII case-insensitive), e.g. `["**/*.md","!vendor/**"]`: `*.md` matches the top level only and `**/*.md` any depth; a `!` prefix excludes, and at least one positive entry is required. A bare string is rejected; there is no `include` field.
+Pages default to 100 entries. Without `pattern`, a page can end earlier at a whole entry to fit about 20,000 JSON characters in `items` or a smaller byte budget. Check `scanComplete`, `pageComplete` and `nextOffset`: a complete page need not be the last. After a complete scan, reuse `data.continuation` with unchanged query options; omit `offset` or use `nextOffset`. A changed query or directory listing can invalidate the cursor (`SEARCH_STALE`); restart the query. Narrow incomplete scans.
+
+**Search explicitly.** `pattern: ["*"]` returns full paths of immediate files by default, not a directory listing. `pattern` is an **array** of globs matched segment by segment against paths relative to `path` (ASCII case-insensitive), e.g. `["**/*.md","!vendor/**"]`: `*.md` matches the top level only and `**/*.md` any depth; a `!` prefix excludes, and at least one positive entry is required. An empty array, `null` or a bare string is rejected; there is no `include` field.
 
 Each segment accepts this syntax, ASCII and case-insensitive like the literal comparison it extends:
 
@@ -110,11 +110,13 @@ Dot-prefixed directories (`.github`, `.vscode`, `.config`) are pruned by default
 | Parameter | Type | Notes |
 | --- | --- | --- |
 | `path` | string | Search root |
-| `pattern` | string[] (required, ≥1) | Glob patterns |
+| `pattern` | string[] (optional, ≥1) | Omit to browse one level |
+| `kind` | `file` \| `directory` \| `all` | Defaults to `all` when browsing, `file` with a pattern |
 | `outputMode` | `paths` \| `details` | Output shape |
 | `sort` | `path` \| `modified` | Ordering |
 | `offset` | integer | Paging start |
-| `limit` | integer 1–10000 | Maximum entries |
+| `limit` | integer 1–10000 | Maximum entries; default 100 |
+| `continuation` | string | Opaque search cursor from a complete scan |
 | `includeHidden` | boolean | Traverse dot-prefixed directories; default `false` |
 
 ### `ops_grep`
@@ -176,9 +178,9 @@ Each reader separates scan, page, display and reference-capture completeness. A 
 
 The `dsh-ops/mode-ptc` row is on by default and publishes these tools only in sessions composed from
 the PTC preset. Its host row switch preserves explicit disablement and its configured pool. The merged
-row describes it with the `ptc` section; the `ops-ptc` section publishes only the JSON directory and adds the
-batch-call guidance by default (its preset is registered at plugin runtime). See the OPS PTC mode section of
-the [configuration reference](configuration-reference.md).
+row describes it with the `ptc` section. Unlike the ordinary SDK loader, `ops-ptc` uses a directory for additional tools. See the [configuration reference](configuration-reference.md).
+
+In `ops-ptc`, `ops_remove` is resident by default only when allowed by the tool pool and current permissions. It requires `path` and the observed `expectedRevision` and unlinks one regular file without trash. No directories, links or recursion. Read-only scopes cannot remove files.
 
 ### `ops_batch`
 
@@ -197,7 +199,7 @@ Preflight and verify copy / move / remove.
 
 ### `ops_result`
 
-Bounded session-owned result references: PTC can put object rows; Native file tools expose page/release only for ref:// handles. Page uses top-level equals/fields and quantity/byte budgets. New references default to session lifetime (ttlMs=0), optionally up to seven days; only legacy r- snapshots use 24h expiry. Job audits are read-only and remain PTC-only. References are observations, never authority. Native root defaults to current session cwd; PTC defaults to the workspace root. See [paging and capture completeness](result-budgets.md#native-and-ptc-reference-pages).
+Bounded session-owned result references: PTC can put object rows; Native file tools expose page/release only for ref:// handles. Page uses top-level equals/fields and quantity/byte budgets. New references default to session lifetime (ttlMs=0), optionally up to seven days; only legacy r- snapshots use 24h expiry. Job audits are read-only and remain PTC-only. References are observations, never authority. Native and PTC default to the current session cwd; after a directory change pass the original `root`. See [paging and capture completeness](result-budgets.md#native-and-ptc-reference-pages).
 
 | Parameter | Type | Notes |
 | --- | --- | --- |
@@ -219,11 +221,11 @@ Routing: **toolkit → bash → host PowerShell**. Every enabled mode replaces t
 (`pwsh`/`pwsh_persistent`) with `ops_bash` while that counterpart is visible; POSIX sessions already
 run the host's own bash.
 
-On Windows x64 the package embeds the complete official Niubash v1.5.0 portable payload (rubash and WinuxCmd plus all upstream bundled tools/licenses). Each invocation verifies the immutable source and uses a fresh verified execution copy. `dsh-ops bash-runtime install` installs this same pinned archive into DSH_HOME; `status`, `niubash` and confirmed `remove --yes` manage that copy. The settings page's **Bash executor** card switches to Niubash, picks a scanned Git Bash or accepts an absolute path, and writes `bashPath` on save; a `bashPath` naming a Niubash tree counts as the default executor. `bashPath` may explicitly select Git Bash; missing or corrupt Niubash never falls back to ambient Bash, even with `allowSystemShellFallback: true`. Restricted calls still require the host sandbox (Windows reports partial enforcement); incompatible custom MSYS is rejected. POSIX hosts execute the system Bash. PowerShell stays host-selected. This is a staged distribution choice, not a claim that rubash-only is unusable.
+On Windows x64 the package embeds the complete official Niubash v1.5.8 portable payload pinned to this local candidate (rubash and WinuxCmd plus all upstream bundled tools/licenses); that version is for the local candidate only, is not published or tested, and differs from the published release. Each invocation verifies the immutable source and uses a fresh verified execution copy. `dsh-ops bash-runtime install` installs this same pinned archive into DSH_HOME; `status`, `niubash` and confirmed `remove --yes` manage that copy. The settings page's **Bash executor** card switches to Niubash, picks a scanned Git Bash or accepts an absolute path, and writes `bashPath` on save; a `bashPath` naming a Niubash tree counts as the default executor. `bashPath` may explicitly select Git Bash; missing or corrupt Niubash never falls back to ambient Bash, even with `allowSystemShellFallback: true`. Restricted calls still require the host sandbox (Windows reports partial enforcement); incompatible custom MSYS is rejected. POSIX hosts execute the system Bash. PowerShell stays host-selected. This is a staged distribution choice, not a claim that rubash-only is unusable.
 
 - `ops_bash`: the preferred general command executor. Use `command` for short commands and `script_path` for long scripts.
   Cancellation also stops pending sandbox preparation; a late preparation result cannot start the command. When cancellation races a timeout, the first cause is reported.
-  Relative `workdir` paths (including `.`) resolve against the calling session's workspace, not the host process directory. Omitting `workdir` or passing a blank string uses that workspace; absolute paths remain absolute. Missing or non-directory targets are rejected before execution, with the resolved path in the error.
+  Relative `workdir` paths (including `.`) resolve against the calling agent's live working directory, not the host process directory. Omitting `workdir` or passing a blank string uses that directory. `workdir` affects only this call; absolute paths remain absolute. Missing or non-directory targets are rejected before execution, with the resolved path in the error.
   On Windows, `\child` uses the session's drive; a drive-relative path such as `C:child` on a different drive must be written as an absolute path. A POSIX-style absolute path names its drive as `/d/…` (bash's own spelling for `D:\…`) and is mapped onto the Windows form before validation; a `/`-rooted path with no usable drive letter (`/`, `/tmp/x`) is refused, because Windows would read it against the host process's current drive.
 - Host `pwsh`: Windows-native operations, using the host-selected PowerShell.
 
@@ -280,7 +282,7 @@ assembled prompt and leaves one note naming the executable OPS replacement (#983
 <!-- hide-official-scope:end -->
 
 - **read:** both use 1-based line offsets and bounded limits. OPS additionally offers hex viewing, returns revision and paging information, and uses its local-file permission and credential fences. This selection does not replace `read_image`, attachments, directories, or non-local filesystem providers.
-- **glob:** the host accepts one pattern string and matches a bare basename at any depth, including hidden and ignored files. OPS accepts an array of globs relative to `path`; `*.ts` matches only the top level, so use `**/*.ts` for recursion. OPS supports exclusions and paging, and does not traverse symlinks, reparse points, hidden files or `.git`. The search coverage and ordering are not identical.
+- **glob:** the host accepts one pattern string and matches a bare basename at any depth, including hidden and ignored files. OPS can browse without a pattern or accept an array of globs relative to `path`; `*.ts` matches only the top level, so use `**/*.ts` for recursion. OPS supports exclusions and paging and skips hidden entries by default. Symlinks, reparse points and `.git` stay excluded. The search coverage and ordering are not identical.
 - **grep:** the host accepts a single glob filter and ripgrep regular expressions. OPS uses Rust regex, an array of relative globs, optional context and output modes, plus bounded paged coverage. Read its completion/truncation fields; a partial scan is not an exhaustive negative result. Host overflow artifacts and OPS paging are different workflows.
 
 All OPS calls keep their own session-cwd base, permission checks and output contracts. Replacing an official tool does not broaden authority.

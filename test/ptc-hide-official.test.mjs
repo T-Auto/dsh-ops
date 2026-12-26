@@ -7,7 +7,8 @@ import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import * as Ptc from '../lib/components/mode-ptc/index.js'
+import { modeRow } from './lib/mode-row.mjs'
+const Ptc = modeRow('ptc')
 import { bootHost, shutdown } from './lib/host.mjs'
 import { selectExecutor, prepareStep, executeCall } from './lib/executor.mjs'
 import { mountReplacements } from '../lib/publication/replacements.js'
@@ -74,7 +75,7 @@ let serial = 0
  * The fixture used to take a `mode` parameter that every caller passed as
  * `'ptc'`; it is deleted rather than kept as a constant. The typed-directory
  * preset (`ops-ptc`) has no hiding contract to assert here: the consumer skips
- * the replacement controller for typed discovery (`src/consumer/mount.ts`), so
+ * the replacement controller for typed discovery (`src/assembly/mount.ts`), so
  * it never withdraws the official file tools in the first place.
  */
 async function fixture(cwd, options, body, make = definition) {

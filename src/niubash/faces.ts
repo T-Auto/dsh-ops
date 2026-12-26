@@ -1,12 +1,15 @@
 /** Command family the frozen Niubash winuxcmd actually implements (#966, #973).
  *
  * Two measured sources: upstream's activate-winuxcmd.sh and the applet list the
- * frozen payload advertises through `winuxcmd wpm links list` (171 applets), plus
- * the six external utility faces non-shell callers need (`env`, `false`, `kill`,
- * `test`, `[`, `true`), minus the applets the multi-call binary answers with
- * "command not found" (measured: jq, link): a generated argv0 stub for those would
- * only shadow the system command with an entry that cannot run it. bash/sh keep
- * their original Niubash shims.
+ * frozen payload advertises through `winuxcmd wpm links list` (172 applets,
+ * including env). The five external utility faces non-shell callers need that the
+ * advertised list omits (`[`, `false`, `kill`, `test`, `true`) are added on top,
+ * for 177 declared faces. env is not among them: it is advertised and ships with
+ * the payload as `winuxcmd/usr/bin/env.exe`, so it is never generated. The list
+ * leaves out the applets the multi-call binary answers with "command not found"
+ * (measured: jq, link): a generated argv0 stub for those would only shadow the
+ * system command with an entry that cannot run it. bash/sh keep their original
+ * Niubash shims.
  *
  * The list must stay in step with the binary in both directions: an omitted
  * applet is simply missing from the prepared PATH (#973), while a face the

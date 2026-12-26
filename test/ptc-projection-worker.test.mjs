@@ -5,9 +5,9 @@ import { docx, paragraph } from './lib/document-fixture.mjs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { validateJsonSchemaValue, assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
-import { definition, PTC_API_TOOLS } from '../lib/ptc/contract.js'
-import { decodeContinuation } from '../lib/ptc/projection/continuation.js'
-import { workerEnvelope } from '../lib/worker-protocol.js'
+import { definition, PTC_API_TOOLS } from '../lib/projections/ptc/contract.js'
+import { decodeContinuation } from '../lib/projections/ptc/continuation.js'
+import { workerEnvelope } from '../lib/execution/protocol.js'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { requireWorker, request, callWorker, envelopeOf } from './lib/boundary.mjs'
 requireWorker('ptc-projection-worker')
@@ -35,6 +35,30 @@ await test('all file observations validate and retain text, hex, stat and search
     const failed = await call(root, 'read_files', { files: [{ path: file }, { path: path.join(root, 'missing') }] })
     assert.equal(failed.status, 'error'); assert.equal(failed.data.items[0].items[1].text, 'βeta')
     assert.equal((await call(root, 'grep', { path: root, pattern: '[' })).error.code, 'INVALID_ARGUMENT')
+  })
+})
+await test('clipped grep content validates with the file byte offset of the hidden match', async () => {
+  await withTempDir('ptc-grep-cut', async root => {
+    const file = path.join(root, 'long.txt')
+    const prefix = 'é'.repeat(100_000)
+    fs.writeFileSync(file, `lead\n${prefix}needle\n`)
+    const out = await call(root, 'grep', { path: file, pattern: 'needle', outputMode: 'content' })
+    assert.equal(out.status, 'error')
+    assert.equal(out.error.code, 'RESULT_PARTIAL')
+    assert.equal(out.data.truncatedBy, 'output-budget')
+    const [row] = out.data.items
+    assert.equal(row.truncatedInLine, true)
+    assert.equal(row.matchByte, Buffer.byteLength(`lead\n${prefix}`))
+    // Follow the wire offset through the actual bounded hex reader, not a character index.
+    const hex = await call(root, 'inspect_local_file', {
+      path: file, view: 'hex', offset: Math.floor(row.matchByte / 16) + 1, limit: 1,
+    })
+    assert.equal(hex.status, 'completed')
+    const [window] = hex.data.items
+    const bytes = Buffer.from(window.text.replaceAll(' ', ''), 'hex')
+    assert.equal(bytes.toString('utf8', row.matchByte - window.offset, row.matchByte - window.offset + 6), 'needle')
+    assert.ok(row.bytesOmitted > 0)
+    assert.equal(row.bytesTotal, Buffer.byteLength(row.text) + row.bytesOmitted)
   })
 })
 await test('table observations validate actual lexical rows through the PTC output schema', async () => {

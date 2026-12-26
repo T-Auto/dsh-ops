@@ -1,6 +1,6 @@
-/** Dual-version definition readers. Registry diagnostics and step admission stay distinct. */
-import type { ToolDefinition } from '../adapter/dsh/types.js'
-import { toolDefinitions, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
+/** Definition readers: registry diagnostics and step admission stay distinct. */
+import type { ToolDefinition } from '../host/types.js'
+import { toolDefinitions, type ToolStepLike } from '../host/tool-registry.js'
 
 const identities = new WeakMap<object, number>()
 let sequence = 0
@@ -25,14 +25,14 @@ const unescape = (text: string): string => {
   }
   return out
 }
-/** Read one public definition list without schema cloning or per-name lookups. */
-export const surfaceOf = (tools: unknown, scope?: object, stepOrSet?: ToolStepOrSet): string =>
+/** Read one definition list without schema cloning or per-name lookups. */
+export const surfaceOf = (tools: unknown, scope?: object, stepOrSet?: ToolStepLike): string =>
   toolDefinitions(tools, scope, stepOrSet).map(definition => `${flatten(definition.name)}\u0001${identityOf(definition)}`).join('\u0000')
 
 /** Recover names from a registration-identity key. */
 export const surfaceNames = (surface: string): string[] =>
   surface === '' ? [] : surface.split('\u0000').map(entry => unescape(entry.split('\u0001')[0]!))
 
-/** Omit toolStep/toolSet only when inspecting registrations rather than a prepared model step. */
-export const visibleNames = (tools: unknown, scope?: object, stepOrSet?: ToolStepOrSet): string[] =>
+/** Omit the model step only when inspecting registrations rather than a prepared step. */
+export const visibleNames = (tools: unknown, scope?: object, stepOrSet?: ToolStepLike): string[] =>
   toolDefinitions(tools, scope, stepOrSet).map(definition => definition.name)

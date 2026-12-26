@@ -9,7 +9,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { FILE_TOOLS, FILE_MUTATIONS, publicToolName } from '../lib/policy.js'
-import { PARAMETERS, definition, normalizeArguments } from '../lib/file/contract.js'
+import { PARAMETERS, definition, normalizeArguments } from '../lib/projections/native/contract.js'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { callTool, callWorker, request, envelopeOf, requireWorker } from './lib/boundary.mjs'
 requireWorker('file-operations')
@@ -158,6 +158,9 @@ await test('native selector reasons never conflate credential or path restrictio
     for (const [options, reason] of [[{ readOnly: true }, 'read-only'], [{ writeRoots: [] }, 'write-roots']]) {
       const value = await call('write_file', args, root, options)
       failed(value, 'POLICY_DENIED'); assert.equal(value.error.reason, reason)
+      const deniedRemove = await call('remove', { path: target, expectedRevision: rev(target) }, root, options)
+      failed(deniedRemove, 'POLICY_DENIED'); assert.equal(deniedRemove.error.reason, reason)
+      assert.equal(fs.readFileSync(target, 'utf8'), 'keep')
     }
     const denied = envelopeOf(await callWorker(JSON.stringify({ ...request('stat', { path: target }, { root }), deny_roots: [target] })), assert)
     // This security layer distinguishes the credential fence from selector denial.

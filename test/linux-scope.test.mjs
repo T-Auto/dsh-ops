@@ -3,7 +3,7 @@
  * corrected ad-hoc `D-platform` / `D2-platform` probes in
  * `dsh-ops-boundary-report.md`.
  *
- * The suite drives this checkout's own resolver (`lib/ptc/runtime.js`) and the
+ * The suite drives this checkout's own resolver (`lib/execution/runtime.js`) and the
  * declarations beside it, not an installed copy, so it describes the tree that
  * is about to be published rather than whatever happens to be installed on the
  * machine running the gate.
@@ -12,15 +12,18 @@
  *
  * - The platform gate refuses a foreign target by name and names the supported
  *   set; it is not a truthiness check on `process.platform`.
- * - A runtime directory is trusted only when `provenance.json` matches the
- *   worker byte-for-byte: a tampered worker, a forged receipt and a missing
- *   receipt are all refused, and a foreign-only `runtime/` is never a
+ * - Runtime selection trusts a `runtime/` directory only through
+ *   `provenance.json`'s identity fields (target, version, executable); its
+ *   digest is a build-time payload identifier, so resolving never re-reads or
+ *   hashes the worker binary. A receipt identity mismatch and a missing
+ *   receipt are still refused, and a foreign-only `runtime/` is never a
  *   cross-platform substitute.
  * - The three declaration layers agree: `package.json` `os`, the resolver's
  *   `PLATFORMS`, and `dsh-plugin.json`'s `contributes['x-components']` row for
  *   the merged component. This is the corrected form of probe D11, which searched
  *   the manifest for the literal string `linux-x64` and so always failed.
- * - The staged worker for this host hashes to exactly the digest in its receipt.
+ * - The staged worker for this host hashes to exactly the digest in its receipt
+ *   (the build-time integrity check; runtime resolution does not recompute it).
  *
  * Platform. All of it runs on win32 as well: the resolver is plain JavaScript,
  * and the fixtures use Node paths and a synthetic worker rather than the real
@@ -40,7 +43,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { PLATFORMS, resolveWorker, workerName } from '../lib/ptc/runtime.js'
+import { PLATFORMS, resolveWorker, workerName } from '../lib/execution/runtime.js'
 import { PACKAGE_ROOT, assert, report, test, withTempDir } from './lib/harness.mjs'
 import { requireWorker } from './lib/boundary.mjs'
 
@@ -105,18 +108,29 @@ await test('every foreign target is refused by name, naming the supported set', 
   assert.equal(workerName('linux'), 'dsh-ops-worker')
 })
 
-await test('a tampered worker, a forged receipt and a missing receipt are all refused', async () => {
+await test('runtime selection does not hash the packaged worker; receipt identity still gates it', async () => {
   await withTempDir('linux-scope-tamper', async root => {
     const packageRoot = stagePackage(path.join(root, 'tampered'))
     const tampered = stageRuntime(packageRoot, { target: HOST_TARGET, bytes: Buffer.from('worker bytes before tampering') })
     const bytes = fs.readFileSync(tampered.worker)
     bytes[Math.floor(bytes.length / 2)] ^= 0xff
     fs.writeFileSync(tampered.worker, bytes)
-    assert.throws(() => resolveWorker({}, { packageRoot, env: {} }), /provenance mismatch/)
+    assert.equal(resolveWorker({}, { packageRoot, env: {} }), tampered.worker,
+      'the payload digest is a build-time check; resolving must not re-read and hash the worker')
 
     const forgedRoot = stagePackage(path.join(root, 'forged'))
-    stageRuntime(forgedRoot, { target: HOST_TARGET, overwrite: 'f'.repeat(64) })
-    assert.throws(() => resolveWorker({}, { packageRoot: forgedRoot, env: {} }), /provenance mismatch/)
+    const forged = stageRuntime(forgedRoot, { target: HOST_TARGET, overwrite: 'f'.repeat(64) })
+    assert.equal(resolveWorker({}, { packageRoot: forgedRoot, env: {} }), forged.worker,
+      'a forged receipt digest must not be recomputed at runtime')
+
+    const metadataRoot = stagePackage(path.join(root, 'metadata'))
+    const metadata = stageRuntime(metadataRoot, { target: HOST_TARGET })
+    const receipt = JSON.parse(fs.readFileSync(metadata.receipt, 'utf8'))
+    for (const [field, value] of [['target', 'foreign-x64'], ['version', '0.0.0'], ['executable', 'other-worker']]) {
+      fs.writeFileSync(metadata.receipt, JSON.stringify({ ...receipt, [field]: value }))
+      assert.throws(() => resolveWorker({}, { packageRoot: metadataRoot, env: {} }), /provenance mismatch/,
+        `receipt ${field} mismatch must still be refused`)
+    }
 
     const noReceiptRoot = stagePackage(path.join(root, 'no-receipt'))
     stageRuntime(noReceiptRoot, { target: HOST_TARGET, receipt: false })

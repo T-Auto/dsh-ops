@@ -12,11 +12,58 @@ import { Context } from '@deepseek-ai/cordis'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
-import { analyzeProgram, violationsOf, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/batching-guidance.js'
+import { createProgramLatch } from '../lib/ptc/latch.js'
+import { analyzeProgram, violationsOf } from '../lib/ptc/analyzer.js'
+import { opsRules, BATCHING_GUIDANCE_ID, BATCHING_GUIDANCE_REVISION, BATCHING_NOTICE_ID, BATCHING_NOTICE_SOURCE_KIND, LOAD_PROSE_ANCHOR, LOAD_SECTION_HEADING, LOAD_TABLE_ROW_PREFIX, SANDBOX_SECTION_HEADING, loadBatchingGuidance, outputModeFromInstructions, renderBatchingGuidance as renderWithOutputMode } from '../lib/ptc/teaching.js'
 
 /** The editable guidance file shipped at the package root, outside the build output. */
 const GUIDANCE_FILE = path.join(PACKAGE_ROOT, 'prompts', 'batching-guidance.md')
 const renderBatchingGuidance = (text, surface) => renderWithOutputMode(text, { outputMode: 'return', ...surface })
+
+await test('OPS system examples require step admission and the correct runtime output mode', () => {
+  const render = (names, outputMode = 'inspect', available = true) => opsRules({ outputMode, sandbox: 'read-only' }, new Set(names), available)
+  assert.equal(render([]), '')
+  assert.doesNotMatch(render(['ops_inspect_local_file', 'ops_edit_file'], 'neutral'), /joined:true|expectedRevision/)
+  assert.doesNotMatch(render(['ops_discover_tool', 'ops_read_files']), /id:read/)
+  assert.doesNotMatch(render([]), /To write, send|sandbox_permissions/)
+  const latch = createProgramLatch(() => ({ resident: [] }), true), agent = {}
+  assert.equal(latch.observe(agent, 'await tools.a({})'), undefined)
+  assert.equal(latch.stats(agent).total, 0)
+  const text = render(['ops_inspect_local_file', 'ops_glob', 'ops_discover_tool', 'subagent'])
+  assert.match(text, /via inspect/); assert.match(text, /id:read/); assert.match(text, /Delegate only/)
+  assert.match(text, /clipped lines/); assert.match(text, /investigate without changing state/)
+  assert.match(text, /Partial coverage is not proof of absence/)
+  assert.match(text, /\{ status, data, coverage \}/)
+  assert.match(text, /r\.data\.text/)
+  assert.match(text, /never top-level r\.text or r\.items/)
+  assert.match(text, /distinct-file edits with Promise\.all/)
+  assert.match(text, /do not call unlisted names such as tools\.read/)
+  assert.match(text, /r\.data\.revision is already included/)
+  assert.match(text, /without joined:true, lines are in r\.data\.items/)
+  assert.doesNotMatch(text, /ops_bash|ops_grep|ops_read_files|snippets/)
+  assert.doesNotMatch(text, /expectedRevision|return\(/)
+  assert.doesNotMatch(render(['ops_discover_tool'], 'return', false), /id:read/)
+})
+
+await test('OPS guidance tracks capabilities, not registrations or model identity', () => {
+  const names = new Set(['ops_glob', 'ops_grep', 'ops_edit_file', 'ops_write_file', 'ops_remove', 'ops_result', 'ops_bash', 'research'])
+  const render = (sandbox, outputMode) => opsRules({ sandbox, outputMode }, names, false)
+  for (const mode of ['read-only', undefined]) {
+    assert.doesNotMatch(render(mode, 'inspect'), /ops_edit_file|ops_write_file|ops_remove|expectedRevision/)
+  }
+  const text = render('workspace-write', 'console')
+  for (const part of ['via console.log', 'ops_glob({})', 'ops_grep', 'ops_edit_file', 'expectedRevision',
+    'ops_write_file', 'ops_remove', 'A job ID is pending', 'a reference is not authority', 'search snippets']) {
+    assert.ok(text.includes(part), part)
+  }
+  assert.doesNotMatch(text, /ops_inspect_local_file|id:read|Delegate only/)
+  assert.match(render('danger-full-access', 'return'), /via return/)
+  assert.doesNotMatch(render('workspace-write', 'neutral'), /via inspect|via console|via return/)
+  names.clear(); names.add('ops_discover_tool'); names.add('ops_read_files')
+  const active = opsRules({ outputMode: 'inspect' }, names, true)
+  assert.match(active, /ops_read_files/); assert.match(active, /in one call instead of looping/); assert.doesNotMatch(active, /id:read|ops_bash|ops_remove/)
+  assert.equal(text.split('## Available this step')[0], active.split('## Available this step')[0])
+})
 
 await test('the shipped guidance is English Markdown with its host-source identity', () => {
   // The wording is editable data, so pin its structure and the rules delivery relies on.
@@ -29,7 +76,7 @@ await test('the shipped guidance is English Markdown with its host-source identi
   assert.equal(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-notice')
   assert.notEqual(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-guidance')
   // A wording or format change is a product change and must bump the revision.
-  assert.equal(BATCHING_GUIDANCE_REVISION, '12')
+  assert.equal(BATCHING_GUIDANCE_REVISION, '13')
 })
 
 await test('the guidance loader returns exactly the shipped Markdown file', () => {
@@ -50,7 +97,7 @@ await test('an unreadable guidance file degrades to an empty string without thro
 await test('the ops-ptc row is the one row configured to deliver the guidance', async () => {
   const { parse } = await import('yaml')
   const { resolveMergedConfig } = await import('../lib/settings/merged.js')
-  const { resolveModeConfig } = await import('../lib/modes/config.js')
+  const { resolveModeConfig } = await import('../lib/presets/config.js')
   const { modeGate } = await import('../lib/presets/builtin.js')
   // Only ops-ptc defaults on; the row-level switch remains an explicit override.
   const defaults = resolveMergedConfig()
@@ -192,7 +239,7 @@ await test('the core rules require JSON-safe completions', () => {
 await test('the shipped lesson measures its declared trimmed size', () => {
   // The trim record in the PR declares this size; a wording edit must bump the
   // revision and this number together. The 84 B delivery prefix is counted separately.
-  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 8914)
+  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 7451)
 })
 
 const loaderExampleSurface = {

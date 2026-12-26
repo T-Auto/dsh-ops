@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { presetOf } from '../lib/consumer/identity.js'
+import { presetOf } from '../lib/assembly/identity.js'
 
 const view = {}
 const session = { header: { agentPreset: 'header' }, readonlyView: () => view }

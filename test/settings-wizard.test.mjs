@@ -19,7 +19,7 @@ const model = (chunks) => ({ calls: [], providers: [{ id: 'prov', name: 'Provide
   async listModels() { return [{ id: 'model-a', name: 'Model A' }, { id: 'model-b' }] },
   stream(options) { this.calls.push(options); return (async function* () { for (const chunk of chunks) yield chunk })() },
 })
-const tools = (...names) => ({ definitions: () => names.map(name => ({ name, description: name + ' does things. More text.' })) })
+const tools = (...names) => ({ getAll: () => names.map(name => ({ name, description: name + ' does things. More text.' })) })
 const settings = () => ({ written: [], async update(namespace, value) { this.written.push({ namespace, value }) } })
 const host = (home, overrides = {}) => new WizardActions({
   context: { get: () => undefined }, env: { DSH_HOME: home },
@@ -48,15 +48,12 @@ await test('wizard RPCs accept only declared arguments without a caller signal',
 
 await test('registry failures stop the wizard before a model call', () => withTempDir('wizard-registry', async root => {
   const llm = model([])
-  // A missing reader is "unavailable"; a reader that is present but throws is a
-  // failed enumeration. Both dialects must make that distinction: legacy
-  // definitions(), the alpha.3 registered view, and the 0.3 public root view.
+  // A missing reader is "unavailable"; a 0.3 root reader that is present but
+  // throws is a failed enumeration.
   const registries = [
     [{}, 'unavailable'],
     [{ getAll() { throw new Error('offline') } }, 'failed'],
-    [{ definitions() { throw new Error('offline') } }, 'failed'],
-    [{ registered() {}, registrations: { getAll() { throw new Error('offline') } } }, 'failed'],
-    [{ setHosts() {}, registered() {}, getAll() { throw new Error('offline') } }, 'failed'],
+    [{ setHosts() {}, getAll() { throw new Error('offline') } }, 'failed'],
   ]
   for (const [registry, status] of registries) {
     const wizard = host(root, { llm: () => llm, tools: () => registry })
@@ -78,17 +75,13 @@ await test('the dropdown lists every route the host offers and the row catalog p
   assert.equal(listed.selected, undefined, 'nothing is remembered before the first run')
 }))
 
-for (const version of ['legacy', 'alpha3', 'v030']) await test(`${version} enumerates the profile and writes a validated catalog`, () => withTempDir('wizard-run', async root => {
+await test('the 0.3 root view enumerates the profile and writes a validated catalog', () => withTempDir('wizard-run', async root => {
   const home = path.join(root, 'home')
   fs.mkdirSync(home, { recursive: true })
   const llm = model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'stop' } }])
   const store = settings()
-  const { definitions } = tools('webctl_tools', 'office_tools')
-  const registry = {
-    legacy: { definitions },
-    alpha3: { registered() {}, registrations: { getAll: definitions }, getAll: () => [] },
-    v030: { setHosts() {}, registered() {}, getAll: definitions, get registrations() { throw new Error('private') } },
-  }[version]
+  const { getAll } = tools('webctl_tools', 'office_tools')
+  const registry = { setHosts() {}, registered() {}, getAll, get registrations() { throw new Error('private') } }
   const wizard = host(home, { llm: () => llm, tools: () => registry, settings: () => store })
   const result = await wizard.run({ provider: 'prov', model: 'model-a' })
   assert.equal(result.status, 'written', JSON.stringify(result))
@@ -145,6 +138,20 @@ await test('a failed call, an unusable answer and a missing tool list all write 
   assert.equal(none.status, 'failed')
   assert.match(none.message, /no tool a catalog could describe/u)
   assert.equal(fs.existsSync(file), false)
+}))
+
+const sessionRoute = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+await test('each wizard model call sends a fresh session routing id', () => withTempDir('wizard-session', async home => {
+  const llm = model([{ type: 'text-delta', text: JSON.stringify({ tools: [
+    { id: 'fresh', name: 'fresh', description: 'fresh tool', kind: 'host', target: 'fresh' },
+  ] }) }])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('fresh') })
+  assert.equal((await wizard.run({ provider: 'prov', model: 'model-a' })).status, 'written')
+  assert.match(llm.calls[0].sessionId, sessionRoute)
+  assert.equal((await wizard.run({ provider: 'prov', model: 'model-a' })).status, 'unchanged')
+  assert.equal(llm.calls.length, 2)
+  assert.match(llm.calls[1].sessionId, sessionRoute)
+  assert.notEqual(llm.calls[0].sessionId, llm.calls[1].sessionId)
 }))
 
 await test('a catalog path that would escape the DSH home is refused before any model call', () => withTempDir('wizard-escape', async root => {
@@ -299,6 +306,16 @@ await test('a route the host does not offer is refused before anything is stream
   assert.match(refused.message, /does not offer elsewhere · model-z/u)
   assert.equal(llm.calls.length, 0, 'no model call is made for an unoffered route')
   assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
+  for (const [kind, text, problem] of [['max-tokens', '', 'budget'], ['stop', '  ', 'empty'], ['stop', 'no catalog', 'format']]) {
+    const sample = model([{ type: 'reasoning-delta', text: answer() }, { type: 'text-delta', text }, { type: 'finish', reason: { kind } }])
+    const result = await host(home, { llm: () => sample, tools: () => tools('webctl_tools') }).run({ provider: 'prov', model: 'model-a' })
+    assert.equal(result.status, 'failed')
+    assert.equal(result.answerProblem, problem)
+    assert.equal(sample.calls.length, 1)
+    assert.equal(sample.calls[0].maxTokens, 128_000)
+    assert.equal(sample.calls[0].reasoningEffort, 'low')
+    assert.equal(fs.existsSync(path.join(home, 'ops-tools.user.json')), false)
+  }
   // A cap means the model ran out of room, not that the call failed: the parser decides.
   const capped = host(home, { llm: () => model([{ type: 'text-delta', text: answer() }, { type: 'finish', reason: { kind: 'max-tokens' } }]),
     tools: () => tools('webctl_tools') })
@@ -308,6 +325,17 @@ await test('a route the host does not offer is refused before anything is stream
   assert.equal(asked.status, 'failed')
   assert.match(asked.message, /asked for tools/u)
 }))
+await test('large legacy inventories require review before spending; batches are bounded', async () => withTempDir('wizard-large', async home => {
+  const names = Array.from({ length: 132 }, (_, i) => 'rail_' + i)
+  const llm = model([])
+  const wizard = host(home, { tools: () => tools(...names), llm: () => llm })
+  const outcome = await wizard.run({ provider: 'prov', model: 'model-a' })
+  assert.equal(outcome.answerProblem, 'batch')
+  assert.equal(llm.calls.length, 0)
+  assert.equal(wizard.maintenanceTarget().batchSize, 50)
+  assert.deepEqual(fs.readdirSync(home), [])
+}))
+
 const route = { provider: 'prov', model: 'model-a' }
 const entry = (id, target = id) => ({ id, name: id, description: id + ' tool', kind: 'host', target })
 const proposals = items => model([{ type: 'text-delta', text: JSON.stringify({ tools: items }) }])
@@ -465,4 +493,108 @@ await test('a ten-minute-old preview cannot authorize replacement or spend quota
   assert.equal(fs.readdirSync(home).length, 1)
 }))
 
+await test('maintenance reports only currently available plugin tools, without writes', () => withTempDir('draft-pending', async root => {
+  fs.mkdirSync(root, { recursive: true })
+  const wizard = host(root, { config: () => ({}), llm: assert.fail, settings: assert.fail, tools: () => tools('webctl_tools', 'office_tools', 'ops_search', 'run_code', 'skill', 'todo_write') })
+  const target = wizard.maintenanceTarget()
+  assert.deepEqual(target.pending, ['office_tools: office_tools does things.', 'webctl_tools: webctl_tools does things.'])
+  assert.deepEqual(fs.readdirSync(root), [])
+  const disabled = host(root, { config: () => ({ 'ops-ptc': { enabled: false } }), llm: assert.fail, settings: assert.fail, tools: () => tools('webctl_tools') }).maintenanceTarget()
+  assert.equal(disabled.pending, undefined)
+}))
+
+const proposal = (entries, name = 'ops_submit_and_check_catalog') => [
+  { type: 'block-end', block: { type: 'tool-call', name, arguments: JSON.stringify({ entries }) } },
+  { type: 'finish', reason: { kind: 'tool-calls' } },
+]
+const label = { index: 0, name: 'Probe', description: 'Test tool' }
+await test('refuse unrelated calls, injected targets, duplicate indices and stale drafts', () => withTempDir('bad-turn', async home => {
+  seed(home, [entry('mine')])
+  for (const chunks of [proposal([label], 'bash'), proposal([{ ...label, target: 'other' }]), proposal([label, label]), [], proposal([])]) {
+    const llm = model(chunks)
+    const wizard = host(home, { llm: () => llm, tools: () => tools('probe', 'other') })
+    const req = { route, draft: 'go', revision: wizard.maintenanceTarget().revision }
+    const signal = new AbortController().signal
+    await assert.rejects(wizard.maintain({ ...req, retry: ['other'] }, signal), /failed targets/)
+    await assert.rejects(wizard.maintain({ ...req, revision: 'a'.repeat(64) }, signal), /changed/)
+    await assert.rejects(wizard.maintain({ ...req, path: 'elsewhere' }, signal), /Invalid/)
+    assert.equal((await wizard.maintain(req, signal)).saved, false)
+    assert.equal(llm.calls.length, 1)
+    assert.deepEqual(actual(home), [entry('mine')])
+  }
+}))
+await test('preserve aliases and reserve bundled IDs, no false success without a scope', () => withTempDir('alias', async home => {
+  seed(home, [entry('mine', 'office')])
+  const llm = model(proposal([label]))
+  const wizard = host(home, { llm: () => llm, tools: () => tools('office', 'skill', 'stat', 'web') })
+  const req = { route, draft: 'go', revision: wizard.maintenanceTarget().revision }
+  const signal = new AbortController().signal
+  const first = wizard.maintain(req, signal)
+  await assert.rejects(wizard.maintain(req, signal), /progress/)
+  const result = await first
+  assert.deepEqual(result.success, [])
+  assert.deepEqual(result.unverified, ['stat'])
+  assert.deepEqual(wizard.maintenanceTarget().collected, ['office', 'stat'])
+  assert.deepEqual(wizard.maintenanceTarget().lastCheck, { success: 0, failed: 1, unverified: 1 })
+  assert.deepEqual(result.failed, ['web'])
+  assert.equal(actual(home)[1].target, 'stat')
+  assert.notEqual(actual(home)[1].id, 'stat')
+  assert.deepEqual(actual(home)[0], entry('mine', 'office'))
+  assert.equal(fs.readdirSync(home).length, 2)
+  await wizard.maintain({ ...req, revision: wizard.maintenanceTarget().revision, retry: result.failed }, signal)
+  assert.equal(actual(home)[2].target, 'web')
+  assert.equal(llm.calls.length, 2)
+  assert.deepEqual(wizard.maintenanceTarget().collected, ['office', 'stat', 'web'])
+  const partial = host(home, { tools: () => tools('office', 'web') }).maintenanceTarget()
+  assert.deepEqual(partial.notListed, ['stat'])
+  assert.equal(partial.lastCheck, undefined)
+  seed(home, [entry('mine', 'office')])
+  assert.equal(wizard.maintenanceTarget().lastCheck, undefined, 'do not attribute stale counts to a replaced catalog')
+}))
+await test('whole plugin batches, manual sends, and changed definitions', () => withTempDir('batches', async home => {
+  const group = (pluginName, count) => Array.from({ length: count }, (_, i) => ({
+    pluginName, name: `action_${i}_${pluginName}`, description: `Read ${i}.`, parameters: { type: 'object' },
+  }))
+  const defs = [...group('alpha', 20), ...group('beta', 12), ...group('gamma', 25)]
+  const llm = model([]), sent = [], routed = []
+  llm.stream = options => {
+    const items = JSON.parse(options.messages[0].content[0].text.split('\n').at(-1))
+    assert.equal(options.tools[0].parameters.properties.entries.maxItems, items.length)
+    assert.equal(items.some(item => 'fingerprint' in item), false)
+    assert.match(options.sessionId, sessionRoute)
+    routed.push(options.sessionId)
+    sent.push(items.length)
+    return proposal(items.map(({ index }) => ({ ...label, index, description: 'Round ' + sent.length })))
+  }
+  const wizard = host(home, { llm: () => llm, tools: () => ({ getAll: () => defs }) })
+  const send = async count => {
+    const { revision, batchSize } = wizard.maintenanceTarget()
+    assert.equal(batchSize, count)
+    const answer = await wizard.maintain({ route, revision, draft: 'Describe tools' }, new AbortController().signal)
+    assert.equal(answer.saved, true, answer.problem)
+    assert.equal(answer.failed.length, 0)
+  }
+  assert.deepEqual(wizard.maintenanceTarget().sources.map(g => g.source), ['gamma', 'alpha'])
+  await send(45)
+  assert.deepEqual(sent, [45])
+  await send(12)
+  defs.push(...group('giant', 54))
+  await send(54)
+  assert.deepEqual(wizard.maintenanceTarget().pending, [])
+  const rows = actual(home), edited = rows.find(row => row.target === defs[0].name)
+  edited.name = 'Custom label'; const id = edited.id; seedWithMeta()
+  function seedWithMeta() {
+    const doc = JSON.parse(fs.readFileSync(catalogFile(home), 'utf8'))
+    fs.writeFileSync(catalogFile(home), JSON.stringify({ ...doc, tools: rows }))
+  }
+  defs[0].parameters = { type: 'object', required: ['query'] }
+  assert.equal(wizard.maintenanceTarget().updates, 1)
+  await send(1)
+  const updated = actual(home).find(row => row.id === id)
+  assert.equal(updated.name, 'Custom label')
+  assert.equal(updated.description, 'Round 4')
+  assert.equal(new Set(routed).size, routed.length)
+  assert.deepEqual(wizard.maintenanceTarget().pending, [])
+  assert.deepEqual(sent, [45, 12, 54, 1])
+}))
 report('settings-wizard')

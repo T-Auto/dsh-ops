@@ -1,8 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { reviewSnapshot, renderSnapshot, validateSnapshot } from '../lib/review/snapshot.js'
-import { probeMerge } from '../lib/review/merge.js'
+import { probeMerge, renderSnapshot, reviewSnapshot, validateSnapshot } from '../lib/cli/review.js'
 import { assert, test, report, withTempDir, PACKAGE_ROOT } from './lib/harness.mjs'
 
 const BASE = '1'.repeat(40), HEAD = '2'.repeat(40)

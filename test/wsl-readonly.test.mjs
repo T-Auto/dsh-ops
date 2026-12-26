@@ -41,6 +41,9 @@ await test('path mapping preserves file contents and nested read ranges without 
   assert.deepEqual(value, before)
   assert.deepEqual(windowsResult({ items: ['/project/a'] }, root, 'glob').items, [`${root}\\project\\a`])
   assert.throws(() => windowsResult({ items: ['relative'] }, root, 'glob'))
+  const names = ['src/', 'file.txt']
+  assert.deepEqual(windowsResult({ items: names }, root, 'glob', true).items, names)
+  assert.throws(() => windowsResult({ items: ['../a'] }, root, 'glob', true))
 })
 
 await test('bounded ranges and search pages stay inline; clipping and enlarged UNC output require storage', () => {

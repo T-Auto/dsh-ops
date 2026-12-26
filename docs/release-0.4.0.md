@@ -114,8 +114,8 @@ CI alone does not authorize a tag/publication.
 Apply the approved criteria above to each final candidate and retain all five gate results. The
 following Windows snapshot predates the scope approval and compact per-file receipt refinement; it
 is historical evidence, not a verdict for the updated candidate. It uses the fixed issue workload
-and pinned host, not a universal speedup or provider-billing measurement. [Benchmark gates](benchmark-gates.md)
-define reproducible commands, evidence provenance and current rerun status.
+and pinned host, not a universal speedup or provider-billing measurement. The historical gate
+results define reproducible commands and evidence provenance.
 
 | Gate | Historical result before the approved refinements |
 | --- | --- |

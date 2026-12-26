@@ -1,5 +1,6 @@
+import { parseMaintenance, type MaintenanceReport, type MaintenanceRequest } from './maintenance-contract.js'
 /** Shared strict descriptors for operator-only settings actions; no host value imports. */
-import type { InvocationDescriptor, RemoteResult, TypertCodec } from '../adapter/dsh/types.js'
+import type { InvocationDescriptor, RemoteResult, TypertCodec } from '../host/types.js'
 import { parseWizardChoice, parseWizardDecision } from './wizard-contract.js'
 import type { WizardRemote } from './wizard-contract.js'
 export const RUNTIME_ACTIONS = ['install-bash', 'remove-bash', 'upgrade-pwsh'] as const
@@ -33,7 +34,12 @@ export interface ManagedBashView {
   owned: boolean
   backend?: 'niubash'
 }
-export interface RuntimePlan { id: string; action: RuntimeAction; available: boolean; details: string[]; reason?: string }
+export interface RuntimePlan {
+  id: string; action: RuntimeAction; available: boolean; details: string[]; reason?: string
+  /** Existing host directory for manual recovery, never a client-supplied path. */
+  installHome?: string
+}
+export interface InstallProgress { bytes: number; total: number }
 export interface RuntimeSnapshot {
   platform: string
   /** The single resolution every enabled mode shares; absent when they disagree. */
@@ -68,12 +74,15 @@ export interface RuntimeSelectionRequest {
   path?: string
 }
 export interface RuntimeRemote extends WizardRemote {
+  maintain(request: MaintenanceRequest, signal?: AbortSignal): Promise<RemoteResult<MaintenanceReport>>
   snapshot(): Promise<RemoteResult<RuntimeSnapshot>>
   plan(action: RuntimeAction): Promise<RemoteResult<RuntimePlan>>
   select(selection: RuntimeSelectionRequest): Promise<RemoteResult<RuntimeSelection>>
+  installProgress(id: string): Promise<RemoteResult<InstallProgress | null>>
   execute(id: string, signal?: AbortSignal): Promise<RemoteResult<RuntimeResult>>
   /** One operator click: make the OPS (PTC) preset the default for new sessions. */
   applyDefaultPreset(): Promise<RemoteResult<DefaultPresetResult>>
+  restoreConfig(revision: number): Promise<RemoteResult<boolean>>
 }
 
 /**
@@ -134,9 +143,15 @@ function method(name: string, parameter?: { wire: string; codec: TypertCodec }, 
 export const RUNTIME_DESCRIPTORS: readonly InvocationDescriptor[] = Object.freeze([
   method('snapshot'), method('plan', { wire: 'action', codec: codec('RuntimeAction', parseAction) }),
   method('select', { wire: 'selection', codec: codec('BashSelection', parseSelection) }),
+  method('installProgress', { wire: 'id', codec: codec('RuntimePlanId', planId) }),
   method('execute', { wire: 'id', codec: codec('RuntimePlanId', planId) }, true),
   method('applyDefaultPreset'),
+  method('restoreConfig', { wire: 'revision', codec: codec('OpsSettingsRevision', value => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('Expected an OPS settings revision')
+    return value
+  }) }),
   method('wizardTarget'),
+  method('maintain', { wire: 'request', codec: codec('MaintenanceRequest', parseMaintenance) }, true),
   // Only the optional legacy wizard uses the following actions:
   // listing routes is free, running spends the operator's quota, remembering writes
   // only this plugin's own memory file.

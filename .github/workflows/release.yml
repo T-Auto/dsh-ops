@@ -35,6 +35,11 @@ name: Release
 # linux-x64, darwin-arm64 and darwin-x64. Windows arm64 and Linux arm64 are outside the
 # matrix; `bin/native-runtime.mjs` refuses them, and `bin/check-release.mjs` fails the
 # run if any other target appears under `runtime/`.
+#
+# WINDOWS RUNS ON A GITHUB-HOSTED RUNNER. The Windows native leg and the Windows release gate run
+# on the ephemeral `windows-2025` image with no operator-hosted runner, VM or snapshot. A checked-in
+# preflight verifies the image's disk headroom, ACLs and pinned toolchain before any build; a
+# missing requirement fails the job.
 on:
   push:
     tags:
@@ -60,12 +65,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: windows-latest, target: win32-x64, triple: x86_64-pc-windows-msvc }
+          - { runner: windows-2025, target: win32-x64, triple: x86_64-pc-windows-msvc }
           - { runner: ubuntu-24.04, target: linux-x64, triple: x86_64-unknown-linux-musl }
           - { runner: macos-latest, target: darwin-arm64, triple: aarch64-apple-darwin }
           - { runner: macos-15-intel, target: darwin-x64, triple: x86_64-apple-darwin }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: '3'
     steps:
@@ -80,6 +85,11 @@ jobs:
         with:
           cache: 'false'
           rust-targets: ${{ matrix.triple }}
+
+      - name: Windows runner preflight (disk, ACL, toolchain)
+        if: matrix.target == 'win32-x64'
+        shell: pwsh
+        run: ./.github/actions/windows-hosted/scripts/preflight.ps1
 
       - name: Install locked dependencies
         # Every target builds the host JS consumed by the runtime staging CLI.
@@ -108,19 +118,25 @@ jobs:
         shell: bash
         run: file runtime/linux-x64/dsh-ops-worker | grep -Eq 'statically linked|static-pie linked'
 
+      # The Windows native build also needs the explicit legacy Bash fixture, the IPC proxies and
+      # the frozen Niubash payload. Everything stays inside the ephemeral runner workspace; the
+      # DSH_HOME fixture lives below RUNNER_TEMP, never in the repository or the account profile.
       - name: Acquire explicit legacy Bash fixture and build IPC
         if: matrix.target == 'win32-x64'
         shell: pwsh
         run: |
           $fixture = Join-Path $env:RUNNER_TEMP 'ops-release-legacy-bash'
           $env:DSH_HOME = $fixture
+          if (Test-Path -LiteralPath $fixture) { throw "legacy Bash fixture already exists: $fixture" }
           New-Item -ItemType Directory -Path $fixture -Force | Out-Null
           node --input-type=module -e "import fs from 'node:fs'; import { SHELL_UPSTREAM_PINS } from './lib/shells/pins.js'; fs.writeFileSync(process.env.DSH_HOME + '/pins.json', JSON.stringify(SHELL_UPSTREAM_PINS.filter(pin => pin.name === 'bash')))"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node bin/dsh-ops.mjs provision-shells --bash --pin "$fixture/pins.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:DSH_OPS_TEST_BASH = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
+          $bash = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ([string]::IsNullOrWhiteSpace(($bash | Out-String).Trim())) { throw 'failed to resolve the provisioned legacy bash executable' }
+          $env:DSH_OPS_TEST_BASH = ($bash | Out-String).Trim()
           npm run build:bash-ipc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
@@ -140,7 +156,7 @@ jobs:
     name: Verify the release closure and assemble the publish directory
     needs: native
     # Windows validates the IPC payload while checking every target artifact.
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 45
     permissions:
       # Read the tag's history and the `CI required` check on the tagged commit; nothing here writes.
@@ -151,8 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # Included benchmark tests verify the pinned historical baseline, and the tag guard
-          # compares the tag's resolved commit with the commit this run builds.
+          # The tag guard compares the tag's resolved commit with the commit this run builds.
           fetch-depth: 0
 
       # The gate job's own host build is test-only (the staged release runtimes stay the cold
@@ -160,6 +175,10 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache: 'false'
+
+      - name: Windows runner preflight (disk, ACL, toolchain)
+        shell: pwsh
+        run: ./.github/actions/windows-hosted/scripts/preflight.ps1
 
       - name: Refuse a moved tag
         # Publishing is immutable: the tag must still point at the commit this run builds.
@@ -248,6 +267,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $fixture = Join-Path $env:RUNNER_TEMP 'ops-release-gate-legacy-bash'
           $env:DSH_HOME = $fixture
+          if (Test-Path -LiteralPath $fixture) { throw "legacy Bash fixture already exists: $fixture" }
           New-Item -ItemType Directory -Path $fixture -Force | Out-Null
           node --input-type=module -e "import fs from 'node:fs'; import { SHELL_UPSTREAM_PINS } from './lib/shells/pins.js'; fs.writeFileSync(process.env.DSH_HOME + '/pins.json', JSON.stringify(SHELL_UPSTREAM_PINS.filter(pin => pin.name === 'bash')))"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -255,7 +275,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bash = node --input-type=module -e "import { pinnedBashExecutable } from './lib/shells/pinned.js'; console.log(pinnedBashExecutable())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "DSH_OPS_TEST_BASH=$bash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $bashText = ($bash | Out-String).Trim()
+          if ([string]::IsNullOrWhiteSpace($bashText)) { throw 'failed to resolve the provisioned legacy bash executable' }
+          "DSH_OPS_TEST_BASH=$bashText" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "DSH_OPS_TEST_NIUBASH=$env:GITHUB_WORKSPACE/runtime/win32-x64/niubash/niu.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Release gate (same gate as CI, plus the release closure)
@@ -268,6 +290,7 @@ jobs:
         # against the staged bytes and re-checks the Windows IPC binary and source digests. A
         # partial download, a foreign-architecture binary, a stale receipt or a manifest/target
         # disagreement fails here instead of shipping.
+        shell: bash
         run: |
           node scripts/verify-gate.mjs --skip-install
           node bin/check-release.mjs
@@ -276,11 +299,13 @@ jobs:
         # Packs the main plugin and the pinned Windows bash payload package, and writes
         # provenance.json + SHA256SUMS under $env:DIST. A non-zero exit fails the run;
         # nothing is published from here.
+        shell: pwsh
         run: node scripts/build-platform-packages.mjs --dist "$env:DIST"
 
       - name: Check the assembled artifacts
         # Re-reads every digest the assembly recorded; downloads and builds nothing, so
         # a mismatch between the plan, the tarballs and SHA256SUMS fails here.
+        shell: pwsh
         run: node scripts/build-platform-packages.mjs check --dist "$env:DIST"
 
       - uses: actions/upload-artifact@v7

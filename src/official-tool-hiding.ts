@@ -2,7 +2,7 @@
  * Only explicit reviewed selections are masked. Missing selected counterparts
  * block the affected scope and restore its official tools until readiness returns.
  */
-import type { Context, ToolGuard } from './adapter/dsh/types.js'
+import type { Context, ToolGuard } from './host/types.js'
 import type { OfficialReplacement } from './official-tool-catalog.js'
 import { nativeProviders } from './publication/providers.js'
 import { isPresentationProbe } from './publication/presentation.js'
@@ -11,10 +11,11 @@ export { resolveHidingConfig } from './config.js'
 import { OFFICIAL_REPLACEMENTS } from './official-tool-catalog.js'
 import { surfaceOf, visibleNames } from './publication/surface.js'
 import { safeDispose } from './teardown.js'
-import { retired as retiredLegacyRow } from './settings/legacy.js'
+import { retired as retiredLegacyRow } from './settings/legacy-rows.js'
 import { publicationLeaseError, publicationLeaseState, publicationRegistration } from './publication/reentry.js'
 import { ownsPublication } from './publication/registrar.js'
-import { executionToolStep, getTools, isAlpha3Tools, toolDefinitions, toolExecutable, toolLookup, type ToolStepOrSet } from './adapter/dsh/tools-compat.js'
+import { executionToolStep, getTools, toolDefinitions, toolExecutable, toolLookup, type ToolStepLike } from './host/tool-registry.js'
+import { configObject, editable, settingsConfig } from './settings/schema.js'
 
 interface Entry { context: Context; lifts: (() => void)[]; cleanupError?: string; error?: string; reported?: string
   /** Set only when this scope's restrictions were registered and verified this pass. */
@@ -28,6 +29,9 @@ interface Plan { deny: string[]; failure?: string }
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export const name = 'dsh-ops-hide-official'
+export const Config = settingsConfig(value => resolveHidingConfig(configObject(value)), {
+  replaceTools: editable('array', 'Official read/search tools explicitly selected for replacement.', { type: 'string' }),
+})
 /** The host's reserved PTC transport: the only tool a collapsed scope may call. */
 const RUN_CODE = 'run_code'
 /** Cordis FiberState.ACTIVE: the fiber can register effects again after a restart. */
@@ -49,8 +53,7 @@ export function apply(root: Context, raw?: unknown): void {
     // 0.3 host type no longer declares `executable`, so probing it on the raw
     // host object is a compile error on the newer pinned types.
     const tools = getTools(ctx)!
-    const alpha3 = isAlpha3Tools(tools)
-    const requiredApis = alpha3 ? ['registered', 'restrict', 'guard'] as const : ['schemas', 'get', 'restrict', 'guard', 'executable'] as const
+    const requiredApis = ['get', 'getAll', 'register', 'restrict', 'guard'] as const
     const apiError = requiredApis.filter(api => typeof (tools as unknown as Record<string, unknown>)[api] !== 'function')
     const fail = (message: string): void => ctx.logger?.error?.(message)
     const clear = (entry: Entry): boolean => {
@@ -65,7 +68,7 @@ export function apply(root: Context, raw?: unknown): void {
     }
     // Readiness examines the unmasked scope. It never accepts ops_<same-name>
     // as an equivalence claim, nor uses run_code as a native replacement.
-    const readiness = (agent: object, stepOrSet?: ToolStepOrSet): boolean[] => {
+    const readiness = (agent: object, stepOrSet?: ToolStepLike): boolean[] => {
       const owned = new Set(nativeProviders(ctx, agent).map(provider => provider.definition))
       return replaceTools.map(tool => {
         const counterpart = OFFICIAL_REPLACEMENTS[tool]
@@ -258,8 +261,7 @@ export function apply(root: Context, raw?: unknown): void {
       // registration view no longer offers it is a stale step, repaired by the next
       // one — not a host restriction that failed. Requiring both views to carry the
       // name keeps the check on what it exists to catch: a mask the host accepted
-      // but did not apply. The legacy toolSet re-reads its view live, so both views
-      // agree there and the verdict is unchanged.
+      // but did not apply.
       const live = new Set(visibleNames(tools, context.scope))
       const leaked = collapsed || entry?.masked !== true ? []
         : toolDefinitions(tools, context.scope, stepOrSet).map(tool => tool.name).filter(name => masks.has(name) && live.has(name))

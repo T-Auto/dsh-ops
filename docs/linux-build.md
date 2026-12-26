@@ -1,9 +1,10 @@
 # Building and running dsh-ops on Linux x64
 
 Linux x64 is a supported target for the **file**, **ptc** and **shell**
-components. On Linux the shell component's `ops_bash` runs the distribution's own
-bash (see [Configuring the shell lane](#configuring-the-shell-lane)); the bundled
-PowerShell 7 and the bash IPC proxies remain Windows x64 only.
+components. The `ops-ptc` preset publishes the shell component's `ops_bash` on Linux
+using the distribution's own Bash (see [Configuring the shell lane](#configuring-the-shell-lane));
+other built-in POSIX modes keep the host shell. Bundled PowerShell 7 and bash IPC proxies
+remain Windows x64 only.
 
 Nothing on Linux is downloaded with the package: the native workers are staged
 locally from source, which is why this page exists. The npm package still
@@ -12,10 +13,11 @@ packages to fetch.
 
 | Component | Linux x64 | Notes |
 | --- | --- | --- |
-| `dsh-ops/mode-standard` | yes | resident OPS file tools and `ops_bash` over the host bash; no official tool is replaced on Linux |
-| `dsh-ops/mode-cordis` | yes | same surface as Standard, with its own routing section |
-| `dsh-ops/mode-minimal` | yes | dynamic-loading entry and `ops_bash` |
-| `dsh-ops/mode-ptc` | yes | PTC SDK: `ops_batch`, `ops_result` and the typed catalogue |
+| `dsh-ops/mode-standard` | yes | resident OPS file tools; POSIX keeps the host shell |
+| `dsh-ops/mode-cordis` | yes | same surface as Standard, with its own routing section; keeps the host shell |
+| `dsh-ops/mode-minimal` | yes | dynamic-loading entry; POSIX keeps the host shell |
+| `dsh-ops/mode-ptc` | yes | PTC SDK: `ops_batch`, `ops_result` and the typed catalogue; keeps the host shell |
+| `dsh-ops/mode-ops-ptc` | yes | OPS PTC plus `ops_bash` using system Bash |
 
 ## Prerequisites
 
@@ -190,9 +192,10 @@ $ dsh --profile <profile> --dump-config
 
 ## Configuring the shell lane
 
-`ops_bash` works on Linux out of the box: every enabled mode row resolves the
-distribution's own bash (`config.bashPath` → `PATH` → `/bin/bash`,
-`/usr/bin/bash`, `/usr/local/bin/bash`) instead of shipping one, and a confined
+The `ops-ptc` mode publishes `ops_bash` on Linux when its `bash` option and the
+`global.bash` gate are enabled. It resolves the distribution's own Bash
+(`config.bashPath` → `PATH` → `/bin/bash`, `/usr/bin/bash`, `/usr/local/bin/bash`)
+instead of shipping one. Other built-in POSIX modes keep the host shell. A confined
 mode must be confined by a host sandbox — if none can confine the call it is
 refused, never run unrestricted.
 
@@ -215,7 +218,7 @@ To use a different bash, name it explicitly on a mode row:
 | `Unsupported runtime target linux-x64` | a build whose `PLATFORMS` list predates Linux support | use a version that lists `linux-x64`, or build from a checkout that does |
 | `Error: Unsupported target` from `build:ptc`, after a successful compile | the stage step rejected the target | same as above; the compile itself is fine |
 | `npm error code EBADPLATFORM` | the published tarball declares `os: ["win32"]` | install from a checkout/`npm pack` through `dsh plugin` |
-| file tools silently missing, no error | `resolveWorker()` threw and the component degraded: `required` defaults to `false` | set `required: true` on the `dsh-ops/mode-standard` row to make it loud |
+| file tools silently missing, no error | `resolveWorker()` threw and the component degraded: `required` defaults to `false` | set `required: true` in the `dsh-ops` row's `standard` section to make it loud |
 | `Bad file descriptor (os error 9)` in `preflight` | the audit store or atomic replace synced a directory handle that cap-std opened `O_PATH` on Linux, where `fsync` is refused | fixed in `native/src/lib.rs`; rebuild with `npm run build:ptc` |
 | a denied command reports a generic failure instead of `POLICY_DENIED` | the host's English denial signatures were matched against a localized libc message | the bash lane pins `LC_MESSAGES=C`; a non-English host on an older build shows this |
 

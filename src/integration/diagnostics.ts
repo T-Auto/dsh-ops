@@ -1,26 +1,25 @@
 /** Read-only operator diagnostics for the current scope; no execution or selection side effects. */
-import type { Context, Agent, ToolDefinition, ToolRunContext } from '../adapter/dsh/types.js'
+import type { Context, Agent, ToolDefinition, ToolRunContext } from '../host/types.js'
 import { inspectPresentation } from '../publication/presentation.js'
 import { visibleNames } from '../publication/surface.js'
 import { resolveWorker } from '../execution/files.js'
 import { resolveShells } from '../shells.js'
 import { pendingSelection } from '../discovery/observations.js'
 import { providers } from '../discovery/providers.js'
-import { integrationFor } from '../consumer/registry.js'
+import { integrationFor } from '../assembly/registry.js'
 import { publicToolName } from '../policy.js'
 import { disclosurePlan } from '../ptc/disclosure.js'
 import { ownScopes } from '../publication/ownership.js'
 import type { PublicationGate } from '../publication/types.js'
-import { presetOf } from '../consumer/identity.js'
+import { presetOf } from '../assembly/identity.js'
 import { modeOf } from '../presets/detect.js'
 import { enabledModes } from '../presets/registry.js'
 import { publicationError } from '../publication/reentry.js'
 import { acquire } from '../publication/registrar.js'
 import type { PublicationLease } from '../publication/registrar.js'
-import { runtimeVersion, type RuntimeVersion } from '../adapter/dsh/runtime-version.js'
-import { buildToolStepSnapshot, getTools, isAlpha3Tools, toolDefinitions } from '../adapter/dsh/tools-compat.js'
-import { loadScopes } from '../adapter/dsh/host.js'
-export interface Diagnostic extends RuntimeVersion {
+import { buildToolStepSnapshot, getTools, toolDefinitions } from '../host/tool-registry.js'
+import { loadScopes } from '../host/service.js'
+export interface Diagnostic {
   preset?: string
   state: 'not-selected' | 'disabled' | 'ready' | 'degraded'
   tools: string[]
@@ -33,34 +32,15 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
   const selected = Boolean(config || mode && enabledModes(ctx).has(mode))
   const issues: Diagnostic['issues'] = []
   let names: string[] = []
-  let admitted = new Map<string, import('../adapter/dsh/types.js').ToolDefinition>()
+  let admitted = new Map<string, import('../host/types.js').ToolDefinition>()
   const issue = (code: string, message: string) => { if (!issues.some(row => row.code === code)) issues.push({ code, message }) }
   try {
     const tools = getTools(ctx)
     if (!tools) throw new Error('Host tools service is unavailable')
-    if (isAlpha3Tools(tools)) {
-      // Admission on a registry host is the root's entry list for this scope — the
-      // exact set `ToolStep.capture()` hands a model step — not the registered view:
-      // a conditional registration (a replacement shadow, an unselected discovery
-      // capability) is registered while unadmitted, and reading the registered view
-      // here reported it as `active` in a scope that cannot call it.
-      const snapshot = buildToolStepSnapshot(tools, agent)
-      const definitions = snapshot === undefined ? toolDefinitions(tools, agent) : toolDefinitions(tools, agent, snapshot)
-      admitted = new Map(definitions.map(definition => [definition.name, definition]))
-      names = [...admitted.keys()]
-    } else {
-      const signal = new AbortController().signal
-      const modelSelection = agent.model?.current() ?? { provider: 'diagnostic', model: 'diagnostic' }
-      if (typeof tools.resolve !== 'function' || typeof tools.definitions !== 'function') {
-        throw new Error('Legacy tools admission API is unavailable')
-      }
-      const toolSet = await tools.resolve({ agent, modelSelection, signal })
-      try {
-        const definitions = tools.definitions(agent, toolSet)
-        admitted = new Map(definitions.map(definition => [definition.name, definition]))
-        names = [...admitted.keys()]
-      } finally { toolSet.dispose() }
-    }
+    const snapshot = buildToolStepSnapshot(tools, agent)
+    const definitions = snapshot === undefined ? toolDefinitions(tools, agent) : toolDefinitions(tools, agent, snapshot)
+    admitted = new Map(definitions.map(definition => [definition.name, definition]))
+    names = [...admitted.keys()]
   } catch (error) { issue('ADMISSION_UNAVAILABLE', `Tool admission failed: ${String(error)}`) }
   if (selected && config?.enabled !== false) {
     for (const service of ['tools', 'systemPrompt']) if (!ctx.get(service as 'tools')) issue('HOST_SERVICE_UNAVAILABLE', `Required host service ${service} is unavailable; enable it and reload the component.`)
@@ -115,7 +95,7 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
       : admitted.get(name)?.output === provider.capability.definition.output ? 'active' : pending?.has(provider.token) ? 'pending' : 'available' }
   })
   return { preset: presetOf(ctx, agent), state: !selected ? 'not-selected' : config?.enabled === false ? 'disabled' : issues.length ? 'degraded' : 'ready',
-    tools: [...names].sort(), issues, external, ...await runtimeVersion(ctx) }
+    tools: [...names].sort(), issues, external }
 }
 
 /**
@@ -126,7 +106,7 @@ export async function diagnose(ctx: Context, agent: Agent): Promise<Diagnostic> 
  * a copy would be a conflicting publication, not a handoff (#1098).
  */
 const STATUS_CANONICAL: Omit<ToolDefinition, 'name' | 'execute'> = {
-  description: 'Read current OPS scope publication diagnostics; performs no tool action or activation.',
+  description: 'Read OPS publication diagnostics; no tool action or activation.',
   parameters: { type: 'object', properties: {}, additionalProperties: false },
   output: { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
 }

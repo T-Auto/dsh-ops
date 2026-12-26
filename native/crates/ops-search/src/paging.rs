@@ -153,6 +153,26 @@ impl Page {
             && ordinal >= self.offset
             && ordinal < self.offset.saturating_add(self.limit)
     }
+    /// Set a whole-row page boundary *before* capture. A clipped page would
+    /// spill and lose the inline search cursor. Count the serialized JSON array,
+    /// including brackets and separators, and leave room for Native notices.
+    pub fn browse_full(&mut self, item: &Value, chars: &mut usize, budget: usize) -> bool {
+        let encoded = item.to_string();
+        *chars += encoded.chars().count() + 1;
+        let bytes = self.bytes + encoded.len() + 2;
+        let limit = if budget == 0 {
+            MAX_OUTPUT_BYTES
+        } else {
+            budget
+        };
+        if !self.items.is_empty()
+            && (*chars > 20_000 || bytes > (48 * 1024).min(limit.saturating_sub(1024)))
+        {
+            self.limit = self.items.len();
+            return true;
+        }
+        false
+    }
     pub fn push(&mut self, mut item: Value, ordinal: usize) -> Result<()> {
         if !self.wants(ordinal) {
             return Ok(());

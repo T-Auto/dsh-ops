@@ -1,8 +1,8 @@
 /** Inspect public presentation before publishing a replacement. Inspection is
  * marked by exact context identity and never becomes a provider request. */
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { Agent, AssembleContext, PromptAssembly, SystemPrompt, ToolActivationContext } from '../adapter/dsh/types.js'
-import { buildToolStepSnapshot } from '../adapter/dsh/tools-compat.js'
+import type { Agent, AssembleContext, PromptAssembly, SystemPrompt, ToolActivationContext } from '../host/types.js'
+import { buildToolStepSnapshot } from '../host/tool-registry.js'
 
 const probes = new WeakSet<AssembleContext>()
 /** Probe depth per asynchronous execution context, not per process: a probe that

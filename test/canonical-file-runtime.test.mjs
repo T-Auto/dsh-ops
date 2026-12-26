@@ -62,7 +62,7 @@ await test('real worker Native text and run_code share the canonical file outcom
     // The path is JSON-quoted inside the recommendation; on Windows its backslashes
     // are regexp escapes, so the literal prefix must be escaped too.
     const escapedDir = JSON.stringify(dir).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    assert.match(refused.value.error.nextAction, new RegExp('ops_glob \\{"path":' + escapedDir + ',"pattern":\\["\\*"\\]\\}'),
+    assert.match(refused.value.error.nextAction, new RegExp('ops_glob \\{"path":' + escapedDir + '\\}'),
       'the step surface resolves, so the recommendation names the registered listing API')
     assert.match(refused.value.error.nextAction, /concrete file path/)
   } finally {

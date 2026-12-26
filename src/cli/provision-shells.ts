@@ -9,8 +9,9 @@
  * @module dsh-ops/cli/provision-shells
  */
 
-import { NIUBASH_PIN, NIUBASH_HOME_PATH, reclaimNiubashSiblings, stageNiubashArchive, verifyNiubashTree } from './niubash-payload.js'
+import { NIUBASH_PIN, NIUBASH_HOME_PATH, NIUBASH_PACKAGE_PATH, niubashBundledArchivePath, reclaimNiubashSiblings, stageNiubashArchive, verifyNiubashTree } from './niubash-payload.js'
 import type { NiubashSiblingDecision } from './niubash-payload.js'
+import { PACKAGE_ROOT } from '../execution/runtime.js'
 import { discardPendingRecord, pendingRoot, recordPendingScratch, sweepPendingScratch } from './pending-scratch.js'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -593,6 +594,10 @@ export function provisionNiubash({ force, dryRun }: { force: boolean; dryRun: bo
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ops-niubash-'))
   try {
     let archive = process.env.DSH_OPS_NIUBASH_ARCHIVE
+    if (!archive) {
+      const bundled = niubashBundledArchivePath(path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH))
+      if (fs.existsSync(bundled)) archive = bundled
+    }
     if (!archive) {
       if (process.env.DSH_OPS_OFFLINE === '1') throw Error('Niubash archive missing in offline mode; no Git Bash fallback')
       const result = curlAsset({ pin: { url: NIUBASH_PIN.url, assetFile: NIUBASH_PIN.archive }, into: scratch, env: process.env })

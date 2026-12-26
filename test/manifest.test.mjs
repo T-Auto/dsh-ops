@@ -18,7 +18,6 @@ import {
   renderToolingPolicy,
 } from '../lib/policy.js'
 import { CAPABILITIES, NATIVE_FILE_TOOLS } from '../lib/capabilities/registry.js'
-import { COMPONENTS, componentEnabled, componentEntry } from '../lib/components/defaults.js'
 import { assert, PACKAGE_ROOT, report, test } from './lib/harness.mjs'
 
 const manifestFile = path.join(PACKAGE_ROOT, 'dsh-plugin.json')
@@ -44,6 +43,59 @@ await test('the host projection exposes the host facet at the package version', 
 await test('the parser rejects a manifest whose version it does not implement', () => {
   const broken = text.replace('"manifestVersion": "0.15"', '"manifestVersion": "0.1.0"')
   assert.throws(() => parseManifest(broken, { source: 'dsh-plugin.json' }))
+})
+
+await test('the Rust workspace reads the package version and never declares one of its own', () => {
+  const cargo = fs.readFileSync(path.join(PACKAGE_ROOT, 'native', 'Cargo.toml'), 'utf8')
+  const lines = cargo.split(/\r?\n/u)
+  const section = (header, document = lines) => {
+    const start = document.findIndex((line) => line.trim() === header)
+    if (start === -1) return []
+    const next = document.findIndex((line, index) => index > start && /^\[/u.test(line.trim()))
+    return document.slice(start + 1, next === -1 ? document.length : next).map((line) => line.trim())
+  }
+  // `package.json.version` is the single authority; the Cargo workspace repeats it
+  // for the worker's `--version` (`test/tui-native.test.mjs` holds the worker to it).
+  const declared = section('[workspace.package]').filter((line) => line.startsWith('version'))
+  assert.deepEqual(declared, [`version = "${pkg.version}"`])
+  // The crate follows the workspace instead of carrying the stale 0.5.4 copy:
+  // one inherited version key, and no literal version beside it.
+  const packageVersionKeys = section('[package]').filter((line) => /^version(?:\s*=|\.)/u.test(line))
+  assert.deepEqual(packageVersionKeys, ['version.workspace = true'])
+
+  // Every member of the workspace inherits the same version: the members drifted
+  // together at 0.5.0 (some at 0.5.0-alpha3) while the package shipped 0.5.11.
+  const memberPatterns = section('[workspace]')
+    .find((line) => line.startsWith('members'))
+    .match(/"([^"]+)"/gu)
+    .map((quoted) => quoted.slice(1, -1))
+  const memberDirectories = memberPatterns.flatMap((pattern) => {
+    if (!pattern.endsWith('/*')) return [pattern]
+    const directory = path.join(PACKAGE_ROOT, 'native', pattern.slice(0, -2))
+    return fs.readdirSync(directory, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.posix.join(pattern.slice(0, -2), entry.name))
+  })
+  assert.ok(memberDirectories.length >= 12, `expected every workspace member, got ${memberDirectories.join(', ')}`)
+  const lock = fs.readFileSync(path.join(PACKAGE_ROOT, 'native', 'Cargo.lock'), 'utf8')
+  const rootRustVersion = section('[package]').filter((line) => line.startsWith('rust-version'))
+  assert.equal(rootRustVersion.length, 1, 'the worker crate declares its rust-version')
+  const names = ['dsh-ops-core']
+  for (const member of memberDirectories) {
+    const memberLines = fs.readFileSync(path.join(PACKAGE_ROOT, 'native', member, 'Cargo.toml'), 'utf8').split(/\r?\n/u)
+    const memberVersionKeys = section('[package]', memberLines).filter((line) => line.startsWith('version'))
+    assert.deepEqual(memberVersionKeys, ['version.workspace = true'], `${member} must inherit its version`)
+    assert.deepEqual(
+      section('[package]', memberLines).filter((line) => line.startsWith('rust-version')),
+      rootRustVersion,
+      `${member} must keep the workspace rust-version`,
+    )
+    names.push(section('[package]', memberLines).find((line) => line.startsWith('name')).slice('name = "'.length, -1))
+  }
+  for (const name of names) {
+    const block = lock.split('[[package]]').find((entry) => entry.includes(`name = "${name}"`))
+    assert.ok(block !== undefined && block.includes(`version = "${pkg.version}"`), `Cargo.lock must lock ${name} at ${pkg.version}`)
+  }
 })
 
 await test('$schema is an absolute URI matching the pinned manifest version', () => {
@@ -172,8 +224,8 @@ await test('the bundle patch inserts exactly the one row and no removed FastCtx 
   // No entry overrides another bundle's row: the old default-preset override would
   // leave a selected preset dangling whenever this bundle is disabled.
   assert.deepEqual(patch.filter((entry) => entry.id !== undefined), [])
-  // Every legacy entry stays exported so profiles that still name the old row keep loading.
-  for (const legacy of ['shell', 'file', 'ptc', 'hide-official', 'background']) assert.ok(pkg.exports[`./${legacy}`], legacy)
+  // Retired component rows are no longer exported: the package root is the only entry.
+  for (const legacy of ['shell', 'file', 'ptc', 'hide-official', 'background']) assert.equal(pkg.exports[`./${legacy}`], undefined, legacy)
 })
 
 await test('the declared host entry is the shipped module', () => {
@@ -204,18 +256,27 @@ await test('the card icon is a self-contained PNG with bounded dimensions', () =
   assert.ok(icon.length <= 256 * 1024)
 })
 
-await test('the icon and all component entries are shipped in the package whitelist', () => {
+await test('the icon and locale documents are shipped in the package whitelist', () => {
   assert.ok(pkg.files.includes('docs/assets/icon.png'))
-  for (const component of COMPONENTS) {
-    const directory = path.join(PACKAGE_ROOT, 'lib', 'components', component)
-    assert.ok(fs.existsSync(path.join(directory, 'index.js')))
-    assert.ok(pkg.exports[`./${component}`])
-    const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'))
-    assert.equal(path.isAbsolute(manifest.icon), false)
-    const iconFile = fs.realpathSync(path.resolve(directory, manifest.icon))
-    const relative = path.relative(fs.realpathSync(directory), iconFile)
-    assert.ok(relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative), `${component}: icon must stay inside its manifest directory`)
-    assert.ok(fs.statSync(iconFile).isFile() && fs.statSync(iconFile).size <= 256 * 1024)
+  assert.ok(pkg.files.includes('locale'))
+  assert.ok(pkg.files.includes('lib'))
+  for (const file of ['docs/assets/icon.png', 'locale/en.json', 'locale/zh.json']) {
+    assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, file)), file)
+    const icon = file === 'docs/assets/icon.png'
+    assert.equal(fs.statSync(path.join(PACKAGE_ROOT, file)).size <= 256 * 1024, true, file)
+    if (icon) assert.deepEqual(fs.readFileSync(path.join(PACKAGE_ROOT, file)).subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  }
+  for (const localeFile of display.locales) {
+    const meta = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, localeFile), 'utf8')).meta
+    assert.equal(typeof meta.detail, 'string', `${localeFile} must declare meta.detail`)
+    const detailPath = meta.detail.replace(/^\.\//u, '')
+    assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, detailPath)), `${detailPath} must exist`)
+    assert.ok(pkg.files.includes(detailPath), `${detailPath} must be listed in package.json files`)
+  }
+  // The removed component rows must not be resurrected as compiled directories.
+  for (const legacy of ['shell', 'file', 'ptc', 'hide-official', 'background', 'panel', 'tui', 'discovery',
+    'download-guard', 'mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']) {
+    assert.equal(fs.existsSync(path.join(PACKAGE_ROOT, 'lib', 'components', legacy)), false, legacy)
   }
 })
 
@@ -225,7 +286,8 @@ await test('the display manifest declares the one row, enabled by default', asyn
   assert.equal(components[0].entry, 'dsh-ops')
   assert.equal(components[0].defaultEnabled, true)
   assert.ok(Array.isArray(components[0].tools) && components[0].tools.length > 0)
-  for (const component of COMPONENTS) {
+  for (const component of ['shell', 'file', 'ptc', 'hide-official', 'background', 'panel', 'tui', 'discovery',
+    'download-guard', 'mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']) {
     assert.equal(components.some((entry) => entry.id === `dsh-ops-${component}`), false, `${component} must not be advertised as a row`)
   }
   // The per-feature defaults moved into the bundle config, which the host reads as

@@ -21,7 +21,9 @@ try {
   await root.plugin(TuiPanelRuntime)
   armAdmissionLoader(root)
   await test('real Loader admits the exported sidecar with stable identity, without OPS operation grants', async () => {
-    await root.loader.create({ id: 'ops-sidebar', name: 'dsh-ops/tui', config: { recentLimit: 3 } })
+    // The retired `dsh-ops/tui` row is no longer exported; load the sidebar
+    // contributor by its published module path to exercise the same admission.
+    await root.loader.create({ id: 'ops-sidebar', name: './node_modules/dsh-ops/lib/ui/tui/mount.js', config: { recentLimit: 3 } })
     await root.loader.await()
     try { await waitFor(() => panelStore.get(id) !== undefined, { timeoutMs: 5000, what: 'admitted OPS sidebar' }) }
     catch (error) { throw new Error(error.message + '; actual panels: ' + JSON.stringify(panelStore.list().map(p => p.definition.id))) }

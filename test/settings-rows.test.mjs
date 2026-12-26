@@ -4,11 +4,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { companionVersion } from '../lib/settings/companion.js'
-import { GROUPS, ROW_ID, groupsFor, bundleGates, changedFields, executorDiffers, executorOps, flatKey, readExecutor, readRowValues, readDisclosure, disclosureDiffers, disclosureOps } from '../lib/client/row-schema.js'
-import { hasStatus, statusView } from '../lib/client/detail.js'
-import { en } from '../lib/client/locales.js'
+import { GROUPS, ROW_ID, groupsFor, bundleGates, changedFields, executorDiffers, executorOps, flatKey, readExecutor, readRowValues, readDisclosure, disclosureDiffers, disclosureOps } from '../lib/ui/settings/row-schema.js'
+import { hasStatus, statusView } from '../lib/ui/settings/detail.js'
+import { en } from '../lib/ui/settings/locales.js'
 import { Config, effectiveMode, hostConfig, resolveMergedConfig } from '../lib/settings/merged.js'
-import { readRowValues as draftFor } from '../lib/client/row-schema.js'
+import { readRowValues as draftFor } from '../lib/ui/settings/row-schema.js'
 const t = key => en[key]
 const SWITCHES = ['bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools']
 /** The bundle card: the four gates; the default preset is an action, not a switch. */

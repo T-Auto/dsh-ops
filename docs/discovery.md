@@ -15,6 +15,9 @@ Diagnostic assemblies cannot activate it early. The pinned host assembles before
 queued publication drains and the public prompt service rebuilds stale snapshots. Newly published
 tools remain owner-scoped. Parents, children and siblings select independently.
 
+In `ops-ptc`, use the bindings in this step’s SDK. With dynamic tools enabled, `tools.ops_tool_info` describes an entry. If `read` is listed, `await tools.ops_discover_tool({query:"id:read"})` selects `ops_read_files` for the next step if admitted. Ordinary `ptc` uses `ops_load_sdk` instead. Neither selector executes the tool.
+A completed user turn drops dynamic selections unused in that turn, not residents. After a mode or permission change, check the SDK again: a previous selection grants no authority.
+
 The merged row owns the following Native discovery settings (inside `discovery`):
 
 ```yaml
@@ -68,7 +71,9 @@ Bash publication coalesces lifecycle notifications until the next event-loop tur
 
 The deterministic entry measurement uses `js-tiktoken@1.0.21` with `cl100k_base`, encoding compact JSON of the pinned host `ToolSchema` fields (`name`, `description`, `parameters`). The discovery entry is **114 tokens / 511 UTF-8 bytes**. This is a reproducible schema measurement, not provider billing, and excludes tool-message framing, prompt guidance and other OPS components. The tokenizer is a test-only dependency published on 2025-08-09; its locked `base64-js` dependency is also test-only.
 
-The historical 0.4.0 default file/discovery snapshot used `ops_read_files` plus `ops_discover_tools` (not the current Standard/Cordis resident set): **261 tokens / 1196 bytes** in actual host assembly order. The reader accepts multiple file ranges in one startup call; `ops_inspect_local_file` (including hex), search, mutations and Native result paging are discoverable. Routing names only published tools. The final Windows provider order with the full Bash/jobs contract measures **697 tokens / 3408 bytes** (the pre-rename snapshot was 660/3219; the older catalogue-order figure was 661 tokens). These full totals remain visible under the explicitly approved BM-03 scope: the ≤400-token gate applies to file/discovery schemas, while Bash remains at startup. Numeric bounds, defaults, path bases and permission contracts remain intact. Operator always-loaded choices expand the initial surface. See [benchmark evidence](benchmark-gates.md).
+With the shared optional `joined` parameter, the `ops_read_files` + `ops_discover_tools` fixture now measures **289 tokens / 1302 bytes** (cl100k_base). The 400-token file/discovery gate is unchanged.
+
+The historical 0.4.0 default file/discovery snapshot used `ops_read_files` plus `ops_discover_tools` (not the current Standard/Cordis resident set): **261 tokens / 1196 bytes** in actual host assembly order. The reader accepts multiple file ranges in one startup call; `ops_inspect_local_file` (including hex), search, mutations and Native result paging are discoverable. Routing names only published tools. The final Windows provider order with the full Bash/jobs contract measures **697 tokens / 3408 bytes** (the pre-rename snapshot was 660/3219; the older catalogue-order figure was 661 tokens). Numeric bounds, defaults, path bases and permission contracts remain intact. Operator always-loaded choices expand the initial surface.
 
 BM-04 now runs the implemented PDF reader through the real AgentLoop: its schema is absent initially, remains pending in the current round, appears in the owning next provider request, stays absent for a sibling, and then returns the fixture text. This verifies the supported PDF subset, not general PDF/OCR coverage.
 

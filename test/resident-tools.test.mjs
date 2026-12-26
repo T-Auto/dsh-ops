@@ -3,11 +3,10 @@ import { selectExecutor, executeCall, prepareStep } from './lib/executor.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getEncoding } from 'js-tiktoken'
-import { startupAssessment } from '../bench/gates/integrity.mjs'
-import * as fileModule from '../lib/components/file/index.js'
+import { applyComponent } from './lib/retired-rows.mjs'
 import { publicToolName } from '../lib/policy.js'
-import { NativeFileTools } from '../lib/file/runtime.js'
-import { NATIVE_FILE_TOOLS } from '../lib/capabilities/registry.js'
+import { NativeFileTools } from '../lib/projections/native/runtime.js'
+import { NATIVE_FILE_TOOLS, NATIVE_RESIDENT_FILE_TOOLS } from '../lib/capabilities/registry.js'
 import { DISCOVERABLE_TOOLS } from '../lib/discovery/config.js'
 import { bashToolDefinition } from '../lib/shells/tool.js'
 import { hostBashDefinition } from '../lib/shells/host-tool.js'
@@ -15,8 +14,7 @@ import { assert, test, report, withTempDir, waitFor } from './lib/harness.mjs'
 import { bootDiscoveryHost, mintDiscoveryAgent, discoveryNextStep } from './lib/discovery.mjs'
 import { shutdown, registryNames } from './lib/host.mjs'
 import { definitionsOf, schemaNamesOf } from './lib/tools-service.mjs'
-import { legacyComponent } from './lib/legacy-component.mjs'
-const file = legacyComponent(fileModule)
+const file = { name: 'file-fixture', apply(ctx, config) { applyComponent(ctx, config, 'file') } }
 
 const READ = publicToolName('read_files'), DISCOVER = publicToolName('discover_tools')
 const DIRECTORY = 'Find on-demand tools with '
@@ -49,6 +47,26 @@ async function assertDeferredDirectory(ctx, agent, assembly, eligible) {
 const measure = tools => {
   const wire = JSON.stringify(tools.map(({ name, description, parameters }) => ({ name, description, parameters })))
   return { tokens: getEncoding('cl100k_base').encode(wire).length, bytes: Buffer.byteLength(wire) }
+}
+/**
+ * Startup assessment: the exposed tools must be exactly the resident file tools, discovery and
+ * (on win32) the full host-compatible Bash contract, and the file/discovery schemas alone must
+ * stay within 400 tokens while Bash remains resident.
+ */
+function startupAssessment(tools, platform = process.platform) {
+  const expected = [...NATIVE_RESIDENT_FILE_TOOLS, 'discover_tools', ...(platform === 'win32' ? ['bash'] : [])].map(publicToolName).sort()
+  const names = tools.map(tool => tool.name), actual = new Set(names)
+  const missing = expected.filter(name => !actual.has(name)), unexpected = names.filter(name => !expected.includes(name))
+  const duplicates = names.filter((name, index) => names.indexOf(name) !== index)
+  const bash = tools.find(tool => tool.name === publicToolName('bash'))
+  const shellReady = platform !== 'win32' || Boolean(bash?.parameters?.required?.includes('description')
+    && bash.parameters.properties?.run_in_background?.type === 'boolean')
+  const ready = missing.length === 0 && unexpected.length === 0 && duplicates.length === 0 && shellReady
+  const gatedTools = tools.filter(tool => tool.name !== publicToolName('bash'))
+  return {
+    status: !ready ? 'blocked' : measure(gatedTools).tokens <= 400 ? 'passed' : 'failed',
+    measurement: measure(tools), gatedMeasurement: measure(gatedTools),
+  }
 }
 async function mount(config) {
   const host = await bootDiscoveryHost(config)
@@ -87,7 +105,9 @@ await test('gate the approved file/discovery budget and separately retain full s
     assert.ok(shell.parameters.properties.run_in_background)
     const withShell = measure([...assembly.tools, shell])
     console.log('  cl100k_base/js-tiktoken1.0.21 compact host-schema JSON:', JSON.stringify({ core, fullFileCatalogue: full, hostBash: measure([shell]), corePlusBash: withShell }))
-    assert.equal(core.tokens, 261, JSON.stringify(core))
+    // The shared read_files contract includes the optional PTC joined projection.
+    assert.deepEqual(core, { tokens: 289, bytes: 1302 })
+    assert.ok(core.tokens <= 400, JSON.stringify(core))
     assert.ok(full.tokens > 400 && full.tokens > core.tokens, 'retain honest full-surface measurement')
     assert.ok(withShell.tokens > 400, 'the complete startup surface remains separately reported')
     const assessed = startupAssessment([...assembly.tools, shell], 'win32')

@@ -9,7 +9,7 @@ import { loadRenderer } from './lib/client-renderer.mjs'
 import Registry from '@deepseek-ai/dsh-typert-registry'
 import Gateway from '@deepseek-ai/dsh-api-gateway'
 import { RuntimeActions } from '../lib/settings/runtime-actions.js'
-import { SETTINGS_CSS } from '../lib/client/styles.js'
+import { SETTINGS_CSS } from '../lib/ui/settings/styles.js'
 import { ownerPeer } from './lib/peer.mjs'
 import { RUNTIME_DESCRIPTORS } from '../lib/settings/runtime-contract.js'
 import { bundleClient } from '../scripts/lib/build/client.mjs'
@@ -121,8 +121,8 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
     // The page chrome is the module's own metadata now: the Host's renderer
     // installs `meta().stylesheets` with the record and removes it when the
     // record goes away, so the entry must never write a style element itself.
-    assert.deepEqual(Object.keys(definition.meta().stylesheets), ['src/client/styles.ts'])
-    assert.equal(definition.meta().stylesheets['src/client/styles.ts'].text(), SETTINGS_CSS)
+    assert.deepEqual(Object.keys(definition.meta().stylesheets), ['src/ui/settings/styles.ts'])
+    assert.equal(definition.meta().stylesheets['src/ui/settings/styles.ts'].text(), SETTINGS_CSS)
     assert.match(SETTINGS_CSS, /\.ops-settings\s*\{/u)
     assert.equal(document.querySelectorAll('style').length, 0)
     await fiber.dispose()
@@ -134,7 +134,7 @@ await test('shipped browser entry stays lazy and binds the one row page plus one
 })
 
 await test('browser bundler rejects Node externals and dynamic imports before writing an entry', () => withTempDir('browser-build-boundaries', async root => {
-  const directory = path.join(root, 'lib/client'); fs.mkdirSync(directory, { recursive: true })
+  const directory = path.join(root, 'lib/ui/settings'); fs.mkdirSync(directory, { recursive: true })
   for (const source of ["import fs from 'node:fs'; export const value=fs", "export async function value(name) { return import(name) }"]) {
     fs.writeFileSync(path.join(directory, 'index.js'), source)
     await assert.rejects(bundleClient(root), /Unsupported browser external|Dynamic browser import/)
@@ -166,11 +166,11 @@ await test('browser package declares its client facet and the bundle keeps the s
   // The bundle inserts one row named like the package, so the browser half mounts
   // there and no carrier bundle is needed.
   assert.match(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'), 'utf8'), /- id: dsh-ops\s+name: dsh-ops\s/)
-  for (const component of ['mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis']) {
-    assert.equal(pkg.exports[`./${component}`].default, `./lib/components/${component}/index.js`, component)
+  // The package root is the only component entry; every retired row subpath is gone.
+  assert.deepEqual(Object.keys(pkg.exports).sort(), ['.', './client', './integration', './locale/*.json', './package.json', './policy', './prompt-injection', './ptc-sdk'])
+  for (const component of ['mode-minimal', 'mode-standard', 'mode-ptc', 'mode-ops-ptc', 'mode-cordis', 'file', 'shell', 'panel', 'tui', 'discovery', 'download-guard', 'hide-official', 'ptc', 'background']) {
+    assert.equal(pkg.exports[`./${component}`], undefined, component)
   }
-  // A saved legacy row stays loadable even though the bundle no longer inserts it.
-  assert.equal(pkg.exports['./file'].default, './lib/components/file/index.js')
 })
 dom.window.close()
 report('settings-client')

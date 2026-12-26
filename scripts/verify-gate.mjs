@@ -12,12 +12,12 @@
  *     silently skips a suite still exits 0, so "green" and "answered" are different
  *     claims. This script knows which suites are *allowed* to skip on this platform,
  *     names any other one, and fails on it.
- *   · **A registered exclusion is neither a skip nor a pass.** Two suites pin the
- *     pre-0.3 host dialect, which is outside the supported host surface (TASK-0133),
- *     so the release gate does not execute them (TASK-0143). They stay on disk with
- *     their assertions unchanged, the runner reports them as skipped, and the gate
- *     asserts both the file and the absence of a `=== <suite>` execution block — an
- *     exclusion cannot become a deletion, a rename, or a silent green.
+ *   · **The native 0.3 contract is in the release gate.** Both registration and
+ *     publication suites execute on every platform and must pass; neither can be
+ *     silently excluded after this host line entered the supported range.
+ *   · **A required suite cannot disappear quietly.** Missing files, skipped suites
+ *     and failed suites are named separately so a green summary cannot hide any
+ *     of the three.
  *   · **The number in the docs matches the number on the host.** The manifest check
  *     count and the skip set are printed, and both are asserted, so a stale document or
  *     a newly-guarded suite is a failure here rather than a quiet drift.
@@ -92,27 +92,8 @@ const ALLOWED_SKIPS = TARGET === 'win32-x64'
  */
 const EXTERNAL_SUITE_DEPS = ['tui-host', 'tui-native']
 
-/**
- * The release gate's execution list excludes exactly these suites, and only these.
- *
- * Maintainer decision 2026-12-14 (landed by TASK-0143, recorded in
- * `docs/TASK-0143-rc.1发布门禁口径.md`): DSH `0.2.3-alpha.3` and every pre-`0.3.0`
- * host are outside the supported host surface, so the two alpha.3 dialect suites are
- * not executed by the rc.1 release gate. They stay on disk with their assertions
- * unchanged as a written registration (TASK-0133); a suite that disappears from
- * `test/` is a failure below, so this list can never become a deletion or a rename.
- *
- * What the exclusion does not change: every other suite must still be discovered and
- * executed — the discovery assertion still counts every `test/*.test.mjs` file, with a
- * registered exclusion counted as skipped rather than passed — a skip is still not a
- * pass, and any unexpected failure still fails this gate. `npm test` and
- * `npm run verify` do not set the runner's exclusion variable, so they still execute
- * all suites, including these two.
- *
- * Revocation: remove an entry only under a new maintainer scope decision that puts
- * that host version back inside the supported surface.
- */
-const EXCLUDED_SUITES = ['alpha3-tools-compat', 'alpha3-publication-compat']
+// Both halves of the supported `>=0.3.0-rc.1 <0.3.1-0` native contract must execute.
+const REQUIRED_NATIVE_SUITES = ['native-tools-registration', 'native-publication']
 
 /** The manifest check count the docs promise. */
 /**
@@ -132,11 +113,7 @@ const MANIFEST_CHECK_FLOOR = 59
 const DISCOVERED_FILES = readdirSync(new URL('../test/', import.meta.url))
   .filter((name) => name.endsWith('.test.mjs'))
 const EXPECTED_SUITES = DISCOVERED_FILES.length
-/**
- * Registered exclusions are still *files*. A missing one means the suite was deleted or
- * renamed, which is not what the maintainer decision allowed, so it fails below.
- */
-const missingExcludedSuites = EXCLUDED_SUITES
+const missingRequiredNativeSuites = REQUIRED_NATIVE_SUITES
   .filter((name) => !DISCOVERED_FILES.includes(`${name}.test.mjs`))
 
 const steps = []
@@ -158,7 +135,12 @@ async function run(title, command, args, { env = {}, optional = false, cwd = PAC
   })
   let output = ''
   try {
-    output = await collectProcessOutput(child)
+    if (args[0] === 'pack') {
+      // Keep lifecycle diagnostics on stderr out of the npm JSON report.
+      const chunks = []
+      await collectProcessOutput(child, { stdout: { write: chunk => chunks.push(chunk) } })
+      output = Buffer.concat(chunks).toString('utf8')
+    } else output = await collectProcessOutput(child)
   } catch (error) {
     spawnError ??= error
   }
@@ -183,10 +165,7 @@ async function run(title, command, args, { env = {}, optional = false, cwd = PAC
  * has to be readable — "the runner did not finish" would hide which suite broke.
  */
 function parseSummary(output) {
-  // Parse the *runner's* line, not the suites' own: the runner names the suite file it skipped, in
-  // both the green form and the `DSH_OPS_REQUIRE_RUNTIME=1` form, while a suite's own message is a
-  // human label ("dsh-ops TUI host: skipped …") that does not identify the suite for the checks
-  // below.
+  // Parse the runner's skip lines; suite-local skip messages carry a different label.
   const skipped = [...new Set([...output.matchAll(/^--- (\S+) skipped(?: while DSH_OPS_REQUIRE_RUNTIME=1)?/gm)]
     .map(match => match[1].replace(/\.test\.mjs$/, '')))]
   const green = /dsh-ops test: (\d+) suite\(s\) passed(?:, (\d+) skipped)?/.exec(output)
@@ -195,10 +174,15 @@ function parseSummary(output) {
   }
   const red = /dsh-ops test: (\d+) of (\d+) suite\(s\) failed/.exec(output)
   if (red !== null) {
-    // Skips (including registered exclusions) are not passes, so they come off the total.
+    // Skips are not passes, so they come off the suite total.
     return { passed: Number(red[2]) - Number(red[1]) - skipped.length, failed: Number(red[1]), skippedCount: skipped.length, skipped, reported: true }
   }
   return { passed: null, failed: null, skippedCount: null, skipped, reported: false }
+}
+
+function parseFailedSuites(output) {
+  return [...new Set([...output.matchAll(/^--- (\S+) exited \d+(?: \(timeout\))?/gm)]
+    .map(match => match[1].replace(/\.test\.mjs$/, '')))]
 }
 
 function parseManifest(output) {
@@ -231,18 +215,18 @@ async function main() {
     await run(`build and stage the ${WORKER_TARGET} worker`, 'node', ['bin/dsh-ops.mjs', 'build-ptc', '--target', WORKER_TARGET])
   }
 
-  // Every pack (including POSIX packs) carries the frozen Windows payload.
+  // Every pack (including POSIX packs) carries the frozen Windows archive payload.
+  const { NIUBASH_PIN } = await import('../lib/cli/niubash-payload.js')
   const stageArgs = ['run', 'stage:niubash', '--']
   const archive = process.env.DSH_OPS_NIUBASH_ARCHIVE
   if (archive) stageArgs.push('--archive', archive)
   if (process.env.DSH_OPS_OFFLINE === '1') stageArgs.push('--offline')
   await run('stage complete frozen Niubash payload', 'npm', stageArgs)
-  const { NIUBASH_PIN } = await import('../lib/cli/niubash-payload.js')
   const runtimeEnv = { DSH_OPS_NIUBASH_ARCHIVE: archive ?? path.join(PACKAGE_ROOT, 'dist/downloads', NIUBASH_PIN.archive),
     DSH_OPS_SUITE_TIMEOUT_MS: process.env.DSH_OPS_SUITE_TIMEOUT_MS ?? '300000' }
   if (TARGET === 'win32-x64') {
-    const { verifyNiubashTree, NIUBASH_PACKAGE_PATH } = await import('../lib/cli/niubash-payload.js')
-    runtimeEnv.DSH_OPS_TEST_NIUBASH = verifyNiubashTree(path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH))
+    const { verifyNiubashPackageDir, NIUBASH_PACKAGE_PATH } = await import('../lib/cli/niubash-payload.js')
+    runtimeEnv.DSH_OPS_TEST_NIUBASH = verifyNiubashPackageDir(path.join(PACKAGE_ROOT, NIUBASH_PACKAGE_PATH))
     // Compatibility coverage is explicit and separate from the default native backend.
     // Acquire the committed legacy pin only for the MSYS tests/proxy build.
     const { pinnedBashExecutable } = await import('../lib/shells/pinned.js')
@@ -269,18 +253,25 @@ async function main() {
   // Keep the external-checkout suites as skips: `DSH_OPS_REQUIRE_RUNTIME=1` would otherwise
   // count them as failures and make this gate permanently red on a machine without that checkout.
   env.DSH_OPS_ALLOW_SKIPS = [...EXTERNAL_SUITE_DEPS, ...ALLOWED_SKIPS].join(',')
-  // The registered exclusions are handed to the runner as one list, so this file stays the
-  // single source of truth. The runner does not execute them and reports them as skipped;
-  // `npm test`/`npm run verify` leave the variable unset and still sweep every suite.
-  env.DSH_OPS_EXCLUDE_SUITES = EXCLUDED_SUITES.join(',')
+  // Pack once with the real lifecycle. Suites extract into private directories.
+  const packDir = mkdtempSync(path.join(tmpdir(), 'dsh-ops-pack-'))
+  const packed = await run('pack the release artifact', 'npm', ['pack', '--json', '--pack-destination', packDir])
+  const artifacts = readdirSync(packDir).filter(entry => entry.endsWith('.tgz'))
+  const tarball = artifacts.length === 1 ? artifacts[0] : undefined
+  if (packed.code === 0 && tarball) {
+    env.DSH_OPS_GATE_TARBALL = path.join(packDir, tarball)
+    writeFileSync(env.DSH_OPS_GATE_TARBALL + '.json', packed.output)
+  }
   // Plugin and manifest were already built/validated above; do not repeat npm verify's prelude.
   const verify = await run('full suite verification', 'node', ['test/run.mjs'], { env })
   const summary = parseSummary(verify.output)
-  // The runner prints one `=== <file> (<seconds>)` block per executed suite. A registered
-  // exclusion must never appear there: that is the executable form of "not in the list".
-  const executedSuites = [...verify.output.matchAll(/^=== (\S+\.test\.mjs) \(/gm)]
-    .map((match) => match[1].replace(/\.test\.mjs$/, ''))
-  const excludedThatRan = executedSuites.filter((name) => EXCLUDED_SUITES.includes(name))
+  // Reject a passing summary if the runner omitted a required native suite.
+  const executedNativeSuites = REQUIRED_NATIVE_SUITES.filter(name =>
+    verify.output.includes(`\n=== ${name}.test.mjs (`))
+  const missingExecutedNativeSuites = REQUIRED_NATIVE_SUITES.filter(name => !executedNativeSuites.includes(name))
+  const skippedNativeSuites = REQUIRED_NATIVE_SUITES.filter(name => summary.skipped.includes(name))
+  const failedSuiteNames = parseFailedSuites(verify.output)
+  const failedNativeSuites = REQUIRED_NATIVE_SUITES.filter(name => failedSuiteNames.includes(name))
 
   await run('staged runtime closure', 'node', ['bin/native-runtime.mjs', 'check', '--platform', TARGET])
 
@@ -288,10 +279,7 @@ async function main() {
   // `runtime/` installs fine and then fails in the user's profile — so check the thing users get.
   // Share the collection: --keep-going artifact failures must reach the final verdict too.
   const failures = stepFailures
-  const packDir = mkdtempSync(path.join(tmpdir(), 'dsh-ops-pack-'))
-  await run('pack the release artifact', 'npm', ['pack', '--pack-destination', packDir])
-  const tarball = readdirSync(packDir).find(entry => entry.endsWith('.tgz'))
-  if (tarball === undefined) failures.push('npm pack produced no .tgz in the pack destination')
+  if (tarball === undefined) failures.push('npm pack did not produce exactly one .tgz in the pack destination')
   else {
     // Relative to the pack directory on purpose: Git for Windows ships GNU tar, which reads a
     // `C:\...` argument as a remote host ("Cannot connect to C: resolve failed").
@@ -303,27 +291,32 @@ async function main() {
   // The assertions. Failures here are the point of the script, not a detail of it.
   if (!(typeof manifestChecks === 'number' && manifestChecks >= MANIFEST_CHECK_FLOOR)) failures.push(`manifest checks: expected at least ${MANIFEST_CHECK_FLOOR}, got ${manifestChecks ?? 'none reported'}`)
   if (!summary.reported) failures.push('no suite summary line; the runner did not finish')
+  if (missingRequiredNativeSuites.length > 0) failures.push(`required native suite file(s) missing: ${missingRequiredNativeSuites.join(', ')}`)
+  if (missingExecutedNativeSuites.length > 0) failures.push(`required native suite(s) not executed: ${missingExecutedNativeSuites.join(', ')}`)
+  if (skippedNativeSuites.length > 0) failures.push(`required native suite(s) skipped on ${TARGET}: ${skippedNativeSuites.join(', ')} (a skip is not a pass)`)
+  if (failedNativeSuites.length > 0) failures.push(`required native suite(s) failed: ${failedNativeSuites.join(', ')}`)
   if (summary.failed > 0) failures.push(`the runner reported ${summary.failed} failing suite(s); see its output above for the check names`)
   // A suite that stopped being collected, or a file that stopped being discovered, still exits 0.
   const discovered = summary.reported ? summary.passed + summary.skippedCount : null
   if (discovered !== null && summary.failed === 0 && discovered !== EXPECTED_SUITES) failures.push(`the runner discovered ${discovered} suite(s); ${EXPECTED_SUITES} test file(s) are on disk (a suite that stops being collected still exits 0)`)
   if (verify.code !== 0 && stepFailures.length === 0) failures.push(`the verification step exited ${verify.code}`)
   const unexpected = summary.skipped.filter(name => !ALLOWED_SKIPS.includes(name)
-    && !EXTERNAL_SUITE_DEPS.includes(name) && !EXCLUDED_SUITES.includes(name))
+    && !EXTERNAL_SUITE_DEPS.includes(name))
   if (unexpected.length > 0) failures.push(`suites skipped that must not skip on ${TARGET}: ${unexpected.join(', ')} (a skip is not a pass)`)
   if (summary.reported && summary.skippedCount !== summary.skipped.length) failures.push(`the runner counted ${summary.skippedCount} skip(s) but ${summary.skipped.length} were named`)
-  if (missingExcludedSuites.length > 0) failures.push(`registered exclusion(s) missing from test/: ${missingExcludedSuites.join(', ')} (the file stays on disk with its assertions; remove an entry only under a new maintainer scope decision)`)
-  if (excludedThatRan.length > 0) failures.push(`registered exclusion(s) were executed: ${excludedThatRan.join(', ')} (outside the supported host surface: the runner must report them as skipped, never run them)`)
 
   const result = {
     host: HOST,
+    requiredNativeSuites: REQUIRED_NATIVE_SUITES,
+    executedNativeSuites,
+    skippedNativeSuites,
+    failedNativeSuites,
     target: TARGET,
     manifestChecks,
     suitesPassed: summary.passed,
     suitesFailed: summary.failed,
     suitesSkipped: summary.skipped,
     allowedSkips: ALLOWED_SKIPS,
-    excludedSuites: EXCLUDED_SUITES,
     failures,
     steps: steps.map(({ title, command, code }) => ({ title, command, code })),
   }
@@ -332,7 +325,6 @@ async function main() {
     process.stdout.write('\n=== summary\n')
     for (const step of steps) process.stdout.write(`  ${step.code === 0 ? 'ok  ' : 'FAIL'} ${step.title}\n`)
     process.stdout.write(`  ${summary.passed ?? '?'} suites passed${summary.failed === null || summary.failed === 0 ? '' : `, ${summary.failed} failed`}; skipped: ${summary.skipped.join(', ') || 'none'} (allowed: ${[...ALLOWED_SKIPS, ...EXTERNAL_SUITE_DEPS].join(', ')})\n`)
-    process.stdout.write(`  registered exclusions (not executed, not passed): ${EXCLUDED_SUITES.join(', ') || 'none'}\n`)
     process.stdout.write(`  manifest: ${manifestChecks ?? '?'}/${MANIFEST_CHECK_FLOOR} checks\n`)
     for (const failure of failures) process.stdout.write(`  FAIL ${failure}\n`)
   }

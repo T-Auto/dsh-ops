@@ -36,7 +36,7 @@ function readMany(args: CanonicalData, data: CanonicalData): CanonicalData | und
     }
   }
   files.push(...args.files.slice(data.nextIndex))
-  return files.length ? { files } : undefined
+  return files.length ? { files, ...(args.joined === true ? { joined: true } : {}) } : undefined
 }
 export function continuationFor(tool: string, rawArgs: unknown, data: CanonicalData): string | undefined {
   const args = object(rawArgs) ?? {}
@@ -64,9 +64,14 @@ export function continuationFor(tool: string, rawArgs: unknown, data: CanonicalD
     const next = readMany(args, data)
     return next ? encode('read_files', next) : undefined
   }
-  if ((tool === 'inspect_local_file' || tool === 'diff') && integer(data.nextOffset)
-    && data.nextOffset > Number(args.offset ?? (tool === 'inspect_local_file' ? 1 : 0))) {
-    return encode(tool, { ...args, offset: data.nextOffset })
+  if (tool === 'inspect_local_file' || tool === 'diff') {
+    // Text inspection treats legacy offset 0 as line 1. Diff remains 0-based.
+    const base = tool === 'inspect_local_file'
+      ? Math.max(Number(args.offset ?? 1), 1)
+      : Number(args.offset ?? 0)
+    if (integer(data.nextOffset) && data.nextOffset > base) {
+      return encode(tool, { ...args, offset: data.nextOffset })
+    }
   }
   return undefined
 }

@@ -1,9 +1,9 @@
 import { assertSupportedJsonSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { jsonSchemaToTs } from './lib/executor-packages.mjs'
-import { toOutcome } from '../lib/ptc/projection/outcome.js'
-import { continuationFor, decodeContinuation } from '../lib/ptc/projection/continuation.js'
-import { outcomeSchema } from '../lib/ptc/projection/schema.js'
-import { canonicalOutput } from '../lib/ptc/projection/canonical-schema.js'
+import { toOutcome } from '../lib/projections/ptc/outcome.js'
+import { continuationFor, decodeContinuation } from '../lib/projections/ptc/continuation.js'
+import { outcomeSchema } from '../lib/projections/ptc/schema.js'
+import { canonicalOutput } from '../lib/projections/ptc/canonical-schema.js'
 import { assert, test, report } from './lib/harness.mjs'
 
 await test('successful observations retain exact canonical values without Native text', () => {
@@ -89,6 +89,21 @@ await test('bounded continuation decoding never admits mutation or result-releas
   const cycle = {}; cycle.self = cycle
   assert.equal(continuationFor('diff', cycle, { nextOffset: 2 }), undefined)
 })
+await test('a clipped text page offers a cursor only after consuming a complete line', () => {
+  // #1045 follow-up: an incomplete line is not consumed, so nextOffset equals the
+  // resumption base. Offering it would re-read the same cut line for legacy
+  // offset 0 (base 1 > requested 0). The page's own nextAction is the recovery.
+  const cut = { items: [{ line: 1, text: 'abc', truncatedInLine: true }], nextOffset: 1, total: 5 }
+  assert.equal(continuationFor('inspect_local_file', { path: 'a.txt', offset: 0, limit: 1 }, cut), undefined)
+  assert.equal(continuationFor('inspect_local_file', { path: 'a.txt', offset: 1, limit: 1 }, cut), undefined)
+  // A whole line that did advance still gets its cursor.
+  const whole = { items: [{ line: 1, text: 'abc' }], nextOffset: 2, total: 5 }
+  assert.notEqual(continuationFor('inspect_local_file', { path: 'a.txt', offset: 0, limit: 1 }, whole), undefined)
+  // The worker emits a clipped item at the end, after the complete line.
+  const mixed = { items: [{ line: 1, text: 'ok' }, { line: 2, truncatedInLine: true }], nextOffset: 2, total: 5 }
+  assert.notEqual(continuationFor('inspect_local_file', { path: 'a.txt', offset: 0, limit: 2 }, mixed), undefined)
+})
+
 await test('host schema validation and generated SDK enforce the discriminated envelope', () => {
   const schema = outcomeSchema({ type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false })
   assertSupportedJsonSchema(schema)
@@ -114,6 +129,17 @@ await test('partial pages recommend the same-path next page and a complete page 
   assert.equal(last.status, 'completed')
   assert.equal('nextAction' in last, false, 'a complete page is the stop signal, never another read')
 })
+await test('path and edit recovery respects admission and never presumes a failed write was inert', () => {
+  const surface = { callable: new Set(['ops_glob', 'ops_inspect_local_file', 'ops_stat']), readOnly: false }
+  const failure = (code, effectState = 'none') => ({ status: 'error', error: { code, effectState, message: code } })
+  const args = { path: 'x' }
+  const missing = failure('NOT_FOUND')
+  assert.match(toOutcome('inspect_local_file', args, missing, surface).error.nextAction, /workdir affects one call.*ops_glob \{\}/u)
+  assert.doesNotMatch(toOutcome('inspect_local_file', args, missing).error.nextAction, /ops_glob/)
+  assert.match(toOutcome('edit_file', args, failure('EDIT_CONFLICT'), surface).error.nextAction, /ops_inspect_local_file.*exactly once/)
+  assert.match(toOutcome('edit_file', args, failure('REVISION_CONFLICT'), surface).error.nextAction, /ops_inspect_local_file.*review/)
+  assert.equal(toOutcome('edit_file', args, failure('REVISION_CONFLICT', 'unknown'), surface).error.nextAction, undefined)
+})
 await test('directory rejections recommend only listing APIs callable in this step', () => {
   const refused = () => ({ status: 'error', error: { code: 'INVALID_ARGUMENT', effectState: 'none',
     message: 'inspect_local_file: path is a directory; choose a file, or list directory entries with the shell',
@@ -121,7 +147,7 @@ await test('directory rejections recommend only listing APIs callable in this st
   const surface = names => ({ callable: new Set(names), readOnly: false })
   const listed = toOutcome('inspect_local_file', { path: '/tmp/p6/adir' }, refused(), surface(['ops_inspect_local_file', 'ops_glob']))
   assert.equal(listed.status, 'error')
-  assert.match(listed.error.nextAction, /ops_glob \{"path":"\/tmp\/p6\/adir","pattern":\["\*"\]\}/)
+  assert.match(listed.error.nextAction, /ops_glob \{"path":"\/tmp\/p6\/adir"\}/)
   assert.match(listed.error.nextAction, /concrete file path/)
   const unloaded = toOutcome('inspect_local_file', { path: '/tmp/p6/adir' }, refused(), surface(['ops_inspect_local_file']))
   assert.doesNotMatch(unloaded.error.nextAction, /ops_glob|ops_grep/)

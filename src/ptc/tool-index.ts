@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { capability, FILE_TOOLS, PTC_TOOLS } from '../capabilities/registry.js'
 import { dshHome } from '../paths.js'
-import { PACKAGE_ROOT } from './runtime.js'
+import { PACKAGE_ROOT } from '../execution/runtime.js'
 
 export interface ToolIndexConfig { userFile?: string
   /**
@@ -64,7 +64,7 @@ declare module '@deepseek-ai/cordis' {
     'dsh-ops/catalog-saved'(absolute: string): void
   }
 }
-const MAX_ENTRIES = 256
+export const MAX_ENTRIES = 256
 const EXECUTORS = new Set<string>([...FILE_TOOLS, ...PTC_TOOLS])
 
 /** Every executor a catalog entry may name, in the order the registry declares them. */

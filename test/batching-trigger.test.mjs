@@ -9,7 +9,9 @@
  * never mistaken for raw file IO.
  */
 import { assert, test, report } from './lib/harness.mjs'
-import { analyzeProgram, parsePlan, violationsOf, createProgramLatch, noticeText, CATEGORY_PRIORITY, PLAN_DIRECTIVE, THIN_CODE_CHARS } from '../lib/ptc/batching-guidance.js'
+import { analyzeProgram, parsePlan, violationsOf, PLAN_DIRECTIVE, THIN_CODE_CHARS } from '../lib/ptc/analyzer.js'
+import { createProgramLatch, CATEGORY_PRIORITY } from '../lib/ptc/latch.js'
+import { noticeText } from '../lib/ptc/teaching.js'
 
 /** A scope that publishes the loader and keeps the pool loadable. */
 const LOADER = { loader: true, resident: [], loadable: ['ops_glob', 'ops_grep', 'ops_read_files', 'ops_inspect_local_file', 'ops_edit_file'] }

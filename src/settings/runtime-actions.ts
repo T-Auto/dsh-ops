@@ -1,7 +1,10 @@
+import type { MaintenanceRequest, MaintenanceReport } from './maintenance-contract.js'
 /** Operator runtime plans: fixed actions, one-use previews, serialized execution. */
 import { randomUUID, createHash } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import type { TypertGatewayBinding } from '../adapter/dsh/types.js'
+import type { TypertGatewayBinding } from '../host/types.js'
 import { NIUBASH_HOME_PATH, NIUBASH_PIN } from '../cli/niubash-payload.js'
 import { MODE_PLANS } from '../presets/defaults.js'
 import { MODE_IDS } from '../presets/types.js'
@@ -16,10 +19,10 @@ import type { UpgradeProcessResult } from '../shells/pwsh-upgrade.js'
 import { parseAction, parseSelection } from './runtime-contract.js'
 import type { WizardActions } from './wizard-actions.js'
 import type { WizardCatalog, WizardChoice, WizardDecision, WizardResult, WizardTarget } from './wizard-contract.js'
-import type { DefaultPresetResult, RuntimeAction, RuntimePlan, RuntimeResult, RuntimeSnapshot, RuntimeSelection, RuntimeSelectionRequest,
+import type { DefaultPresetResult, InstallProgress, RuntimeAction, RuntimePlan, RuntimeResult, RuntimeSnapshot, RuntimeSelection, RuntimeSelectionRequest,
   BashResolutionView, BashSourceKind, ModeBashView } from './runtime-contract.js'
 
-export type RuntimeProcessRunner = (argv: readonly string[], signal: AbortSignal) => Promise<UpgradeProcessResult>
+export type RuntimeProcessRunner = (argv: readonly string[], signal: AbortSignal, temp?: string) => Promise<UpgradeProcessResult>
 export interface RuntimeActionOptions {
   run: RuntimeProcessRunner
   env?: NodeJS.ProcessEnv
@@ -32,6 +35,7 @@ export interface RuntimeActionOptions {
   applyDefaultPreset?: () => Promise<DefaultPresetResult>
   /** The catalog wizard; absent in fixtures that only exercise the shell actions. */
   wizard?: WizardActions
+  restore?: (revision: number) => Promise<boolean>
 }
 type Preview = Omit<RuntimePlan, 'id'>
 const failure = (status: RuntimeResult['status'], message: string, effectState: RuntimeResult['effectState'] = 'none'): RuntimeResult => ({ status, message, effectState })
@@ -39,19 +43,32 @@ const digest = (value: unknown): string => createHash('sha256').update(JSON.stri
 
 export class RuntimeActions {
   readonly typertRemote: TypertGatewayBinding<this> = Object.freeze({ service: this, serviceKey: 'opsSettings', namespace: 'opsSettings' })
-  private readonly options: Required<Omit<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard'>>
-    & Pick<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard'>
+  private readonly options: Required<Omit<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard' | 'restore'>>
+    & Pick<RuntimeActionOptions, 'run' | 'config' | 'applyDefaultPreset' | 'wizard' | 'restore'>
   private readonly plans = new Map<string, { action: RuntimeAction; fingerprint: string; expires: number }>()
   private readonly lifetime = new AbortController()
   private busy = false
+  private download?: { id: string; temp: string }
   private readonly active = new Set<Promise<RuntimeResult>>()
   constructor(options: RuntimeActionOptions) {
     this.options = { env: process.env, platform: process.platform, arch: process.arch, now: Date.now, ...options }
   }
+  async restoreConfig(revision: number): Promise<boolean> {
+    const wizard = this.options.wizard
+    if (this.busy || this.lifetime.signal.aborted || !wizard || !this.options.restore) return false
+    this.busy = true
+    try { return await wizard.withReset(this.options.restore, revision) }
+    finally { this.busy = false }
+  }
+
   /** Read-only target for the official PTC session draft. */
   wizardTarget(): WizardTarget {
     if (!this.options.wizard) throw new Error('The catalog wizard is not mounted')
     return this.options.wizard.maintenanceTarget()
+  }
+  async maintain(request: MaintenanceRequest, signal?: AbortSignal): Promise<MaintenanceReport> {
+    if (!this.options.wizard) throw new Error('Maintenance unavailable')
+    return this.options.wizard.maintain(request, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]))
   }
   async wizardModels(): Promise<WizardCatalog> {
     return this.options.wizard === undefined
@@ -162,11 +179,13 @@ export class RuntimeActions {
       // those bytes, not a legacy Git for Windows archive it will never fetch.
       const supported = this.options.platform === 'win32' && this.options.arch === 'x64'
       const pin = { url: NIUBASH_PIN.url, version: NIUBASH_PIN.upstreamVersion, bytes: NIUBASH_PIN.archiveBytes, sha256: NIUBASH_PIN.archiveSha256 }
-      const target = path.join(dshHome(this.options.env), NIUBASH_HOME_PATH)
+      const installHome = dshHome(this.options.env)
+      const target = path.join(installHome, NIUBASH_HOME_PATH)
       const inventory = managedBashInventory(this.options)
       const unowned = inventory.filter(entry => !entry.owned)
-      facts = { pin: supported ? pin : null, inventory }
-      preview = { action, available: supported && !unowned.length, details: supported ? [
+      facts = { pin: supported ? pin : null, inventory, target }
+      preview = { action, available: supported && !unowned.length,
+        ...(supported ? { installHome } : {}), details: supported ? [
         `Download ${pin.url}`, `Version: ${pin.version}; bytes: ${pin.bytes}; SHA-256: ${pin.sha256}`,
         `Install into ${target}`,
         'The pinned archive and executable are verified. No profile setting is changed. Choose Niubash on the row page afterwards.',
@@ -183,6 +202,20 @@ export class RuntimeActions {
     if (this.plans.size >= 16) this.plans.delete(this.plans.keys().next().value!)
     if (id) this.plans.set(id, { action: checked, fingerprint: value.fingerprint, expires: now + 600_000 })
     return { id, ...value.public }
+  }
+  /** Only this install's CLI can populate its private temp root. No system-wide scan. */
+  installProgress(id: string): InstallProgress | null {
+    if (this.download?.id !== id) return null
+    const { temp } = this.download
+    try {
+      const scratch = fs.readdirSync(temp, { withFileTypes: true })
+        .find(entry => entry.isDirectory() && /^dsh-ops-niubash-[a-zA-Z0-9]{6}$/.test(entry.name))
+      if (scratch) {
+        const file = fs.lstatSync(path.join(temp, scratch.name, NIUBASH_PIN.archive))
+        if (file.isFile()) return { bytes: file.size, total: NIUBASH_PIN.archiveBytes }
+      }
+    } catch { /* No measurement before curl opens the file or after the CLI cleans it up. */ }
+    return null
   }
   execute(id: string, signal: AbortSignal): Promise<RuntimeResult> {
     const operation = this.executePlan(id, signal).finally(() => this.active.delete(operation))
@@ -215,8 +248,10 @@ export class RuntimeActions {
           message: [result.error, result.plan.guidance, result.status === 'failed' ? 'If WinGet requires interactive input, run the displayed command in your terminal.' : ''].filter(Boolean).join(' '),
           ...(result.exitCode !== undefined ? { exitCode: result.exitCode } : {}) }
       }
+      const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ops-install-'))
+      this.download = { id, temp }
       attempted = true
-      const result = await this.options.run([process.execPath, path.join(PACKAGE_ROOT, 'bin/dsh-ops.mjs'), 'bash-runtime', 'install'], combined)
+      const result = await this.options.run([process.execPath, path.join(PACKAGE_ROOT, 'bin/dsh-ops.mjs'), 'bash-runtime', 'install'], combined, temp)
       if (combined.aborted || result.signal) return failure('cancelled', 'Installation was cancelled. Inspect managed Bash status before trying again.', result.started ? 'unknown' : 'none')
       return { status: result.started && result.exitCode === 0 && !result.error ? 'completed' : 'failed',
         effectState: result.started && result.exitCode === 0 && !result.error ? 'applied' : result.started ? 'unknown' : 'none',
@@ -224,7 +259,16 @@ export class RuntimeActions {
           : `${result.error ?? 'Installer failed.'} Inspect managed Bash status; diagnostic details remain on the host.`, exitCode: result.exitCode }
     } catch (error) {
       return failure(combined.aborted ? 'cancelled' : 'failed', error instanceof Error ? error.message : String(error), attempted ? 'unknown' : 'none')
-    } finally { this.busy = false }
+    } finally {
+      const scratch = this.download
+      this.download = undefined
+      // The CLI normally cleans up its own scratch; cancellation can stop it mid-write.
+      if (scratch) await fs.promises.rm(scratch.temp, { recursive: true, force: true }).catch(() => {
+        // A cleanup failure must not turn an applied installation into a failed one.
+        console.warn('dsh-ops: could not clean up the installer temp directory')
+      })
+      this.busy = false
+    }
   }
   async dispose(): Promise<void> {
     this.lifetime.abort(new Error('Shell settings component unloaded'))
