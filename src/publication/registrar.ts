@@ -221,15 +221,48 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
     live = false
     undo?.()
   }
+  /** The definition `name` resolves to for one ancestor, or undefined when it does not read it. */
+  const registeredFor = (ancestor: object | undefined): ToolDefinition | undefined => {
+    const read = tools.registered
+    return typeof read === 'function' ? read.call(tools, name, ancestor) : undefined
+  }
   const sourceExists = () => {
     // Scan each ancestor independently: a child restriction cannot hide its source.
-    for (const ancestor of [...scopeChainOf(scope), undefined]) {
-      if (definitionsOf(ancestor).some(candidate => candidate.name === name && !owned.has(candidate))) return true
+    // On a host with the single-name reader that is one lookup per ancestor; the full
+    // visible table (and its conditional scan) is only needed when the host cannot
+    // answer for one name, and rebuilding it here made every publication pay
+    // O(tools) per change (#1301).
+    const narrow = typeof tools.registered === 'function'
+    if (!narrow) {
+      for (const ancestor of [...scopeChainOf(scope), undefined]) {
+        if (definitionsOf(ancestor).some(candidate => candidate.name === name && !owned.has(candidate))) return true
+      }
+      return false
     }
-    return false
+    try {
+      for (const ancestor of [...scopeChainOf(scope), undefined]) {
+        const candidate = registeredFor(ancestor)
+        if (candidate !== undefined && !owned.has(candidate)) return true
+      }
+      return false
+    } catch {
+      // An unreadable single name must not read as "no source": fall back to the
+      // enumeration, which either answers or raises exactly as it did before.
+      for (const ancestor of [...scopeChainOf(scope), undefined]) {
+        if (definitionsOf(ancestor).some(candidate => candidate.name === name && !owned.has(candidate))) return true
+      }
+      return false
+    }
   }
   const refresh = (rotate = false) => {
     if (busy || closed) return
+    // Nothing here can change: no grant to publish for and no definition of our own to
+    // withdraw. The only other observable effect of sourceExists() is the retired latch,
+    // and retirement decides only whether a *later* refresh may register — that refresh
+    // asks sourceExists() again before it publishes. Enumerating the whole table for
+    // every publication on every change is what made session creation
+    // O(publications x tools) (#1301).
+    if (grants.size === 0 && unregister === undefined) return
     busy = true
     try {
       if (sourceExists()) retired = true

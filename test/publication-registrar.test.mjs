@@ -32,6 +32,24 @@ const call = (ctx, agent, step) => executeCall(ctx, { agent, name, toolSet: step
 // a real read instead of a method the newer host does not have.
 const countDefinitions = tools => countDefinitionReads(tools)
 /**
+ * Count the single-name identity probes `sourceExists()` makes on a registry host.
+ *
+ * #1301 replaced "rebuild the visible table" with one `registered(name, scope)` per
+ * ancestor, so a cost assertion must count that read: a fixture still counting only
+ * enumerations would pass while the registrar walked the table again.
+ */
+const countNameProbes = tools => {
+  const service = tools?.[Symbol.for('cordis.original')] ?? tools
+  const original = service.registered
+  if (typeof original !== 'function') throw new Error('this host exposes no registered(); a fixture cannot count name probes')
+  let calls = 0
+  service.registered = function (tool, scope, ...rest) {
+    ++calls
+    return original.call(this, tool, scope, ...rest)
+  }
+  return { calls: () => calls, reset: () => { calls = 0 }, restore: () => { service.registered = original } }
+}
+/**
  * Live listeners, counted through cordis's public effect labels.
  *
  * Both a `ctx.on` registration and the registry lease publish one, and only an
@@ -217,21 +235,23 @@ await test('late ancestor source withdraws fallback synchronously and unload sta
 })
 
 
-// #1050/#1104: the cost of one change must follow the number of viewing scopes, not
-// the number of published tools. Reverting the shared cache reads once per publication.
-await test('one tools/change reads definitions once per scope, not once per publication', async () => {
+// #1050/#1104/#1301: a change must cost one name lookup per publication, never one
+// rebuild of the visible table per publication. The table was the #1301 profile's first
+// entry; the scope-keyed cache it shared still serves hosts with no single-name reader.
+await test('one tools/change answers by name instead of rebuilding the definitions table', async () => {
   const { ctx, tools } = await bootHost()
   const leases = []
   try {
     const a = agentScope(ctx, 'shared-cache')
-    const counted = countDefinitions(tools)
+    const counted = countDefinitions(tools), probes = countNameProbes(tools)
     const solo = await acquire(ctx, undefined, name + '_solo', canonical)
     leases.push(solo)
     solo.grant(grant(a, 'solo'))
-    counted.reset()
+    counted.reset(); probes.reset()
     ctx.emit('tools/change')
-    const soloCalls = counted.calls()
-    assert.ok(soloCalls >= 1, 'the baseline publication must read definitions on a change')
+    assert.equal(counted.calls(), 0, 'a registry host must answer by name, not by rebuilding the table')
+    const soloCalls = probes.calls()
+    assert.ok(soloCalls >= 1, 'the baseline publication must ask for its name on a change')
     solo.dispose()
     leases.pop()
     for (let index = 0; index < 6; ++index) {
@@ -239,12 +259,12 @@ await test('one tools/change reads definitions once per scope, not once per publ
       leases.push(lease)
       lease.grant(grant(a, 'shared-' + index))
     }
-    counted.reset()
+    counted.reset(); probes.reset()
     ctx.emit('tools/change')
-    const sharedCalls = counted.calls()
-    assert.ok(sharedCalls <= soloCalls + 1,
-      'six publications on one scope cost one publication of reads: solo=' + soloCalls + ', shared=' + sharedCalls)
-    assert.ok(sharedCalls < 6, 'definitions must not be rebuilt per publication: ' + sharedCalls)
+    assert.equal(counted.calls(), 0, 'six publications on one scope must not rebuild the table: ' + counted.calls())
+    assert.ok(probes.calls() <= 6 * soloCalls,
+      'six publications cost at most their own name lookups: solo=' + soloCalls + ', shared=' + probes.calls())
+    assert.ok(probes.calls() > soloCalls, 'the cheap read still happens per publication: ' + probes.calls())
   } finally {
     for (const lease of leases) lease.dispose()
     await shutdown(ctx)
@@ -258,14 +278,15 @@ await test('a change discards the cached view before it can hide a late ancestor
   let lease, remove
   try {
     const parent = agentScope(ctx, 'cache-parent'), child = agentScope(ctx, 'cache-child', parent)
-    const counted = countDefinitions(tools)
+    const counted = countDefinitions(tools), probes = countNameProbes(tools)
     lease = await acquire(child.ctx, child, name, canonical)
     lease.grant(grant(child, 'fallback'))
     assert.ok(lookupOf(tools, name, child), 'the fallback registers first')
-    counted.reset()
+    counted.reset(); probes.reset()
     const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
     remove = parent.ctx.get('tools').register(source)
-    assert.ok(counted.calls() >= 1, 'a tool change must discard the cached view before refresh')
+    assert.ok(probes.calls() >= 1, 'a tool change must ask the host for the name again')
+    assert.equal(counted.calls(), 0, 'a late ancestor source is discovered without rebuilding the table')
     assert.equal(lookupOf(tools, name, child), source, 'the fallback retires synchronously, not on a later pass')
     assert.equal(definitionsNamed(tools, child, name), 1, 'the retired fallback is gone in the same turn')
   } finally {
@@ -298,7 +319,7 @@ await test('a change that happens while nothing listens is visible to the next g
   let lease, next, remove
   try {
     const parent = agentScope(ctx, 'unwatched-parent'), child = agentScope(ctx, 'unwatched-child', parent)
-    const counted = countDefinitions(tools)
+    const counted = countDefinitions(tools), probes = countNameProbes(tools)
     lease = await acquire(child.ctx, child, name, canonical)
     lease.grant(grant(child, 'first'))
     assert.ok(lookupOf(tools, name, child), 'the first generation publishes its own fallback')
@@ -306,11 +327,12 @@ await test('a change that happens while nothing listens is visible to the next g
     lease = undefined
     const source = { ...canonical, name, execute: async () => ({ source: 'ancestor' }) }
     remove = parent.ctx.get('tools').register(source)
-    counted.reset()
+    counted.reset(); probes.reset()
     next = await acquire(child.ctx, child, name, canonical)
-    const reads = counted.calls()
+    assert.equal(counted.calls(), 0, 'a dead generation must not force an enumeration on the next acquisition')
     next.grant(grant(child, 'second'))
-    assert.ok(reads >= 1, 'acquisition must recompute after a change no publication watched: ' + reads)
+    assert.ok(probes.calls() >= 1, 'the new generation asks the host for the name: ' + probes.calls())
+    assert.equal(counted.calls(), 0, 'discovery is a name read, not a table rebuild: ' + counted.calls())
     assert.equal(lookupOf(tools, name, child), source, 'a dead generation view cannot hide the new source')
   } finally {
     next?.dispose()
@@ -327,7 +349,7 @@ await test('sibling scopes keep separate views and neither retires the other', a
   const leases = []
   try {
     const a = agentScope(ctx, 'cache-sibling-a'), b = agentScope(ctx, 'cache-sibling-b')
-    const counted = countDefinitions(tools)
+    const counted = countDefinitions(tools), probes = countNameProbes(tools)
     for (const [agent, label] of [[a, 'a'], [b, 'b']]) {
       const lease = await acquire(agent.ctx, agent, name, canonical)
       leases.push(lease)
@@ -337,11 +359,12 @@ await test('sibling scopes keep separate views and neither retires the other', a
     assert.ok(left, 'the first sibling registers')
     assert.ok(right, 'the second sibling registers')
     assert.notEqual(left, right, 'siblings own distinct definitions')
-    counted.reset()
+    counted.reset(); probes.reset()
     ctx.emit('tools/change')
+    assert.equal(counted.calls(), 0, 'sibling views are answered by name, never rebuilt: ' + counted.calls())
+    assert.ok(probes.calls() >= 2, 'each sibling asks for its own name: ' + probes.calls())
     assert.equal(lookupOf(tools, name, a), left, 'the first sibling keeps its own view')
     assert.equal(lookupOf(tools, name, b), right, 'the second sibling keeps its own view')
-    assert.ok(counted.calls() >= 2, 'each distinct scope needs its own view: ' + counted.calls())
   } finally {
     for (const lease of leases) lease.dispose()
     await shutdown(ctx)
