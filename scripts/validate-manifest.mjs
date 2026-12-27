@@ -869,10 +869,13 @@ check(
   'engines.dsh and the legacy DSH peer declare the same compatibility range',
 )
 check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches supported DSH hosts')
-// Exercise the full supported interval: DSH 0.4.0 and later, with build metadata.
-// The host evaluates ranges with prereleases included, so prereleases of later
-// releases are admitted while everything below stable 0.4.0 is rejected.
+// Exercise the full supported interval: DSH 0.4.0+ declared as >=0.4.0-rc.1,
+// with build metadata. The host evaluates ranges with prereleases included, so
+// the 0.4.0 RC line and later releases are admitted while everything below
+// 0.4.0-rc.1 is rejected.
 for (const version of [
+  '0.4.0-rc.1', '0.4.0-rc.1+build.7', '0.4.0-rc.2', '0.4.0-rc.3', '0.4.0-rc.4',
+  '0.4.0-rc.5', '0.4.0-rc.6', '0.4.0-rc.99',
   '0.4.0', '0.4.0+build.42', '0.4.1', '0.4.1-0', '0.4.99', '0.5.0', '0.5.0-rc.1', '0.9.9', '1.0.0', '1.0.0-rc.1', '2.0.0',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
@@ -882,8 +885,7 @@ for (const version of [
   '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.2+build.42', '0.2.3-0', '0.2.3', '0.2.4', '0.2.99',
   '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.0',
   '0.3.0-rc.1', '0.3.0-rc.5', '0.3.0', '0.3.1-0', '0.3.1-rc.0', '0.3.1-rc.1', '0.3.1', '0.3.1+build.42',
-  '0.4.0-0', '0.4.0-alpha.1', '0.4.0-alpha.3', '0.4.0-beta.1', '0.4.0-rc.0', '0.4.0-rc.1',
-  '0.4.0-rc.2', '0.4.0-rc.3', '0.4.0-rc.4', '0.4.0-rc.5', '0.4.0-rc.6', '0.4.0-rc.99',
+  '0.4.0-0', '0.4.0-alpha.1', '0.4.0-alpha.3', '0.4.0-beta.1', '0.4.0-rc.0', '0.4.0-rc.0+build.1',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }

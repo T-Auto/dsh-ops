@@ -83,7 +83,7 @@ dsh plugin --profile dsh-tui add dsh-ops
 
 #### 更新方法
 
-从 0.5.12 起只支持 DSH `0.4.0+`：`engines.dsh` 与可选 DSH peer 均声明 `>=0.4.0`，Cordis optional peer 为 `~4.3.0`；DSH 0.3.x 以及所有低于 0.4.0 的版本（包括 0.4.0-rc.*）不再受支持。开发依赖仍固定为 DSH `0.4.0-rc.1` 与 Cordis `4.3.0`，范围断言不等同于每个版本均已做运行时验证，详见双语宿主集成说明。
+从 0.5.12 起只支持 DSH `0.4.0+`：`engines.dsh` 与可选 DSH peer 均声明 `>=0.4.0-rc.1`，覆盖 DSH 0.4.0 的 RC 与后续版本，Cordis optional peer 为 `~4.3.0`；DSH 0.3.x 及低于 0.4.0-rc.1 的版本不再受支持。开发依赖仍固定为 DSH `0.4.0-rc.1` 与 Cordis `4.3.0`，范围断言不等同于每个版本均已做运行时验证，详见双语宿主集成说明。
 组件图标导出、profile 刷新及配置/schema 检查见
 [宿主兼容范围与展示元数据](docs/使用指南.md#宿主兼容范围与展示元数据)。
 

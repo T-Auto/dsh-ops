@@ -8,7 +8,7 @@ an old conversation has been repaired.
 
 ## DSH 0.4.0+ compatibility (0.5.12+)
 
-Starting with dsh-ops 0.5.12, only DSH `0.4.0+` is supported: both `engines.dsh` and the optional DSH peer declare `>=0.4.0`, and the optional Cordis peer is `~4.3.0`. DSH 0.3.x and every version below 0.4.0 (including 0.4.0-rc.*) are no longer supported. Development remains pinned to DSH `0.4.0-rc.1` and Cordis `4.3.0`, so version-range checks assert metadata only and are not runtime validation of every admitted version.
+Starting with dsh-ops 0.5.12, only DSH `0.4.0+` is supported: both `engines.dsh` and the optional DSH peer declare `>=0.4.0-rc.1`, covering the DSH 0.4.0 RC line and later releases, and the optional Cordis peer is `~4.3.0`. DSH 0.3.x and versions below 0.4.0-rc.1 are no longer supported. Development remains pinned to DSH `0.4.0-rc.1` and Cordis `4.3.0`, so version-range checks assert metadata only and are not runtime validation of every admitted version.
 
 `src/adapter/dsh/` is intentionally a small, 0.4-only wire adapter for the DSH 0.4 line exercised by the pinned rc.1 development host. `registration.ts` resolves the scope-aware registration lookup spelling (`getRegistration` in rc.1, with `registered` tolerated), and `ptc-sdk.ts` factors repeated OPS Outcome types out of the per-tool `tools:sdk` layout without touching runtime schemas. It owns no admission, inclusion, publication, fallback or execution logic. Heavy interface or behavioral changes belong in the product host boundary or a new adapter generation; do not extend this adapter into a compatibility framework.
 

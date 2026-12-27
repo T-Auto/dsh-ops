@@ -114,7 +114,7 @@ Direct `git+https` installation and unbuilt source checkouts lack the complete r
 
 #### Update
 
-Starting with 0.5.12, only DSH `0.4.0+` is supported: both `engines.dsh` and the optional DSH peer declare `>=0.4.0`, and the optional Cordis peer is `~4.3.0`; DSH 0.3.x and every version below 0.4.0 (including 0.4.0-rc.*) are no longer supported. Development dependencies remain pinned to DSH `0.4.0-rc.1` and Cordis `4.3.0`, and a range assertion is not runtime validation of every version. See
+Starting with 0.5.12, only DSH `0.4.0+` is supported: both `engines.dsh` and the optional DSH peer declare `>=0.4.0-rc.1`, covering the DSH 0.4.0 RC line and later releases, and the optional Cordis peer is `~4.3.0`; DSH 0.3.x and versions below 0.4.0-rc.1 are no longer supported. Development dependencies remain pinned to DSH `0.4.0-rc.1` and Cordis `4.3.0`, and a range assertion is not runtime validation of every version. See
 [host versions and display metadata](docs/usage.md#host-compatibility-and-display-metadata)
 for component icon exports, profile refresh and config/schema checks.
 
