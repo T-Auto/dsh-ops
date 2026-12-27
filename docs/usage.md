@@ -51,7 +51,7 @@ aggregates bounded PR, claim, CI and base-head facts without adding resident too
 | OS | Windows x64, Linux x64 or macOS 13+ (arm64 or Intel x64); OPS Bash is on by default on all of them (pinned payload on Windows, distribution Bash on POSIX) |
 | Node.js | `^24.22.3 \|\| >=26.13.1` (the `engines` field in `package.json`) |
 | Cordis peer | `~4.3.0` |
-| Host | DSH `>=0.4.0-rc.1 <0.4.0-rc.6` (rc.1 tested; rc.2–rc.5 reserved) |
+| Host | DSH `>=0.4.0` (0.4.0+ only; versions below 0.4.0 unsupported) |
 | Target application | Initialized |
 
 ### macOS (arm64 and Intel)
@@ -155,7 +155,7 @@ refused — and the manifest gate fails if one appears. See
 
 ### Host compatibility and display metadata
 
-This release line declares DSH `>=0.4.0-rc.1 <0.4.0-rc.6` and Cordis `~4.3.0`: only the 0.4.0 rc.1–rc.5 prerelease band is claimed, not alpha builds, rc.0, rc.6, stable 0.4.0 or 0.3.x. Development dependencies are pinned to DSH `0.4.0-rc.1` and Cordis `4.3.0`. Version-range tests check metadata, not runtime coverage of unmeasured versions; rc.1 is the only rc published and exercised here, while rc.2–rc.5 are forward coverage through the light rc-line wire adapter, not a claim that each was separately run. The 0.5.x line remains the DSH 0.3 line. Discovery and PTC definitions remain stable while the host captures each step's admitted tool set; selections commit at step end and cannot expand the current request. The live working-directory service is required, with no session-header execution fallback.
+Starting with dsh-ops 0.5.12, only DSH `0.4.0+` is supported: `engines.dsh` and the optional DSH peer declare `>=0.4.0`, and the optional Cordis peer is `~4.3.0`. DSH 0.3.x and every version below 0.4.0 (including 0.4.0-rc.*) are not supported. Development dependencies remain pinned to DSH `0.4.0-rc.1` and Cordis `4.3.0`. Version-range tests check metadata, not runtime coverage of every version. Discovery and PTC definitions remain stable while the host captures each step's admitted tool set; selections commit at step end and cannot expand the current request. The live working-directory service is required, with no session-header execution fallback.
 
 The bundle icon comes from the root manifest. Each component exports its own
 `dsh-ops/<component>/icon` and `locale/*.json`; DSH 0.2.1 does not use a component's
