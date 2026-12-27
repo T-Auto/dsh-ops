@@ -69,7 +69,9 @@ for (const full of [false, true]) await test(`OPS first round full=${full}`, () 
       assert.equal(sdk.includes('ops_inspect_local_file'), true)
       assert.equal(JSON.stringify(step.assembly.sections).includes('- batch: Run a bounded tool batch'), !full)
       console.log(`OPS SDK full=${full}: ${Buffer.byteLength(sdk)} bytes`)
-      assert.ok(Buffer.byteLength(sdk) < (full ? 50000 : 28000), `SDK grew to ${Buffer.byteLength(sdk)} bytes`)
+      // DSH 0.4 rc.1 renders one heading and signature per tool, adding ~1.2 KB of
+      // prose after OPS compaction; the full tier still stays under its old 50 KB budget.
+      assert.ok(Buffer.byteLength(sdk) < (full ? 50000 : 30000), `SDK grew to ${Buffer.byteLength(sdk)} bytes`)
     } finally { step.dispose() }
   } finally { await host.close() }
 }))

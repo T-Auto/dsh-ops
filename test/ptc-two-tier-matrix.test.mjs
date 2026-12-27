@@ -205,7 +205,7 @@ async function collectViews(ctx, agent, row, phase, evidence) {
   expectCell(row.id + ':' + phase, 'admitted(ops)', [...spec.ops, ...OPS_ADMITTED_EXTRA, ...(spec.admittedExtra ?? [])], admittedOps(names))
   expectCell(row.id + ':' + phase, 'admitted(host)', spec.host, admittedHost(names))
   // The diagnostic view is registration state: a load changes selection, not registration.
-  if (spec.diagnostic) expectCell(row.id + ':' + phase, 'diagnostic(ops)', [...spec.diagnostic, ...OPS_ADMITTED_EXTRA], await diagnosticOps(ctx, agent))
+  if (spec.diagnostic) expectCell(row.id + ':' + phase, 'diagnostic(ops)', spec.diagnostic, await diagnosticOps(ctx, agent))
   assert.equal(assembly.sections.some(section => section.text.includes('For on-demand APIs, use tools.ops_load_sdk')),
     spec.directory, `${row.id}:${phase} directory recommendation text`)
   if (spec.loaderDescription) {
