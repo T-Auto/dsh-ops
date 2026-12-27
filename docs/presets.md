@@ -26,6 +26,9 @@ the sync script, how to make it the default, and the ordering required before di
   the registration and removes both. A missing or malformed fragment, a host without the preset registry, or a
   rejected registration only warns once and leaves the preset unavailable; it never takes down the plugin row
   or its tools.
+- **Mount readiness**: applying a PTC mode row waits until every existing Agent has its scope lock and
+  publications installed. The first request after a row apply therefore sees the same hidden official surface
+  in its SDK and `run_code` runtime; a failed mount fails the row apply (#1350).
 
 ## The fragment and the sync script
 

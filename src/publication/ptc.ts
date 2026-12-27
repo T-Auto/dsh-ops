@@ -71,6 +71,8 @@ function hasCommittedBatchingLesson(agent: Agent): boolean {
  * publisher itself would admit for that agent right now.
  */
 export interface PtcServability {
+  /** Settles after this mount has published its owned agents or failed to start. */
+  ready: Promise<void>
   servable(agent: Agent): ReadonlySet<ApiName> | undefined
   /** The publisher's own per-activation presentation predicate. */
   isPtc(activation: ToolActivationContext): Promise<boolean>
@@ -133,8 +135,8 @@ export interface PtcGate {
   allows(agent: Agent): boolean
   watch?(notify: () => void): () => void
 }
-export function apply(root: Context, rawConfig: unknown, gate: PtcGate = { allows: () => true }): void {
-  if (!retiredLegacyRow(root, 'ptc')) mountPtc(root, rawConfig, gate)
+export function apply(root: Context, rawConfig: unknown, gate: PtcGate = { allows: () => true }): Promise<void> | void {
+  if (!retiredLegacyRow(root, 'ptc')) return mountPtc(root, rawConfig, gate).ready
 }
 export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { allows: () => true }): PtcServability {
   const config = resolvePtcConfig(rawConfig)
@@ -147,10 +149,10 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
   try { file = resolveWorker(config) } catch (error) {
     if (config.required) throw error
     root.logger.warn(`dsh-ops: ${String(error)}`)
-    return { servable: () => undefined, isPtc: async () => false, declared: () => [] }
+    return { ready: Promise.resolve(), servable: () => undefined, isPtc: async () => false, declared: () => [] }
   }
   mountWorkspacePreparation(root)
-  root.inject(['tools', 'systemPrompt', 'sandboxPolicy', 'subprocess'], async ctx => {
+  const mounting = root.inject(['tools', 'systemPrompt', 'sandboxPolicy', 'subprocess'], async ctx => {
     const tools = ctx.get('tools')!, prompt = ctx.get('systemPrompt')!
     mountResultLifecycle(ctx)
     const entries = new Map<Agent, Entry>(), retired = new WeakSet<Agent>()
@@ -901,6 +903,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     await Promise.all((ctx.get('agents')?.list() ?? []).map(attach))
   })
   return {
+    ready: Promise.resolve(mounting).then(() => undefined),
     servable: (agent: Agent) => servable?.(agent),
     isPtc: (activation: ToolActivationContext) => presentation ? presentation(activation) : Promise.resolve(false),
     declared: (agent: Agent) => declared?.(agent) ?? [],

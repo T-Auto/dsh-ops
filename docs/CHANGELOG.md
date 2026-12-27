@@ -7,6 +7,14 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Fix the first-request race when a PTC mode row is mounted onto an existing Agent:
+  mounting now waits for the scope lock and publications before `apply` resolves, so
+  the first model request's SDK and `run_code` runtime see the same hidden official
+  surface (#1350).
+- 修复把 PTC 模式行挂载到已有 Agent 上时首轮请求的竞态：挂载现在等到作用域锁与发布完成
+  后才让 `apply` 完成，因此首个模型请求的 SDK 与 `run_code` 运行时看到同一套隐藏后的官方
+  工具面（#1350）。
+
 ## [0.5.12] — [DSH 0.4.0+ only](release-notes/v0.5.12.md)
 
 - DSH 0.4.0+ only from 0.5.12: declare `>=0.4.0-rc.1` in both `engines.dsh` and the optional DSH peer, with optional Cordis `~4.3.0`, covering the DSH 0.4.0 RC line and later releases, and stop supporting DSH 0.3.x and versions below 0.4.0-rc.1. Move development to DSH `0.4.0-rc.1` / Cordis `4.3.0`. Reintroduce a deliberately small `src/adapter/dsh/` wire adapter for rc registration-lookup spelling and per-tool `tools:sdk` compaction; migrate LLM type augmentations to `@deepseek-ai/dsh-llm/types`, Cordis associated service keys to `:`, and fixtures for the removed PTC execution modes and `agent/request-finish` retry hook. Version-range checks cover DSH 0.4.0-rc.1 and later; the pinned rc.1 development host is part of the published compatibility range, and heavy interface or behavioral changes must not extend the adapter.
