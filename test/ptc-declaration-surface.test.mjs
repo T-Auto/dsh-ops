@@ -12,7 +12,9 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 /** The ops_ members one assembly declares in tools:sdk, sorted. */
 function declared(assembly) {
   const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-  return [...new Set([...sdk.matchAll(/^\s{2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))].sort()
+  // DSH 0.4 rc.1 renders one `tools.<name>: (args: ...) => Promise<...>` signature per
+  // tool; the compacted form keeps that line and only replaces its return type.
+  return [...new Set([...sdk.matchAll(/^tools\.(ops_[a-z_]+): \(args: /gmu)].map(match => match[1]))].sort()
 }
 
 async function setup(gate, ptc = {}, sandboxMode = 'danger-full-access') {

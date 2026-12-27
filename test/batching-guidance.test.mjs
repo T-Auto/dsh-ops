@@ -282,17 +282,13 @@ await test('the installed default Node PTC runtime selects inspect guidance', as
   } finally { await context.fiber.dispose() }
 })
 
-await test('Node PTC per-call execution supports function-body top-level return', async () => {
+await test('Node PTC rejects the removed per-call execution mode', async () => {
   const context = new Context()
   try {
     for (const plugin of [Subprocess, Sandbox, FileSystem]) await context.plugin(plugin)
     context.provide('sandboxPolicy', {})
-    await context.plugin(NodePtc, { executionMode: 'per-call' })
-    const runtime = context.get('ptcRuntime')
-    assert.equal(runtime.retainsState, false)
-    assert.match(runtime.executionInstructions, /Top-level await and return are supported/u)
-    assert.match(runtime.executionInstructions, /Use inspect\(\.\.\.values\) to display output/u)
-    assert.equal(outputModeFromInstructions(runtime.executionInstructions), 'inspect')
+    // DSH 0.4 rc.1 always runs the strict scoped REPL; the old mode is no longer a config key.
+    await assert.rejects(async () => { await context.plugin(NodePtc, { executionMode: 'per-call' }) }, /executionMode/u)
   } finally { await context.fiber.dispose() }
 })
 

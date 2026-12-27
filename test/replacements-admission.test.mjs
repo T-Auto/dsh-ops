@@ -39,11 +39,13 @@ async function fixture(body, { unboundProbe = false } = {}) {
       const get = tools.get.bind(tools)
       tools.get = (name, scope, toolSet) => get(name, scope && scope !== agent ? undefined : scope, toolSet)
     } else {
-      // A registry host resolves scope linkage through `registered()`; an unlinked
-      // probe reads the root view for this agent, so the controller's own
-      // restriction cannot be observed as having landed on the agent's layer.
-      const registered = tools.registered.bind(tools)
-      tools.registered = (name, scope) => registered(name, scope === agent ? undefined : scope)
+      // A registry host resolves scope linkage through its registration reader
+      // (rc.1: `getRegistration()`); an unlinked probe reads the root view for
+      // this agent, so the controller's own restriction cannot be observed as
+      // having landed on the agent's layer.
+      const key = typeof tools.getRegistration === 'function' ? 'getRegistration' : 'registered'
+      const registered = tools[key].bind(tools)
+      tools[key] = (name, scope) => registered(name, scope === agent ? undefined : scope)
     }
   }
   const live = []

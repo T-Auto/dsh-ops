@@ -1,4 +1,4 @@
-/** Narrow DSH 0.3.0 host-service lookup and module helpers. */
+/** Narrow DSH 0.4 host-service lookup and module helpers. */
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { realpathSync } from 'node:fs'
@@ -42,7 +42,7 @@ export function sameModule(a: string | undefined, b: string | undefined): boolea
   try { return realpathSync.native(fileURLToPath(a)) === realpathSync.native(fileURLToPath(b)) } catch { return false }
 }
 
-/** The host's own scope helpers; DSH 0.3.0 exposes them from `@deepseek-ai/dsh-scope`. */
+/** The host's own scope helpers; DSH 0.4 exposes them from `@deepseek-ai/dsh-scope`. */
 export type ScopeHelpers = typeof import('@deepseek-ai/dsh-scope')
 
 export function loadScopes(): Promise<ScopeHelpers> {

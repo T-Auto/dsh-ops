@@ -34,7 +34,7 @@ export const BATCHING_NOTICE_SOURCE_KIND = 'dsh-ops:batching-notice'
 
 // Merge-extensible host sum type: declare each producer-owned kind once, so
 // createUserMessage accepts it without widening the host's known sources.
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'dsh-ops:batching-guidance': {
       readonly kind: 'dsh-ops:batching-guidance'

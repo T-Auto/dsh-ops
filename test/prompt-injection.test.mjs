@@ -45,7 +45,8 @@ await test('real loop appends ordered attributed messages after accepted input, 
       return 'B'
     } })
     registerStepTailProvider(owner, a, { id: 'a', revision: 'rev-a', priority: 10, provide: () => 'A' })
-    h.ctx.on('agent/request-error', async (_payload, next) => { await next(); return { kind: 'retry' } })
+    // DSH 0.4 rc.1 decides retries at `agent/request-finish` for every finish reason.
+    h.ctx.on('agent/request-finish', async (payload, next) => payload.reason.kind === 'error' ? { kind: 'retry' } : next())
     const failure = async function* () { yield { type: 'finish', reason: { kind: 'error', failure: { code: 'UNKNOWN', message: 'Fixture retry' } } } }
     await h.run(a, [failure, undefined])
     assert.deepEqual(h.errors, [])

@@ -188,13 +188,15 @@ export function registryDefinitions(ctx, scope) {
   // API substitute for a drift scenario, and DSH 0.3's registry keeps its
   // registrations under `registrations` instead of the removed projections.
   if (typeof tools?.definitions === 'function') return tools.definitions(scope)
-  if (typeof tools?.registered === 'function' && typeof tools?.registrations?.getAll === 'function') {
+  const readRegistration = typeof tools?.getRegistration === 'function' ? tools.getRegistration.bind(tools)
+    : typeof tools?.registered === 'function' ? tools.registered.bind(tools) : undefined
+  if (readRegistration !== undefined && typeof tools?.registrations?.getAll === 'function') {
     if (scope !== undefined && typeof tools?.names === 'function') {
       const known = tools.names(scope)?.known
       if (known) {
         const defs = []
         for (const name of known) {
-          const def = tools.registered(name, scope)
+          const def = readRegistration(name, scope)
           if (def !== undefined) defs.push(def)
         }
         return defs

@@ -1,7 +1,7 @@
 /**
- * DSH 0.3.0 tool-registry boundary.
+ * DSH 0.4 tool-registry boundary.
  *
- * The plugin targets one host line. This module reads the installed 0.3.0
+ * The plugin targets the DSH 0.4.0 rc line. This module reads the installed 0.4
  * `ToolsService` and its root registries directly: it keeps no 0.2 readers,
  * no capability detection, and no message-text fallbacks. The host service
  * keeps per-scope registrations behind its scoped view; this boundary exposes
@@ -11,12 +11,12 @@
  */
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
+import { registrationOf, registrationReader, type RegistrationLookup } from '../adapter/dsh/registration.js'
 import type { Context, PtcToolRegistryOptions, ToolDefinition, ToolsService } from './types.js'
 
-/** The members of the DSH 0.3.0 tools service this boundary reads. */
-type HostTools = Omit<ToolsService, 'register'> & {
+/** The members of the DSH 0.4 tools service this boundary reads. */
+type HostTools = Omit<ToolsService, 'register'> & RegistrationLookup<ToolDefinition> & {
   register(definition: ToolDefinition): () => void
-  registered?(name: string, scope?: object): ToolDefinition | undefined
   readonly registrations?: { getAll?(scope?: object): readonly ToolDefinition[] }
   names?(scope?: object): ToolNameView | undefined
   selectRoot?(scope?: object): SelectedToolRootLike | undefined
@@ -36,7 +36,7 @@ export interface ToolNameView {
   readonly known?: ReadonlySet<string>
 }
 
-/** Snapshot of the entries one model step declared (DSH 0.3.0 `ToolStep`). */
+/** Snapshot of the entries one model step declared (DSH 0.4 `ToolStep`). */
 export interface ToolStepLike {
   readonly agent: object
   readonly declarations: readonly ToolDefinition[]
@@ -71,7 +71,7 @@ function asTools(tools: unknown): HostTools | undefined {
 
 function requireTools(tools: unknown): HostTools {
   const candidate = asTools(tools)
-  if (candidate === undefined) throw new Error('DSH 0.3.0 tools service is unavailable')
+  if (candidate === undefined) throw new Error('DSH 0.4 tools service is unavailable')
   return candidate
 }
 
@@ -84,7 +84,7 @@ export function executionToolStep(carrier?: ToolStepCarrier | null): ToolStepLik
 export class MissingToolReaderError extends Error {}
 
 function missingRead(api: string): MissingToolReaderError {
-  return new MissingToolReaderError(`The DSH 0.3.0 tools service does not expose ${api}`)
+  return new MissingToolReaderError(`The DSH 0.4 tools service does not expose ${api}`)
 }
 
 /** Whether `error` reports a missing host reader rather than a failed read. */
@@ -190,7 +190,7 @@ function registeredDefinitionsWithConditional(candidate: HostTools, scope?: obje
   const listed = registeredDefinitions(candidate, scope)
   const key = canonicalService(candidate)
   const extra = [...key === undefined ? [] : conditional.get(key) ?? []].filter(definition => !listed.includes(definition)
-    && typeof candidate.registered === 'function' && candidate.registered(definition.name, scope) === definition)
+    && registrationOf(candidate, definition.name, scope) === definition)
   return extra.length === 0 ? listed : [...listed, ...extra]
 }
 
@@ -231,7 +231,7 @@ function admittedRegistrations(candidate: HostTools, scope?: object): readonly T
 /**
  * Root entries that the scope's registrations do not own.
  *
- * DSH 0.3 builds a native root from the scope's registrations. A PTC root
+ * DSH 0.4 builds a native root from the scope's registrations. A PTC root
  * instead offers its program entry, which no registration owns; an execution
  * host wraps that entry in a copy whose `origin` names it. Ownership therefore
  * follows the origin chain, but step identity stays with the offered copy.
@@ -325,14 +325,14 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
         return offered !== undefined && step.declares(offered)
       }))
     }
-    const registeredOf = candidate.registered
-    if (typeof registeredOf === 'function') {
+    const readRegistration = registrationReader(candidate)
+    if (readRegistration !== undefined) {
       return project(step.declarations.filter(definition => {
-        const registered = registeredOf.call(candidate, definition.name, scope)
+        const registered = readRegistration(definition.name, scope)
         return registered !== undefined && step.declares(registered)
       }))
     }
-    throw missingRead('registered()')
+    throw missingRead('registration lookup')
   }
   return registeredDefinitionsWithConditional(candidate, scope)
 }
@@ -340,8 +340,9 @@ export function toolDefinitions(tools: unknown, scope?: object, stepOrSet?: Tool
 /** Look up one registered/visible tool definition across Native and PTC roots. */
 export function toolLookup(tools: unknown, name: string, scope?: object): ToolDefinition | undefined {
   const candidate = asTools(tools)
-  if (!candidate || typeof candidate.registered !== 'function') throw missingRead('registered()')
-  return candidate.registered(name, scope)
+  const read = registrationReader(candidate)
+  if (read === undefined) throw missingRead('registration lookup')
+  return read(name, scope)
 }
 
 /**
@@ -376,7 +377,7 @@ export function stepAdmitsDefinition(
 /** Resolve the executable tool definition for `name` in `scope` and optional step. */
 export function toolExecutable(tools: unknown, name: string, scope?: object, stepOrSet?: ToolStepLike): ToolDefinition | undefined {
   const candidate = asTools(tools)
-  if (!candidate) throw missingRead('registered()')
+  if (!candidate) throw missingRead('registration lookup')
   if (stepOrSet !== undefined) {
     const step = stepOrSet
     if (step.agent !== scope) return undefined
@@ -403,21 +404,22 @@ export function toolExecutable(tools: unknown, name: string, scope?: object, ste
     const rootOnly = rootOnlyEntries(candidate, root, scope)
     if (rootOnly !== undefined && rootOnly.length > 0) {
       if (!rootOnly.some(entry => step.declares(entry))) return undefined
-      const registeredOfRootOnly = candidate.registered
-      if (typeof registeredOfRootOnly !== 'function') throw missingRead('registered()')
-      const definition = registeredOfRootOnly.call(candidate, name, scope)
+      const registeredOfRootOnly = registrationReader(candidate)
+      if (registeredOfRootOnly === undefined) throw missingRead('registration lookup')
+      const definition = registeredOfRootOnly(name, scope)
       if (definition === undefined) return undefined
       const admitted = admittedRegistrations(candidate, scope)
       return admitted !== undefined && admitted.includes(definition) ? definition : undefined
     }
     if (root !== undefined && rootOnly === undefined) return undefined
-    const registeredOf = candidate.registered
-    if (typeof registeredOf !== 'function') throw missingRead('registered()')
-    const definition = registeredOf.call(candidate, name, scope)
+    const registeredOf = registrationReader(candidate)
+    if (registeredOf === undefined) throw missingRead('registration lookup')
+    const definition = registeredOf(name, scope)
     return definition !== undefined && step.declares(definition) ? definition : undefined
   }
-  if (typeof candidate.registered !== 'function') throw missingRead('registered()')
-  const registered = candidate.registered(name, scope)
+  const read = registrationReader(candidate)
+  if (read === undefined) throw missingRead('registration lookup')
+  const registered = read(name, scope)
   if (registered === undefined) return undefined
   const admitted = candidate.getAll(scope)
   return admitted.some(definition => definition.name === name) ? registered : undefined
@@ -441,7 +443,7 @@ export function registerConditional(tools: unknown, definition: ToolDefinition, 
   noteConditional(candidate, definition)
   clearWithdrawn(candidate, definition)
   const undo = candidate.include({
-    // The public 0.3.0 registry keeps registration identity visible through get()
+    // The public 0.4 registry keeps registration identity visible through get()
     // while getAll(scope) gates admission of the concrete scope.
     get: name => name === definition.name ? definition : undefined,
     getAll: scope => whenSync === undefined || scope === undefined || whenSync(scope) ? [definition] : [],
@@ -499,8 +501,7 @@ export function toolConditionalDefinitions(tools: unknown, scope?: object): read
   if (!candidate || key === undefined) return []
   const set = conditional.get(key)
   if (set === undefined) return []
-  return [...set].filter(definition => typeof candidate.registered === 'function'
-    && candidate.registered(definition.name, scope) === definition)
+  return [...set].filter(definition => registrationOf(candidate, definition.name, scope) === definition)
 }
 
 /** Assert the host exposes a tools service before a publication lifecycle uses it. */
@@ -511,7 +512,7 @@ export function assertToolsService(tools: unknown): HostTools {
     || typeof candidate.getAll !== 'function'
     || typeof candidate.register !== 'function'
     || typeof candidate.include !== 'function') {
-    throw new Error('The DSH 0.3.0 tools service is unavailable or incomplete')
+    throw new Error('The DSH 0.4 tools service is unavailable or incomplete')
   }
   return candidate
 }

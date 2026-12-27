@@ -85,12 +85,12 @@ await test('the 0.3 registry never reads legacy resolve/executable on diagnostic
   assert.ok(diag.tools.includes('read'), 'step-based admission lists scoped registrations')
 })
 
-await test('a tools service without a registered view names the missing reader', () => {
+await test('a tools service without a registration lookup names the missing reader', () => {
   const host = { getAll: () => [], register() { return () => {} }, include() { return () => {} } }
   // Fail closed, but say which reader is missing: an undefined answer would read
   // as "this scope may not call anything" and hide a host contract gap.
-  assert.throws(() => toolExecutable(host, 'read', {}), /does not expose registered\(\)/)
-  assert.throws(() => toolLookup(host, 'read', {}), /does not expose registered\(\)/)
+  assert.throws(() => toolExecutable(host, 'read', {}), /does not expose registration lookup/)
+  assert.throws(() => toolLookup(host, 'read', {}), /does not expose registration lookup/)
   assert.equal(getTools({ get: name => name === 'tools' ? host : undefined }), host)
 })
 

@@ -1,4 +1,4 @@
-/** DSH 0.3.0 sandbox-policy boundary: resolve per-session policy and register writable roots. */
+/** DSH 0.4 sandbox-policy boundary: resolve per-session policy and register writable roots. */
 import type { Context, SandboxExecutionPolicy, Session } from './types.js'
 
 export function resolveSessionPolicy(ctx: Context, session: Session): SandboxExecutionPolicy {

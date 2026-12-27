@@ -135,9 +135,10 @@ await test('a live agent publication failure is reported without stopping siblin
 
 await test('a source lookup failure is isolated before apply and identifies the affected agent', () => fixture(async ({ ctx, tools, agents, warnings, replaceOfficial }) => {
   // The controller reads the inherited official source through this host's
-  // registration reader: `get()` on 0.2, `registered()` on the 0.3 registry.
-  const key = registryHost(tools) ? 'registered' : 'get'
-  const read = tools[key].bind(tools)
+  // registration reader: rc.1 names it `getRegistration()`; other rc spellings use `registered()`.
+  const key = typeof tools.getRegistration === 'function' ? 'getRegistration' : registryHost(tools) ? 'registered' : 'get'
+  const original = tools[key]
+  const read = original.bind(tools)
   let fail = true
   tools[key] = (name, scope, toolSet) => {
     if (fail && name === 'read' && scope === undefined) {
@@ -150,7 +151,7 @@ await test('a source lookup failure is isolated before apply and identifies the 
     assert.doesNotThrow(replaceOfficial)
     await assertReplacement(ctx, tools, agents[1])
     assert.ok(warnings.some(message => message.includes('lifecycle') && message.includes('retiring') && message.includes('fixture source lookup failure')))
-  } finally { tools[key] = read }
+  } finally { tools[key] = original }
   await tick()
   await assertReplacement(ctx, tools, agents[0])
 }))

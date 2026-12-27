@@ -4,6 +4,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import { assert, test, report, PACKAGE_ROOT } from './lib/harness.mjs'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { buildToolStepSnapshot, isMissingToolReader, isPtcScopeSync, noteMaskedNames, registerConditional, toolCatalog, toolDefinitions, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
+import { registrationOf, registrationReader } from '../lib/adapter/dsh/registration.js'
 
 const source = path.join(PACKAGE_ROOT, 'src')
 const host = path.join(source, 'host')
@@ -33,7 +34,7 @@ const tool = name => ({
   execute: async () => ({ name }),
 })
 
-await test('host layer exists and exposes only the fixed 0.3.0 host modules', () => {
+await test('host layer exists and exposes only the fixed DSH 0.4 host modules', () => {
   const expected = ['browser.ts', 'policy.ts', 'service.ts', 'tool-definition.ts', 'tool-registry.ts', 'types.ts', 'workdir.ts']
   const actual = fs.readdirSync(host, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name).sort()
   assert.deepEqual(actual, expected)
@@ -55,7 +56,7 @@ await test('host layer is the only source that imports DSH values runtime-side',
   assert.deepEqual(offenders, [])
 })
 
-await test('host layer uses only the fixed 0.3.0 native host API names', () => {
+await test('host layer uses only the fixed DSH 0.4 native host API names', () => {
   const allowed = new Set([
     'cordis', 'cordis-plugin-loader', 'dsh-agent', 'dsh-fs', 'dsh-llm', 'dsh-session', 'dsh-settings',
     'dsh-system-prompt', 'dsh-sandbox-policy', 'dsh-subprocess', 'dsh-typert-protocol', 'dsh-tools', 'dsh-sandbox',
@@ -80,9 +81,15 @@ await test('host layer does not introduce legacy root double reads', () => {
   assert.deepEqual(offenders, [])
 })
 
-await test('the adapter is gone and the host layer is consumed by product source', () => {
+await test('only the light DSH 0.4 wire adapters live in adapter and the host layer is consumed by product source', () => {
   const adapter = path.join(source, 'adapter', 'dsh')
-  assert.equal(fs.existsSync(adapter), false, 'src/adapter/dsh must be removed')
+  assert.deepEqual(fs.readdirSync(adapter, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name).sort(),
+    ['ptc-sdk.ts', 'registration.ts'], 'the adapter is a small rc wire seam, not the retired heavy adapter')
+  for (const name of ['ptc-sdk.ts', 'registration.ts']) {
+    const text = fs.readFileSync(path.join(adapter, name), 'utf8')
+    assert.match(text, /It is deliberately NOT a place for heavy interfaces or behavioral rewrites/u, `${name} states the growth boundary`)
+    assert.match(text, /do not (?:grow this file|extend)/u, `${name} forbids extending the adapter for heavy changes`)
+  }
   const outside = files.filter(file => !file.startsWith(host + path.sep))
   assert.ok(outside.some(file => /from ['"][^'"]*host(?:\/|\.js)/u.test(fs.readFileSync(file, 'utf8'))), 'host layer needs source consumers')
   for (const name of ['tool-registry', 'service', 'types', 'browser']) {
@@ -90,7 +97,7 @@ await test('the adapter is gone and the host layer is consumed by product source
   }
 })
 
-await test('no source outside host imports DSH values or legacy adapter symbols', () => {
+await test('no source outside host imports DSH values or retired adapter symbols', () => {
   const offenders = files.filter(file => !file.startsWith(host + path.sep)).flatMap(file => {
     const text = fs.readFileSync(file, 'utf8')
     return [...text.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\s+from\s+)?['"](@deepseek-ai\/[^'"]+)['"]/gu)]
@@ -98,7 +105,7 @@ await test('no source outside host imports DSH values or legacy adapter symbols'
   })
   const legacy = files.flatMap(file => {
     const text = fs.readFileSync(file, 'utf8')
-    return [...text.matchAll(/adapter\/dsh|isAlpha3Tools|tools-compat|host-floor|runtime-version|runtimeVersion|getDshRuntimeVersion|pluginPackages|ctx\.root|selectBaseRoot/gu)].map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[0]}`)
+    return [...text.matchAll(/isAlpha3Tools|tools-compat|host-floor|runtime-version|runtimeVersion|getDshRuntimeVersion|pluginPackages|ctx\.root|selectBaseRoot/gu)].map(match => `${path.relative(PACKAGE_ROOT, file)} -> ${match[0]}`)
   })
   assert.deepEqual(offenders, [])
   assert.deepEqual(legacy, [])
@@ -194,6 +201,28 @@ await test('catalog readers require the 0.3 root view and never dispatch to lega
   assert.throws(() => toolDefinitions({ definitions: () => [definition] }), error => isMissingToolReader(error))
   assert.throws(() => toolLookup({ get: () => definition }, 'catalog_tool'), error => isMissingToolReader(error))
   assert.throws(() => toolExecutable({ executable: () => definition }, 'catalog_tool'), error => isMissingToolReader(error))
+})
+
+await test('the light registration adapter follows both rc lookup spellings without owning registry logic', () => {
+  const definition = tool('adapter_tool')
+  for (const key of ['getRegistration', 'registered']) {
+    const scope = { id: key }
+    const host = {
+      [key](name, view) { return this === host && name === 'adapter_tool' && view === scope ? definition : undefined },
+    }
+    const read = registrationReader(host)
+    assert.equal(typeof read, 'function')
+    assert.equal(read('adapter_tool', scope), definition)
+    assert.equal(registrationOf(host, 'missing', scope), undefined)
+    assert.equal(registrationOf({}, 'adapter_tool', scope), undefined)
+  }
+  const calls = []
+  const both = {
+    getRegistration(name) { calls.push('getRegistration'); return name === 'adapter_tool' ? definition : undefined },
+    registered() { calls.push('registered'); return undefined },
+  }
+  assert.equal(registrationOf(both, 'adapter_tool', { id: 'both' }), definition)
+  assert.deepEqual(calls, ['getRegistration'], 'the rc.1 spelling is preferred when both members exist')
 })
 
 report('host-boundary')

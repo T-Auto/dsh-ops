@@ -114,7 +114,7 @@ Direct `git+https` installation and unbuilt source checkouts lack the complete r
 
 #### Update
 
-dsh-ops 0.5.9 declares DSH `>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0`: versions and prereleases from `0.2.3-0` up to (but not including) `0.3.0-0`, plus every `0.3.0` prerelease and the stable release (including the new `0.3.0-rc.4`), but not versions before 0.2.3 or from 0.3.1 onward. A range assertion is not runtime validation of every version; see the bilingual host-integration notes for the exact tested headless versions and Cordis optional-peer boundary. See
+This release line targets only DSH 0.4.0 rc and declares `>=0.4.0-rc.1 <0.4.0-rc.6`: it covers rc.1 through rc.5, but not alpha builds, rc.0, rc.6, stable 0.4.0 or 0.3.x; the optional Cordis peer is `~4.3.0`. The 0.5.x line continues to serve DSH 0.3, and one version never claims both lines. A range assertion is not runtime validation of every version: `0.4.0-rc.1` is the version actually built and tested here, while rc.2–rc.5 are reserved through the same light rc-line adapter. See
 [host versions and display metadata](docs/usage.md#host-compatibility-and-display-metadata)
 for component icon exports, profile refresh and config/schema checks.
 

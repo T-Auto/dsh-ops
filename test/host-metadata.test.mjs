@@ -19,41 +19,34 @@ const patch = parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'cordis.patch.yml'),
 await test(`explicit host compatibility is consistent and bounded (${boot.getDshRuntimeVersion()})`, () => {
   assert.equal(typeof pkg.engines.dsh, 'string')
   assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh'])
-  // Name only the four Cordis previews required by the supported DSH releases.
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || 4.2.0-alpha.1 || 4.2.0-alpha.2 || 4.2.0-alpha.3 || 4.2.0-alpha.4 || ~4.2.0')
-  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.1')
+  // The DSH 0.4.0 rc line requires the Cordis 4.3 family.
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.3.0')
+  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.3.0')
   const cordisRange = pkg.peerDependencies['@deepseek-ai/cordis']
-  assert.ok(semver.satisfies('4.1.0', cordisRange))
-  assert.ok(semver.satisfies('4.1.9', cordisRange))
-  assert.ok(semver.satisfies('4.2.0-alpha.1', cordisRange))
-  assert.ok(semver.satisfies('4.2.0-alpha.2', cordisRange))
-  assert.ok(semver.satisfies('4.2.0-alpha.3', cordisRange), 'DSH 0.2.3-alpha.4 requires this Cordis prerelease family')
-  assert.ok(semver.satisfies('4.2.0-alpha.4', cordisRange), 'DSH 0.3.0-alpha.1 requires this Cordis prerelease family')
-  assert.ok(semver.satisfies('4.2.0', cordisRange))
-  assert.ok(semver.satisfies('4.2.1', cordisRange))
-  for (const version of ['4.2.0-beta.1', '4.2.0-rc.1', '4.3.0'])
-    assert.equal(semver.satisfies(version, cordisRange), false, `must not claim untested Cordis ${version}`)
-  // Older hosts read peers; newer hosts prefer engines. Exercise each selector
-  // independently instead of supplying both values on every candidate.
+  for (const version of ['4.3.0', '4.3.9']) assert.ok(semver.satisfies(version, cordisRange))
+  for (const version of ['4.1.9', '4.2.0', '4.2.1', '4.4.0', '5.0.0'])
+    assert.equal(semver.satisfies(version, cordisRange), false, `must not claim Cordis ${version}`)
+  // Hosts read peers or engines independently. Only the DSH 0.4.0 rc.1-rc.5 band
+  // is claimed; alpha builds, rc.0, rc.6, stable 0.4.0 and other lines stay out.
   const range = pkg.engines.dsh
-  assert.equal(range, '>=0.3.0-rc.1 <0.3.1-0')
+  assert.equal(range, '>=0.4.0-rc.1 <0.4.0-rc.6')
   const byEngines = { name: pkg.name, version: pkg.version, engines: { dsh: range } }
   const byPeer = { name: pkg.name, version: pkg.version, peerDependencies: { '@deepseek-ai/dsh': range } }
-  const runtimeAccepted = ['0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1',
-    '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.3.0-rc.5+build.1', '0.3.0', '0.3.0+build.42']
+  const runtimeAccepted = ['0.4.0-rc.1', '0.4.0-rc.1+build.7', '0.4.0-rc.2', '0.4.0-rc.2+build.1',
+    '0.4.0-rc.3', '0.4.0-rc.4', '0.4.0-rc.5', '0.4.0-rc.5+build.1']
   for (const candidate of [byEngines, byPeer]) {
     for (const version of runtimeAccepted) assert.equal(boot.evaluatePluginCompatibility(candidate, {}, version), undefined)
-    for (const version of ['0.2.0-rc.2', '0.2.1', '0.2.2-rc.1', '0.2.2', '0.2.3', '0.2.99',
-      '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.0',
-      '0.3.1-0', '0.3.1-rc.0', '0.3.1-rc.1', '0.3.1', '0.4.0', '1.0.0'])
+    for (const version of ['0.2.2', '0.3.0-rc.1', '0.3.0-rc.5', '0.3.0', '0.3.1-0',
+      '0.4.0-alpha.1', '0.4.0-alpha.3', '0.4.0-beta.1', '0.4.0-rc.0', '0.4.0-rc.6', '0.4.0-rc.99',
+      '0.4.0', '0.4.1-0', '0.4.1', '1.0.0'])
       assert.ok(boot.evaluatePluginCompatibility(candidate, {}, version), `must not claim ${version}`)
   }
   // npm default peer matching includes prereleases only when a comparator names
-  // that exact tuple. The named rc.1 lower bound admits every published 0.3.0
-  // release candidate, while rc.0 and the next patch line stay outside.
-  for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.3.0'])
+  // that exact tuple. The named rc.1 lower bound and rc.6 upper bound admit the
+  // whole DSH 0.4.0 rc.1-rc.5 band, while adjacent prereleases and stable stay out.
+  for (const version of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.0-rc.3', '0.4.0-rc.4', '0.4.0-rc.5'])
     assert.equal(semver.satisfies(version, pkg.peerDependencies['@deepseek-ai/dsh']), true, `npm accepts ${version}`)
-  for (const version of ['0.3.0-0', '0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.0', '0.3.1-0', '0.2.3'])
+  for (const version of ['0.3.0', '0.4.0-alpha.3', '0.4.0-rc.0', '0.4.0-rc.6', '0.4.0', '0.4.1'])
     assert.equal(semver.satisfies(version, pkg.peerDependencies['@deepseek-ai/dsh']), false, `npm default excludes ${version}`)
 })
 
