@@ -2,6 +2,7 @@
 import { errorPolicy } from '../../kernel/errors.js'
 import type { CoverageMeta, EffectState, Outcome } from '../../kernel/outcome.js'
 import { continuationFor } from './continuation.js'
+import { compactOutputText } from './compact-text.js'
 import { CHANGE_FIRST, continueReading, nextStepFor } from './next-step.js'
 import type { NextStepSurface } from './next-step.js'
 
@@ -31,7 +32,7 @@ function coverage(data: CanonicalData, complete: boolean): CoverageMeta {
     isComplete: complete, ...(truncatedBy ? { truncatedBy } : {}) }
 }
 /** Incomplete observations without a safe cursor are errors with retained data, never fabricated pages. */
-export function toOutcome(tool: string, args: unknown, value: unknown, surface?: NextStepSurface): Outcome<CanonicalData> {
+function buildOutcome(tool: string, args: unknown, value: unknown, surface?: NextStepSurface): Outcome<CanonicalData> {
   const data = record(value)
   if (!data) return failure(undefined, 'RESULT_UNKNOWN', 'The worker did not return a canonical object.', 'unknown')
   const error = record(data.error)
@@ -95,4 +96,14 @@ export function toOutcome(tool: string, args: unknown, value: unknown, surface?:
   }
   return { status: 'completed', data, ...(typeof data.scanComplete === 'boolean'
     ? { coverage: { ...coverage(data, true), isComplete: true as const } } : {}) }
+}
+
+/** Attach the compact plain-text view beside search/read Outcomes; canonical data is unchanged. */
+export function toOutcome(tool: string, args: unknown, value: unknown, surface?: NextStepSurface): Outcome<CanonicalData> {
+  const outcome = buildOutcome(tool, args, value, surface)
+  if (!['grep', 'glob', 'inspect_local_file', 'read_files'].includes(tool)) return outcome
+  const data = record(outcome.data)
+  if (!data) return outcome
+  const text = compactOutputText(tool, record(args) ?? {}, data)
+  return text === undefined ? outcome : { ...outcome, text }
 }

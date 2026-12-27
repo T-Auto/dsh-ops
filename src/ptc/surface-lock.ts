@@ -1,8 +1,9 @@
 /**
  * Agent-scope surface lock.
  *
- * The compact preset exposes its OPS baseline, delegation, skills, core tools and selected
- * host tools. Inherited file tools follow the same rule as any profile tool.
+ * The compact preset exposes its OPS baseline, delegation, skills, core tools and every
+ * inherited host tool OPS does not replace. Only duplicate official file/shell tools
+ * are masked; complementary research, job, schedule and third-party tools stay visible.
  *
  * Two properties matter for correctness:
  * - Only *inherited* names are restrictable. Tools registered in the agent's own
@@ -43,7 +44,20 @@ export type LockReport = (hidden: readonly string[]) => void
 
 /** The host's reserved PTC presentation transport; `restrict` refuses to name it. */
 const RESERVED = 'run_code'
-const OFFICIAL_FILES = new Set(['read', 'read_image', 'grep', 'glob', 'write', 'edit'])
+/** Official names OPS actually replaces with ops_* counterparts. read_image is not replaced. */
+const REPLACED_OFFICIAL = new Set(['read', 'grep', 'glob', 'write', 'edit', 'bash', 'pwsh', 'pwsh_persistent'])
+
+/**
+ * Complementary official host capabilities the upstream preset keeps and OPS does
+ * not replace: web research, background jobs, schedules, image reads and plugin
+ * management. They survive the catalog lock beside skills, delegation and core tools.
+ */
+export const LOCK_COMPLEMENTARY_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
+  'web_search', 'web_fetch',
+  'job_output', 'job_list', 'job_kill',
+  'schedule_create', 'schedule_delete', 'schedule_list', 'schedule_update',
+  'read_image', 'plugin_manager',
+])
 
 /**
  * Keep the compact preset's delegation tools visible.
@@ -123,11 +137,11 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
     if (!restrictable) return notice('unavailable (missing tools.names)')
-    const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep()])
+    const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_COMPLEMENTARY_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
     const catalogOnly = directory()
     const deny = [...restrictable]
-      .filter(name => catalogOnly || OFFICIAL_FILES.has(name))
+      .filter(name => catalogOnly || REPLACED_OFFICIAL.has(name))
       .filter(name => name !== RESERVED && !name.startsWith(TOOL_PREFIX) && !visible.has(name))
       .sort()
     const signature = deny.join('\u0000')

@@ -33,17 +33,28 @@ export async function verifyBindings(ctx: Context, items: IndexedTool[], report:
         try {
           const first = ToolStep.capture(tools, agent)
           root.bindings(agent, first)
+          const candidates = new Set<string>()
+          const direct = new Map<string, boolean>()
+          const ok = (def: unknown, source: unknown, name: string) => def !== undefined && def === source
+            && (def as { name?: unknown }).name === name && Boolean((def as { parameters?: unknown }).parameters)
+            && typeof (def as { execute?: unknown }).execute === 'function'
           for (const item of items) {
             const name = item.executor
             if (!before.get(name) || !hostToolKnown(tools, agent, name)) continue
-            if (!toolExecutable(tools, name, agent, first)) selected.add(name)
+            candidates.add(name)
+            // Complementary host tools are no longer locked behind a catalog
+            // selection; a directly visible binding is already verified.
+            const current = toolExecutable(tools, name, agent, first)
+            if (current !== undefined) direct.set(name, ok(current, before.get(name), name))
+            else selected.add(name)
           }
-          lock.refresh()
+          if (selected.size) lock.refresh()
           const next = ToolStep.capture(tools, agent)
-          for (const name of selected) {
-            const def = toolExecutable(tools, name, agent, next)
-            const ok = def && def === before.get(name) && def.name === name && def.parameters && typeof def.execute === 'function'
-            if (ok) report.success.push(name)
+          for (const item of items) {
+            const name = item.executor
+            if (!candidates.has(name)) continue
+            const verified = direct.has(name) ? direct.get(name)! : ok(toolExecutable(tools, name, agent, next), before.get(name), name)
+            if (verified) report.success.push(name)
             else report.failed.push(name)
             unresolved.delete(name)
           }

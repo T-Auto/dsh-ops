@@ -42,14 +42,23 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
     const plain = await call(one, { path: file })
     assert.deepEqual(await call(one, { path: file, joined: false }), plain)
     assert.ok(!('text' in plain.data))
+    assert.equal(typeof plain.text, 'string')
+    assert.match(plain.text, /^mixed\.txt:1 \| first/m)
     const { items, ...facts } = plain.data
     assert.deepEqual(items.map(row => row.text), ['first', '中\rX\u2028Y', ''])
     const joined = await call(one, { path: file, joined: true })
-    assert.deepEqual(joined, { status: 'completed', data: { ...facts, path: items[0].path, text: 'first\n中\rX\u2028Y\n' } })
+    assert.equal(joined.status, 'completed')
+    assert.equal(joined.data.text, 'first\n中\rX\u2028Y\n')
+    assert.equal(joined.data.path, items[0].path)
+    assert.ok(!('items' in joined.data))
+    for (const key of ['revision', 'bytes', 'lineCount', 'complete', 'truncated', 'nextOffset', 'skipped']) assert.deepEqual(joined.data[key], facts[key], key)
+    assert.equal(typeof joined.text, 'string')
     const legacy = await call(one, { path: file, offset: 0, limit: 1, joined: true })
+    assert.equal(legacy.status, 'partial'); assert.equal(legacy.data.text, 'first'); assert.equal(legacy.data.complete, false)
     const nextLine = decodeContinuation(legacy.continuation).args
-    assert.equal(nextLine.offset, 2)
-    assert.equal((await call(one, nextLine)).data.items[0].line, 2)
+    assert.equal(nextLine.offset, 2); assert.equal(nextLine.joined, true)
+    const second = await call(one, nextLine)
+    assert.equal(second.data.text, '中\rX\u2028Y'); assert.equal(second.data.complete, false)
     const suffix = await call(one, { path: file, offset: 2, joined: true })
     assert.equal(suffix.data.text, '中\rX\u2028Y\n')
     assert.equal(suffix.data.skipped, 1); assert.equal(suffix.data.revision, facts.revision)
@@ -59,8 +68,10 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
       const page = await call(api, { ...(api === one ? range : { files: [range] }), joined: true })
       assert.equal(page.status, 'partial'); assert.equal(page.coverage.isComplete, false)
       const part = api === one ? page.data : page.data.items[0]
-      assert.equal(part.items[0].text, 'first'); assert.ok(!('text' in part))
-      assert.equal(part.nextOffset, 2); assert.equal(part.omitted, 2)
+      assert.equal(typeof part.text, 'string'); assert.equal(part.text, 'first')
+      assert.ok(!('items' in part))
+      assert.equal(part.complete, false); assert.equal(part.nextOffset, 2); assert.equal(part.omitted, 2)
+      assert.equal(typeof page.text, 'string'); assert.match(page.text, /mixed\.txt:1 \| first/)
       const next = decodeContinuation(page.continuation)
       assert.equal(next.args.joined, true); assert.equal((next.args.files?.[0] ?? next.args).offset, 2)
     }
@@ -71,11 +82,18 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
     const mixed = await call(many, { files, joined: true })
     assert.equal(mixed.status, 'error'); assert.equal(mixed.error.code, 'RESULT_PARTIAL')
     assert.equal(mixed.data.failed, 1); assert.equal(mixed.data.complete, false)
-    assert.deepEqual(mixed.data.items[2], base.data.items[2])
+    assert.equal(typeof mixed.text, 'string'); assert.match(mixed.text, /mixed\.txt:2 \| 中/)
+    assert.match(mixed.text, /mixed\.txt\.missing: error NOT_FOUND/)
     for (const index of [0, 1]) {
-      const { items: rows, ...meta } = base.data.items[index]
-      assert.deepEqual(mixed.data.items[index], { ...meta, text: rows.map(row => row.text).join('\n') })
+      const raw = base.data.items[index], flat = mixed.data.items[index]
+      assert.ok(!('items' in flat)); assert.equal(typeof flat.text, 'string')
+      assert.equal(flat.text, raw.items.map(row => row.text).join('\n'))
+      assert.equal(flat.complete, raw.complete); assert.equal(flat.nextOffset, raw.nextOffset)
+      assert.equal(flat.path, raw.path); assert.equal(flat.revision, raw.revision)
     }
+    const failed = mixed.data.items[2]
+    assert.equal(failed.path, files[2].path); assert.equal(failed.text, ''); assert.equal(failed.complete, false)
+    assert.equal(typeof failed.error, 'object'); assert.equal(failed.error.code, 'NOT_FOUND')
     const hex = await call(one, { path: file, joined: false, view: 'hex' })
     assert.equal(hex.data.items[0].view, 'hex')
     const conflict = await call(one, { path: file, joined: true, view: 'hex' })
@@ -91,16 +109,48 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
   } finally { await h.dispose() }
 })
 
-await test('standalone PTC strips only its flag and never joins clipped lines', async () => {
-  const range = { status: 'completed', complete: true, items: [{ text: 'cut', truncatedInLine: true, bytesOmitted: 2 }] }
-  let count = 0
-  const api = definition(one, async args => {
-    assert.deepEqual(args, { path: 'x' }); count++; return range
-  })
-  assert.deepEqual((await api.execute({ path: 'x', joined: true }, {})).data, range)
-  assert.equal((await api.execute({ path: 'x', joined: 'true' }, {})).error.code, 'INVALID_ARGUMENT')
-  assert.equal(count, 1)
-  const ok = definition(one, async () => ({ ...range, items: [{ text: 'plain' }] }))
-  assert.equal((await ok.execute({ path: 'x', joined: true }, {})).data.text, 'plain')
+await test('standalone PTC folds complete lines on partial and clipped ranges with explicit facts', async () => {
+  const partial = await definition(one, async () => ({ status: 'completed', complete: false, truncated: true, nextOffset: 3, omitted: 4, items: [{ text: 'a' }, { text: 'b' }] }))
+    .execute({ path: 'x', joined: true }, {})
+  assert.equal(partial.status, 'partial'); assert.equal(partial.data.text, 'a\nb')
+  assert.equal(partial.data.complete, false); assert.equal(partial.data.nextOffset, 3); assert.equal(partial.data.omitted, 4)
+  assert.ok(!('items' in partial.data)); assert.match(partial.continuation, /^ops-next-v1:/)
+  const clipped = await definition(one, async () => ({ status: 'completed', complete: true, nextOffset: 2, omitted: 1,
+    items: [{ line: 1, text: 'ok' }, { line: 2, text: 'cut', truncatedInLine: true, bytesTotal: 9, bytesOmitted: 6 }] }))
+    .execute({ path: 'x', joined: true }, {})
+  assert.equal(clipped.data.text, 'ok'); assert.equal(clipped.data.complete, false)
+  assert.equal(clipped.data.reason, 'incomplete-line-omitted'); assert.equal(clipped.data.nextOffset, 2)
+  const onlyClipped = await definition(one, async () => ({ status: 'completed', complete: true, items: [{ text: 'cut', truncatedInLine: true, bytesOmitted: 2 }] }))
+    .execute({ path: 'x', joined: true }, {})
+  assert.equal(onlyClipped.data.text, ''); assert.equal(onlyClipped.data.complete, false); assert.equal(onlyClipped.data.reason, 'incomplete-line-omitted')
+  const error = await definition(one, async () => ({ status: 'error', error: { code: 'NOT_FOUND', message: 'missing' } }))
+    .execute({ path: 'x', joined: true }, {})
+  assert.equal(error.data.text, ''); assert.equal(error.data.reason, 'error')
+})
+
+await test('standalone PTC read_files joined returns flat per-file entries without nested rows', async () => {
+  const receipt = {
+    status: 'completed', complete: false, truncated: true, total: 3, matched: 2, failed: 1, nextIndex: 3, pending: 0, resolvedFrom: TEST_HOME,
+    items: [
+      { path: '/a', status: 'completed', complete: true, truncated: false, nextOffset: 2, omitted: 0, skipped: 0, revision: 'r1', bytes: 2, lineCount: 1,
+        items: [{ path: '/a', line: 1, text: 'a' }] },
+      { path: '/b', status: 'completed', complete: false, truncated: true, nextOffset: 3, omitted: 2, skipped: 1, revision: 'r2', bytes: 4, lineCount: 3, nextAction: 'Resume',
+        items: [{ path: '/b', line: 2, text: 'b' }, { path: '/b', line: 3, text: 'c', truncatedInLine: true, bytesOmitted: 1 }] },
+      { path: '/c', status: 'error', complete: false, items: [], error: { code: 'NOT_FOUND', effectState: 'none', message: 'missing' } },
+    ],
+  }
+  const args = { files: [{ path: '/a' }, { path: '/b' }, { path: '/c' }], joined: true }
+  const out = await definition(many, async () => structuredClone(receipt)).execute(args, {})
+  assert.equal(out.status, 'error'); assert.equal(out.error.code, 'RESULT_PARTIAL')
+  const [a, b, c] = out.data.items
+  assert.ok(!('items' in a)); assert.ok(!('items' in b)); assert.ok(!('items' in c))
+  assert.equal(a.path, '/a'); assert.equal(a.text, 'a'); assert.equal(a.complete, true); assert.equal(a.nextOffset, 2)
+  assert.equal(b.path, '/b'); assert.equal(b.text, 'b'); assert.equal(b.complete, false); assert.equal(b.nextOffset, 3)
+  assert.equal(b.omitted, 2); assert.equal(b.skipped, 1); assert.equal(b.truncated, true); assert.equal(b.revision, 'r2')
+  assert.equal(b.nextAction, 'Resume'); assert.equal(b.reason, 'incomplete-line-omitted')
+  assert.deepEqual(c, { path: '/c', text: '', complete: false, error: receipt.items[2].error })
+  assert.equal(typeof out.text, 'string'); assert.match(out.text, /\/a:1 \| a/); assert.match(out.text, /\/b:2 \| b/)
+  assert.match(out.text, /\/c: error NOT_FOUND missing/)
+  assert.equal(JSON.stringify(out.data).includes('truncatedInLine'), false)
 })
 report('ptc-joined-read')
