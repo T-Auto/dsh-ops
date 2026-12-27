@@ -23,6 +23,7 @@ export interface ModeConfig extends ResolvedConfig {
   allowedTools: PtcConfig['allowedTools']
   toolIndexFile: PtcConfig['toolIndexFile']
   pinnedHostTools?: PtcConfig['pinnedHostTools']
+  ignoredHostTools?: PtcConfig['ignoredHostTools']
   /** Instruction files the `ops-ptc` preset's `agent-instructions` row looks for; undefined keeps the host default. */
   instructionFileCandidates: readonly string[] | undefined
   /** Optional persona suffix appended to the `ops-ptc` preset's `persona` row; undefined keeps upstream untouched. */
@@ -56,13 +57,13 @@ export const MODE_CONFIG_KEYS: readonly string[] = Object.freeze([
   'binaryPath', 'required', 'denyCredentialReads', 'promptPolicy', 'extraGuidance',
   'bashPath', 'publishBashTool', 'allowSystemShellFallback', 'configUpdateVersion',
   'spillRetentionDays', 'spillTotalBudgetMiB', 'spillSweepEnabled',
-  'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools', 'instructionFileCandidates',
+  'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools', 'ignoredHostTools', 'instructionFileCandidates',
   'personaSuffix', 'compactionThresholdRatio', 'compactionRetries',
   'bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools',
   'batchingGuidance', 'batchingTelemetry',
 ])
 
-const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools'])
+const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools', 'ignoredHostTools'])
 /** Keys that configure the `ops-ptc` preset declaration rather than this row's own surface. */
 const PRESET_KEYS = new Set(['instructionFileCandidates', 'personaSuffix', 'compactionThresholdRatio', 'compactionRetries'])
 /** Boolean switches and gates, each supplying its own default below. */
@@ -156,7 +157,7 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
   // publishes the JSON directory, so a row without that surface must not accept
   // them and silently do nothing.
   if (plan !== undefined && !plan.directory) {
-    for (const key of ['toolIndexFile', 'pinnedHostTools']) {
+    for (const key of ['toolIndexFile', 'pinnedHostTools', 'ignoredHostTools']) {
       if (Object.hasOwn(raw, key)) throw new Error(`${key} applies to the ops-ptc row only`)
     }
     for (const key of PRESET_KEYS) {
@@ -183,6 +184,7 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
   return { ...resolved, allowedTools: api.allowedTools, alwaysLoaded: api.alwaysLoaded,
     disclosurePolicy: api.disclosurePolicy ?? 'on-demand', toolIndexFile: api.toolIndexFile,
     ...(api.pinnedHostTools ? { pinnedHostTools: api.pinnedHostTools } : {}),
+    ...(api.ignoredHostTools ? { ignoredHostTools: api.ignoredHostTools } : {}),
     instructionFileCandidates: instructionFileCandidates(raw.instructionFileCandidates),
     personaSuffix: parsePersonaSuffix(raw.personaSuffix),
     compactionThresholdRatio: parseCompactionThresholdRatio(raw.compactionThresholdRatio),
