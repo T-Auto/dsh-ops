@@ -280,16 +280,17 @@ await test('put rejects Native nested calls, forged parent and stale admission b
       const owner = await agent(ctx, root)
       let nested
       const tools = ctx.get('tools')
+      const readRegistration = typeof tools.getRegistration === 'function' ? tools.getRegistration.bind(tools) : tools.registered?.bind(tools)
       // The registry pipeline takes its lookup source as a second argument; a
       // legacy host owns the one-argument pipeline. The source resolves the
       // registered definition and applies the admitting step's declarations.
       const registrySource = () => ({
         get: (name, scope, toolStep) => {
-          const registered = tools.registered(name, scope)
+          const registered = readRegistration?.(name, scope)
           return registered !== undefined && (toolStep?.declares?.(registered) ?? true) ? registered : undefined
         },
       })
-      const registry = typeof tools.registered === 'function'
+      const registry = readRegistration !== undefined
       const pipelineAt = () => new ToolExecutionPipeline(ctx, registry ? registrySource() : undefined)
       owner.ctx.get('tools').register({ name: 'native_nested_put', description: 'Native parent fixture',
         parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] },

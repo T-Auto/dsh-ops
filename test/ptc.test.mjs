@@ -459,9 +459,8 @@ try {
     agent.ctx = createScope(real, agent).ctx
     await real.plugin(inner => { inner.provide('sandboxPolicy',{resolve:({session} = {})=>({mode:session?.mode ?? agent.session.mode,workspaceRoot:dir,sessionId:session?.id ?? agent.session.id})}) })
     write('real-source','native')
-    // This suite changes the session sandbox policy mid-run; alpha.2 persistent REPLs
-    // correctly refuse that transition, so exercise this policy-specific fixture per-call.
-    await real.plugin(NodePtc, { executionMode: 'per-call' })
+    // DSH 0.4 rc.1 removed executionMode and always uses the strict scoped REPL.
+    await real.plugin(NodePtc, {})
     await agent.ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(inner) { selectExecutor(inner, 'ptc') } })
     real.provide('agents', { list: () => [agent] })
     const sdkComponent = await real.plugin(ptc, { binaryPath: file, required: true, alwaysLoaded: ['batch', 'result'] })

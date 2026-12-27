@@ -60,7 +60,7 @@ export class PromptProviderError extends Error {
 /** Idempotent removal; step-tail snapshots already handed to the host remain eligible for admission. */
 export type PromptDisposer = () => void
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'dsh-ops:step-tail': {
       readonly kind: 'dsh-ops:step-tail'

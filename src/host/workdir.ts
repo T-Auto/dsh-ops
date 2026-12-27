@@ -1,4 +1,4 @@
-/** DSH 0.3.0 working-directory boundary. */
+/** DSH 0.4 working-directory boundary. */
 import path from 'node:path'
 import type { Agent, Context, Session } from './types.js'
 

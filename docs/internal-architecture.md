@@ -20,7 +20,7 @@ implementations of the tools. External presets use the same assembly pipeline.
 | `projections/ptc/` | Typed Outcome, schema and progressive SDK projection |
 | `lifecycle/` | Cooperative invocation cancellation, deadlines and draining |
 | `kernel/` | Shared outcome vocabulary, admission budgets and session result storage/lifetime |
-| `adapter/dsh/` | Host types, lazy host loaders and browser primitives |
+| `adapter/dsh/` | Small DSH 0.4 rc-line wire adapters for registration lookup spelling and per-tool SDK compaction; no product or registry logic |
 | `settings/`, `client/` | Single-row validation, profile persistence and native-control UI |
 | `shells/` | Shell resolution, admission, host execution and jobs |
 | `panel/`, `tui/` | Opt-in capture and read-only UI integrations |

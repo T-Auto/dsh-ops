@@ -869,12 +869,12 @@ check(
   'engines.dsh and the legacy DSH peer declare the same compatibility range',
 )
 check(pkg.engines?.node === '^24.22.3 || >=26.13.1', 'the Node range matches supported DSH hosts')
-// Exercise the full supported interval: the 0.3.0 release-candidate line through
-// its stable release, with build metadata, and nothing outside it.
+// Exercise the full supported interval: the DSH 0.4.0 rc.1-rc.5 band, with build
+// metadata, and nothing outside it. rc.1 is the published host; the rest is range coverage.
 for (const version of [
-  '0.3.0-rc.1', '0.3.0-rc.1+build.7', '0.3.0-rc.2', '0.3.0-rc.2+build.1',
-  '0.3.0-rc.3', '0.3.0-rc.3+build.1', '0.3.0-rc.4', '0.3.0-rc.4+build.1',
-  '0.3.0-rc.5', '0.3.0-rc.5+build.1', '0.3.0', '0.3.0+build.42',
+  '0.4.0-rc.1', '0.4.0-rc.1+build.7', '0.4.0-rc.2', '0.4.0-rc.2+build.1',
+  '0.4.0-rc.3', '0.4.0-rc.3+build.1', '0.4.0-rc.4', '0.4.0-rc.4+build.1',
+  '0.4.0-rc.5', '0.4.0-rc.5+build.1',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) === undefined, `the declared range accepts DSH ${version}`)
 }
@@ -882,7 +882,9 @@ for (const version of [
   '0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0',
   '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.2+build.42', '0.2.3-0', '0.2.3', '0.2.4', '0.2.99',
   '0.3.0-0', '0.3.0-alpha.0', '0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.0',
-  '0.3.1-0', '0.3.1-rc.0', '0.3.1-rc.1', '0.3.1', '0.3.1+build.42', '0.4.0-0', '0.4.0', '1.0.0',
+  '0.3.0-rc.1', '0.3.0-rc.5', '0.3.0', '0.3.1-0', '0.3.1-rc.0', '0.3.1-rc.1', '0.3.1', '0.3.1+build.42',
+  '0.4.0-0', '0.4.0-alpha.1', '0.4.0-alpha.3', '0.4.0-beta.1', '0.4.0-rc.0', '0.4.0-rc.6', '0.4.0-rc.99',
+  '0.4.0', '0.4.0+build.42', '0.4.1-0', '0.4.1', '1.0.0',
 ]) {
   check(evaluatePluginCompatibility(pkg, {}, version) !== undefined, `the declared range rejects DSH ${version}`)
 }
@@ -896,7 +898,7 @@ for (const row of rowNames) {
 check(!Object.keys(pkg.exports ?? {}).some(key => key.startsWith('./adapter/')),
   'the retired adapter subpath is no longer exported')
 /** The removed component row modules and compatibility forwarders stay deleted. */
-for (const directory of ['components', 'legacy', 'compat', 'modes', 'file', 'adapter']) {
+for (const directory of ['components', 'legacy', 'compat', 'modes', 'file']) {
   check(!fs.existsSync(path.join(PACKAGE_ROOT, 'src', directory)), `the retired source directory src/${directory} is removed`)
 }
 const sourceFiles = []

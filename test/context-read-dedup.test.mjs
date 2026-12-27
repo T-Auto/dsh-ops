@@ -105,13 +105,14 @@ await test('nested transport dispatch uses a real registry parent token and keep
   await request()
   let nested
   const tools = ctx.get('tools')
-  // DSH 0.3's pipeline takes the registry source as a second argument: the
+  const readRegistration = typeof tools.getRegistration === 'function' ? tools.getRegistration.bind(tools) : tools.registered?.bind(tools)
+  // DSH 0.4's pipeline takes the registry source as a second argument: the
   // registry resolves a nested program call through its registered definitions
   // and the admitting model step. A legacy host resolves the call from its own
   // one-argument pipeline, so only the registry dialect supplies the source.
   const registrySource = () => ({
     get: (name, scope, toolStep) => {
-      const definition = tools.registered(name, scope)
+      const definition = readRegistration?.(name, scope)
       return definition !== undefined && (toolStep?.declares?.(definition) ?? true) ? definition : undefined
     },
   })
@@ -119,7 +120,7 @@ await test('nested transport dispatch uses a real registry parent token and keep
     name: 'fixture_transport', description: 'Nested canonical dispatch fixture', parameters: { type: 'object', properties: {} },
     output: { schema: lookupOf(tools, READ, agent).output.schema, render: () => [] },
     execute: async (_args, exec) => {
-      const registry = typeof tools.registered === 'function'
+      const registry = readRegistration !== undefined
       const pipeline = new ToolExecutionPipeline(ctx, registry ? registrySource() : undefined)
       // The carrier field is `toolStep` on the 0.3 registry and `toolSet` before
       // it; the nested dispatch passes the field the enclosing execution carried.

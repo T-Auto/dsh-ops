@@ -53,13 +53,13 @@ export async function apply(ctx: Context): Promise<void> {
   // Resolve the namespace once, here: `remote.opsSettings` is traced, so it may
   // only be read from this context. A render callback is not this context, and a
   // lazy read there is exactly what used to crash the status card.
-  // The client-side service key is `remote.<namespace>`, and the namespace is
+  // The client-side service key is `remote:<namespace>` (Cordis 4.3 associated keys), and the namespace is
   // the one the mounted descriptors declare (`RUNTIME_DESCRIPTORS` entries carry
   // `namespace: 'opsSettings'`), not the package name: `RUNTIME_REMOTE.package`
   // is `dsh-ops`, which names the Remote contribution, never a service key. So
-  // `remote.opsSettings` is the only key that can answer, and the former
+  // `remote:opsSettings` is the only key that can answer, and the former
   // package-named fallback was dead code — removed.
-  const lookup = (): RuntimeRemote | undefined => ctx.get('remote.opsSettings') as RuntimeRemote | undefined
+  const lookup = (): RuntimeRemote | undefined => ctx.get('remote:opsSettings') as RuntimeRemote | undefined
   let mounted: RuntimeRemote | undefined
   try { mounted = lookup() } catch { mounted = undefined }
   // The components already treat a thrown call as a reported failure, so the
@@ -89,8 +89,8 @@ export async function apply(ctx: Context): Promise<void> {
    * @returns the disposer that withdraws the subscription and its published installer.
    */
   const mountInstaller = (): (() => void) => {
-    const fiber = ctx.inject(['remote.pluginManager'], inner => {
-      const installer = inner.get('remote.pluginManager') as PluginInstaller
+    const fiber = ctx.inject(['remote:pluginManager'], inner => {
+      const installer = inner.get('remote:pluginManager') as PluginInstaller
       inner.effect(() => {
         publish(installer)
         return () => { if (plugins === installer) publish(undefined) }

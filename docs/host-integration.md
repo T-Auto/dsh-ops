@@ -6,7 +6,13 @@ These checks separate plugin configuration from host presentation and provider
 transport failures. They do not establish that an unobserved Desktop freeze or
 an old conversation has been repaired.
 
-## DSH 0.2.3–0.3.0 compatibility
+## DSH 0.4.0 rc.1–rc.5 compatibility
+
+The current 0.4 line declares DSH `>=0.4.0-rc.1 <0.4.0-rc.6` in both `engines.dsh` and the optional DSH peer, and Cordis `~4.3.0` as the optional peer. Development is pinned to DSH `0.4.0-rc.1` and Cordis `4.3.0`. The band covers only 0.4.0 rc.1 through rc.5: alpha builds, rc.0, rc.6, stable 0.4.0 and 0.3.x are excluded. At the time of this change rc.1 is the only rc published on npm and the only rc built and exercised here; admitting rc.2–rc.5 is forward range and wire-shape coverage, not a claim of per-version runtime validation. The 0.5.x line remains the DSH 0.3 line and is not declared together with 0.4.
+
+`src/adapter/dsh/` is intentionally a small, 0.4-only wire adapter for this rc band. `registration.ts` resolves the scope-aware registration lookup spelling (`getRegistration` in rc.1, with `registered` tolerated), and `ptc-sdk.ts` factors repeated OPS Outcome types out of the per-tool `tools:sdk` layout without touching runtime schemas. It owns no admission, inclusion, publication, fallback or execution logic. Heavy interface or behavioral changes belong in the product host boundary or a new adapter generation; do not extend this adapter into a compatibility framework.
+
+## Historical: DSH 0.2.3–0.3.0 compatibility
 
 dsh-ops 0.5.9 declares `>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0` in both `engines.dsh` and the optional DSH peer. DSH preflight includes every prerelease from `0.2.3-0` through stable `0.3.0`. npm defaults match previews of both endpoints but exclude intermediate previews such as `0.2.4-alpha.1`. See the [boundary tests](../test/host-metadata.test.mjs).
 

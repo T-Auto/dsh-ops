@@ -61,11 +61,11 @@ const LEDGER_NOTE = 'ledger-note'
 const bytes = value => Buffer.byteLength(String(value), 'utf8')
 const sha = value => createHash('sha256').update(String(value)).digest('hex')
 const textOf = message => (message.content ?? []).map(part => part.text ?? '').join('')
-/** One SDK member declaration line: "  name: <type>;" (quoted names keep their backticks). */
-const SDK_MEMBER = /^ {2}(?:([A-Za-z_$][\w$]*)|`([^`]+)`): /gm
+/** DSH 0.4 rc.1 renders one `tools.<name>: (args: ...)` signature per bound tool. */
+const SDK_SIGNATURE = /^tools\.(?:([A-Za-z_$][\w$]*)|\["([^"]+)"\]): \(args: /gm
 const sdkNamesOf = text => {
   const names = []
-  for (const match of text.matchAll(SDK_MEMBER)) names.push(match[1] ?? match[2])
+  for (const match of text.matchAll(SDK_SIGNATURE)) names.push(match[1] ?? match[2])
   return [...new Set(names)].sort()
 }
 

@@ -71,7 +71,7 @@ function assertV030(ctx) {
   const missing = ['setHosts', 'setRoot', 'include', 'getAll', 'get', 'selectRoot']
     .filter(name => typeof tools?.[name] !== 'function')
   if (missing.length) throw new Error(`probe-isolation-v0.3: the live host lacks the 0.3 tools contract (missing: ${missing.join(', ')})`)
-  if (!/^0\.3\./.test(HOST_VERSION)) throw new Error(`probe-isolation-v0.3: expected a DSH 0.3 host, found @deepseek-ai/dsh-tools ${HOST_VERSION}`)
+  if (!/^0\.4\.0-rc\./.test(HOST_VERSION)) throw new Error(`probe-isolation-v0.3: expected a DSH 0.4.0 rc host, found @deepseek-ai/dsh-tools ${HOST_VERSION}`)
   if (typeof toolApi.ToolRegistryUnavailableError !== 'function') throw new Error('probe-isolation-v0.3: ToolRegistryUnavailableError is unavailable')
   return tools
 }

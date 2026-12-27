@@ -159,17 +159,22 @@ export function countSchemaReads(tools) {
   // read (`registered(name, scope)`) is the cheap path the guard is expected to
   // take. Counting only the unscoped read keeps the assertion about the
   // projection instead of forbidding the identity lookups the guard needs.
-  const registered = service?.registered
-  if (typeof registered === 'function') {
+  // DSH 0.4 rc.1 renamed the reader to `getRegistration`; earlier wire builds used
+  // `registered`. Both are the cheap per-scope identity path this counter ignores
+  // when called with a scope, so fall back to counting only a schema projection.
+  const reader = typeof service?.getRegistration === 'function' ? 'getRegistration'
+    : typeof service?.registered === 'function' ? 'registered' : undefined
+  if (reader !== undefined) {
+    const registered = service[reader]
     let calls = 0
-    service.registered = function (name, scope, ...rest) {
+    service[reader] = function (name, scope, ...rest) {
       if (scope === undefined) ++calls
       return registered.call(this, name, scope, ...rest)
     }
     return {
       calls: () => calls,
       reset: () => { calls = 0 },
-      restore: () => { service.registered = registered },
+      restore: () => { service[reader] = registered },
     }
   }
   const registrations = service?.registrations

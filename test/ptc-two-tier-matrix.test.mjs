@@ -75,14 +75,14 @@ function expectCell(rowId, view, expected, actual) {
 
 const sdkTextOf = assembly => assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
 /** The ops_* names one assembly declares in tools:sdk (the ": {" shape). */
-const declaredOps = assembly => [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))]
+const declaredOps = assembly => [...new Set([...sdkTextOf(assembly).matchAll(/^tools\.(ops_[a-z_]+): \(args: /gm)].map(match => match[1]))]
   .filter(name => name !== BASH_TOOL).sort()
 /** The official trio declared in tools:sdk (the ": " shape; #961 is not in this baseline). */
-const declaredOfficial = assembly => OFFICIAL_TRIO.filter(name => new RegExp(`^ {2}${name}: `, 'm').test(sdkTextOf(assembly)))
+const declaredOfficial = assembly => OFFICIAL_TRIO.filter(name => new RegExp(`^tools\.${name}: \\(args: `, 'm').test(sdkTextOf(assembly)))
 /** A host assembly without the step tool set reads every registered definition; never an admission proof. */
 const diagnosticOps = async (ctx, agent) => {
   const assembly = await ctx.get('systemPrompt').assemble({ scope: agent })
-  const sectioned = [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))]
+  const sectioned = [...new Set([...sdkTextOf(assembly).matchAll(/^tools\.(ops_[a-z_]+): \(args: /gm)].map(match => match[1]))]
     .filter(name => name !== BASH_TOOL).sort()
   // The 0.3 registry renders SDK declarations only for a declared model step, so
   // a scope-only assembly carries no name list there. The same registration
@@ -198,7 +198,9 @@ async function collectViews(ctx, agent, row, phase, evidence) {
   const spec = row.expect[phase]
   const names = admittedNames(ctx, agent)
   const assembly = agent.prepared.assembly
-  expectCell(row.id + ':' + phase, 'declared(ops)', spec.ops, declaredOps(assembly))
+  // DSH 0.4 rc.1 declares every bound reader in tools:sdk, including the ops_status
+  // diagnostics reader beside the publication kernel.
+  expectCell(row.id + ':' + phase, 'declared(ops)', [...spec.ops, ...OPS_ADMITTED_EXTRA], declaredOps(assembly))
   expectCell(row.id + ':' + phase, 'declared(official)', spec.official, declaredOfficial(assembly))
   expectCell(row.id + ':' + phase, 'admitted(ops)', [...spec.ops, ...OPS_ADMITTED_EXTRA, ...(spec.admittedExtra ?? [])], admittedOps(names))
   expectCell(row.id + ':' + phase, 'admitted(host)', spec.host, admittedHost(names))
@@ -318,8 +320,8 @@ const ROWS = [
     switches: { allowedTools: ['grep'] }, expect: { first: { ...ON_DEMAND_CAP, host: ['glob'], official: ['glob'],
     diagnostic: [I, L, 'ops_grep', 'ops_result'],
     loaderDescription: { includes: ['grep, result'], excludes: ['stat', 'glob'] } } } },
-  // The custom integration path also admits its own ops_status diagnostics reader,
-  // which has no SDK projection: it is admitted and callable but never declared.
+  // The custom integration path also publishes its own ops_status diagnostics reader.
+  // DSH 0.4 rc.1 includes it in the per-tool SDK projection, admission and callable set.
   { id: 'custom-preset', kind: 'integration', preset: 'matrix-custom', anchor: L, load: ['glob', 'grep', 'result'],
     sentinel: { first: 'inspect', loaded: 'grep' }, switches: { allowedTools: ['glob', 'grep'] }, expect: {
     first: { ops: [I, L], admittedExtra: ['ops_status'], host: [], official: [], diagnostic: [I, L, 'ops_glob', 'ops_grep', 'ops_result'],

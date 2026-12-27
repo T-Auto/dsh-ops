@@ -37,7 +37,7 @@ const requestText = request => JSON.stringify(request.messages)
 /** The tools:sdk section text of one assembly, or '' when it declares nothing. */
 const sdkText = assembly => assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
 /** The ops_* program bindings one assembly declares, sorted and de-duplicated. */
-const declaredOps = assembly => [...new Set([...sdkText(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))].sort()
+const declaredOps = assembly => [...new Set([...sdkText(assembly).matchAll(/^tools\.(ops_[a-z_]+): \(args: /gm)].map(match => match[1]))].sort()
 
 /**
  * Boot the production row for one preset. The row is built from the preset's
@@ -62,14 +62,16 @@ for (const full of [false, true]) await test(`OPS first round full=${full}`, () 
       // Only run_code reaches the wire: every OPS API is a program binding.
       assert.deepEqual(step.assembly.tools.map(tool => tool.name), ['run_code'])
       const baseline = (full ? loadToolIndex().entries.map(entry => entry.executor) : ['inspect_local_file', 'grep', 'glob', 'read_files', 'write_file', 'edit_file', 'stat', 'remove', 'result']).map(publicToolName)
-      assert.deepEqual(declaredOps(step.assembly), [...baseline, 'ops_bash', 'ops_discover_tool', 'ops_tool_info'].sort())
+      assert.deepEqual(declaredOps(step.assembly), [...baseline, 'ops_bash', 'ops_discover_tool', 'ops_tool_info', 'ops_status'].sort())
       assert.doesNotMatch(JSON.stringify(step.assembly.sections), /- stat: Inspect file metadata/)
       const sdk = sdkText(step.assembly)
       assert.equal(sdk.includes('ops_load_sdk:'), false, 'the directory row has no typed loader')
       assert.equal(sdk.includes('ops_inspect_local_file'), true)
       assert.equal(JSON.stringify(step.assembly.sections).includes('- batch: Run a bounded tool batch'), !full)
       console.log(`OPS SDK full=${full}: ${Buffer.byteLength(sdk)} bytes`)
-      assert.ok(Buffer.byteLength(sdk) < (full ? 50000 : 28000), `SDK grew to ${Buffer.byteLength(sdk)} bytes`)
+      // DSH 0.4 rc.1 renders one heading and signature per tool, adding ~1.2 KB of
+      // prose after OPS compaction; the full tier still stays under its old 50 KB budget.
+      assert.ok(Buffer.byteLength(sdk) < (full ? 50000 : 30000), `SDK grew to ${Buffer.byteLength(sdk)} bytes`)
     } finally { step.dispose() }
   } finally { await host.close() }
 }))

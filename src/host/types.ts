@@ -1,5 +1,5 @@
 /**
- * The only source-level boundary for DSH 0.3.0 host types.
+ * The only source-level boundary for DSH 0.4 host types.
  *
  * Every export here is type-only: importing the host layer must never evaluate
  * a DSH package at module load time. Runtime access is through `ctx.get` and

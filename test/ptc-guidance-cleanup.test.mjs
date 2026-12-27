@@ -89,7 +89,7 @@ const waitRestored = async (ctx, owner, names) => {
     try {
       const admitted = definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name)
       const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-      const declared = name => new RegExp('(?:^|\\n)\\s*' + name + ':', 'u').test(sdk)
+      const declared = name => new RegExp('(?:^|\\n)tools\\.' + name + ': \\(args: ', 'u').test(sdk)
       if (names.every(name => admitted.includes(name) && declared(name))) return
     } finally { step.dispose() }
     if (Date.now() > deadline) throw new Error('timed out waiting for restored ' + names.join(', '))
@@ -104,7 +104,7 @@ await test('hidden read, glob and grep retire the provider guidance that names t
   // One step carries the SDK declaration, the prompt guidance and the admitted surface together.
   for (const name of REPLACED) {
     assert.equal(c.admitted.includes(name), false, name + ' must leave the admitted surface')
-    assert.doesNotMatch(c.sdk, new RegExp('(?:^|\\n)\\s*' + name + ':', 'u'), name + ' must leave the SDK declaration')
+    assert.doesNotMatch(c.sdk, new RegExp('(?:^|\\n)tools\\.' + name + ': \\(args: ', 'u'), name + ' must leave the SDK declaration')
     assert.equal(c.section('tool:' + name), undefined, 'tool:' + name + ' guidance must not reach a scope that hides it')
   }
   for (const text of c.texts) assert.doesNotMatch(text, DEAD_POINTER, 'a kept section still teaches a hidden official tool')
@@ -117,7 +117,7 @@ await test('a kept grep keeps its guidance while the hidden read gains an execut
   assert.equal(c.admitted.includes('read'), false, 'resident inspect still replaces read')
   for (const name of ['glob', 'grep']) {
     assert.ok(c.admitted.includes(name), name + ' stays official without a loader')
-    assert.match(c.sdk, new RegExp('(?:^|\\n)\\s*' + name + ':', 'u'), name + ' keeps its SDK declaration')
+    assert.match(c.sdk, new RegExp('(?:^|\\n)tools\\.' + name + ': \\(args: ', 'u'), name + ' keeps its SDK declaration')
   }
   assert.match(c.section('tool:glob'), /Use the glob tool/, 'the kept glob guidance survives untouched')
   assert.equal(c.section('tool:read'), undefined, 'tool:read must not reach a scope that hides read')

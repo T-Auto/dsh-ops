@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Target DSH 0.4.0 rc.1–rc.5 only: declare `>=0.4.0-rc.1 <0.4.0-rc.6` with optional Cordis `~4.3.0`, move development to DSH `0.4.0-rc.1` / Cordis `4.3.0`, and leave DSH 0.3 to the 0.5.x line. Reintroduce a deliberately small `src/adapter/dsh/` wire adapter for rc registration-lookup spelling and per-tool `tools:sdk` compaction; migrate LLM type augmentations to `@deepseek-ai/dsh-llm/types`, Cordis associated service keys to `:`, and fixtures for the removed PTC execution modes and `agent/request-finish` retry hook. rc.1 is the only published and exercised rc; rc.2–rc.5 are forward range and wire-shape coverage, and heavy interface or behavioral changes must not extend the adapter.
+- 仅适配 DSH 0.4.0 rc.1–rc.5：声明 `>=0.4.0-rc.1 <0.4.0-rc.6` 与可选 Cordis `~4.3.0`，开发依赖切到 DSH `0.4.0-rc.1` / Cordis `4.3.0`，DSH 0.3 留给 0.5.x 线。重新引入刻意保持很小的 `src/adapter/dsh/` 线格式轻适配器，只处理 rc 线注册读取成员拼写与逐工具 `tools:sdk` 压缩；同时把 LLM 类型扩展迁到 `@deepseek-ai/dsh-llm/types`、Cordis 关联服务键改用 `:`，并更新已移除 PTC 执行模式与 `agent/request-finish` 重试钩子的夹具。实际发布并验证的 rc 只有 rc.1，rc.2–rc.5 是版本范围与线格式的前瞻覆盖；重型接口或行为变更不得扩展该 adapter。
 - Add a persistent pooled `dsh-ops-worker --serve` NDJSON transport, make `ops_read_files` resident
   in `ops-ptc`, and shorten `resolvedFrom`-contained paths in Native `glob`/`grep` listings.
 - 新增 `dsh-ops-worker --serve` 常驻复用池（NDJSON），在 `ops-ptc` 中常驻 `ops_read_files`，并在
