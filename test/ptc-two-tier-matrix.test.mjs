@@ -75,14 +75,14 @@ function expectCell(rowId, view, expected, actual) {
 
 const sdkTextOf = assembly => assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
 /** The ops_* names one assembly declares in tools:sdk (the ": {" shape). */
-const declaredOps = assembly => [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))]
+const declaredOps = assembly => [...new Set([...sdkTextOf(assembly).matchAll(/^tools\.(ops_[a-z_]+): \(args: /gm)].map(match => match[1]))]
   .filter(name => name !== BASH_TOOL).sort()
 /** The official trio declared in tools:sdk (the ": " shape; #961 is not in this baseline). */
-const declaredOfficial = assembly => OFFICIAL_TRIO.filter(name => new RegExp(`^ {2}${name}: `, 'm').test(sdkTextOf(assembly)))
+const declaredOfficial = assembly => OFFICIAL_TRIO.filter(name => new RegExp(`^tools\.${name}: \\(args: `, 'm').test(sdkTextOf(assembly)))
 /** A host assembly without the step tool set reads every registered definition; never an admission proof. */
 const diagnosticOps = async (ctx, agent) => {
   const assembly = await ctx.get('systemPrompt').assemble({ scope: agent })
-  const sectioned = [...new Set([...sdkTextOf(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))]
+  const sectioned = [...new Set([...sdkTextOf(assembly).matchAll(/^tools\.(ops_[a-z_]+): \(args: /gm)].map(match => match[1]))]
     .filter(name => name !== BASH_TOOL).sort()
   // The 0.3 registry renders SDK declarations only for a declared model step, so
   // a scope-only assembly carries no name list there. The same registration

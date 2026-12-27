@@ -37,7 +37,7 @@ const requestText = request => JSON.stringify(request.messages)
 /** The tools:sdk section text of one assembly, or '' when it declares nothing. */
 const sdkText = assembly => assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
 /** The ops_* program bindings one assembly declares, sorted and de-duplicated. */
-const declaredOps = assembly => [...new Set([...sdkText(assembly).matchAll(/^ {2}(ops_[a-z_]+): \{/gm)].map(match => match[1]))].sort()
+const declaredOps = assembly => [...new Set([...sdkText(assembly).matchAll(/^tools\.(ops_[a-z_]+): \(args: /gm)].map(match => match[1]))].sort()
 
 /**
  * Boot the production row for one preset. The row is built from the preset's

@@ -62,7 +62,8 @@ const realDefinition = name => ({ name, description: `fixture ${name}`, paramete
     : [] }, execute: async () => ({ official: name }) })
 /** One named entry of the tools:sdk declaration, or '' when the name is absent. */
 const sdkBlock = (sdk, name) => {
-  const match = new RegExp('(?:^|\\n)\\s*' + name + ':\\s*\\{([\\s\\S]*?)\\n\\s*\\};', 'u').exec(sdk)
+  // DSH 0.4 rc.1 declares each tool as `tools.<name>: (args: {...}) => Promise<...>`.
+  const match = new RegExp('^tools\\.' + name + ': \\(args: \\{([\\s\\S]*?)\\n\\}\\) => Promise<', 'mu').exec(sdk)
   return match === null ? '' : match[1]
 }
 
@@ -131,7 +132,7 @@ const waitRestored = async (ctx, owner, names) => {
     try {
       const admitted = definitionsOf(ctx.get('tools'), owner, step.toolSet).map(tool => tool.name)
       const sdk = step.assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-      const declared = name => new RegExp('(?:^|\\n)\\s*' + name + ':', 'u').test(sdk)
+      const declared = name => new RegExp('^tools\\.' + name + ': \\(args: ', 'mu').test(sdk)
       if (names.every(name => admitted.includes(name) && declared(name))) return { admitted, sdk }
     } finally { step.dispose() }
     if (Date.now() > deadline) throw new Error('timed out waiting for restored ' + names.join(', '))
@@ -153,7 +154,7 @@ await test('ptc hides the replaced official file tools and keeps the rest', () =
   const c = await capture(ctx, owner)
   for (const name of REPLACED) {
     assert.equal(has(c.admitted, name), false, name + ' must leave the admitted surface')
-    assert.doesNotMatch(c.sdk, new RegExp('(?:^|\\n)\\s*' + name + ':', 'u'), name + ' must leave the SDK declaration')
+    assert.doesNotMatch(c.sdk, new RegExp('^tools\\.' + name + ': \\(args: ', 'mu'), name + ' must leave the SDK declaration')
   }
   for (const name of ['edit', 'write', 'read_image']) assert.ok(has(c.admitted, name), name + ' stays visible')
 })))
@@ -171,8 +172,8 @@ await test('dynamicTools off keeps glob and grep while read stays replaced', () 
   const c = await capture(ctx, owner)
   assert.equal(has(c.admitted, 'grep'), true, 'no loader means grep is unreachable')
   assert.equal(has(c.admitted, 'glob'), true, 'no loader means glob is unreachable')
-  assert.match(c.sdk, /(?:^|\n)\s*grep:/u, 'the kept official grep is still declared')
-  assert.match(c.sdk, /(?:^|\n)\s*glob:/u, 'the kept official glob is still declared')
+  assert.match(c.sdk, /^tools\.grep: \(args: /mu, 'the kept official grep is still declared')
+  assert.match(c.sdk, /^tools\.glob: \(args: /mu, 'the kept official glob is still declared')
   assert.equal(has(c.admitted, 'read'), false, 'resident inspect_local_file still replaces read')
   assert.doesNotMatch(c.sdk, /(?:^|\n)\s*read:/u, 'read leaves the SDK while resident')
 })))
