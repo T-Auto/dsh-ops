@@ -42,7 +42,17 @@ export interface IndexedTool { id: string; name: string; description: string; ex
   kind: 'executor' | 'host'
   /** Where the entry came from; the renderer validates user entries before it prints them. */
   source: IndexedToolSource }
-export interface ToolIndex { entries: readonly IndexedTool[]; sourceCount: number }
+/**
+ * One catalog group entry. A group is a discovery entry, never a tool: its id
+ * shares the catalog id namespace, while its members are derived at runtime from
+ * the host tools whose names start with one of its prefixes.
+ */
+export interface IndexedGroup { id: string; name: string; description: string; prefixes: readonly string[] }
+export interface ToolIndex { entries: readonly IndexedTool[]; groups: readonly IndexedGroup[]; sourceCount: number }
+/** The parsed pieces of one catalog document. */
+export interface ParsedToolIndex { entries: IndexedTool[]; groups: IndexedGroup[] }
+/** A synthetic member selection key split back into its group and host target. */
+export interface GroupSelection { group: IndexedGroup; target: string }
 export const MAX_FILE_BYTES = 256 * 1024
 export const DEFAULT_CATALOG_FILE = 'ops-tools.user.json'
 
@@ -108,6 +118,48 @@ export function isIndexedToolId(value: unknown): value is string {
  * to this package — a catalog must never be able to address either.
  */
 export { HOST_TOOL_NAME, isHostToolName } from './host-name.js'
+/**
+ * The grammar a group prefix must satisfy: a partial host tool name, never a
+ * regex. Reserved names are refused for the same reason a host entry cannot
+ * address them: a group can only fold real host tools.
+ */
+export const HOST_TOOL_PREFIX = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/u
+export function isHostToolPrefix(value: unknown): value is string {
+  return typeof value === 'string' && HOST_TOOL_PREFIX.test(value) && value !== 'run_code' && !value.startsWith('ops_')
+}
+/**
+ * Normalize one ignored-host prefix. A single trailing `*` is accepted as
+ * notation for a prefix and removed; the rest must pass the shared host-prefix
+ * grammar so ignored entries and group prefixes have exactly one matcher.
+ */
+export function normalizeHostPrefix(raw: string): string | undefined {
+  const prefix = raw.endsWith('*') ? raw.slice(0, -1) : raw
+  return isHostToolPrefix(prefix) ? prefix : undefined
+}
+/** Literal prefix match shared by groups and ignoredHostTools. */
+export function matchesHostPrefix(name: string, prefixes: readonly string[]): boolean {
+  return prefixes.some(prefix => name.startsWith(prefix))
+}
+/** Longest synthetic member selection key accepted by discovery and tool info. */
+export const MAX_SELECTION_KEY_LENGTH = 80
+/** One member selection key: `@<group-id>/<host-target>`, never a catalog id. */
+export function memberSelectionKey(groupId: string, target: string): string | undefined {
+  const key = '@' + groupId + '/' + target
+  return key.length <= MAX_SELECTION_KEY_LENGTH && isGroupSelectionKey(key) ? key : undefined
+}
+export function isGroupSelectionKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_SELECTION_KEY_LENGTH
+    && /^@[a-z][a-z0-9._-]{0,63}\/[A-Za-z_][A-Za-z0-9_.-]{0,63}$/u.test(value)
+}
+/** Resolve a synthetic selection key against the current groups; undefined when absent or too long. */
+export function resolveGroupSelection(groups: readonly IndexedGroup[], key: string): GroupSelection | undefined {
+  if (!isGroupSelectionKey(key)) return undefined
+  const slash = key.indexOf('/')
+  const id = key.slice(1, slash), target = key.slice(slash + 1)
+  if (!isHostToolName(target)) return undefined
+  const group = groups.find(candidate => candidate.id === id)
+  return group === undefined ? undefined : { group, target }
+}
 
 /**
  * Characters a catalog name or description may never contain.
@@ -142,13 +194,17 @@ function printable(value: unknown, max: number): value is string {
  * or a search result, and any violation throws: whether a bad user catalog
  * degrades to the bundled one or aborts the mount is the caller's decision.
  */
-export function parseToolIndex(value: unknown, label: string, origin: IndexedToolSource = 'ops'): IndexedTool[] {
+export function parseCatalog(value: unknown, label: string, origin: IndexedToolSource = 'ops'): ParsedToolIndex {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(label + ' must contain a JSON object')
   const raw = value as Record<string, unknown>
-  if ((raw.version !== 1 && raw.version !== 2) || !Array.isArray(raw.tools)) throw new Error(label + ' must use version 1 or 2 and a tools array')
-  if (raw.tools.length > MAX_ENTRIES) throw new Error(label + ' exceeds the 256-entry limit')
+  if ((raw.version !== 1 && raw.version !== 2 && raw.version !== 3) || !Array.isArray(raw.tools)) throw new Error(label + ' must use version 1, 2 or 3 and a tools array')
+  const version = raw.version
+  if (raw.groups !== undefined && version !== 3) throw new Error(label + ' groups need version 3')
+  if (raw.groups !== undefined && !Array.isArray(raw.groups)) throw new Error(label + ' groups must be an array')
+  const rawGroups = (raw.groups ?? []) as unknown[]
+  if (raw.tools.length + rawGroups.length > MAX_ENTRIES) throw new Error(label + ' exceeds the 256-entry limit')
   const ids = new Set<string>()
-  return raw.tools.map((item, index) => {
+  const entries = raw.tools.map((item, index): IndexedTool => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(label + ' tools[' + index + '] must be an object')
     const entry = item as Record<string, unknown>
     const { id, name, description, executor, kind = 'executor', target } = entry
@@ -163,7 +219,7 @@ export function parseToolIndex(value: unknown, label: string, origin: IndexedToo
       // version 1 document would make the format number meaningless and contradict the
       // documented grammar, so the reader refuses rather than guessing the author's
       // intent.
-      if (raw.version !== 2) throw new Error(label + ' tools[' + index + '] is a host entry, which needs version 2')
+      if (version === 1) throw new Error(label + ' tools[' + index + '] is a host entry, which needs version 2 or 3')
       if (executor !== undefined) throw new Error(label + ' tools[' + index + '] must use target, not executor, for a host entry')
       if (!isHostToolName(target)) throw new Error(label + ' tools[' + index + '].target is not a host tool name')
       ids.add(id)
@@ -174,6 +230,82 @@ export function parseToolIndex(value: unknown, label: string, origin: IndexedToo
     ids.add(id)
     return { id, name, description, kind: 'executor', executor, source: origin }
   })
+  const groups: IndexedGroup[] = []
+  const prefixes: { prefix: string; group: string }[] = []
+  rawGroups.forEach((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(label + ' groups[' + index + '] must be an object')
+    const group = item as Record<string, unknown>
+    if (Object.keys(group).some(key => !['id', 'name', 'description', 'prefixes'].includes(key))) throw new Error(label + ' groups[' + index + '] has unknown fields')
+    if (!isIndexedToolId(group.id)) throw new Error(label + ' groups[' + index + '].id is invalid')
+    if (ids.has(group.id)) throw new Error(label + ' contains duplicate id ' + group.id)
+    if (!printable(group.name, 80)) throw new Error(label + ' groups[' + index + '].name must be one line of printable text')
+    if (!printable(group.description, 96)) throw new Error(label + ' groups[' + index + '].description must be one line of printable text')
+    if (!Array.isArray(group.prefixes) || group.prefixes.length === 0) throw new Error(label + ' groups[' + index + '].prefixes must be a non-empty array')
+    const own = new Set<string>()
+    for (const prefix of group.prefixes) {
+      if (!isHostToolPrefix(prefix)) throw new Error(label + ' groups[' + index + '].prefixes contains an invalid host tool prefix')
+      if (own.has(prefix)) throw new Error(label + ' groups[' + index + '].prefixes contains duplicate prefix ' + prefix)
+      own.add(prefix)
+      for (const prior of prefixes) {
+        if (prior.group === group.id && (prior.prefix.startsWith(prefix) || prefix.startsWith(prior.prefix))) {
+          throw new Error(label + ' groups[' + index + '].prefixes overlap ' + prior.prefix + ' and ' + prefix)
+        }
+        if (prior.group !== group.id && (prior.prefix.startsWith(prefix) || prefix.startsWith(prior.prefix))) {
+          throw new Error(label + ' group prefix ' + prefix + ' overlaps ' + prior.prefix + ' from group ' + prior.group)
+        }
+      }
+      prefixes.push({ prefix, group: group.id })
+    }
+    ids.add(group.id)
+    groups.push({ id: group.id, name: group.name, description: group.description, prefixes: [...group.prefixes] as string[] })
+  })
+  for (const entry of entries) {
+    if (entry.kind !== 'host') continue
+    const conflict = prefixes.find(item => entry.executor.startsWith(item.prefix))
+    if (conflict) throw new Error(label + ' group prefix ' + conflict.prefix + ' matches flattened host target ' + entry.executor)
+  }
+  return { entries, groups }
+}
+
+/**
+ * Parse one catalog document's flat entries.
+ *
+ * Kept as the historical entry-level reader: callers that only render or edit
+ * tools keep their old return shape, while {@link parseCatalog} exposes groups.
+ */
+export function parseToolIndex(value: unknown, label: string, origin: IndexedToolSource = 'ops'): IndexedTool[] {
+  return parseCatalog(value, label, origin).entries
+}
+
+/**
+ * Re-run the prefix, flat-host and id checks over an already combined catalog.
+ *
+ * Single-document validation cannot see overlaps between the bundled file and
+ * the appended user file; both sources must still form one single-membership
+ * catalog after concatenation.
+ */
+export function validateToolIndexCombination(entries: readonly IndexedTool[], groups: readonly IndexedGroup[], label = 'combined tool index'): void {
+  // Validate relations only. Each document keeps its own 256-entry cap; the
+  // bundled file is appended on top of a full user catalog, so re-running the
+  // per-document cap here would reject user catalogs the reader already accepted.
+  const ids = new Set<string>()
+  for (const item of [...entries, ...groups]) {
+    if (ids.has(item.id)) throw new Error(label + ' contains duplicate id ' + item.id)
+    ids.add(item.id)
+  }
+  const prefixes: { prefix: string; group: string }[] = []
+  for (const group of groups) {
+    for (const prefix of group.prefixes) {
+      const prior = prefixes.find(item => item.prefix.startsWith(prefix) || prefix.startsWith(item.prefix))
+      if (prior) throw new Error(label + ' group prefix ' + prefix + ' overlaps ' + prior.prefix + ' from group ' + prior.group)
+      prefixes.push({ prefix, group: group.id })
+    }
+  }
+  for (const entry of entries) {
+    if (entry.kind !== 'host') continue
+    const conflict = prefixes.find(item => entry.executor.startsWith(item.prefix))
+    if (conflict) throw new Error(label + ' group prefix ' + conflict.prefix + ' matches flattened host target ' + entry.executor)
+  }
 }
 
 /** Apply the same file and containment checks to reads for mounting and editing. */
@@ -189,12 +321,12 @@ export function readIndexText(file: string, label: string, root?: string): strin
   return fs.readFileSync(file, 'utf8')
 }
 
-function readIndex(file: string, label: string, origin: IndexedToolSource, root?: string): IndexedTool[] {
+function readIndex(file: string, label: string, origin: IndexedToolSource, root?: string): ParsedToolIndex {
   const text = readIndexText(file, label, root)
   let raw: unknown
   try { raw = JSON.parse(text) }
   catch (error) { throw new Error(label + ' is not valid JSON: ' + (error instanceof Error ? error.message : String(error))) }
-  return parseToolIndex(raw, label, origin)
+  return parseCatalog(raw, label, origin)
 }
 
 /**
@@ -211,31 +343,45 @@ function readIndex(file: string, label: string, origin: IndexedToolSource, root?
 export function loadToolIndex(config: ToolIndexConfig = {}): ToolIndex {
   const bundledPath = path.join(PACKAGE_ROOT, 'catalogs', 'ops-tools.json')
   const bundled = readIndex(bundledPath, 'OPS bundled index', 'ops')
-  if (!config.userFile) return { entries: bundled, sourceCount: 1 }
+  if (!config.userFile) return { entries: bundled.entries, groups: bundled.groups, sourceCount: 1 }
   try {
     const home = dshHome()
     const userPath = path.resolve(home, config.userFile)
     if (userPath !== home && !userPath.startsWith(home + path.sep)) throw new Error('user tool index path must stay under the DSH home')
     const user = readIndex(userPath, 'user tool index', 'user', home)
-    const ids = new Set(bundled.map(entry => entry.id))
-    for (const entry of user) if (ids.has(entry.id)) throw new Error('user tool index cannot shadow OPS entry id ' + entry.id)
-    return { entries: [...bundled, ...user], sourceCount: 2 }
+    const ids = new Set([...bundled.entries.map(entry => entry.id), ...bundled.groups.map(group => group.id)])
+    for (const id of [...user.entries.map(entry => entry.id), ...user.groups.map(group => group.id)]) {
+      if (ids.has(id)) throw new Error('user tool index cannot shadow OPS entry id ' + id)
+    }
+    const entries = [...bundled.entries, ...user.entries]
+    const groups = [...bundled.groups, ...user.groups]
+    validateToolIndexCombination(entries, groups, 'combined tool index')
+    return { entries, groups, sourceCount: 2 }
   } catch (error) {
     // The bundled catalog is read above, outside this guard: a broken package is
     // never softened. Only the user document can degrade, and only when the caller
     // supplied a channel to report why.
     if (!config.onUserError) throw error
     config.onUserError(error instanceof Error ? error.message : String(error))
-    return { entries: bundled, sourceCount: 1 }
+    return { entries: bundled.entries, groups: bundled.groups, sourceCount: 1 }
   }
 }
 
-export function searchToolIndex(index: ToolIndex, query: string, limit = 8): IndexedTool[] {
+// Kept compatible with the pre-stage-2 caller that still passes sourceCount.
+export function searchToolIndex(index: Pick<ToolIndex, 'entries'> & { readonly sourceCount?: number }, query: string, limit = 8, available?: (entry: IndexedTool) => boolean): IndexedTool[] {
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean)
   if (!terms.length) return []
   const ranked = index.entries.map(entry => {
     const text = (entry.id + ' ' + entry.name + ' ' + entry.description + ' ' + entry.executor).toLocaleLowerCase()
     return { entry, score: terms.reduce((score, term) => score + (text.includes(term) ? 1 : 0), 0) }
   }).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
-  return ranked.slice(0, Math.max(1, Math.min(limit, 16))).map(item => item.entry)
+  // Stop after enough usable matches, not after enough potentially offline targets.
+  const count = Math.max(1, Math.min(limit, 16))
+  const matches: IndexedTool[] = []
+  for (const { entry } of ranked) {
+    if (available && !available(entry)) continue
+    matches.push(entry)
+    if (matches.length >= count) break
+  }
+  return matches
 }

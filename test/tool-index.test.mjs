@@ -13,7 +13,8 @@ await test('OPS index rejects unknown executors, duplicate ids and oversized met
   assert.throws(() => parseToolIndex({ version: 1, tools: [entry, entry] }, 'fixture'), /duplicate id/u)
   assert.throws(() => parseToolIndex({ version: 1, tools: [{ ...entry, description: 'two\nlines' }] }, 'fixture'), /one line/u)
   assert.throws(() => parseToolIndex({ version: 1, tools: [{ ...entry, name: 'two\nlines' }] }, 'fixture'), /one line/u)
-  assert.throws(() => parseToolIndex({ version: 3, tools: [] }, 'fixture'), /version 1 or 2/u)
+  assert.deepEqual(parseToolIndex({ version: 3, tools: [] }, 'fixture'), [])
+  assert.throws(() => parseToolIndex({ version: 4, tools: [] }, 'fixture'), /version 1, 2 or 3/u)
 })
 
 await test('OPS index search ranks matching entries and bounds result count', () => {
@@ -124,5 +125,22 @@ await test('an unreadable user catalog can fall back to the bundled catalog with
   assert.ok(loaded.entries.every(entry => entry.source === 'ops'))
   assert.equal(reasons.length, 1)
   assert.match(reasons[0], /user tool index is not valid JSON/u)
+}))
+
+await test('a full user catalog is not rejected by the combined 256-entry check', () => withTempDir('tool-index-combined-cap', async home => {
+  process.env.DSH_HOME = home
+  const directory = path.join(home, 'catalogs')
+  fs.mkdirSync(directory)
+  // 17 bundled entries + 240 user entries exceeds 256 overall, but each document
+  // stays within its own documented capacity.
+  const tools = Array.from({ length: 240 }, (_, index) => ({
+    id: 'user.' + index, name: 'User tool ' + index, description: 'A user host tool.',
+    kind: 'host', target: 'user_tool_' + index,
+  }))
+  fs.writeFileSync(path.join(directory, 'combined.json'), JSON.stringify({ version: 3, tools, groups: [] }))
+  const loaded = loadToolIndex({ userFile: 'catalogs/combined.json' })
+  assert.equal(loaded.sourceCount, 2)
+  assert.equal(loaded.entries.length, 17 + 240)
+  assert.equal(loaded.entries.filter(entry => entry.source === 'user').length, 240)
 }))
 report('tool-index')

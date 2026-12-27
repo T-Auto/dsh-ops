@@ -32,6 +32,12 @@ export function hostToolKnown(tools: unknown, agent: Agent, name: string): boole
 export interface SurfaceLock {
   /** Re-read the registry and the keep list; installs, replaces or lifts the filter. */
   refresh(): void
+  /**
+   * Announce a host-side registry change. Re-probes host visibility with OPS's
+   * own restriction briefly lifted so a host restriction or conditional gate
+   * cannot be mistaken for OPS's surface lock.
+   */
+  hostChanged(): void
   /** Lift the filter and stop tracking. */
   dispose(): void
 }
@@ -91,15 +97,17 @@ export const LOCK_CORE_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
  * reveals its tool on the next step and a withdrawn selection hides it again.
  *
  * @param agent - the agent whose scope is restricted.
- * @param keep - names that must stay visible, re-read on every refresh.
+ * @param keep - derive retained names from the inherited names before updating the mask.
  * @param warn - receives a one-line reason when the lock cannot be installed.
  * @param report - receives the hidden names once per installed or replaced filter.
  * @returns the live lock; disposing it lifts the restriction.
  */
-export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, warn: LockWarn, report?: LockReport, directory: () => boolean = () => true): SurfaceLock {
+export function mountSurfaceLock(agent: Agent, keep: (inherited: ReadonlySet<string>, probe: boolean) => Iterable<string>, warn: LockWarn, report?: LockReport, directory: () => boolean = () => true): SurfaceLock {
   let lift: (() => void) | undefined
   let installed: string | undefined
   let disposed = false
+  let hostPending = false
+  let internal = 0
   let lastNotice: string | undefined
   const notice = (reason: string): void => {
     if (lastNotice !== reason) warn(`dsh-ops: PTC surface lock ${reason}`)
@@ -131,6 +139,12 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
       if (disposed && lift !== undefined) release()
     } finally { applying = false }
   }
+  const hostChanged = (): void => {
+    if (disposed || agent.ctx === undefined || internal > 0) return
+    if (applying) { hostPending = true; again = true; return }
+    hostPending = true
+    apply()
+  }
   const derive = (): void => {
     if (disposed || agent.ctx === undefined) return
     // `agent.ctx` does not declare the `tools` injection, and reading `ctx.tools`
@@ -142,8 +156,21 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
     if (!restrictable) return notice('unavailable (missing tools.names)')
+    // A host change must be observed without OPS's own deny filter in the way:
+    // only then does the registry's scoped view distinguish a tool the host
+    // revoked from one this lock is merely hiding. Release our filter for the
+    // probe only when announced as a host change.
+    const recheck = hostPending
+    hostPending = false
+    if (recheck && lift !== undefined) {
+      internal++
+      let released: boolean
+      try { released = release() } finally { internal-- }
+      if (!released || disposed) return
+    }
+    const probe = lift === undefined
     const visible = new Set<string>([
-      ...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_RESTORED_OFFICIAL_TOOLS, ...keep(),
+      ...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_RESTORED_OFFICIAL_TOOLS, ...keep(restrictable, probe),
     ])
     visible.delete(RESERVED)
     const catalogOnly = directory()
@@ -153,11 +180,15 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
       .sort()
     const signature = deny.join('\u0000')
     if (installed === signature) { lastNotice = undefined; return }
-    if (!release() || disposed) return
+    internal++
+    let released: boolean
+    try { released = release() } finally { internal-- }
+    if (!released || disposed) return
     if (deny.length === 0) return notice('idle (no inherited tools to hide)')
     lastNotice = undefined
     try {
-      lift = tools.restrict({ deny })
+      internal++
+      try { lift = tools.restrict({ deny }) } finally { internal-- }
       installed = signature
       report?.(deny)
     } catch (error) {
@@ -167,6 +198,7 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
   apply()
   return {
     refresh: apply,
+    hostChanged,
     dispose(): void {
       disposed = true
       if (!applying) release()
