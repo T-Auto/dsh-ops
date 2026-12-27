@@ -1,6 +1,6 @@
 {
   "name": "dsh-ops",
-  "version": "0.5.11",
+  "version": "0.5.12",
   "publishConfig": {
     "access": "public"
   },
@@ -126,7 +126,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.3.0",
-    "@deepseek-ai/dsh": ">=0.4.0-rc.1 <0.4.0-rc.6"
+    "@deepseek-ai/dsh": ">=0.4.0-rc.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
@@ -189,6 +189,6 @@
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.4.0-rc.1 <0.4.0-rc.6"
+    "dsh": ">=0.4.0-rc.1"
   }
 }
