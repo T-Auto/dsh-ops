@@ -80,9 +80,11 @@ await test('group membership is live, excludes pinned and reserved tools, and en
     { name: 'mcp__srv__two', description: 'Two' },
     { name: 'mcp__other__three', description: 'Three' },
     { name: 'ops_bash', description: 'ops' },
+    { name: 'create_goal', description: 'official' },
   ], new Set(['mcp__srv__two']))
   assert.deepEqual(members.map(member => member.target), ['mcp__srv__one'])
   assert.equal(members[0].key, '@mcp/mcp__srv__one')
+  assert.equal(groupMemberEligible('create_goal'), false)
   assert.equal(groupMemberEligible('subagent'), false)
   assert.equal(groupMemberEligible('ops_bash'), false)
   assert.equal(groupMemberEligible('run_code'), false)
