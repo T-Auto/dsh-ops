@@ -19,7 +19,9 @@ import { loadToolIndex } from '../lib/ptc/tool-index.js'
 import path from 'node:path'
 import { assert, test, report, waitFor, withTempDir, TEST_HOME } from './lib/harness.mjs'
 import { apply } from '../lib/index.js'
-import { WizardActions } from '../lib/settings/wizard-actions.js'
+import { CatalogMaintainer } from '../lib/settings/catalog-maintainer.js'
+import { writeLastRoute } from '../lib/settings/catalog-route.js'
+import { writeAutoMaintenance } from '../lib/settings/catalog-policy.js'
 import { requireWorker } from './lib/boundary.mjs'
 import { bootLoop } from './lib/agent-loop.mjs'
 import { entryRow } from './lib/ptc-entry.mjs'
@@ -170,22 +172,39 @@ await test('a re-enabled production row uses a merged wizard catalog in the same
       assert.match(directory(before), /- original — Profile fixture/)
       assert.doesNotMatch(directory(before), /- live — Profile fixture/)
     } finally { before.dispose() }
-    let wizard
-    await host.ctx.plugin({ name: 'ops-catalog-operator', apply(inner) {
-      wizard = new WizardActions({ context: inner, config: () => config, llm: () => ({
-        listProviders: () => [{ id: 'fixture' }], listModels: async () => [{ id: 'model' }],
-        async *stream() { yield { type: 'text-delta', text: JSON.stringify({ tools: [tool('live')] }) } },
-      }) })
-    } })
-    const proposal = await wizard.run({ provider: 'fixture', model: 'model' })
-    assert.equal(proposal.status, 'preview', JSON.stringify(proposal))
-    const merged = await wizard.apply({ id: proposal.preview.id, mode: 'merge' })
-    assert.equal(merged.status, 'written', JSON.stringify(merged))
+    writeLastRoute(TEST_HOME, { provider: 'fixture', model: 'model' })
+    writeAutoMaintenance(TEST_HOME, true)
+    let labeledTargets = []
+    const flatCheckName = publicToolName('submit_and_check_catalog')
+    const maintainer = new CatalogMaintainer({ context: host.ctx, config: () => config,
+      llm: () => ({ listProviders: () => [{ id: 'fixture' }], listModels: async () => [{ id: 'model' }],
+        async *stream(request) {
+          const label = target => target === 'original_fixture' ? 'original' : target === 'live_fixture' ? 'live' : target
+          const toolName = request.tools?.[0]?.name
+          if (toolName === flatCheckName) {
+            const batch = JSON.parse(request.messages[0].content[0].text.split('\n').at(-1))
+            labeledTargets = [...new Set([...labeledTargets, ...batch.map(item => item.name)])]
+            const entries = batch.map(item => ({ index: item.index, name: label(item.name), description: 'Profile fixture' }))
+            yield { type: 'block-end', block: { type: 'tool-call', name: toolName, arguments: JSON.stringify({ entries }) } }
+            yield { type: 'finish', reason: { kind: 'tool-calls' } }
+            return
+          }
+          if (toolName !== undefined) throw new Error('unexpected catalog tool call: ' + toolName)
+          yield { type: 'text-delta', text: JSON.stringify({ groups: [], flat: labeledTargets }) }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        } }) })
+    try {
+      await maintainer.start()
+      await waitFor(async () => {
+        const captured = await prepareStep(host.ctx, agent)
+        try { return directory(captured).includes('- live_fixture: live — Profile fixture') } finally { captured.dispose() }
+      })
+    } finally { await maintainer.dispose() }
     const run = await host.run(agent, [request => {
-      assert.match(requestText(request), /- original — Profile fixture/)
-      assert.match(requestText(request), /- live — Profile fixture/)
+      assert.match(requestText(request), /- original_fixture: original — Profile fixture/)
+      assert.match(requestText(request), /- live_fixture: live — Profile fixture/)
       return [{ name: 'run_code', args: { description: 'Select the new tool',
-        code: "inspect(await tools.ops_discover_tool({ query: 'id:live' }))" } }]
+        code: "inspect(await tools.ops_discover_tool({ query: 'id:live_fixture' }))" } }]
     }, () => [{ name: 'run_code', args: { description: 'Use the new tool and the native worker',
       code: "const file = await tools.ops_stat({path:'note.txt'})\ninspect((await tools.live_fixture({})).called + '/' + file.data.bytes)" } }], () => []])
     const calls = run.results.filter(result => result.exec.name === 'run_code')
