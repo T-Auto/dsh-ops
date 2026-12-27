@@ -2,13 +2,13 @@ import type { JsonSchemaNode } from '../../host/types.js'
 import type { ParameterSchema } from '../../capabilities/types.js'
 import type { ToolDefinition } from '../../host/types.js'
 import { publicToolName } from '../../policy.js'
-import { isIndexedToolId } from '../../ptc/tool-index.js'
+import { isGroupSelectionKey, isIndexedToolId } from '../../ptc/tool-index.js'
 import { toOutcome } from './outcome.js'
 
 const TOOL_INFO_RAW_NAME = 'tool_info'
-const TOOL_INFO_DESCRIPTION = 'Return the original OPS description for one indexed tool id. Read-only: it never mounts or executes the tool.'
+const TOOL_INFO_DESCRIPTION = 'Return the current description for one indexed tool id, a group summary for one group id, or the live definition summary for one @group-id/target member key. Read-only: it never mounts or executes the tool.'
 const TOOL_INFO_PARAMETERS: ParameterSchema = { type: 'object', additionalProperties: false, required: ['id'], properties: {
-  id: { type: 'string', description: 'Exact id from the OPS tool index.' },
+  id: { type: 'string', description: 'Exact id, group id, or @group-id/target member key from the OPS tool index.' },
 } }
 const TOOL_INFO_OUTPUT: JsonSchemaNode = { type: 'object', additionalProperties: false, properties: {
   status: { type: 'string', enum: ['completed', 'rejected', 'conflict', 'error', 'unknown'] },
@@ -18,7 +18,9 @@ const TOOL_INFO_OUTPUT: JsonSchemaNode = { type: 'object', additionalProperties:
     // boolean could never be produced. A declared-but-impossible field is a dead
     // contract that invites callers to branch on a value that never arrives.
     status: { type: 'string', enum: ['completed'] },
+    kind: { type: 'string', enum: ['executor', 'host', 'group', 'group-member'] },
     id: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, executor: { type: 'string' },
+    prefixes: { type: 'array', items: { type: 'string' } }, memberCount: { type: 'integer' }, groupId: { type: 'string' },
   } },
   error: { type: 'object', additionalProperties: false, properties: { code: { type: 'string' }, message: { type: 'string' }, effectState: { type: 'string' }, retry: { type: 'string' }, nextAction: { type: 'string' } }, required: ['code', 'message', 'effectState', 'retry'] },
 }, required: ['status'] }
@@ -36,6 +38,6 @@ export function requestedToolInfoId(args: unknown): string | undefined {
   const input = args as Record<string, unknown>
   if (Object.keys(input).some(key => key !== 'id')) return undefined
   // The catalog owns the id grammar; a local copy here would drift from it.
-  if (!isIndexedToolId(input.id)) return undefined
+  if (!isIndexedToolId(input.id) && !isGroupSelectionKey(input.id)) return undefined
   return input.id
 }
