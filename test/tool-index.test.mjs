@@ -104,8 +104,10 @@ await test('the bundled catalog is tagged OPS-authored on the default branch', (
   // by source was therefore unsafe: it would have emptied the default directory.
   const bundled = loadToolIndex()
   assert.equal(bundled.sourceCount, 1)
-  assert.equal(bundled.entries.length, 17)
+  assert.equal(bundled.entries.length, 23)
   assert.ok(bundled.entries.every(entry => entry.source === 'ops'))
+  assert.ok(bundled.entries.some(entry => entry.kind === 'host' && entry.executor === 'schedule_create'))
+  assert.ok(bundled.entries.some(entry => entry.kind === 'host' && entry.executor === 'plugin_manager'))
 })
 
 await test('an unreadable user catalog can fall back to the bundled catalog with a reason', () => withTempDir('tool-index-fallback', async home => {
@@ -120,7 +122,7 @@ await test('an unreadable user catalog can fall back to the bundled catalog with
   const reasons = []
   const loaded = loadToolIndex({ userFile: 'catalogs/broken.json', onUserError: reason => reasons.push(reason) })
   assert.equal(loaded.sourceCount, 1)
-  assert.equal(loaded.entries.length, 17)
+  assert.equal(loaded.entries.length, 23)
   assert.ok(loaded.entries.every(entry => entry.source === 'ops'))
   assert.equal(reasons.length, 1)
   assert.match(reasons[0], /user tool index is not valid JSON/u)

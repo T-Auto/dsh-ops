@@ -46,14 +46,24 @@ function facts(value: Row, keys: string[]): string {
 }
 function notices(value: Row, displayed: number, represented: readonly string[] = []): string[] {
   const incomplete = value.complete === false || value.truncated === true || value.status === 'partial'
-  const details = [
-    `${displayed} item${displayed === 1 ? '' : 's'} displayed`,
-    `complete=${value.complete === undefined ? (incomplete ? 'false' : 'unspecified') : value.complete}`,
-    `TruncatedBy: ${value.truncatedBy ?? (incomplete ? 'worker-limit' : 'none')}`,
-    facts(value, ['nextOffset', 'nextIndex', 'pending', 'omitted', 'total', 'matched', 'files', 'matches', 'skippedFiles', 'skippedPaths', 'failed', 'continuation']
-      .filter(key => !represented.includes(key))),
-  ].filter(Boolean)
-  const output = [`[Notice: ${details.join('; ')}.]`]
+    || value.scanComplete === false || value.pageComplete === false
+  const nonDefault = incomplete || value.complete !== true
+    || (count(value.failed) && value.failed > 0) || (count(value.pending) && value.pending > 0)
+    || (count(value.omitted) && value.omitted > 0) || value.continuation !== undefined
+    || (value.truncatedBy !== undefined && value.truncatedBy !== 'none')
+  const output: string[] = []
+  // A default complete result needs no metadata wrapper. Keep notices for partial,
+  // failed, unspecified or otherwise non-default outcomes where recovery depends on them.
+  if (nonDefault) {
+    const details = [
+      `${displayed} item${displayed === 1 ? '' : 's'} displayed`,
+      `complete=${value.complete === undefined ? (incomplete ? 'false' : 'unspecified') : value.complete}`,
+      `TruncatedBy: ${value.truncatedBy ?? (incomplete ? 'worker-limit' : 'none')}`,
+      facts(value, ['nextOffset', 'nextIndex', 'pending', 'omitted', 'total', 'matched', 'files', 'matches', 'skippedFiles', 'skippedPaths', 'failed', 'continuation']
+        .filter(key => !represented.includes(key))),
+    ].filter(Boolean)
+    output.push(`[Notice: ${details.join('; ')}.]`)
+  }
   for (const item of rows(value.items)) {
     if (item.truncatedInLine === true) {
       // Bytes are the only unit a line offset cannot reach: the shown prefix is the
@@ -97,7 +107,7 @@ function joinedItems(args: Row, value: Row): Row[] {
   return lines.map((text, index) => ({ path: filePath, line: startLine + index, text }))
 }
 
-function inspect(args: Row, value: Row): string[] {
+function inspect(args: Row, value: Row, baseOverride?: string): string[] {
   const rawItems = rows(value.items)
   const items = rawItems.length === 0 && typeof value.text === 'string' ? joinedItems(args, value) : rawItems
   const textTotal = args.view !== 'hex' && !items.some(item => item.view === 'hex')
@@ -111,19 +121,19 @@ function inspect(args: Row, value: Row): string[] {
     groups.set(path, group)
   }
   if (groups.size === 0) groups.set(String(args.path ?? value.path ?? '(path unavailable)'), [])
+  const base = baseOverride ?? (typeof value.resolvedFrom === 'string' ? value.resolvedFrom : undefined)
   for (const [path, group] of groups) {
     const hex = group.some(item => item.view === 'hex') || args.view === 'hex'
     const numbers = group.map(item => item.line).filter(count)
     const span = numbers.length ? `${numbers[0]}-${numbers.at(-1)}` : 'none'
-    const total = count(value.lineCount) ? value.lineCount : count(value.total) ? value.total : '?'
-    output.push(`=== FILE: ${label(path)} (${hex ? 'Hex' : `Lines ${span} of ${total}`}) ===`)
-    const observed = facts(value, textTotal !== undefined && value.lineCount === textTotal ? ['revision', 'bytes'] : ['revision', 'bytes', 'lineCount'])
-    if (observed) output.push(`[Notice: ${observed}.]`)
+    const total = count(value.lineCount) ? value.lineCount : value.lineCount === null ? '?' : count(value.total) ? value.total : '?'
+    output.push(`=== FILE: ${displayPath(path, base)} (${hex ? 'Hex' : `Lines ${span} of ${total}`}) ===`)
     for (const item of group) {
       if (hex) output.push(`${label(item.offset ?? '?')} | ${contentLine(item.text)}`)
       else output.push(`${count(item.line) ? item.line : '?'} | ${contentLine(item.text)}`)
     }
     if (!group.length) output.push(value.lineCount === 0 ? '(empty file)' : '(no lines in this range)')
+    if (typeof value.revision === 'string') output.push(`[revision=${label(value.revision)}]`)
   }
   // Escaped display is a contract the model must be able to round-trip: say so
   // once per result, exactly when it matters (#939).
@@ -144,30 +154,35 @@ function failure(value: Row): string[] {
     `[Notice: effectState=${effect}; retry=${advice.retry}; ${facts(error, ['phase', 'reason'])}.]`]
   if (typeof error.nextAction === 'string') output.push(`Next: ${label(error.nextAction)}`)
   if (error.message) output.push(label(error.message))
-  if (rows(value.items).length) output.push(`Partial receipts: ${facts(value, ['changed', 'failed', 'pending'])}`, ...receiptItems(value))
+  if (rows(value.items).length) output.push(`Partial receipts: ${facts(value, ['changed', 'failed', 'pending'])}`, ...receiptItems(value, typeof value.resolvedFrom === 'string' ? value.resolvedFrom : undefined))
   return output
 }
 
 const mutations = new Set<string>(FILE_MUTATIONS)
-function receiptItems(value: Row): string[] {
-  return rows(value.items).map(item => `${label(item.path ?? '(path unavailable)')}: ${facts(item, [
+function receiptItems(value: Row, base?: string): string[] {
+  return rows(value.items).map(item => `${typeof item.path === 'string' ? displayPath(item.path, base) : '(path unavailable)'}: ${facts(item, [
     'status', 'removed', 'changed', 'revision', 'revisionBefore', 'revisionAfter', 'bytes', 'bytesBefore', 'bytesAfter',
     'lineCountBefore', 'lineCount', 'replacements', 'renderedMatches', 'metadata', 'metadataWarnings', 'error',
   ])}`)
 }
 function receipts(tool: string, value: Row): string[] {
+  const base = typeof value.resolvedFrom === 'string' ? value.resolvedFrom : undefined
   const output = [`${label(tool)}: ${value.dryRun === true ? 'preview' : label(value.status ?? 'unknown')}; ${facts(value, ['changed', 'matched', 'skipped', 'failed', 'revisionBefore'])}`,
-    ...receiptItems(value)]
+    ...receiptItems(value, base)]
   output.push(...notices(value, rows(value.items).length))
   return output
 }
 function stat(args: Row, value: Row): string[] {
-  return [`${label(value.path ?? args.path ?? '(path unavailable)')}: ${facts(value, [
+  const base = typeof value.resolvedFrom === 'string' ? value.resolvedFrom : undefined
+  const pathArg = typeof value.path === 'string' ? value.path : typeof args.path === 'string' ? args.path : undefined
+  return [`${pathArg === undefined ? '(path unavailable)' : displayPath(pathArg, base)}: ${facts(value, [
     'exists', 'revision', 'bytes', 'lineCount', 'readonly', 'modifiedMs', 'mode',
   ])}`, ...notices(value, rows(value.items).length)]
 }
 function diff(args: Row, value: Row): string[] {
-  const output = [`=== DIFF: ${label(args.path ?? value.path ?? '(path unavailable)')} ===`]
+  const base = typeof value.resolvedFrom === 'string' ? value.resolvedFrom : undefined
+  const pathArg = typeof args.path === 'string' ? args.path : typeof value.path === 'string' ? value.path : undefined
+  const output = [`=== DIFF: ${pathArg === undefined ? '(path unavailable)' : displayPath(pathArg, base)} ===`]
   for (const key of ['before', 'after', 'hunk']) {
     if (record(value[key])) output.push(`[Notice: ${key}: ${facts(value[key], Object.keys(value[key]))}.]`)
   }
@@ -182,7 +197,7 @@ function diff(args: Row, value: Row): string[] {
 function displayPath(raw: string, base: string | undefined): string {
   if (typeof base !== 'string' || !path.isAbsolute(base) || !path.isAbsolute(raw)) return label(raw)
   const rel = path.relative(base, raw)
-  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return label(rel.replaceAll('\\', '/'))
+  if (rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)) return label(rel.replaceAll('\\', '/'))
   return label(raw)
 }
 
@@ -197,9 +212,13 @@ function listing(tool: string, args: Row, value: Row): string[] {
     // Grep's total counts output rows, which can differ from regex matches.
     if (tool === 'glob' && value.scanComplete === true && count(value.matchedTotal) && value.total === value.matchedTotal) represented.push('total')
   }
-  if (value.scanComplete !== undefined) output.push(`[Notice: ${facts(value, ['scanComplete', 'pageComplete', 'scannedFiles', 'skippedFiles', 'skipReasons', 'matchedObserved', 'matchedTotal'])}.]`)
+  if (value.scanComplete === false || value.pageComplete === false || value.complete === false
+    || value.continuation !== undefined || (value.truncatedBy !== undefined && value.truncatedBy !== 'none')) {
+    output.push(`[Notice: ${facts(value, ['scanComplete', 'pageComplete', 'scannedFiles', 'skippedFiles', 'skipReasons', 'matchedObserved', 'matchedTotal', 'truncatedBy'])}.]`)
+  }
   if (typeof value.nextAction === 'string' && (!record(value.error) || value.error.nextAction !== value.nextAction)) output.push(`Next: ${label(value.nextAction)}`)
   const items = Array.isArray(value.items) ? value.items : []
+  let grepPath: string | undefined
   for (const item of items) {
     if (typeof item === 'string') { output.push(displayPath(item, base)); continue }
     if (!record(item)) continue
@@ -208,9 +227,11 @@ function listing(tool: string, args: Row, value: Row): string[] {
       const numbered = count(item.line) && item.line > 0
       const start = numbered ? Math.max(1, Number(item.line) - (count(args.beforeContext) ? args.beforeContext : 0)) : 0
       if (numbered && start !== item.line) output.push(`[Notice: Match starts at ${itemPath}:${item.line}; context follows.]`)
+      if (grepPath !== itemPath) { grepPath = itemPath; output.push(itemPath) }
       const kind = typeof item.kind === 'string' ? `${item.kind} ` : ''
-      for (const [index, line] of item.text.split('\n').entries()) output.push(`${itemPath}${numbered ? `:${start + index}` : ''} | ${kind}${contentLine(line)}`)
+      for (const [index, line] of item.text.split('\n').entries()) output.push(`${numbered ? (start + index) + ' | ' : '| '}${kind}${contentLine(line)}`)
     } else {
+      grepPath = undefined
       const rest = { ...item }
       delete rest.path
       output.push(`${itemPath}${Object.keys(rest).length ? `: ${facts(rest, Object.keys(rest))}` : ''}`)
@@ -247,7 +268,7 @@ export function renderNative(tool: string, args: unknown, result: unknown): stri
   if (record(result.reference)) lines.unshift('[Stored reference: ' + facts(result.reference, ['refId', 'producerTool', 'totalItems', 'totalBytes'])
     + '; referenceRoot=' + field(result.referenceRoot) + `. Page via ${publicToolName('result')} (discover with query "select:${publicToolName('result')}" if absent); inspect source capture/coverage facts before claiming completeness.]`)
   if (record(result.storageError)) lines.unshift('[Storage: ' + facts(result.storageError, ['code', 'message', 'effectState']) + '. Cache effects are separate from business effects.]')
-  if (typeof result.resolvedFrom === 'string') lines.unshift('[cwd: ' + facts(result, ['resolvedFrom', 'cwdSource']) + '.]')
+  if (typeof result.resolvedFrom === 'string' && result.cwdSource !== 'workingDirectory') lines.unshift('[cwd: ' + facts(result, ['resolvedFrom', 'cwdSource']) + '.]')
   return capNativeText(lines.join('\n'), NATIVE_OUTPUT_BYTES, mutations.has(tool)
     ? 'Inspect current state before another mutation; do not repeat the write to recover undisplayed receipts.'
     : isDocumentTool(tool) ? 'Use the stored reference when available; otherwise repeat this range with a smaller limit or use a dedicated reader for a large record. Do not advance past undisplayed content.' : undefined)
@@ -255,9 +276,12 @@ export function renderNative(tool: string, args: unknown, result: unknown): stri
 
 function readMany(value: Row): string[] {
   const output: string[] = []
+  const base = typeof value.resolvedFrom === 'string' ? value.resolvedFrom : undefined
   for (const item of rows(value.items)) {
-    if (record(item.error)) output.push(`=== FILE: ${label(item.path)} ===`, ...failure(item))
-    else output.push(...inspect(item, item))
+    if (record(item.error)) {
+      const shown = typeof item.path === 'string' ? displayPath(item.path, base) : '(path unavailable)'
+      output.push(`=== FILE: ${shown} ===`, ...failure(item))
+    } else output.push(...inspect(item, item, base))
   }
   output.push(...notices(value, rows(value.items).length))
   return output

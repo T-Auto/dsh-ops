@@ -10,7 +10,7 @@ await test('successful observations retain canonical values beside compact text'
   const data = { status: 'completed', complete: true, items: [{ line: 1, text: 'α\r\n😀' }], revision: 'r' }
   const before = structuredClone(data), out = toOutcome('inspect_local_file', { path: '/a' }, data)
   const { text, ...rest } = out
-  assert.equal(typeof text, 'string'); assert.match(text, /^\/a:1 \| /)
+  assert.equal(typeof text, 'string'); assert.match(text, /^\/a\n1 \| /)
   assert.deepEqual(rest, { status: 'completed', data })
   assert.equal(out.data, data)
   assert.deepEqual(data, before)

@@ -9,12 +9,11 @@ const integer = (value: unknown): value is number => typeof value === 'number' &
 
 /** Workspace-relative display path; paths outside the resolved cwd stay absolute. */
 function displayPath(raw: string, base: unknown): string {
-  let shown = raw
   if (typeof base === 'string' && path.isAbsolute(base) && path.isAbsolute(raw)) {
     const relative = path.relative(base, raw)
-    if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) shown = relative
+    if (relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) return encodeSourceLine(relative.replaceAll('\\', '/'))
   }
-  return encodeSourceLine(shown.replaceAll('\\', '/'))
+  return encodeSourceLine(raw)
 }
 
 function notice(out: string[], data: CanonicalData, keys: readonly string[]): void {
@@ -27,6 +26,7 @@ function notice(out: string[], data: CanonicalData, keys: readonly string[]): vo
   if (facts.length) out.push('[Notice: ' + facts.join('; ') + '.]')
 }
 
+/** Emit each file path once as a group heading, then bare numbered physical lines. */
 function renderRows(out: string[], rows: JsonValue[], fallbackPath: string | undefined, base: unknown): void {
   let current: string | undefined
   let shown = ''
@@ -37,10 +37,11 @@ function renderRows(out: string[], rows: JsonValue[], fallbackPath: string | und
     if (rawPath !== current) {
       current = rawPath
       shown = rawPath === undefined ? '(path unavailable)' : displayPath(rawPath, base)
+      out.push(shown)
     }
     const text = typeof row.text === 'string' ? encodeSourceLine(row.text) : ''
-    if (row.view === 'hex') out.push(shown + '@' + (integer(row.offset) ? row.offset : '?') + ' | ' + text)
-    else out.push(shown + ':' + (integer(row.line) ? row.line : '?') + ' | ' + text)
+    if (row.view === 'hex') out.push('@' + (integer(row.offset) ? row.offset : '?') + ' | ' + text)
+    else out.push((integer(row.line) ? row.line : '?') + ' | ' + text)
   }
 }
 
@@ -70,14 +71,16 @@ function compactGrep(args: CanonicalData, data: CanonicalData): string | undefin
   }
   for (const [rawPath, group] of groups) {
     const shown = displayPath(rawPath, base)
+    let heading = false
     for (const item of group) {
       const lineNumber = integer(item.line) && item.line > 0 ? item.line : 0
       const start = lineNumber > 0 ? Math.max(1, lineNumber - before) : 0
       const kind = typeof item.kind === 'string' ? item.kind + ' ' : ''
       const text = item.text as string
       for (const [index, line] of text.split('\n').entries()) {
-        const label = lineNumber > 0 ? shown + ':' + (start + index) : shown
-        out.push(label + ' | ' + kind + encodeSourceLine(line))
+        if (!heading) { out.push(shown); heading = true }
+        const content = kind + encodeSourceLine(line)
+        out.push(lineNumber > 0 ? (start + index) + ' | ' + content : '| ' + content)
       }
     }
   }
@@ -116,7 +119,8 @@ function compactInspect(args: CanonicalData, data: CanonicalData): string | unde
   else if (typeof data.text === 'string') {
     const shown = rawPath === undefined ? (typeof args.path === 'string' ? displayPath(args.path, base) : '(path unavailable)') : displayPath(rawPath, base)
     const skipped = integer(data.skipped) ? data.skipped : integer(args.offset) && args.offset > 1 ? args.offset - 1 : 0
-    joinedLines(data.text).forEach((line, index) => out.push(shown + ':' + (skipped + index + 1) + ' | ' + encodeSourceLine(line)))
+    out.push(shown)
+    joinedLines(data.text).forEach((line, index) => out.push((skipped + index + 1) + ' | ' + encodeSourceLine(line)))
   }
   notice(out, data, ['complete', 'truncated', 'nextOffset', 'omitted', 'skipped', 'reason', 'truncatedBy', 'failed'])
   return out.join('\n')
@@ -148,8 +152,9 @@ function compactReadFiles(args: CanonicalData, data: CanonicalData): string | un
     if (typeof item.text === 'string') {
       const requestedOffset = request && integer(request.offset) && request.offset > 0 ? request.offset : 1
       const skipped = integer(item.skipped) ? item.skipped : requestedOffset - 1
-      joinedLines(item.text).forEach((line, lineIndex) => out.push(shown + ':' + (skipped + lineIndex + 1) + ' | ' + encodeSourceLine(line)))
-      if (typeof item.reason === 'string') out.push('[Notice: ' + shown + ' reason=' + item.reason + '.]')
+      out.push(shown)
+      joinedLines(item.text).forEach((line, lineIndex) => out.push((skipped + lineIndex + 1) + ' | ' + encodeSourceLine(line)))
+      if (typeof item.reason === 'string') out.push('[Notice: reason=' + item.reason + '.]')
     }
   }
   notice(out, data, ['complete', 'truncated', 'nextIndex', 'pending', 'failed', 'total'])

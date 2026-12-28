@@ -1,9 +1,10 @@
 /**
  * Agent-scope surface lock.
  *
- * The compact preset exposes its OPS baseline, delegation, skills, core tools and every
- * inherited host tool OPS does not replace. Only duplicate official file/shell tools
- * are masked; complementary research, job, schedule and third-party tools stay visible.
+ * The compact preset exposes its OPS baseline, delegation, skills, core tools and the
+ * complementary host tools users need on the common path. Duplicate official file/shell
+ * tools are masked, and low-frequency host tools are revealed only after an explicit
+ * directory selection; unrelated third-party profile tools stay behind the catalog lock.
  *
  * Two properties matter for correctness:
  * - Only *inherited* names are restrictable. Tools registered in the agent's own
@@ -49,14 +50,23 @@ const REPLACED_OFFICIAL = new Set(['read', 'grep', 'glob', 'write', 'edit', 'bas
 
 /**
  * Complementary official host capabilities the upstream preset keeps and OPS does
- * not replace: web research, background jobs, schedules, image reads and plugin
- * management. They survive the catalog lock beside skills, delegation and core tools.
+ * not replace on the common path: web research, background jobs and image reads.
+ * They survive the catalog lock beside skills, delegation and core tools.
  */
 export const LOCK_COMPLEMENTARY_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
   'web_search', 'web_fetch',
   'job_output', 'job_list', 'job_kill',
+  'read_image',
+])
+
+/**
+ * Low-frequency official/profile tools kept available through the JSON directory.
+ * Hidden by default in ops-ptc, but selecting an indexed host target lifts the lock
+ * for the next step. The capability remains registered; only its prompt schema waits.
+ */
+export const LOCK_ON_DEMAND_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
   'schedule_create', 'schedule_delete', 'schedule_list', 'schedule_update',
-  'read_image', 'plugin_manager',
+  'plugin_manager', 'cua_run_code',
 ])
 
 /**
@@ -139,9 +149,10 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     if (!restrictable) return notice('unavailable (missing tools.names)')
     const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_COMPLEMENTARY_OFFICIAL_TOOLS, ...keep()])
     visible.delete(RESERVED)
+    const onDemand = new Set(LOCK_ON_DEMAND_OFFICIAL_TOOLS)
     const catalogOnly = directory()
     const deny = [...restrictable]
-      .filter(name => catalogOnly || REPLACED_OFFICIAL.has(name))
+      .filter(name => catalogOnly || REPLACED_OFFICIAL.has(name) || onDemand.has(name))
       .filter(name => name !== RESERVED && !name.startsWith(TOOL_PREFIX) && !visible.has(name))
       .sort()
     const signature = deny.join('\u0000')

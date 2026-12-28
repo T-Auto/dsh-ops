@@ -11,20 +11,19 @@ await test('real bounded ranges keep exact body, shared path base, full revision
   const inputs = ['one\r\ntwo\rthree\nlast\n', '', 'α\u2028β\u0085γ\n😀\nlast']
   const files = inputs.map((body, index) => { const target = path.join(root, `路径 ${index}.txt`); fs.writeFileSync(target, body); return { path: target, offset: 1, limit: 2 } })
   const args = { files }, value = await observed(root, args), before = JSON.stringify(value), text = render(args, value)
-  assert.ok(text.startsWith('[Base: ' + JSON.stringify(root) + ']'))
+  assert.doesNotMatch(text, /\[Base:/)
   for (const [index, item] of value.items.entries()) {
     assert.ok(text.includes(`=== FILE: ${JSON.stringify(path.basename(files[index].path))}`))
     assert.ok(text.includes('revision=' + item.revision))
-    const continuation = item.complete ? 'end of file; complete=true' : `more lines; nextOffset=${item.nextOffset}`
-    assert.ok(text.split('\n').includes(`[revision=${item.revision}; ${continuation}]`), 'compact per-file receipt retains the full revision and continuation without a repeated notice label')
+    const footer = item.complete ? `[revision=${item.revision}]` : `[revision=${item.revision}; nextOffset=${item.nextOffset}]`
+    assert.ok(text.split('\n').includes(footer), 'compact per-file receipt retains revision and continuation without a repeated notice label')
     assert.equal(item.bytes, Buffer.byteLength(inputs[index]), 'byte metadata remains canonical')
   }
   assert.match(text, /^1\|one$/m); assert.match(text, /^2\|two\\rthree$/m)
   assert.match(text, /^1\|α\\u2028β\\u0085γ$/m); assert.match(text, /^2\|😀$/m)
-  assert.match(text, /more lines; nextOffset=3/); assert.match(text, /\(empty file\)/)
-  assert.match(text, /end of file; complete=true/); assert.match(text, /3\/3 requested ranges returned/)
-  assert.doesNotMatch(text, /worker-limit|bytes=|lineCount=|matched=/)
-  assert.equal(text.split('\n').filter(line => line.startsWith('[Notice:')).length, 2, 'one escape notice plus one aggregate notice cover all fully returned ranges')
+  assert.match(text, /nextOffset=3/); assert.match(text, /\(empty file\)/)
+  assert.doesNotMatch(text, /end of file; complete=true|requested ranges returned|worker-limit|bytes=|lineCount=|matched=/)
+  assert.equal(text.split('\n').filter(line => line.startsWith('[Notice:')).length, 1, 'only the escape notice remains on a clean fully returned page')
   assert.match(text, /rendered line\(s\) use reversible escapes/, 'escaped lines state the round-trip contract once')
   assert.equal(JSON.stringify(value), before)
 }))

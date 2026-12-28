@@ -18,27 +18,24 @@ const render = (tool, value, args = {}) => {
   return text
 }
 
-await test('glob drops only repeated counters and successful read-only changed=0', () => {
+await test('default complete search output keeps only its items', () => {
   const text = render('glob', search())
-  assert.doesNotMatch(text, /changed=|\bmatched=|\btotal=/)
-  assert.equal(text.match(/skippedFiles=/g)?.length, 1)
-  for (const fact of ['scanComplete=true', 'pageComplete=true', 'complete=true', 'matchedObserved=2',
-    'matchedTotal=2', 'nextOffset=2', 'omitted=0', 'TruncatedBy: none', '2 items displayed', '/work/a', '/work/b']) {
-    assert.ok(text.includes(fact), fact)
-  }
+  assert.equal(text, '/work/a\n/work/b')
+  assert.doesNotMatch(text, /changed=|\bmatched=|\btotal=|\[Notice:/)
 })
 
-await test('a text read states the total line count once but preserves ranges and revisions', () => {
-  for (const value of [read(), read({ lineCount: 0, total: 0, bytes: 0, items: [] }),
-    read({ complete: false, truncated: true, lineCount: 3, total: 3, omitted: 1 })]) {
+await test('a text read states the total line count once and keeps revisions without default notices', () => {
+  for (const value of [read(), read({ lineCount: 0, total: 0, bytes: 0, items: [] })]) {
     const text = render('inspect_local_file', value, { path: '/work/a' })
     assert.match(text, new RegExp(`of ${value.lineCount}\\) ===`))
-    assert.doesNotMatch(text, /lineCount=|\btotal=/)
+    assert.doesNotMatch(text, /lineCount=|\btotal=|nextOffset=|\[Notice:/)
     assert.match(text, /revision=hash/)
-    assert.match(text, /nextOffset=3/)
-    assert.match(text, new RegExp(`omitted=${value.omitted}`))
-    assert.match(text, new RegExp(`complete=${value.complete}`))
   }
+  const partial = render('inspect_local_file', read({ complete: false, truncated: true, lineCount: 3, total: 3, omitted: 1 }), { path: '/work/a' })
+  assert.match(partial, /revision=hash/)
+  assert.match(partial, /nextOffset=3/)
+  assert.match(partial, /omitted=1/)
+  assert.match(partial, /complete=false/)
 })
 
 await test('page, scan, display and item totals are independent even when their values coincide', () => {
@@ -47,19 +44,19 @@ await test('page, scan, display and item totals are independent even when their 
   for (const fact of ['scanComplete=true', 'pageComplete=true', 'complete=false', 'continuation=cursor',
     'nextOffset=1', 'omitted=1', 'TruncatedBy: row-limit']) assert.ok(page.includes(fact), fact)
   const grep = render('grep', search({ total: 1, items: [{ path: '/work/a', line: 1, text: 'function f() {}', kind: 'function' }] }))
-  assert.match(grep, /total=1/)
-  assert.match(grep, /matchedObserved=2; matchedTotal=2/)
+  assert.match(grep, /\| function function f\(\) \{\}/)
+  assert.doesNotMatch(grep, /\[Notice:/)
   const same = render('grep', search({ total: 2 }))
-  assert.match(same, /total=2/, 'grep output rows and regex match count are not interchangeable')
+  assert.doesNotMatch(same, /total=|\[Notice:/)
   const hex = render('inspect_local_file', read({ items: [{ path: '/work/a', view: 'hex', offset: 0, text: '61 0a' }] }), { view: 'hex' })
   assert.match(hex, /\(Hex\)/)
-  assert.match(hex, /lineCount=2/)
-  assert.match(hex, /total=2/, 'hex heading has no line total')
+  assert.doesNotMatch(hex, /\[Notice:|lineCount=|total=/)
   const inconsistent = render('inspect_local_file', read({ total: 9 }))
   assert.match(inconsistent, /Lines 1-2 of 2/)
-  assert.match(inconsistent, /total=9/, 'different facts are never suppressed by a label heuristic')
+  assert.doesNotMatch(inconsistent, /total=9|\[Notice:/)
   const unknownCount = render('inspect_local_file', read({ lineCount: null }))
-  assert.match(unknownCount, /lineCount=null/, 'a null line count is not the numeric fallback total')
+  assert.match(unknownCount, /Lines 1-2 of \?/)
+  assert.doesNotMatch(unknownCount, /lineCount=|\[Notice:/)
 })
 
 await test('scan gaps and error effects retain observations and actionable guidance', () => {
@@ -139,8 +136,7 @@ await test('joined inspect_local_file text payloads render numbered lines instea
   assert.match(filled, /Lines 4140-4141 of 4200/)
   assert.match(filled, /4140 \| line A/)
   assert.match(filled, /4141 \| line B/)
-  assert.match(filled, /2 items displayed/)
-  assert.doesNotMatch(filled, /\(no lines in this range\)/)
+  assert.doesNotMatch(filled, /\[Notice:|\(no lines in this range\)/)
 
   const empty = render(
     'inspect_local_file',
@@ -176,9 +172,9 @@ await test('glob and grep shorten paths under resolvedFrom while preserving exte
       { path: outside, line: 4, text: 'export function b() {}' },
     ],
   }))
-  assert.ok(grepText.includes('src/core.js:2 | export function a() {}'), grepText)
+  assert.ok(grepText.includes('src/core.js\n2 | export function a() {}'), grepText)
   assert.ok(!grepText.includes(inside), grepText)
-  assert.ok(grepText.includes(`${outside}:4 | export function b() {}`), grepText)
+  assert.ok(grepText.includes(`${outside}\n4 | export function b() {}`), grepText)
 })
 
 report('native-summary')
