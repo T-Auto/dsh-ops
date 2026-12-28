@@ -5,6 +5,10 @@
 In 0.4.0 the PTC component owns its file, batch and result SDK bindings independently
 of the Native file row. Every binding returns an `Outcome<T>` value. Native tools
 continue to render compact text; PTC receives canonical structured data in `data`.
+Search and read Outcomes also carry a compact top-level `text` string (for example
+`path:line | text`, workspace-relative paths, grouped by file) for direct printing,
+while `data` keeps the structured `items` for programmatic filtering. For `glob` and
+`grep` this view is available by default without changing the canonical rows.
 See [SDK loading](ptc-sdk-loading.md) for availability and next-turn activation.
 See [file mutation contracts](file-contracts.md) for exact revision fields, same-call read/edit examples and retained replacement receipts.
 
@@ -20,7 +24,7 @@ items retain their data and report an error; an interrupted mutation never recei
 an automatic retry cursor. `unknown` means effects require read-only inspection.
 Do not access `error` on `partial`, or treat every non-error status as complete.
 
-For PTC text reads, set `joined: true` at the top level of `ops_inspect_local_file` or `ops_read_files`. Each complete, unclipped range replaces its line `items` with `text` (`data.text` or `data.items[i].text`). Partial or clipped ranges keep their rows; check each file for errors. Read continuations preserve `joined`. Native keeps numbered lines; `joined: true` with hex is invalid.
+For PTC text reads, set `joined: true` at the top level of `ops_inspect_local_file` or `ops_read_files`. Every successful, partial, truncated or clipped range still returns a string `text` folded from its returned complete lines; `complete`, `nextOffset`, `reason` and (on the Outcome) `continuation` stay beside it rather than silently falling back to the object tree. Clipped rows are left out of `text` and reported with `reason: "incomplete-line-omitted"`; hex rows are rejected with `joined: true`. `ops_inspect_local_file` keeps its range facts in `data` (for example `data.text`, `data.complete`, `data.nextOffset`, `data.revision`). `ops_read_files` returns flat per-file entries `{ path, text, complete, nextOffset, error? }` (with `revision`, `truncated`, `omitted` and `skipped` when available), never nested line rows; a per-file error still has `text: ""`. Check each file for errors. Read continuations preserve `joined`. Native keeps numbered lines.
 Lines are joined with LF and no extra terminator. A noninitial `offset` can yield a complete suffix; `text` is not a byte-for-byte file image. Use the successful read’s whole-file `revision` as `expectedRevision` for an edit, not a hash of `text`.
 
 ```ts

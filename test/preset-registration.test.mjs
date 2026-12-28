@@ -89,7 +89,8 @@ function fakeHost(dir) {
 
 const expectedCore = [
     'agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
-    'planning', 'present', 'skill-filesystem', 'time-context', 'tool-ask-user', 'tool-goal', 'tool-registry-ptc', 'tool-skill', 'tool-todo',
+    'planning', 'present', 'skill-filesystem', 'time-context', 'tool-ask-user', 'tool-document', 'tool-goal', 'tool-jobs',
+    'tool-plugin-manager', 'tool-plugin-market', 'tool-registry-ptc', 'tool-schedule', 'tool-skill', 'tool-todo', 'tool-web',
   ]
 
 await test('the running host copy resolves from the checkout before any fallback', async () => {
@@ -235,7 +236,10 @@ await test('a root registers the compact ops-ptc definition through the host pre
   }
   const names = definition.plugins.map(plugin => plugin.name)
   assert.ok(names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'the PTC registry row is present')
-  assert.equal(names.includes('@deepseek-ai/dsh-tool-document'), false, 'the alpha.3 document row is not part of the compact preset')
+  assert.ok(names.includes('@deepseek-ai/dsh-tool-document'), 'the document row is kept; OPS does not replace document tools')
+  for (const name of ['@deepseek-ai/dsh-tool-web', '@deepseek-ai/dsh-tool-jobs', '@deepseek-ai/dsh-tool-schedule']) {
+    assert.ok(names.includes(name), name + ' stays mounted as a complementary official capability')
+  }
   assert.equal(definition.plugins.some(plugin => plugin.id === 'tool-bash'), false, 'shell plugins are not part of the compact preset')
 })
 

@@ -6,6 +6,7 @@ English: [PTC result contracts](ptc-outcomes.md).
 
 0.4.0 的 PTC 组件独立提供文件、批处理和结果引用 SDK，不依赖 Native 文件组件。
 每个绑定都返回 `Outcome<T>` 值。Native 继续输出紧凑文本；PTC 的 `data` 保留规范结构化数据。
+搜索与读取的 Outcome 另带顶层紧凑 `text`（如 `path:line | text`，工作区相对路径，按文件分组）供直接打印；`data` 仍保留结构化 `items` 供程序筛选。`glob` 与 `grep` 默认即提供该文本视图，不改变规范行数据。
 可见性与下一轮激活规则见 [SDK 按需加载](PTC按需加载.md)。
 
 | 状态 | 必需字段 | 调用方操作 |
@@ -19,7 +20,7 @@ English: [PTC result contracts](ptc-outcomes.md).
 `unknown` 必须通过只读检查确认副作用。不能在 `partial` 上访问 `error`，也不能把所有非错误
 状态当成完整结果。
 
-PTC 文本读取可在 `ops_inspect_local_file` 或 `ops_read_files` 顶层传 `joined: true`。每个完整且未截行的范围用 `text` 替代行数组 `items`（单文件为 `data.text`，多文件为 `data.items[i].text`）。不完整或截行时保留行记录；仍须逐文件检查错误。续读保留 `joined`。Native 仍按行编号；hex 视图不接受 `joined: true`。
+PTC 文本读取可在 `ops_inspect_local_file` 或 `ops_read_files` 顶层传 `joined: true`。完整、partial、truncated 或截行的范围仍返回字符串 `text`（由本次实际返回的完整行折叠），并在同一结果保留 `complete`、`nextOffset`、`reason`（Outcome 上还有 `continuation`），不再静默退回对象树。截行不进入 `text` 并以 `reason: "incomplete-line-omitted"` 说明；hex 行拒绝 `joined: true`。`ops_inspect_local_file` 在 `data` 保留范围事实（如 `data.text`、`data.complete`、`data.nextOffset`、`data.revision`）。`ops_read_files` 返回扁平 per-file `{ path, text, complete, nextOffset, error? }`（可用时附 `revision`、`truncated`、`omitted`、`skipped`），不再嵌套逐行对象；单文件错误也有 `text: ""`。仍须逐文件检查错误。续读保留 `joined`。Native 仍按行编号。
 各行以 LF 连接，不额外补末尾换行。`offset` 不从首行开始时，完整范围也可能只是文件后半段；`text` 不是原文件的逐字节副本。编辑时将成功读取返回的整文件 `revision` 用作 `expectedRevision`，不要对 `text` 自行求哈希。
 
 ```ts

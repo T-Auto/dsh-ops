@@ -6,10 +6,12 @@ import { outcomeSchema } from '../lib/projections/ptc/schema.js'
 import { canonicalOutput } from '../lib/projections/ptc/canonical-schema.js'
 import { assert, test, report } from './lib/harness.mjs'
 
-await test('successful observations retain exact canonical values without Native text', () => {
+await test('successful observations retain canonical values beside compact text', () => {
   const data = { status: 'completed', complete: true, items: [{ line: 1, text: 'α\r\n😀' }], revision: 'r' }
   const before = structuredClone(data), out = toOutcome('inspect_local_file', { path: '/a' }, data)
-  assert.deepEqual(out, { status: 'completed', data })
+  const { text, ...rest } = out
+  assert.equal(typeof text, 'string'); assert.match(text, /^\/a:1 \| /)
+  assert.deepEqual(rest, { status: 'completed', data })
   assert.equal(out.data, data)
   assert.deepEqual(data, before)
   assert.equal(toOutcome('stat', {}, { exists: false, revision: 'absent' }).status, 'completed')

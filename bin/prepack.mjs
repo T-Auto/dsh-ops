@@ -21,6 +21,12 @@ const steps = [
   ['scripts/build.mjs'],
   ['scripts/lib/build/niubash.mjs', '--check'],
 ]
+// A checkout that carries a staged native runtime must pack only receipts that
+// match this package version. A stale worker otherwise ships silently and makes
+// every OPS file tool unavailable at runtime (PR #1359 benchmark).
+if (existsSync(path.join(root, 'runtime'))) {
+  steps.push(['bin/native-runtime.mjs', 'check', '--staged'])
+}
 
 for (const [script, ...args] of steps) {
   const result = spawnSync(process.execPath, [path.join(root, script), ...args], {

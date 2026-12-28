@@ -16,7 +16,7 @@ const existingRevision: JsonSchemaNode = { type: 'string', description: 'Require
 const filePath: JsonSchemaNode = { ...string, description: 'File path; relative to session cwd.' }
 const searchPath: JsonSchemaNode = { ...string, description: 'Search root; relative to session cwd, default ".".' }
 const globFilter: JsonSchemaNode = { type: 'array', description: 'Relative glob ARRAY; "*.md" matches the top level only, "!" excludes. Also *, ?, [a-z], [!a-z], {a,b}, \\ escapes; malformed is INVALID_ARGUMENT. Omitted means all eligible files.', items: string }
-const joined: JsonSchemaNode = { type: 'boolean', description: 'PTC text: complete ranges use text instead of items (LF-joined, no added terminator).' }
+const joined: JsonSchemaNode = { type: 'boolean', description: 'PTC text view: fold returned complete lines into text (also on partial/clipped pages); read_files joined gives flat per-file {path,text,complete,nextOffset,error?}.' }
 const dryRun: JsonSchemaNode = { type: 'boolean', description: 'Preview without writing; default false.' }
 
 const edits = bounded({ path: filePath, expectedRevision: existingRevision, edits: { type: 'array', description: '1-100 nonoverlapping edits against the same original bytes.', items: bounded({ oldText: { ...string, description: 'Nonempty text that occurs exactly once in the original.' }, newText: { ...string, description: 'Literal replacement text; empty deletes the matched text.' } }, ['oldText', 'newText']) }, dryRun }, ['path', 'expectedRevision', 'edits'])
@@ -97,7 +97,7 @@ export const READ_FILES_OUTPUT: JsonSchemaNode = {
     reference: STORAGE_REFERENCE, referenceRoot: string, root: string, source: { type: 'object' }, storageError: { type: 'object' }, nextAction: string,
     status: string, complete: { type: 'boolean' }, nextIndex: { type: 'integer' }, pending: { type: 'integer' },
     total: { type: 'integer' }, failed: { type: 'integer' }, truncated: { type: 'boolean' }, effectState: string,
-    items: { type: 'array', items: { ...OUTPUT, properties: { ...OUTPUT.properties, path: string } } }, error: { type: 'object' },
+    items: { type: 'array', items: { ...OUTPUT, properties: { ...OUTPUT.properties, path: string, text: string, reason: string, complete: { type: 'boolean' }, nextOffset: { type: 'integer' }, error: { type: 'object' } } } }, error: { type: 'object' },
   },
 }
 

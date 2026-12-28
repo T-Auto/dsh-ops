@@ -44,11 +44,14 @@ export const PRESET_ID = 'ops-ptc'
  * disabled upstream.
  *
  * The PTC row is named by the shipped 0.3.0 fragment (`tool-registry-ptc`).
+ *
+ * Only rows OPS really replaces are dropped: the official shell and the duplicate
+ * file/search tools. Complementary host capabilities (web search/fetch, jobs,
+ * schedule, documents, plugin management) stay mounted; hiding them regressed
+ * official research and background-job workflows.
  */
 export const COMPACT_PLUGIN_DROP: readonly string[] = Object.freeze([
-  'tool-bash', 'tool-pwsh', 'tool-fs', 'tool-fs-search', 'tool-jobs', 'tool-schedule',
-  'tool-web', 'tool-document',
-  'tool-plugin-manager', 'tool-plugin-market',
+  'tool-bash', 'tool-pwsh', 'tool-fs', 'tool-fs-search',
 ])
 
 /** The profile entry whose volatile `selectedDefault` names the default preset. */

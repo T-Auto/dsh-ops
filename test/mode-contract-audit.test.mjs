@@ -73,7 +73,8 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
               }
               assert.equal(admitted.includes('ops_load_sdk'), false, 'the directory row publishes no typed loader')
               assert.equal(sdk.includes('ops_load_sdk:'), false, 'no loader declaration either')
-              for (const name of official) assert.equal(admitted.includes(name), false, name + ' is hidden')
+              for (const name of ['read', 'glob', 'grep', 'edit']) assert.equal(admitted.includes(name), false, name + ' is hidden')
+              assert.ok(admitted.includes('read_image'), 'read_image is not replaced by OPS and stays visible')
             } else {
               // hideOfficialTools defaults on: the replaced file tools leave the
               // admission set and the SDK; mutation and image tools stay.

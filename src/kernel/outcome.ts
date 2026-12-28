@@ -17,9 +17,9 @@ export interface CoverageMeta {
   truncatedBy?: 'scan-budget' | 'output-budget' | 'time-limit' | 'row-limit'
 }
 export type Outcome<T> =
-  | { status: 'completed', data: T, coverage?: CoverageMeta & { isComplete: true } }
-  | { status: 'partial', data: T, coverage: CoverageMeta & { isComplete: false }, continuation: string, nextAction?: string }
-  | { status: FailureStatus, error: OpsErrorPayload, data?: T }
+  | { status: 'completed', data: T, coverage?: CoverageMeta & { isComplete: true }, text?: string }
+  | { status: 'partial', data: T, coverage: CoverageMeta & { isComplete: false }, continuation: string, nextAction?: string, text?: string }
+  | { status: FailureStatus, error: OpsErrorPayload, data?: T, text?: string }
 
 interface SearchReportBase {
   pageComplete: boolean

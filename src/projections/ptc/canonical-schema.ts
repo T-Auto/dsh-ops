@@ -29,15 +29,17 @@ const coverage = { scanComplete: boolean, pageComplete: boolean, scannedFiles: i
   skipReasons: { type: 'object', description: 'Nonnegative counts keyed by skip reason.' } satisfies JsonSchemaNode,
   matchedObserved: integer, matchedTotal: integer, truncatedBy: string, continuation: string }
 const range = { ...facts, path: string, status: string, complete: boolean, truncated: boolean,
-  nextOffset: integer, total: integer, omitted: integer, nextAction: string, error: { type: 'object' } satisfies JsonSchemaNode }
+  nextOffset: integer, total: integer, omitted: integer, nextAction: string, reason: string,
+  error: { type: 'object' } satisfies JsonSchemaNode }
 
 export function canonicalOutput(tool: FileToolName | PtcToolName): JsonSchemaNode {
   const entry = capability(tool)
   if (!entry || !('output' in entry)) throw new Error(`Missing canonical schema: ${tool}`)
   const properties: Record<string, JsonSchemaNode> = { ...entry.output.properties, ...cache }
   if (isDocumentTool(tool)) return { ...entry.output, properties }
-  if (tool === 'inspect_local_file') Object.assign(properties, facts, { path: string, text: string, bytesTotal: integer, items: array(physicalLine) })
-  else if (tool === 'read_files') properties.items = array(object({ ...range, skipped: integer, text: string, items: array(physicalLine) }))
+  if (tool === 'inspect_local_file') Object.assign(properties, facts, { path: string, text: string, reason: string, bytesTotal: integer, items: array(physicalLine) })
+  else if (tool === 'read_files') properties.items = { ...array(object({ ...range, skipped: integer, text: string, complete: boolean, nextOffset: integer, error: { type: 'object' }, items: array(physicalLine) })),
+    description: 'Raw ranges, or with joined:true flat per-file {path,text,complete,nextOffset,error?} entries. text is always a string (possibly empty for an error or clipped page); check complete/nextOffset/error per file.' }
   else if (tool === 'glob') properties.items = { ...array({ oneOf: [string,
     row({ path: string, bytes: integer, modified: nullableInteger, kind: { type: 'string', enum: ['file', 'directory'] } }, ['path', 'bytes', 'modified'])] }),
     description: 'string[] (immediate names with / for directories if both pattern and outputMode omitted, otherwise full paths); details: {path,bytes,modified,kind?}[], kind included without pattern or for directory/all.' }
