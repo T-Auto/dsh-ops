@@ -39,11 +39,13 @@ export const PRESET_ID = 'ops-ptc'
  *
  * The restored upstream core rows are `command-goal`, `tool-goal`, `planning`
  * (`plan-mode`), `compaction` (`compaction-basic`, `command-compact`,
- * `tool-result-pruner`), `tool-todo`, `tool-ask-user`, and `present`. The `delegation`
- * group stays kept for the same reason (#1139); its workflow plugins are already
- * disabled upstream.
+ * `tool-result-pruner`), `progress-updates`, `tool-todo`, `tool-ask-user`, and
+ * `present`. DSH 0.4.0-rc.1 declares `tool-subagent`, `tool-subagent-control`
+ * and `tool-subagent-fork` at the preset top level (the 0.3 `delegation` group
+ * and its disabled workflow rows are gone), and they stay kept for the same
+ * reason (#1139).
  *
- * The PTC row is named by the shipped 0.3.0 fragment (`tool-registry-ptc`).
+ * The PTC row is named by the shipped DSH 0.4.0 rc fragment (`tool-registry-ptc`).
  */
 export const COMPACT_PLUGIN_DROP: readonly string[] = Object.freeze([
   'tool-bash', 'tool-pwsh', 'tool-fs', 'tool-fs-search', 'tool-jobs', 'tool-schedule',
@@ -636,9 +638,9 @@ export function registerOpsPtcPreset(root: Context, options: RegistrationOptions
 
 /**
  * Project a host preset definition onto the compact ops-ptc surface by removing
- * only {@link COMPACT_PLUGIN_DROP}. Identity rows, delegation, the restored
- * official core rows, and the PTC registry row stay mounted (#1139, #1209).
- * @param definition - a parsed fragment for the 0.3.0 host line.
+ * only {@link COMPACT_PLUGIN_DROP}. Identity rows, the subagent rows, the
+ * restored official core rows, and the PTC registry row stay mounted (#1139, #1209).
+ * @param definition - a parsed fragment for the DSH 0.4.0 rc host line.
  * @returns the plugins the host registry should see.
  * @throws {Error} names the missing row when the PTC registry row is absent, so
  * a broken fragment fails here instead of inside the loader's AggregateError.

@@ -88,8 +88,9 @@ function fakeHost(dir) {
 }
 
 const expectedCore = [
-    'agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
-    'planning', 'present', 'skill-filesystem', 'time-context', 'tool-ask-user', 'tool-goal', 'tool-registry-ptc', 'tool-skill', 'tool-todo',
+    'agent-instructions', 'command-goal', 'compaction', 'persona', 'planning', 'present',
+    'progress-updates', 'skill-filesystem', 'time-context', 'tool-ask-user', 'tool-goal',
+    'tool-registry-ptc', 'tool-skill', 'tool-subagent', 'tool-subagent-control', 'tool-subagent-fork', 'tool-todo',
   ]
 
 await test('the running host copy resolves from the checkout before any fallback', async () => {
@@ -190,13 +191,13 @@ await test('a root registers the compact ops-ptc definition through the host pre
     assert.ok(fragmentIds.has(id), `dropped row ${id} is missing from the upstream preset fragment`)
   }
 
-  const delegation = definition.plugins.find(plugin => plugin.id === 'delegation')
-  assert.ok(delegation, 'the compact preset keeps the delegation group')
-  assert.equal(delegation.group, true, 'the loader mounts delegation as a group')
-  assert.ok(Array.isArray(delegation.config), 'delegation contains a nested plugin list')
-  const delegationIds = new Set(delegation.config.map(plugin => plugin.id))
+  // #1139: DSH 0.4.0-rc.1 declares the subagent rows at preset top level — the
+  // 0.3 `delegation` group and its disabled workflow rows are gone — and the
+  // compact preset keeps all three rows.
+  assert.equal(definition.plugins.some(plugin => plugin.id === 'delegation'), false,
+    'the 0.4 upstream preset no longer wraps subagents in a delegation group')
   for (const id of ['tool-subagent', 'tool-subagent-fork', 'tool-subagent-control']) {
-    assert.ok(delegationIds.has(id), `the delegation group contains ${id}`)
+    assert.ok(definition.plugins.some(plugin => plugin.id === id), `the compact preset keeps the upstream ${id} row`)
   }
 
   // #1209: the compact preset restores upstream core rows the JSON directory
@@ -214,6 +215,7 @@ await test('a root registers the compact ops-ptc definition through the host pre
   assert.deepEqual(planning.config.map(plugin => plugin.id), ['plan-mode'])
   for (const [id, name] of [
     ['command-goal', '@deepseek-ai/dsh-command-goal'],
+    ['progress-updates', '@deepseek-ai/dsh-progress-updates'],
     ['tool-ask-user', '@deepseek-ai/dsh-tool-ask-user'],
     ['tool-goal', '@deepseek-ai/dsh-tool-goal'],
     ['tool-todo', '@deepseek-ai/dsh-tool-todo'],
