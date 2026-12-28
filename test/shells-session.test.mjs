@@ -52,7 +52,7 @@ await test('Bash follows live cwd without changing the header and exposes its ba
         const value = await tool.execute(args, exec)
         assert.equal(value.status, 'completed', JSON.stringify(value)); assert.equal(value.stdout.text.trim(), 'TOOLS')
         assert.equal(value.resolvedFrom, live); assert.equal(value.cwdSource, 'workingDirectory')
-        assert.ok(tool.output.render(args, value)[0].text.includes('resolvedFrom='))
+        assert.ok(!tool.output.render(args, value)[0].text.includes('[cwd:'))
         const child = await tool.execute({ command: 'echo CHILD', description: 'Resolve a relative child directory', workdir: 'child' }, exec)
         assert.equal(child.status, 'completed', JSON.stringify(child))
         assert.equal(calls, 2); assert.equal(agent.session.header.cwd, root)

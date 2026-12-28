@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "tools": [
     { "id": "inspect", "name": "Inspect workspace files", "description": "Inspect bounded text, hex, metadata or lexical matches.", "executor": "inspect_local_file" },
     { "id": "search", "name": "Search workspace", "description": "Search files by glob or regular expression with bounded results.", "executor": "grep" },
@@ -17,6 +17,12 @@
     { "id": "docx", "name": "Read DOCX", "description": "Read DOCX main-body paragraphs.", "executor": "read_docx" },
     { "id": "pdf", "name": "Read PDF", "description": "Read a restricted PDF text layer.", "executor": "read_pdf" },
     { "id": "batch", "name": "Run a bounded tool batch", "description": "Plan or run validated OPS operations.", "executor": "batch" },
-    { "id": "result", "name": "Page stored results", "description": "Page, inspect or release stored result references.", "executor": "result" }
+    { "id": "result", "name": "Page stored results", "description": "Page, inspect or release stored result references.", "executor": "result" },
+    { "id": "schedule_create", "name": "Create schedule", "description": "Create a scheduled task; load its full schema on demand.", "kind": "host", "target": "schedule_create" },
+    { "id": "schedule_list", "name": "List schedules", "description": "List scheduled tasks; load its full schema on demand.", "kind": "host", "target": "schedule_list" },
+    { "id": "schedule_delete", "name": "Delete schedule", "description": "Delete a scheduled task; load its full schema on demand.", "kind": "host", "target": "schedule_delete" },
+    { "id": "schedule_update", "name": "Update schedule", "description": "Update a scheduled task; load its full schema on demand.", "kind": "host", "target": "schedule_update" },
+    { "id": "plugin_manager", "name": "Manage plugins", "description": "Inspect, install or configure plugins; load its full schema on demand.", "kind": "host", "target": "plugin_manager" },
+    { "id": "cua_run_code", "name": "Run computer-use code", "description": "Use native application automation; load its full schema on demand.", "kind": "host", "target": "cua_run_code" }
   ]
 }

@@ -8,12 +8,14 @@ import {
   LOCK_ALWAYS_VISIBLE,
   LOCK_COMPLEMENTARY_OFFICIAL_TOOLS,
   LOCK_CORE_OFFICIAL_TOOLS,
+  LOCK_ON_DEMAND_OFFICIAL_TOOLS,
 } from '../lib/ptc/surface-lock.js'
 
 /** One inert definition: the surface lock filters names, never behaviour. */
 const tool = name => ({ name, description: name, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
 const REPLACED = ['bash', 'edit', 'glob', 'grep', 'pwsh', 'pwsh_persistent', 'read', 'write']
-const COMPLEMENTARY = ['job_kill', 'job_list', 'job_output', 'plugin_manager', 'read_image', 'schedule_create', 'schedule_delete', 'schedule_list', 'schedule_update', 'web_fetch', 'web_search']
+const COMPLEMENTARY = ['job_kill', 'job_list', 'job_output', 'read_image', 'web_fetch', 'web_search']
+const ON_DEMAND = ['cua_run_code', 'plugin_manager', 'schedule_create', 'schedule_delete', 'schedule_list', 'schedule_update']
 
 /** A real tool registry plus one agent scope, mirroring how the host mints an agent. */
 async function scopeFixture(profileTools) {
@@ -25,43 +27,44 @@ async function scopeFixture(profileTools) {
   return { ctx, agent, names: () => definitionsOf(tools, agent).map(definition => definition.name).sort() }
 }
 
-await test('the catalog lock keeps complementary official research, job and schedule tools beside OPS', async () => {
+await test('the catalog lock keeps research, job and image tools and defers low-frequency host tools', async () => {
   assert.deepEqual([...LOCK_COMPLEMENTARY_OFFICIAL_TOOLS].sort(), [...COMPLEMENTARY].sort())
-  const profile = [...REPLACED, ...COMPLEMENTARY, 'skill', 'ops_status', 'ops_bash', 'ops_inspect_local_file', 'webctl_tools', 'other_tool']
+  assert.deepEqual([...LOCK_ON_DEMAND_OFFICIAL_TOOLS].sort(), [...ON_DEMAND].sort())
+  const profile = [...REPLACED, ...COMPLEMENTARY, ...ON_DEMAND, 'skill', 'ops_status', 'ops_bash', 'ops_inspect_local_file', 'webctl_tools', 'other_tool']
   const { ctx, agent, names } = await scopeFixture(profile)
   const warnings = [], hidden = []
   const lock = mountSurfaceLock(agent, () => [], message => warnings.push(message), names => hidden.push([...names]))
   const visible = await names()
   assert.deepEqual(visible, [...COMPLEMENTARY, 'ops_bash', 'ops_inspect_local_file', 'ops_status', 'skill'].sort())
-  assert.deepEqual(hidden, [[...REPLACED, 'other_tool', 'webctl_tools'].sort()], 'unselected third-party profile tools stay behind the catalog lock')
+  assert.deepEqual(hidden, [[...REPLACED, ...ON_DEMAND, 'other_tool', 'webctl_tools'].sort()], 'unselected low-frequency host and third-party profile tools stay behind the catalog lock')
   assert.deepEqual(warnings, [], 'a successful lock is silent')
   lock.dispose()
   assert.deepEqual(await names(), [...profile].sort(), 'disposing restores the whole inherited surface')
   await ctx.fiber.dispose()
 })
 
-await test('outside catalog mode only replaced official file and shell tools are hidden', async () => {
-  const profile = [...REPLACED, ...COMPLEMENTARY, 'skill', 'ops_bash', 'ops_status', 'webctl_tools']
+await test('outside catalog mode replaced and low-frequency host tools are hidden while third-party tools stay', async () => {
+  const profile = [...REPLACED, ...COMPLEMENTARY, ...ON_DEMAND, 'skill', 'ops_bash', 'ops_status', 'webctl_tools']
   const { ctx, agent, names } = await scopeFixture(profile)
   const hidden = []
   const lock = mountSurfaceLock(agent, () => [], () => {}, names => hidden.push([...names]), () => false)
   assert.deepEqual(await names(), [...COMPLEMENTARY, 'ops_bash', 'ops_status', 'skill', 'webctl_tools'].sort())
-  assert.deepEqual(hidden, [REPLACED], 'the report names exactly the replaced official tools')
+  assert.deepEqual(hidden, [[...REPLACED, ...ON_DEMAND].sort()], 'the report names replaced and deferred official tools')
   lock.dispose()
   assert.deepEqual(await names(), [...profile].sort())
   await ctx.fiber.dispose()
 })
 
-await test('a kept selection reveals a replaced or cataloged tool and withdrawing it hides it again', async () => {
-  const { ctx, agent, names } = await scopeFixture([...REPLACED, 'web_search', 'web_fetch', 'job_list', 'webctl_tools'])
+await test('a kept selection reveals a replaced, deferred or cataloged tool and withdrawing it hides it again', async () => {
+  const { ctx, agent, names } = await scopeFixture([...REPLACED, 'schedule_create', 'web_search', 'web_fetch', 'job_list', 'webctl_tools'])
   const kept = new Set(), lock = mountSurfaceLock(agent, () => [...kept], () => {})
   assert.deepEqual(await names(), ['job_list', 'web_fetch', 'web_search'])
-  kept.add('read'); kept.add('webctl_tools')
+  kept.add('read'); kept.add('schedule_create'); kept.add('webctl_tools')
   lock.refresh()
-  assert.deepEqual(await names(), ['job_list', 'read', 'web_fetch', 'web_search', 'webctl_tools'])
-  kept.delete('read'); kept.delete('webctl_tools')
+  assert.deepEqual(await names(), ['job_list', 'read', 'schedule_create', 'web_fetch', 'web_search', 'webctl_tools'])
+  kept.delete('read'); kept.delete('schedule_create'); kept.delete('webctl_tools')
   lock.refresh()
-  assert.deepEqual(await names(), ['job_list', 'web_fetch', 'web_search'], 'withdrawing selections hides the replaced and third-party tools again')
+  assert.deepEqual(await names(), ['job_list', 'web_fetch', 'web_search'], 'withdrawing selections hides the replaced, deferred and third-party tools again')
   lock.dispose()
   await ctx.fiber.dispose()
 })

@@ -552,6 +552,31 @@ await test('a host catalog entry is described but stays behind the lock until se
   } finally { await shutdown(ctx) }
 }))
 
+await test('bundled directory defers low-frequency host tools and reveals one after selection', () => withTempDir('ptc-directory-deferred-host', async root => {
+  const deferred = ['schedule_create', 'schedule_list', 'schedule_delete', 'schedule_update', 'plugin_manager', 'cua_run_code']
+  const common = ['web_search', 'web_fetch', 'job_list', 'read_image']
+  const { ctx, mint } = await setup(root, {}, { directory: true, allows: () => true, dynamic: true }, [...deferred, ...common])
+  try {
+    const owner = await mint()
+    const names = () => toolDefinitions(ctx.get('tools'), owner).map(definition => definition.name)
+    const initial = names()
+    for (const name of common) assert.ok(initial.includes(name), name + ' stays directly visible')
+    for (const name of deferred) {
+      assert.equal(initial.includes(name), false, name + ' is hidden until selected')
+      assert.match(await text(ctx, owner), new RegExp('^- ' + name + ':', 'mu'))
+    }
+    const receipt = await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:schedule_create'});`)
+    assert.equal(receipt.status, 'completed', JSON.stringify(receipt))
+    assert.equal(receipt.data?.tool, 'schedule_create')
+    assert.equal(names().includes('schedule_create'), false, 'selection takes effect next step')
+    await step(ctx, owner)
+    assert.ok(names().includes('schedule_create'), 'selecting the indexed host entry reveals its schema')
+    const called = await code(ctx, owner, `return { kind: typeof tools.schedule_create, value: await tools.schedule_create({}) };`)
+    assert.equal(called.kind, 'function')
+    assert.deepEqual(called.value, {})
+  } finally { await shutdown(ctx) }
+}))
+
 await test('bundled OPS discovery preserves existing and late profile tools', () => withTempDir('ptc-directory-inherit', async root => {
   const { ctx, mint, hostTools } = await setup(root, {}, { directory: true, allows: () => true, dynamic: true }, ['github_help'])
   try {

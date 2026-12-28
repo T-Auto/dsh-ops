@@ -6,7 +6,7 @@ English: [PTC result contracts](ptc-outcomes.md).
 
 0.4.0 的 PTC 组件独立提供文件、批处理和结果引用 SDK，不依赖 Native 文件组件。
 每个绑定都返回 `Outcome<T>` 值。Native 继续输出紧凑文本；PTC 的 `data` 保留规范结构化数据。
-搜索与读取的 Outcome 另带顶层紧凑 `text`（如 `path:line | text`，工作区相对路径，按文件分组）供直接打印；`data` 仍保留结构化 `items` 供程序筛选。`glob` 与 `grep` 默认即提供该文本视图，不改变规范行数据。
+搜索与读取的 Outcome 另带顶层紧凑 `text` 供直接打印：每个文件先用一个工作区相对路径作标题，随后是 `line | text` 行（hex 行使用 `@offset | text`）；`data` 仍保留结构化 `items` 供程序筛选。`glob` 与 `grep` 默认即提供该文本视图，不改变规范行数据。
 可见性与下一轮激活规则见 [SDK 按需加载](PTC按需加载.md)。
 
 | 状态 | 必需字段 | 调用方操作 |

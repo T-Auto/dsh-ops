@@ -43,7 +43,7 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
     assert.deepEqual(await call(one, { path: file, joined: false }), plain)
     assert.ok(!('text' in plain.data))
     assert.equal(typeof plain.text, 'string')
-    assert.match(plain.text, /^mixed\.txt:1 \| first/m)
+    assert.match(plain.text, /^mixed\.txt\n1 \| first/m)
     const { items, ...facts } = plain.data
     assert.deepEqual(items.map(row => row.text), ['first', '中\rX\u2028Y', ''])
     const joined = await call(one, { path: file, joined: true })
@@ -71,7 +71,7 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
       assert.equal(typeof part.text, 'string'); assert.equal(part.text, 'first')
       assert.ok(!('items' in part))
       assert.equal(part.complete, false); assert.equal(part.nextOffset, 2); assert.equal(part.omitted, 2)
-      assert.equal(typeof page.text, 'string'); assert.match(page.text, /mixed\.txt:1 \| first/)
+      assert.equal(typeof page.text, 'string'); assert.match(page.text, /mixed\.txt\n1 \| first/)
       const next = decodeContinuation(page.continuation)
       assert.equal(next.args.joined, true); assert.equal((next.args.files?.[0] ?? next.args).offset, 2)
     }
@@ -82,7 +82,7 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
     const mixed = await call(many, { files, joined: true })
     assert.equal(mixed.status, 'error'); assert.equal(mixed.error.code, 'RESULT_PARTIAL')
     assert.equal(mixed.data.failed, 1); assert.equal(mixed.data.complete, false)
-    assert.equal(typeof mixed.text, 'string'); assert.match(mixed.text, /mixed\.txt:2 \| 中/)
+    assert.equal(typeof mixed.text, 'string'); assert.match(mixed.text, /mixed\.txt\n2 \| 中/)
     assert.match(mixed.text, /mixed\.txt\.missing: error NOT_FOUND/)
     for (const index of [0, 1]) {
       const raw = base.data.items[index], flat = mixed.data.items[index]
@@ -149,7 +149,7 @@ await test('standalone PTC read_files joined returns flat per-file entries witho
   assert.equal(b.omitted, 2); assert.equal(b.skipped, 1); assert.equal(b.truncated, true); assert.equal(b.revision, 'r2')
   assert.equal(b.nextAction, 'Resume'); assert.equal(b.reason, 'incomplete-line-omitted')
   assert.deepEqual(c, { path: '/c', text: '', complete: false, error: receipt.items[2].error })
-  assert.equal(typeof out.text, 'string'); assert.match(out.text, /\/a:1 \| a/); assert.match(out.text, /\/b:2 \| b/)
+  assert.equal(typeof out.text, 'string'); assert.match(out.text, /\/a\n1 \| a/); assert.match(out.text, /\/b\n2 \| b/)
   assert.match(out.text, /\/c: error NOT_FOUND missing/)
   assert.equal(JSON.stringify(out.data).includes('truncatedInLine'), false)
 })

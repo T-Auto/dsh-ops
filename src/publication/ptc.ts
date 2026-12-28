@@ -169,8 +169,8 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // src/ptc/disclosure.ts so the diagnostics read the same plan instead of
     // guessing expected names.
     const plan = disclosurePlan(config, gate.resident !== false, gate.dynamic !== false)
-    // The bundled directory describes OPS executors, not inherited host bindings.
-    // Leave profile tools to the host unless a custom directory was explicitly set.
+    // The bundled directory describes OPS executors plus a few on-demand host targets.
+    // Leave other profile tools to the host unless a custom directory was explicitly set.
     // Check the configured path, not the parsed contents: an unreadable or malformed
     // custom catalog must not accidentally expose previously restricted tools.
     const catalog = gate.directory === true && gate.dynamic !== false
@@ -546,7 +546,9 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         await entry.fiber
         if (!owns(agent) || entries.get(agent) !== entry || !entry.ctx) return
         // A host entry can only address a tool visible before the lock was installed.
-        if (lockProfile) entry.knownHosts = new Set(visibleNames(tools, agent).filter(name => name !== 'run_code'))
+        // Capture this even for the bundled directory: low-frequency host tools it
+        // lists are hidden by default and revealed only by an explicit selection.
+        if (catalog) entry.knownHosts = new Set(visibleNames(tools, agent).filter(name => name !== 'run_code'))
         // Count dispatched bindings, including nested PTC calls, never mentions in code.
         entry.disposers.push(agent.ctx!.on('tools/post-execute', async (exec, _result, next) => {
           if (exec.agent === agent) entry.turn?.used.add(exec.name)

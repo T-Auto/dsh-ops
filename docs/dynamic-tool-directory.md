@@ -98,11 +98,13 @@ published only while both `ops-ptc.dynamicTools` and the bundle-level `global.dy
 
 ## Surface lock and resident tools
 
-By default `inspect_local_file`, `stat`, `glob`, `grep`, `edit_file`, `write_file` and `result` are resident, subject to policy. Select the other ten via the directory. Use `alwaysLoaded` for extras or `disclosurePolicy: full` for all permitted bindings. Repeated output types share SDK aliases; wire schemas are unchanged. The directory omits resident bindings and their aliases. Set `residentTools: false` with discovery enabled for on-demand loading.
+By default `inspect_local_file`, `stat`, `glob`, `grep`, `edit_file`, `write_file` and `result` are resident, subject to policy. Select the other ten via the directory. Use `alwaysLoaded` for extras or `disclosurePolicy: full` for all permitted bindings. The SDK shares one compact Outcome envelope and keeps only top-level key fields per tool; wire schemas are unchanged. The directory omits resident bindings and their aliases. Set `residentTools: false` with discovery enabled for on-demand loading.
 
-With no `toolIndexFile`, the bundled directory controls OPS executors only. Other plugins and
-MCP servers keep their ordinary host bindings, including tools registered mid-session. These
-bindings can add schema tokens to each step and remain subject to all host restrictions.
+With no `toolIndexFile`, the bundled directory controls OPS executors plus the low-frequency
+host tools it lists (`schedule_*`, `plugin_manager`, `cua_run_code`), which stay hidden until
+selected. Other plugins and MCP servers keep their ordinary host bindings, including tools
+registered mid-session. These bindings can add schema tokens to each step and remain subject
+to all host restrictions.
 
 Setting `toolIndexFile` opts into a compact, catalog-only profile. The lock stays in place even
 if the configured file cannot be loaded. In this mode:
@@ -116,7 +118,7 @@ if the configured file cannot be loaded. In this mode:
   plugin or MCP server that connects mid-session would otherwise stay visible until the next step.
   Each install logs the hidden names once, so a tool that disappears is diagnosable instead of
   silent.
-- **Exceptions.** OPS tools, skills, delegation, `create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode`, complementary official host tools (`web_search`, `web_fetch`, `job_output`, `job_list`, `job_kill`, `schedule_create`, `schedule_delete`, `schedule_list`, `schedule_update`, `read_image`, `plugin_manager`) and selected host targets stay visible. Inherited duplicate file tools `read`, `write`, `edit`, `glob` and `grep` lose their default exemption; OPS does not replace `read_image` or official web, job, schedule and plugin-management capabilities. With discovery off, unrelated profile tools remain visible.
+- **Exceptions.** OPS tools, skills, delegation, `create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode`, complementary official host tools (`web_search`, `web_fetch`, `job_output`, `job_list`, `job_kill`, `read_image`) and selected host targets stay visible. Low-frequency host tools (`schedule_create`, `schedule_delete`, `schedule_list`, `schedule_update`, `plugin_manager`, `cua_run_code`) are still registered and listed as bundled host directory entries, but their full schemas stay hidden until selected. Inherited duplicate file tools `read`, `write`, `edit`, `glob` and `grep` lose their default exemption. With discovery off, unrelated profile tools remain visible.
 - **A third-party plugin needs a catalog entry.** Its tool is another plugin's registration, so it
   is neither `ops_` nor official: it stays hidden until an entry describes it and the model
   selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach
@@ -203,7 +205,7 @@ Selection lifts the OPS restriction. The host still evaluates availability at ea
 
 A completed user turn releases dynamic tools that received no call in that turn. Intermediate steps, directory lookups and cancelled or failed turns never trigger release. Resident tools and other sessions are unaffected. Select a released ID again to use it on the next step. The catalog stays on disk.
 
-The prompt lists equal IDs and labels once. Both PTC modes share identical OPS output types in the SDK. Runtime schemas and other plugins’ declarations stay unchanged.
+The prompt lists equal IDs and labels once. Both PTC modes share one compact Outcome envelope and keep only top-level key fields in the SDK; directory discovery/tool-info share one compact result type. Runtime schemas and other plugins’ declarations stay unchanged.
 
 Resident declarations increase first-step SDK size. Calling a resident tool does not change those declarations. Selecting additional tools or changing authority may update the SDK. Prefix reuse depends on how the provider serializes later system messages.
 

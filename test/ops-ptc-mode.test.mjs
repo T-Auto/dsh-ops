@@ -61,7 +61,7 @@ for (const full of [false, true]) await test(`OPS first round full=${full}`, () 
     try {
       // Only run_code reaches the wire: every OPS API is a program binding.
       assert.deepEqual(step.assembly.tools.map(tool => tool.name), ['run_code'])
-      const baseline = (full ? loadToolIndex().entries.map(entry => entry.executor) : ['inspect_local_file', 'grep', 'glob', 'read_files', 'write_file', 'edit_file', 'stat', 'remove', 'result']).map(publicToolName)
+      const baseline = (full ? loadToolIndex().entries.filter(entry => entry.kind !== 'host').map(entry => entry.executor) : ['inspect_local_file', 'grep', 'glob', 'read_files', 'write_file', 'edit_file', 'stat', 'remove', 'result']).map(publicToolName)
       assert.deepEqual(declaredOps(step.assembly), [...baseline, 'ops_bash', 'ops_discover_tool', 'ops_tool_info', 'ops_status'].sort())
       assert.doesNotMatch(JSON.stringify(step.assembly.sections), /- stat: Inspect file metadata/)
       const sdk = sdkText(step.assembly)

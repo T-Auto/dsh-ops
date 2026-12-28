@@ -30,8 +30,9 @@ await test('multi-file repeats require every fresh file and the exact prior batc
   assert.equal((text(repeat).match(/=== FILE:/g) ?? []).length, 2)
   assert.match(text(repeat), /nextOffset=11/)
   assert.match(text(repeat), /nextOffset=15/)
-  assert.match(text(repeat), /2\/2 requested ranges revalidated/)
-  assert.match(text(repeat), /more lines/); assert.equal(repeat.value.data.complete, false)
+  assert.match(text(repeat), /Unchanged file range/)
+  assert.doesNotMatch(text(repeat), /\[Notice: [^\n]*requested ranges/)
+  assert.equal(repeat.value.data.complete, false)
 }))
 
 await test('a changed sibling, its metadata or its identity restores the entire batch body', () => fixture(async context => {

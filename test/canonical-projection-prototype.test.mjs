@@ -27,7 +27,7 @@ await test('one ancestor identity renders Native text and real run_code returns 
     assert.equal(typeof text, 'string')
     assert.deepEqual(nativeOutcome, { status: 'completed', data: h.raw })
     assert.equal(native.value.items, undefined, 'Native structured value now nests raw items in data')
-    assert.match(native.content.map(b => b.text ?? '').join('\n'), /fixture\.txt.*1.*canonical fixture/)
+    assert.match(native.content.map(b => b.text ?? '').join('\n'), /fixture\.txt\n1 \| canonical fixture/)
     assert.ok(!native.content.some(b => b.text?.includes('"status"')), 'Native content is not Outcome JSON')
     const ptc = await invoke(h, parent, p, true)
     assert.equal(ptc.isError, false, JSON.stringify(ptc))

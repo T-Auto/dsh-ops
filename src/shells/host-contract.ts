@@ -39,7 +39,8 @@ export function hostFailure(message: string, timeoutMs = 120_000, effects: 'none
 }
 
 export function renderHostBash(value: HostBashResult): string {
-  const directory = value.resolvedFrom === undefined ? '' : `[cwd: resolvedFrom=${JSON.stringify(value.resolvedFrom)}; cwdSource=${JSON.stringify(value.cwdSource)}]\n`
+  const directory = value.resolvedFrom === undefined || value.cwdSource === 'workingDirectory' ? ''
+    : `[cwd: resolvedFrom=${JSON.stringify(value.resolvedFrom)}; cwdSource=${JSON.stringify(value.cwdSource)}]\n`
   if (value.kind === 'background') return directory + `started background job ${value.jobId} (${JSON.stringify(value.label)})`
   // The host owns what a job kill reaches (its subprocess and job layer), so this
   // render can only be honest about it: killing the job terminates the whole process

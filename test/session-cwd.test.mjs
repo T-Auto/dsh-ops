@@ -48,7 +48,8 @@ await test('reads follow live cwd and share that base with worker spawn, envelop
   assert.equal(f.ensures(), 1)
   assert.equal(value.resolvedFrom, f.tools); assert.equal(value.cwdSource, 'workingDirectory')
   const rendered = definition('read_files', async () => value).output.render({}, value)[0].text
-  assert.ok(rendered.includes('resolvedFrom=') && rendered.includes('workingDirectory'))
+  assert.doesNotMatch(rendered, /\[cwd:/)
+  assert.ok(!rendered.includes('resolvedFrom='))
   f.setCwd(f.root)
   const next = await f.call('read_files', { files: [{ path: 'probe.txt' }] })
   assert.equal(next.items[0].items[0].text, 'ROOT')
@@ -63,7 +64,7 @@ await test('omitted search paths scan the live directory and report the actual b
   const grep = await f.call('grep', { pattern: 'ROOT' })
   assert.equal(grep.status, 'completed', JSON.stringify(grep))
   assert.equal(grep.items.length, 0)
-  assert.ok(definition('grep', async () => grep).output.render({}, grep)[0].text.includes('resolvedFrom='))
+  assert.ok(!definition('grep', async () => grep).output.render({}, grep)[0].text.includes('[cwd:'))
 }))
 
 await test('create, copy and move resolve both relative operands at the live cwd', () => fixture(async f => {

@@ -49,7 +49,7 @@ await test('an ops-ptc request advertises and executes the OPS file tools', () =
         assert.ok(sdk.includes(name + ':'), name + ' is declared in the SDK section')
       }
       assert.match(text, /## OPS-PTC \| Work toward the requested outcome/u)
-      assert.match(text, /r\.text is the compact path:line text view/u)
+      assert.match(text, /r\.text is the compact grouped text view/u)
       assert.ok(step.assembly.tools.some(tool => tool.name === 'run_code'))
     } finally { step.dispose() }
     const result = await executeCall(ctx, { agent, name: 'run_code', arguments: { description: 'smoke OPS file APIs', code: [
@@ -63,9 +63,9 @@ await test('an ops-ptc request advertises and executes the OPS file tools', () =
     assert.equal(result.isError, false, JSON.stringify(result))
     const value = result.value.result
     assert.equal(value.readText, 'needle\nsecond line')
-    assert.match(value.compact, /note\.txt:1 \| needle/)
-    assert.match(value.grepText, /note\.txt:1 \| needle/)
-    assert.match(value.inspectedText, /note\.txt:1 \| needle/)
+    assert.match(value.compact, /note\.txt\n1 \| needle/)
+    assert.match(value.grepText, /note\.txt\n1 \| needle/)
+    assert.match(value.inspectedText, /note\.txt\n1 \| needle/)
     assert.equal(value.edited, 'completed')
     assert.equal(value.changed, 1)
     assert.equal(fs.readFileSync(path.join(cwd, 'note.txt'), 'utf8'), 'patched\nsecond line\n')

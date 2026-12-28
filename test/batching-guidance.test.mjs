@@ -31,7 +31,7 @@ await test('OPS system examples require step admission and the correct runtime o
   assert.equal(latch.stats(agent).total, 0)
   const text = render(['ops_inspect_local_file', 'ops_glob', 'ops_discover_tool', 'subagent'])
   assert.match(text, /via inspect/); assert.match(text, /id:read/); assert.match(text, /Delegate only/)
-  assert.match(text, /r\.text is the compact path:line text view/); assert.match(text, /investigate without changing state/)
+  assert.match(text, /r\.text is the compact grouped text view/); assert.match(text, /investigate without changing state/)
   assert.match(text, /Partial coverage is not proof of absence/)
   assert.match(text, /\{ status, data, coverage, text\? \}/)
   assert.match(text, /r\.data\.text/); assert.match(text, /compact r\.text view/)
