@@ -7,6 +7,22 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Regenerate `presets/ops-ptc.patch.yml` from the DSH `0.4.0-rc.1` host preset
+  (`@deepseek-ai/dsh-web-app/presets/ptc.patch.yml`, sha256 `ad708c3b…`): the fragment still
+  matched the 0.3 line, missed the new `progress-updates` row, and kept the retired `delegation`
+  group with its two workflow rows (`@deepseek-ai/dsh-workflow-ptc` /
+  `@deepseek-ai/dsh-tool-workflow`, absent from 0.4.0-rc.1). The subagent rows now stay at preset
+  top level; `preset-registration` tests and the preset docs follow. Pin
+  `@deepseek-ai/dsh-web-app` `0.4.0-rc.1` in devDependencies so `preset-fragment` checks the
+  shipped fragment against the real host preset instead of asserting an unresolvable source.
+- 按 DSH `0.4.0-rc.1` 宿主预设重新生成 `presets/ops-ptc.patch.yml`（来源
+  `@deepseek-ai/dsh-web-app/presets/ptc.patch.yml`，sha256 `ad708c3b…`）：原片段仍停留在 0.3 线，
+  缺少新增的 `progress-updates` 行，并保留了已退役的 `delegation` 组及其两个 0.4.0-rc.1 中已不存在的
+  workflow 行（`@deepseek-ai/dsh-workflow-ptc` / `@deepseek-ai/dsh-tool-workflow`）。子代理行现位于
+  预设顶层；同步更新 `preset-registration` 测试与预设文档。将 `@deepseek-ai/dsh-web-app`
+  `0.4.0-rc.1` 固定到 devDependencies，使 `preset-fragment` 真正对照宿主预设校验随包片段，而不是
+  只断言源不可解析。
+
 ## [0.5.12] — [DSH 0.4.0+ only](release-notes/v0.5.12.md)
 
 - DSH 0.4.0+ only from 0.5.12: declare `>=0.4.0-rc.1` in both `engines.dsh` and the optional DSH peer, with optional Cordis `~4.3.0`, covering the DSH 0.4.0 RC line and later releases, and stop supporting DSH 0.3.x and versions below 0.4.0-rc.1. Move development to DSH `0.4.0-rc.1` / Cordis `4.3.0`. Reintroduce a deliberately small `src/adapter/dsh/` wire adapter for rc registration-lookup spelling and per-tool `tools:sdk` compaction; migrate LLM type augmentations to `@deepseek-ai/dsh-llm/types`, Cordis associated service keys to `:`, and fixtures for the removed PTC execution modes and `agent/request-finish` retry hook. Version-range checks cover DSH 0.4.0-rc.1 and later; the pinned rc.1 development host is part of the published compatibility range, and heavy interface or behavioral changes must not extend the adapter.
