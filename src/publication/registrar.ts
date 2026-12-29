@@ -323,14 +323,20 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   // internal/dispatch reaches this listener before any tools/change callback runs,
   // so the first refresh after a change reclaims exactly one view per scope and no
   // publication ever refreshes from a view that predates the change.
-  let concerned = true
+  let owed = false
   const forget = onToolChange(ctx, scopes => {
     clearDefinitions(cache)
     // A source can only appear on this scope's own chain. A change that names other
     // scopes, such as a sibling session publishing its tools, cannot move this answer.
-    concerned = !scopes?.length || scopes.some(changed => scopeChainOf(scope).includes(changed))
+    // A sibling's withdrawal can nest inside a change this publication still owes a
+    // refresh for, so an unrelated change must never clear that debt.
+    owed ||= !scopes?.length || scopes.some(changed => scopeChainOf(scope).includes(changed))
   })
-  const unwatch = ctx.on('tools/change', () => { if (concerned) refresh() }, { global: true, prepend: true })
+  const unwatch = ctx.on('tools/change', () => {
+    if (!owed) return
+    owed = false
+    refresh()
+  }, { global: true, prepend: true })
   const entry: Entry = { canonical, owner: ctx, currentDefinition: () => (!closed && !retired && live && grants.size > 0 ? definition : undefined), lease(owner) {
     if (owner !== ctx) throw new Error('Publication consumers must share a stable owner context')
     ++leases
