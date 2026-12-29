@@ -1,7 +1,7 @@
 /** Registry writes share one refusal window across all rows in a host root. */
 import type { Context } from '../host/types.js'
 import { rootOf } from '../host/service.js'
-import { unwrapListenerFailure } from './changes.js'
+import { unwrapListenerFailure, withToolChange } from './changes.js'
 
 const REFUSAL = 'session append cannot reenter while another append is being published'
 const delays = [25, 100, 400, 1000] as const
@@ -217,14 +217,27 @@ function queueFor(ctx: Context): Queue {
  * A queued registration is not visible/admitted until the host accepts it.
  * Disposed owners return a tracked cancelled lease; readiness never reports success.
  * Cancel before disposing a row so pending work can never revive its context.
+ *
+ * `scope` is the layer the write lands in. It is attributed here rather than around
+ * the call because the shared queue may run the write, or its undo, after the
+ * caller's own `withToolChange` window has closed.
+ * @param ctx - the owner context of the registration.
+ * @param apply - performs the registry write and returns its undo.
+ * @param scope - the scope whose view changes; omit it for a write every scope may see.
+ * @returns the disposer of this registration.
  */
-export function publicationRegistration(ctx: Context, apply: () => (() => void)): () => void {
+export function publicationRegistration(ctx: Context, apply: () => (() => void), scope?: object): () => void {
+  const attributed = <T>(action: () => T): T => scope === undefined ? action() : withToolChange([scope], action)
+  const attributedApply = (): (() => void) => {
+    const undo = attributed(apply)
+    return () => attributed(undo)
+  }
   let resolve!: () => void, reject!: (error: unknown) => void
   const ready = new Promise<void>((yes, no) => { resolve = yes; reject = no })
   // Synchronous grant changes cannot await publication. Lifecycle callers can
   // still await this original promise and roll back a later permanent failure.
   void ready.catch(() => {})
-  const work: Work = { wanted: true, state: 'pending', active: () => publicationOwnerLive(ctx), apply, ready, resolve, reject }
+  const work: Work = { wanted: true, state: 'pending', active: () => publicationOwnerLive(ctx), apply: attributedApply, ready, resolve, reject }
   let lifetime: (() => void) | undefined
   const dispose = () => { lifetime?.() }
   registrations.set(dispose, work)

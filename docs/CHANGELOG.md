@@ -7,6 +7,13 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Stop a new session from making every open session re-read the tool registry. Registry writes now keep
+  the session they belong to even when the shared retry queue runs them later, so only that session and
+  its descendants re-check their tools, and a session's tool list asks the host once per tool name
+  (#1143, #1301).
+- 新建会话不再让所有已打开的会话重新读取工具注册表。注册写入即使由共享重试队列延后执行，也会保留其所属会话，
+  因此只有该会话及其子会话重新检查工具；会话的工具列表对每个工具名只询问宿主一次（#1143、#1301）。
+
 ## [0.5.12] — [DSH 0.4.0+ only](release-notes/v0.5.12.md)
 
 - DSH 0.4.0+ only from 0.5.12: declare `>=0.4.0-rc.1` in both `engines.dsh` and the optional DSH peer, with optional Cordis `~4.3.0`, covering the DSH 0.4.0 RC line and later releases, and stop supporting DSH 0.3.x and versions below 0.4.0-rc.1. Move development to DSH `0.4.0-rc.1` / Cordis `4.3.0`. Reintroduce a deliberately small `src/adapter/dsh/` wire adapter for rc registration-lookup spelling and per-tool `tools:sdk` compaction; migrate LLM type augmentations to `@deepseek-ai/dsh-llm/types`, Cordis associated service keys to `:`, and fixtures for the removed PTC execution modes and `agent/request-finish` retry hook. Version-range checks cover DSH 0.4.0-rc.1 and later; the pinned rc.1 development host is part of the published compatibility range, and heavy interface or behavioral changes must not extend the adapter.

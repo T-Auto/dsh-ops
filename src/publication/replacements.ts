@@ -196,14 +196,14 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             let deferredRefusal = false
             let probeLift: (() => void) | undefined
             try {
-              probeLift = materialize(() => getTools(agent.ctx)!.restrict!({ deny: [probeName] }))
+              probeLift = materialize(() => withToolChange([agent], () => getTools(agent.ctx)!.restrict!({ deny: [probeName] })))
               landed = toolLookup(tools, probeName, agent) === undefined
             } catch (error) {
               refused = true
               // A held registry write is deferred by the publication queue, not a
               // refused scope filter: the real restriction below still owes its retry.
               deferredRefusal = appendReentry(error)
-            } finally { try { materialize(() => probeLift?.()) } catch { /* the probe is best-effort */ } }
+            } finally { try { materialize(() => withToolChange([agent], () => probeLift?.())) } catch { /* the probe is best-effort */ } }
             if (refused && !deferredRefusal) return
             if (!refused && !landed) {
               inactive.add(agent)
@@ -250,7 +250,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           const dispose = publicationRegistration(agent.ctx, () => {
             if (!isCurrent(agent, entry)) return () => {}
             return getTools(agent.ctx)!.restrict!({ deny: hiddenNames })
-          })
+          }, agent)
           const newLease = publicationLeaseState(dispose)
           if (!isCurrent(agent, entry) || newLease === 'cancelled' || newLease === 'failed') {
             dispose()

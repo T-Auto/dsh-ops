@@ -668,7 +668,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           entry.disposers.push(publicationRegistration(entry.ctx!, () => registerConditional(getTools(entry.ctx!) ?? tools, def, {
             whenSync: activationScope => activationScope === agent && permitted(agent, api) && selected(entry, api)
               && isPtcScopeSync(tools, activationScope) === true,
-          })))
+          }), agent))
         }
         if (catalog && gate.dynamic !== false) {
           publish('discover_tool', discoveryDefinition(execute(entry, 'discover_tool')))

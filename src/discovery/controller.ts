@@ -175,7 +175,7 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       const dispose = publicationRegistration(entry.ctx, () => registerConditional(getTools(entry.ctx) ?? tools, definition, {
         whenSync: activationScope => activationScope === agent
           && entries.get(agent) === entry && selected(agent, entry, source.name, provider) && isPtcScopeSync(tools, activationScope) === false,
-      }))
+      }), agent)
       entry.registrations.set(source.name, { definition, dispose, provider })
     }
     const syncExternal = (agent: Agent, entry: Entry): void => {

@@ -308,7 +308,7 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
           live = false
           throw error
         }
-      })
+      }, scope)
       // Registration emits synchronously; a listener may close this generation from
       // inside that notification, and the recheck after it must not repopulate a
       // view the guard just dropped.
@@ -323,8 +323,14 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   // internal/dispatch reaches this listener before any tools/change callback runs,
   // so the first refresh after a change reclaims exactly one view per scope and no
   // publication ever refreshes from a view that predates the change.
-  const forget = onToolChange(ctx, () => { clearDefinitions(cache) })
-  const unwatch = ctx.on('tools/change', () => refresh(), { global: true, prepend: true })
+  let concerned = true
+  const forget = onToolChange(ctx, scopes => {
+    clearDefinitions(cache)
+    // A source can only appear on this scope's own chain. A change that names other
+    // scopes, such as a sibling session publishing its tools, cannot move this answer.
+    concerned = !scopes?.length || scopes.some(changed => scopeChainOf(scope).includes(changed))
+  })
+  const unwatch = ctx.on('tools/change', () => { if (concerned) refresh() }, { global: true, prepend: true })
   const entry: Entry = { canonical, owner: ctx, currentDefinition: () => (!closed && !retired && live && grants.size > 0 ? definition : undefined), lease(owner) {
     if (owner !== ctx) throw new Error('Publication consumers must share a stable owner context')
     ++leases
