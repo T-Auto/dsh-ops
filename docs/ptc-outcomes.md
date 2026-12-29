@@ -20,7 +20,7 @@ items retain their data and report an error; an interrupted mutation never recei
 an automatic retry cursor. `unknown` means effects require read-only inspection.
 Do not access `error` on `partial`, or treat every non-error status as complete.
 
-For PTC text reads, set `joined: true` at the top level of `ops_inspect_local_file` or `ops_read_files`. Each complete, unclipped range replaces its line `items` with `text` (`data.text` or `data.items[i].text`). Partial or clipped ranges keep their rows; check each file for errors. Read continuations preserve `joined`. Native keeps numbered lines; `joined: true` with hex is invalid.
+For PTC text reads, `ops_inspect_local_file` uses the joined text view when `joined` is omitted; pass `joined: false` to keep only line `items`. `ops_read_files` joins only with `joined: true`. Every joined range returns a string `text` (`data.text` or `data.items[i].text`) containing only the complete physical lines actually returned in that page. A complete, unclipped range replaces its `items` with `text`; a partial, paged or clipped range keeps its `items` and its `complete: false`, `truncated`, `omitted` and `nextOffset` facts. Never treat `text` as the whole file. Read continuations preserve `joined`. Native keeps numbered lines; `joined: true` with hex is invalid, and an omitted `joined` on a hex read keeps rows.
 Lines are joined with LF and no extra terminator. A noninitial `offset` can yield a complete suffix; `text` is not a byte-for-byte file image. Use the successful read’s whole-file `revision` as `expectedRevision` for an edit, not a hash of `text`.
 
 ```ts

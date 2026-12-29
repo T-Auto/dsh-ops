@@ -126,7 +126,7 @@ await test('nested transport dispatch uses a real registry parent token and keep
       // it; the nested dispatch passes the field the enclosing execution carried.
       const prepared = await pipeline.prepare({ agent, callId: 'nested-read', rootCallId: exec.rootCallId,
         parent: registry ? { token: exec.token, host: exec.host } : exec.token,
-        toolSet: exec.toolSet, toolStep: exec.toolStep, name: READ, arguments: { path: file }, signal: exec.signal })
+        toolSet: exec.toolSet, toolStep: exec.toolStep, name: READ, arguments: { path: file, joined: false }, signal: exec.signal })
       const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
       nested = await pipeline.complete(prepared.exec, outcome)
       return nested.value

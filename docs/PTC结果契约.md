@@ -19,7 +19,7 @@ English: [PTC result contracts](ptc-outcomes.md).
 `unknown` 必须通过只读检查确认副作用。不能在 `partial` 上访问 `error`，也不能把所有非错误
 状态当成完整结果。
 
-PTC 文本读取可在 `ops_inspect_local_file` 或 `ops_read_files` 顶层传 `joined: true`。每个完整且未截行的范围用 `text` 替代行数组 `items`（单文件为 `data.text`，多文件为 `data.items[i].text`）。不完整或截行时保留行记录；仍须逐文件检查错误。续读保留 `joined`。Native 仍按行编号；hex 视图不接受 `joined: true`。
+PTC 文本读取中，`ops_inspect_local_file` 省略 `joined` 时默认使用 joined 文本视图；显式传 `joined: false` 仍只返回行数组 `items`。`ops_read_files` 仅在 `joined: true` 时合并。每个 joined 范围都返回字符串 `text`（单文件为 `data.text`，多文件为 `data.items[i].text`），只包含本页实际返回的完整物理行。完整且未截行的范围用 `text` 替代 `items`；不完整、分页或截行时保留 `items` 以及 `complete: false`、`truncated`、`omitted`、`nextOffset` 等事实。不要把 `text` 当作整文件。续读保留 `joined`。Native 仍按行编号；hex 视图不接受 `joined: true`，省略 `joined` 的 hex 读取仍返回行记录。
 各行以 LF 连接，不额外补末尾换行。`offset` 不从首行开始时，完整范围也可能只是文件后半段；`text` 不是原文件的逐字节副本。编辑时将成功读取返回的整文件 `revision` 用作 `expectedRevision`，不要对 `text` 自行求哈希。
 
 ```ts

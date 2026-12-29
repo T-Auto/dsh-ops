@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- PTC joined reads now return a string `text` for partial and paged ranges, containing only the complete lines that page returned while preserving `complete: false`, `truncated`, `omitted`, `nextOffset` and continuation facts. In PTC, `ops_inspect_local_file` defaults to the joined text view; explicit `joined: false` keeps `items` (#1353).
+- PTC 的 joined 读取在 partial 与分页范围也会返回字符串 `text`，只包含本页实际返回的完整行，同时保留 `complete: false`、`truncated`、`omitted`、`nextOffset` 与续读事实。PTC 下 `ops_inspect_local_file` 默认使用 joined 文本视图；显式 `joined: false` 仍返回 `items`（#1353）。
+
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 
 - Add an always-visible host-tool whitelist beside **Organize tools**: check cataloged host targets, save `pinnedHostTools` without a model call, and see or clear pins whose catalog entry is gone. The card requires an explicit catalog and rejects stale or invented targets; host authority is unchanged.

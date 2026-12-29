@@ -63,7 +63,7 @@ await test('one real run_code passes the observed line and revision into CAS whi
     fs.writeFileSync(path.join(root, 'note.txt'), before)
     await fixture(root, async call => {
       const result = await call(`
-        const read = await tools.ops_inspect_local_file({path:'note.txt'});
+        const read = await tools.ops_inspect_local_file({path:'note.txt',joined:false});
         if (read.status !== 'completed') return {read};
         const row = read.data.items.find(item => item.line === 2);
         if (!row || row.truncatedInLine || !read.data.revision) return {read};
@@ -86,7 +86,7 @@ await test('an external change inside the same run_code rejects the old read rev
     fs.writeFileSync(path.join(root, 'note.txt'), 'original\n')
     await fixture(root, async call => {
       const result = await call(`
-        const read = await tools.ops_inspect_local_file({path:'note.txt'});
+        const read = await tools.ops_inspect_local_file({path:'note.txt',joined:false});
         if (read.status !== 'completed') return {read};
         await tools.fixture_external_write({});
         const edit = await tools.ops_edit_file({path:'note.txt',expectedRevision:read.data.revision,

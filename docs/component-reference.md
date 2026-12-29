@@ -72,7 +72,7 @@ Native emits a file header, numbered escaped source lines and revision/continuat
 | `limit` | integer 1–10000 | Maximum lines returned |
 | `encoding` | `utf-8` | Encoding |
 | `view` | `text` \| `hex` | View mode |
-| `joined` | boolean | PTC text only, default `false`; also supported on `ops_read_files`. See [result contracts](ptc-outcomes.md). |
+| `joined` | boolean | PTC text only. `ops_inspect_local_file` defaults to `true` in PTC; `ops_read_files` defaults to `false`. Explicit `false` keeps `items`. See [result contracts](ptc-outcomes.md). |
 
 ### `ops_glob`
 

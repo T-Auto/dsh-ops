@@ -55,7 +55,7 @@ const [load, head] = await Promise.all([
   tools.ops_load_sdk({ tools: ["glob", "read_files", "stat"] }),
   tools.ops_inspect_local_file({ path: "package.json", limit: 30 }),
 ])
-__DSH_OUTPUT__({ loaded: load.data?.tools ?? null, headLines: head.data?.items?.length ?? null });
+__DSH_OUTPUT__({ loaded: load.data?.tools ?? null, headLines: head.data?.text?.split("\n").length ?? null });
 ```
 
 Recheck bindings each turn. A completed user turn releases unused selections.
@@ -125,7 +125,7 @@ if (stat.status !== "completed" || !stat.data.revision) {
     edits: [{ oldText: "export const VERSION = 1", newText: "export const VERSION = 2" }],
   })
   __DSH_OUTPUT__({ status: edit.status, ...("error" in edit ? { error: edit.error } : {}),
-    context: context.data?.items?.length ?? null, changed: edit.data?.changed ?? null });
+    context: context.data?.text?.split("\n").length ?? null, changed: edit.data?.changed ?? null });
 }
 ```
 

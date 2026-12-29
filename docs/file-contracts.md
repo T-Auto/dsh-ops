@@ -44,7 +44,7 @@ Directory discovery and no-follow fixtures also run on macOS and Windows.
 Load the required bindings before the execution turn, using [SDK loading](ptc-sdk-loading.md). A successful `ops_load_sdk` receipt with `nextTurn: true` does not make a missing binding callable in that same `run_code`. `OpsSdk` is the complete type catalogue, not a promise that every binding is currently loaded.
 
 ```ts
-const read = await tools.ops_inspect_local_file({ path: "settings.txt" });
+const read = await tools.ops_inspect_local_file({ path: "settings.txt", joined: false });
 if (read.status !== "completed") return read;
 const row = read.data.items?.find(item => item.line === 2);
 if (!read.data.revision || !row?.text || row.truncatedInLine) {

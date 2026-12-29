@@ -39,17 +39,20 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
         assert.equal(range.skipped.type, 'integer'); assert.equal(range.items.items.properties.text.type, 'string')
       }
     }
-    const plain = await call(one, { path: file })
+    const plain = await call(one, { path: file, joined: false })
     assert.deepEqual(await call(one, { path: file, joined: false }), plain)
     assert.ok(!('text' in plain.data))
     const { items, ...facts } = plain.data
     assert.deepEqual(items.map(row => row.text), ['first', '中\rX\u2028Y', ''])
     const joined = await call(one, { path: file, joined: true })
     assert.deepEqual(joined, { status: 'completed', data: { ...facts, path: items[0].path, text: 'first\n中\rX\u2028Y\n' } })
+    const defaulted = await call(one, { path: file })
+    assert.deepEqual(defaulted, joined)
     const legacy = await call(one, { path: file, offset: 0, limit: 1, joined: true })
     const nextLine = decodeContinuation(legacy.continuation).args
     assert.equal(nextLine.offset, 2)
-    assert.equal((await call(one, nextLine)).data.items[0].line, 2)
+    assert.equal(legacy.status, 'partial'); assert.equal(legacy.data.text, 'first')
+    assert.equal((await call(one, nextLine)).data.text, '中\rX\u2028Y')
     const suffix = await call(one, { path: file, offset: 2, joined: true })
     assert.equal(suffix.data.text, '中\rX\u2028Y\n')
     assert.equal(suffix.data.skipped, 1); assert.equal(suffix.data.revision, facts.revision)
@@ -59,7 +62,8 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
       const page = await call(api, { ...(api === one ? range : { files: [range] }), joined: true })
       assert.equal(page.status, 'partial'); assert.equal(page.coverage.isComplete, false)
       const part = api === one ? page.data : page.data.items[0]
-      assert.equal(part.items[0].text, 'first'); assert.ok(!('text' in part))
+      assert.equal(part.text, 'first'); assert.equal(part.items[0].text, 'first')
+      assert.equal(part.complete, false)
       assert.equal(part.nextOffset, 2); assert.equal(part.omitted, 2)
       const next = decodeContinuation(page.continuation)
       assert.equal(next.args.joined, true); assert.equal((next.args.files?.[0] ?? next.args).offset, 2)
@@ -78,12 +82,17 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
     }
     const hex = await call(one, { path: file, joined: false, view: 'hex' })
     assert.equal(hex.data.items[0].view, 'hex')
+    const defaultHex = await call(one, { path: file, view: 'hex', limit: 1 })
+    assert.equal(defaultHex.data.items[0].view, 'hex'); assert.ok(!('text' in defaultHex.data))
     const conflict = await call(one, { path: file, joined: true, view: 'hex' })
     assert.equal(conflict.error.code, 'INVALID_ARGUMENT'); assert.equal(conflict.error.effectState, 'none')
     const child = await h.agent('joined-native', 'native', agent), native = await h.step(child)
     const result = await executeCall(h.ctx, { agent: child, toolSet: native.toolSet, callId: 'native',
       name: publicToolName(one), arguments: { path: file, joined: true } })
     assert.deepEqual(result.value, plain)
+    const nativeDefault = await executeCall(h.ctx, { agent: child, toolSet: native.toolSet, callId: 'native-default',
+      name: publicToolName(one), arguments: { path: file } })
+    assert.deepEqual(nativeDefault.value, plain)
     assert.match(result.content.map(block => block.text).join(''), /1(?: \| |\|)first/)
     fs.writeFileSync(file, 'newer')
     const stale = await call('write_file', { path: file, expectedRevision: joined.data.revision, content: 'older' })
@@ -91,16 +100,35 @@ await test('real run_code keeps file facts, incomplete rows, failed siblings and
   } finally { await h.dispose() }
 })
 
-await test('standalone PTC strips only its flag and never joins clipped lines', async () => {
+await test('standalone PTC defaults inspect to text and never joins clipped lines', async () => {
   const range = { status: 'completed', complete: true, items: [{ text: 'cut', truncatedInLine: true, bytesOmitted: 2 }] }
   let count = 0
   const api = definition(one, async args => {
     assert.deepEqual(args, { path: 'x' }); count++; return range
   })
-  assert.deepEqual((await api.execute({ path: 'x', joined: true }, {})).data, range)
+  const clipped = await api.execute({ path: 'x', joined: true }, {})
+  assert.equal(clipped.data.text, ''); assert.deepEqual(clipped.data.items, range.items)
   assert.equal((await api.execute({ path: 'x', joined: 'true' }, {})).error.code, 'INVALID_ARGUMENT')
   assert.equal(count, 1)
+  const defaulted = await api.execute({ path: 'x' }, {})
+  assert.equal(defaulted.data.text, ''); assert.deepEqual(defaulted.data.items, range.items)
+  assert.equal(count, 2)
   const ok = definition(one, async () => ({ ...range, items: [{ text: 'plain' }] }))
   assert.equal((await ok.execute({ path: 'x', joined: true }, {})).data.text, 'plain')
+  const plain = definition(one, async () => range)
+  assert.ok(!('text' in (await plain.execute({ path: 'x', joined: false }, {})).data))
+})
+await test('partial pages keep complete-line text, clipped rows and honest facts', async () => {
+  const value = { status: 'completed', complete: false, truncated: true, omitted: 2, nextOffset: 3, total: 5,
+    revision: 'r', items: [{ line: 1, text: 'a' }, { line: 2, text: 'b' },
+      { line: 3, text: 'cut', truncatedInLine: true, bytesOmitted: 2 }] }
+  const api = definition(one, async () => structuredClone(value))
+  const out = await api.execute({ path: 'x', joined: true }, {})
+  assert.equal(out.status, 'partial')
+  assert.equal(out.data.text, 'a\nb')
+  assert.deepEqual(out.data.items, value.items)
+  assert.equal(out.data.complete, false); assert.equal(out.data.truncated, true)
+  assert.equal(out.data.omitted, 2); assert.equal(out.data.nextOffset, 3)
+  assert.equal(decodeContinuation(out.continuation).args.joined, true)
 })
 report('ptc-joined-read')
