@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Accept delta-only tool-call streams and text-only JSON replies in **Organize tools** batch maintenance, raise the output ceiling to 32768 tokens with low reasoning effort, and include the finish reason and provider failure message in incomplete-call errors (#1314).
+- 让「整理工具」批量维护接受仅增量的工具调用流和纯文本 JSON 回复，将输出上限提高到 32768 tokens 并采用低推理强度，在未收到完整调用的错误中包含结束原因与提供方失败信息（#1314）。
+
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 
 - Add an always-visible host-tool whitelist beside **Organize tools**: check cataloged host targets, save `pinnedHostTools` without a model call, and see or clear pins whose catalog entry is gone. The card requires an explicit catalog and rejects stale or invented targets; host authority is unchanged.

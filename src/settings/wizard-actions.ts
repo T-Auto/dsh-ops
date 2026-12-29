@@ -37,7 +37,9 @@ import { parseWizardPinRequest, type WizardCatalog, type WizardChoice, type Wiza
 export interface WizardLlm {
   listProviders(): readonly { id: string; name?: string }[]
   listModels(provider: string): Promise<readonly { id: string; name?: string }[]>
-  stream(options: Record<string, unknown>): AsyncIterable<{ type: string; text?: string; block?: { type: string; name?: string; arguments?: string }; reason?: { kind?: string } }>
+  stream(options: Record<string, unknown>): AsyncIterable<{ type: string; index?: number; text?: string; name?: string; argumentsDelta?: string
+    block?: { type: string; name?: string; arguments?: string }
+    reason?: { kind?: string; failure?: { message?: string } } }>
 }
 
 /** The tool registry slice the enumeration needs. */
