@@ -4,7 +4,10 @@ import { capability, FILE_TOOLS, PTC_TOOLS } from '../capabilities/registry.js'
 import { dshHome } from '../paths.js'
 import { PACKAGE_ROOT } from '../execution/runtime.js'
 
-export interface ToolIndexConfig { userFile?: string
+export interface ToolIndexConfig {
+  userFile?: string
+  /** Effective caps for the user document; omitted keeps the bundled 256-entry/256-KiB defaults. */
+  limits?: CatalogLimits
   /**
    * Optional fallback channel for an unreadable user catalog.
    *
@@ -44,6 +47,25 @@ export interface IndexedTool { id: string; name: string; description: string; ex
 export interface ToolIndex { entries: readonly IndexedTool[]; sourceCount: number }
 export const MAX_FILE_BYTES = 256 * 1024
 export const DEFAULT_CATALOG_FILE = 'ops-tools.user.json'
+/** Effective entry and byte caps for one user catalog. */
+export interface CatalogLimits { maxEntries: number; maxFileBytes: number }
+/** Bounds accepted for explicit `maxCatalogEntries` / `maxCatalogBytes` configuration. */
+export const MIN_CATALOG_ENTRIES = 1
+export const MAX_CATALOG_ENTRIES = 4096
+export const MIN_CATALOG_BYTES = 16 * 1024
+export const MAX_CATALOG_BYTES = 16 * 1024 * 1024
+export const MAX_ENTRIES = 256
+export const DEFAULT_CATALOG_LIMITS: CatalogLimits = Object.freeze({ maxEntries: MAX_ENTRIES, maxFileBytes: MAX_FILE_BYTES })
+/** Combine optional configured caps with the unchanged defaults. */
+export function resolveCatalogLimits(maxEntries?: number, maxFileBytes?: number): CatalogLimits {
+  return { maxEntries: maxEntries ?? MAX_ENTRIES, maxFileBytes: maxFileBytes ?? MAX_FILE_BYTES }
+}
+/** Render a byte cap for errors; the default 262144 reads as `256 KiB`. */
+export function formatByteLimit(bytes: number): string {
+  if (bytes % (1024 * 1024) === 0) return `${bytes / (1024 * 1024)} MiB`
+  if (bytes % 1024 === 0) return `${bytes / 1024} KiB`
+  return `${bytes} bytes`
+}
 
 /** Compare catalog notifications across macOS /var aliases and Windows short paths.
  * Resolve only the parent: the reader must still validate the final file itself.
@@ -64,7 +86,6 @@ declare module '@deepseek-ai/cordis' {
     'dsh-ops/catalog-saved'(absolute: string): void
   }
 }
-export const MAX_ENTRIES = 256
 const EXECUTORS = new Set<string>([...FILE_TOOLS, ...PTC_TOOLS])
 
 /** Every executor a catalog entry may name, in the order the registry declares them. */
@@ -145,11 +166,11 @@ function printable(value: unknown, max: number): value is string {
  * or a search result, and any violation throws: whether a bad user catalog
  * degrades to the bundled one or aborts the mount is the caller's decision.
  */
-export function parseToolIndex(value: unknown, label: string, origin: IndexedToolSource = 'ops'): IndexedTool[] {
+export function parseToolIndex(value: unknown, label: string, origin: IndexedToolSource = 'ops', limits: CatalogLimits = DEFAULT_CATALOG_LIMITS): IndexedTool[] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(label + ' must contain a JSON object')
   const raw = value as Record<string, unknown>
   if ((raw.version !== 1 && raw.version !== 2) || !Array.isArray(raw.tools)) throw new Error(label + ' must use version 1 or 2 and a tools array')
-  if (raw.tools.length > MAX_ENTRIES) throw new Error(label + ' exceeds the 256-entry limit')
+  if (raw.tools.length > limits.maxEntries) throw new Error(label + ' exceeds the ' + limits.maxEntries + '-entry limit')
   const ids = new Set<string>()
   return raw.tools.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(label + ' tools[' + index + '] must be an object')
@@ -180,10 +201,10 @@ export function parseToolIndex(value: unknown, label: string, origin: IndexedToo
 }
 
 /** Apply the same file and containment checks to reads for mounting and editing. */
-export function readIndexText(file: string, label: string, root?: string): string {
+export function readIndexText(file: string, label: string, root?: string, limits: CatalogLimits = DEFAULT_CATALOG_LIMITS): string {
   const link = fs.lstatSync(file)
   if (link.isSymbolicLink()) throw new Error(label + ' must not be a symbolic link')
-  if (!link.isFile() || link.size > MAX_FILE_BYTES) throw new Error(label + ' must be a regular JSON file no larger than 256 KiB')
+  if (!link.isFile() || link.size > limits.maxFileBytes) throw new Error(label + ' must be a regular JSON file no larger than ' + formatByteLimit(limits.maxFileBytes))
   const realFile = fs.realpathSync.native(file)
   if (root !== undefined) {
     const realRoot = fs.realpathSync.native(root)
@@ -192,12 +213,12 @@ export function readIndexText(file: string, label: string, root?: string): strin
   return fs.readFileSync(file, 'utf8')
 }
 
-function readIndex(file: string, label: string, origin: IndexedToolSource, root?: string): IndexedTool[] {
-  const text = readIndexText(file, label, root)
+function readIndex(file: string, label: string, origin: IndexedToolSource, root?: string, limits: CatalogLimits = DEFAULT_CATALOG_LIMITS): IndexedTool[] {
+  const text = readIndexText(file, label, root, limits)
   let raw: unknown
   try { raw = JSON.parse(text) }
   catch (error) { throw new Error(label + ' is not valid JSON: ' + (error instanceof Error ? error.message : String(error))) }
-  return parseToolIndex(raw, label, origin)
+  return parseToolIndex(raw, label, origin, limits)
 }
 
 /**
@@ -219,7 +240,7 @@ export function loadToolIndex(config: ToolIndexConfig = {}): ToolIndex {
     const home = dshHome()
     const userPath = path.resolve(home, config.userFile)
     if (userPath !== home && !userPath.startsWith(home + path.sep)) throw new Error('user tool index path must stay under the DSH home')
-    const user = readIndex(userPath, 'user tool index', 'user', home)
+    const user = readIndex(userPath, 'user tool index', 'user', home, config.limits)
     const ids = new Set(bundled.map(entry => entry.id))
     for (const entry of user) if (ids.has(entry.id)) throw new Error('user tool index cannot shadow OPS entry id ' + entry.id)
     return { entries: [...bundled, ...user], sourceCount: 2 }

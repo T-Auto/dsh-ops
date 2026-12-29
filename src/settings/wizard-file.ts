@@ -11,11 +11,11 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ProposedTool } from './wizard-parse.js'
-import { readIndexText } from '../ptc/tool-index.js'
+import { DEFAULT_CATALOG_LIMITS, readIndexText, type CatalogLimits } from '../ptc/tool-index.js'
 
 /** Missing is distinct from an existing document that cannot be validated. */
-export function readExisting(file: string, home?: string): string | undefined {
-  try { return readIndexText(file, 'existing catalog', home) }
+export function readExisting(file: string, home?: string, limits: CatalogLimits = DEFAULT_CATALOG_LIMITS): string | undefined {
+  try { return readIndexText(file, 'existing catalog', home, limits) }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
@@ -78,7 +78,7 @@ export function catalogDocument(tools: readonly ProposedTool[], metadata: Record
  * @param root - the directory the write must stay inside; omitted by fixtures only.
  * @param expected - when provided, recheck the reviewed contents just before rename.
  */
-export function writeCatalogAtomic(absolute: string, text: string, root?: string, expected?: { previous?: string }): void {
+export function writeCatalogAtomic(absolute: string, text: string, root?: string, expected?: { previous?: string }, limits: CatalogLimits = DEFAULT_CATALOG_LIMITS): void {
   const directory = path.dirname(absolute)
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   if (root !== undefined) {
@@ -112,7 +112,7 @@ export function writeCatalogAtomic(absolute: string, text: string, root?: string
       }
     }
     if (expected) {
-      const current = readExisting(absolute, root)
+      const current = readExisting(absolute, root, limits)
       if (current !== expected.previous) throw new Error('the catalog changed before commit')
     }
     fs.renameSync(temporary, absolute)

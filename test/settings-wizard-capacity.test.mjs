@@ -12,7 +12,7 @@ const catalog = count => make(count, i => ({
   id: 'alias_' + i, kind: 'host', target: 'old_' + i, name: 'Custom ' + i, description: 'Original',
 }))
 
-function setup(home, tools, names, stamps = {}) {
+function setup(home, tools, names, stamps = {}, row = {}) {
   const file = path.join(home, 'tools.json')
   if (tools.length) fs.writeFileSync(file, JSON.stringify({ version: 2, tools, opsToolRevisions: stamps }))
   const calls = []
@@ -28,7 +28,7 @@ function setup(home, tools, names, stamps = {}) {
   }
   const wizard = new WizardActions({
     context: { get: () => undefined }, env: { DSH_HOME: home }, llm: () => llm,
-    config: () => ({ 'ops-ptc': { toolIndexFile: 'tools.json' } }),
+    config: () => ({ 'ops-ptc': { toolIndexFile: 'tools.json', ...row } }),
     tools: () => ({ getAll: () => names.map(name => ({ name, description: 'Tool' })) }),
   })
   const preview = () => wizard.maintenanceTarget()
@@ -86,6 +86,24 @@ await test('only additions consume slots even with aliases and a later update in
   assert.deepEqual(read().slice(0, 2), rows.slice(0, 2))
   assert.deepEqual(read()[2], { ...rows[2], description: 'Updated' })
   assert.equal(read().length, 256)
+}))
+
+await test('configured capacity admits the existing catalog plus the overflow that did not fit at 256', () => withTempDir('configured-capacity', async home => {
+  const original = catalog(256), names = [rea(0), rea(1), rea(2)]
+  const defaults = setup(home, original, names)
+  assert.deepEqual(defaults.preview().capacity, { used: 256, limit: 256, available: 0, overflow: 3 })
+  assert.equal(defaults.preview().batchSize, 0)
+  const { preview, send, calls, read } = setup(home, original, names, {}, { maxCatalogEntries: 512, maxCatalogBytes: 1024 * 1024 })
+  assert.deepEqual(preview().capacity, { used: 256, limit: 512, available: 256, overflow: 0 })
+  assert.equal(preview().batchSize, 3)
+  const answer = await send()
+  assert.equal(answer.saved, true, answer.problem)
+  assert.equal(answer.remaining, 0)
+  assert.deepEqual(calls, [names])
+  assert.equal(read().length, 259)
+  assert.deepEqual(read().slice(0, 256), original)
+  assert.deepEqual(read().slice(256).map(item => item.target), names)
+  assert.deepEqual(preview().capacity, { used: 259, limit: 512, available: 253, overflow: 0 })
 }))
 
 await test('partial proposals and failed-only retries leave unsaved tools pending', () => withTempDir('partial', async home => {

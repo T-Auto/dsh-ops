@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Make the `ops-ptc` user-catalog entry and byte caps configurable with `maxCatalogEntries` (1–4096, default 256) and `maxCatalogBytes` (16 KiB–16 MiB, default 256 KiB). Mounting, catalog reloads, wizard planning/capacity and `pinnedHostTools` share the effective limits; the bundled catalog keeps its built-in caps.
+- `ops-ptc` 用户目录的条目与字节上限改由 `maxCatalogEntries`（1–4096，默认 256）与 `maxCatalogBytes`（16 KiB–16 MiB，默认 256 KiB）配置。挂载、目录热重载、向导规划/容量与 `pinnedHostTools` 共用有效上限；内置目录仍按内置上限校验。
+
 ## [0.5.12] — [DSH 0.4.0+ only](release-notes/v0.5.12.md)
 
 - DSH 0.4.0+ only from 0.5.12: declare `>=0.4.0-rc.1` in both `engines.dsh` and the optional DSH peer, with optional Cordis `~4.3.0`, covering the DSH 0.4.0 RC line and later releases, and stop supporting DSH 0.3.x and versions below 0.4.0-rc.1. Move development to DSH `0.4.0-rc.1` / Cordis `4.3.0`. Reintroduce a deliberately small `src/adapter/dsh/` wire adapter for rc registration-lookup spelling and per-tool `tools:sdk` compaction; migrate LLM type augmentations to `@deepseek-ai/dsh-llm/types`, Cordis associated service keys to `:`, and fixtures for the removed PTC execution modes and `agent/request-finish` retry hook. Version-range checks cover DSH 0.4.0-rc.1 and later; the pinned rc.1 development host is part of the published compatibility range, and heavy interface or behavioral changes must not extend the adapter.

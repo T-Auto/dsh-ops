@@ -779,4 +779,26 @@ await test('a wizard save through an aliased home refreshes the same physical ca
   } finally { await shutdown(ctx) }
 }))
 
+await test('configured capacity mounts and reloads a user catalog above the default 256 entries', () => withTempDir('ptc-directory-raised-capacity', async root => {
+  const catalogs = path.join(TEST_HOME, 'catalogs')
+  fs.mkdirSync(catalogs, { recursive: true })
+  const tools = Array.from({ length: 300 }, (_, i) => ({ id: 'alias-' + String(i).padStart(3, '0'), name: 'Alias ' + i, description: 'Stat alias ' + i, executor: 'stat' }))
+  fs.writeFileSync(path.join(catalogs, 'raised.json'), JSON.stringify({ version: 1, tools }))
+  const { ctx, mint } = await setup(root, { toolIndexFile: 'catalogs/raised.json', maxCatalogEntries: 512, maxCatalogBytes: 1024 * 1024 },
+    { directory: true, resident: false, allows: () => true, dynamic: true })
+  try {
+    const owner = await mint()
+    const guidance = await text(ctx, owner)
+    assert.match(guidance, /- alias-256: Alias 256 — Stat alias 256/u)
+    assert.match(guidance, /- alias-299: Alias 299 — Stat alias 299/u)
+    const info = id => direct(ctx, owner, publicToolName('tool_info'), { id })
+    assert.equal((await info('alias-299')).status, 'completed')
+    // Reload after a save must use the raised caps too, not fall back to 256.
+    await ctx.serial('dsh-ops/catalog-saved', path.resolve(TEST_HOME, 'catalogs/raised.json'))
+    const reloaded = await info('alias-299')
+    assert.equal(reloaded.status, 'completed', JSON.stringify(reloaded))
+    assert.match(await text(ctx, owner), /- alias-299: Alias 299 — Stat alias 299/u)
+  } finally { await shutdown(ctx) }
+}))
+
 report('ptc-directory')

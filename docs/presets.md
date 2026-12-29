@@ -130,7 +130,7 @@ default comes from that profile's own composition.
 | Compaction | Official `compaction-basic` | The upstream `compaction` group is enabled by default. Overrides change only `compaction-basic` settings. |
 | Subagent delegation | upstream `delegation` group | Retains the upstream `delegation` group (`subagent`, `subagent_fork`, and `subagent-control`) because the `run_code` directory has no equivalent (#1139). The group's workflow plugins are disabled upstream |
 | Batch-call guidance | Off by default; opting in uses the legacy user-role lesson and notices | With `batchingGuidance` and `promptPolicy` on (default), system guidance uses only examples admitted this step. No opening user-role lesson; only file-tool bypass can trigger a notice. |
-| Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `instructionFileCandidates`, `personaSuffix`, `compactionThresholdRatio`, `compactionRetries`, `batchingGuidance`; `bash`, `bashPath`, `publishBashTool`, `allowSystemShellFallback`, `disclosurePolicy` and `residentTools` via YAML) |
+| Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `maxCatalogEntries`, `maxCatalogBytes`, `instructionFileCandidates`, `personaSuffix`, `compactionThresholdRatio`, `compactionRetries`, `batchingGuidance`; `bash`, `bashPath`, `publishBashTool`, `allowSystemShellFallback`, `disclosurePolicy` and `residentTools` via YAML) |
 | Default preset | decided by the host/operator | set once by the detail page's button (`applied`/`no-update`); never forced; unloading restores the host default only when the current selection is still `ops-ptc` |
 | Ordering | order 2 | order 6, sorted after the official rows |
 
