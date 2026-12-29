@@ -26,6 +26,10 @@ the sync script, how to make it the default, and the ordering required before di
   the registration and removes both. A missing or malformed fragment, a host without the preset registry, or a
   rejected registration only warns once and leaves the preset unavailable; it never takes down the plugin row
   or its tools.
+- **Mount readiness**: a native or integration row waits for its native publication and for the replacement
+  controller's initial scope pass before its `apply` resolves. Applying such a row to an existing Agent
+  therefore cannot leave the official tools it replaces visible for the first model step. PTC rows are not
+  covered by this guarantee; their readiness follows the PTC projection's own attachment.
 
 ## The fragment and the sync script
 

@@ -39,16 +39,19 @@ export interface NativePublication {
   extraGuidanceOwner?(agent: Agent): boolean
 }
 
-export function mountNative(root: Context, config: ResolvedConfig, publication: NativePublication): (agent: Agent) => boolean {
+/** A native mount keeps its guidance predicate callable and exposes publication readiness. */
+export type NativeMount = ((agent: Agent) => boolean) & { readonly ready: Promise<void> }
+
+export function mountNative(root: Context, config: ResolvedConfig, publication: NativePublication): NativeMount {
   const { id: mode, tools: names, section, gate } = publication
   let ownsGuidance: (agent: Agent) => boolean = () => false
   let worker: string
   try { worker = resolveWorker({ binaryPath: config.binaryPath }) } catch (error) {
     if (config.required) throw error
     root.logger.warn(`dsh-ops: ${mode} mode cannot resolve its native worker; native file tools stay unpublished. ${String((error as Error)?.message ?? error)}`)
-    return () => false
+    return Object.assign(() => false, { ready: Promise.resolve() })
   }
-  root.inject(['tools', 'systemPrompt', 'sandboxPolicy', 'subprocess'], async ctx => {
+  const mounting = root.inject(['tools', 'systemPrompt', 'sandboxPolicy', 'subprocess'], async ctx => {
     const tools = ctx.get('tools')
     const prompt = ctx.get('systemPrompt')
     if (!tools || !prompt) return
@@ -188,5 +191,5 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
     await Promise.all([...entries.values()].map(entry => entry.ready))
     ownership.refresh()
   })
-  return agent => ownsGuidance(agent)
+  return Object.assign((agent: Agent) => ownsGuidance(agent), { ready: Promise.resolve(mounting).then(() => undefined) })
 }

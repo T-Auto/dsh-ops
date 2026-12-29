@@ -54,11 +54,17 @@ export interface ReplacementPublication {
   ptc?: PtcServability
 }
 
-/** Select the official fallback and its counterpart in the same host resolve. */
-export function mountReplacements(root: Context, publication: ReplacementPublication): void {
+/**
+ * Select the official fallback and its counterpart in the same host resolve.
+ *
+ * The returned promise settles after the controller has inspected the existing
+ * Agents, so a row `apply` that awaits it cannot expose the unfiltered official
+ * surface for one model step. Mounts without replacement targets stay inert.
+ */
+export function mountReplacements(root: Context, publication: ReplacementPublication): Promise<void> | undefined {
   const { id: mode, targets, gate, keepOfficial, ptc } = publication
-  if (targets.size === 0) return
-  root.inject(['tools'], async ctx => {
+  if (targets.size === 0) return undefined
+  const mounting = root.inject(['tools'], async ctx => {
     const tools = ctx.get('tools')
     if (!tools) return
     const { scopeChainOf } = await loadScopes()
@@ -447,6 +453,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     }, `dsh-ops: ${mode} replacements`)
     reconcile()
   })
+  return Promise.resolve(mounting).then(() => undefined)
 }
 
 
