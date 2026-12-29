@@ -47,7 +47,7 @@ that cannot safely resume produces `RESULT_PARTIAL` with retained data and expli
 guidance, not a fabricated continuation. All retrieval still checks current authority
 and available SDK bindings. No helper automatically executes or retries a tool.
 
-For a partial read follow `nextAction` at `nextOffset`. For glob pages, pass the search cursor in `data.continuation`, not the outer Outcome descriptor.
+For a partial read follow `nextAction` at `nextOffset`, or pass the returned `continuation` envelope back as the same tool's `continuation` argument (for example `ops_grep({ continuation: result.continuation })`); the envelope restores the original query, options and next offset. For glob/grep pages the raw search cursor remains available in `data.continuation`.
 For failures with `effectState: "none"`, `error.nextAction` can suggest a read admitted this step, never a write. On non-UTF-8 input use hex. If a file is missing (`NOT_FOUND`), check the agent’s working directory; for a directory, list it with `ops_glob({path})` if available and choose a file.
 On `EDIT_CONFLICT`, check that each `oldText` matches exactly once. On `REVISION_CONFLICT`, reread and review current contents before using a new revision. If effects are uncertain, inspect the actual state first; do not replay the write.
 

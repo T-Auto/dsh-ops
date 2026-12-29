@@ -3,6 +3,7 @@ import { errorPolicy } from '../../kernel/errors.js'
 import type { CoverageMeta, EffectState, Outcome } from '../../kernel/outcome.js'
 import { continuationFor } from './continuation.js'
 import { CHANGE_FIRST, continueReading, nextStepFor } from './next-step.js'
+import { resolveContinuation } from '../../capabilities/arguments.js'
 import type { NextStepSurface } from './next-step.js'
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
@@ -32,6 +33,8 @@ function coverage(data: CanonicalData, complete: boolean): CoverageMeta {
 }
 /** Incomplete observations without a safe cursor are errors with retained data, never fabricated pages. */
 export function toOutcome(tool: string, args: unknown, value: unknown, surface?: NextStepSurface): Outcome<CanonicalData> {
+  const resolvedContinuation = resolveContinuation(tool, args)
+  if (!resolvedContinuation.error) args = resolvedContinuation.args
   const data = record(value)
   if (!data) return failure(undefined, 'RESULT_UNKNOWN', 'The worker did not return a canonical object.', 'unknown')
   const error = record(data.error)

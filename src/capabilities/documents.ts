@@ -7,16 +7,19 @@ const integer: JsonSchemaNode = { type: 'integer' }
 const boolean: JsonSchemaNode = { type: 'boolean' }
 const strings: JsonSchemaNode = { type: 'array', items: string }
 const object = (properties: Record<string, JsonSchemaNode>, required: string[] = []): ParameterSchema => ({ type: 'object', properties, required, additionalProperties: false })
+const continuation: JsonSchemaNode = { ...string, description: 'Continuation envelope returned by a previous call of this same tool; restores the full next call (path, offset and options).' }
 export const DOCUMENT_PARAMETERS = Object.freeze({
   read_pdf: object({
     path: { ...string, description: 'Regular PDF file path relative to the current session cwd.' },
     offset: { type: 'integer', default: 1, description: '1-32 pages, 1-based.' },
     limit: { type: 'integer', default: 10, description: '1-32 pages.' },
+    continuation,
   }, ['path']),
   read_docx: object({
     path: { ...string, description: 'Regular DOCX file path relative to the current session cwd. Binary DOC is unsupported.' },
     offset: { type: 'integer', default: 1, description: '1-100000 main-body paragraphs, 1-based.' },
     limit: { type: 'integer', default: 200, description: '1-1000 paragraphs.' },
+    continuation,
   }, ['path']),
   read_table: object({
     path: { ...string, description: 'Regular file path relative to the current session cwd.' },
@@ -25,6 +28,7 @@ export const DOCUMENT_PARAMETERS = Object.freeze({
     header: { type: 'boolean', default: true, description: 'First record is columns when true; empty/duplicate column names stay positional.' },
     offset: { type: 'integer', default: 1, description: '1-100000 data rows, 1-based; header is excluded.' },
     limit: { type: 'integer', default: 200, description: '1-1000 data rows.' },
+    continuation,
   }, ['path']),
 })
 export const DOCUMENT_DESCRIPTIONS = Object.freeze({

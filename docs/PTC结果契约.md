@@ -42,7 +42,7 @@ return { code: result.error.code, effectState: result.error.effectState,
 物理搜索未完成、描述符过大或无法安全续取时，返回 `RESULT_PARTIAL`、保留数据与明确指引，
 不伪造游标。每次续取仍核实当前权限与 SDK 可见性；没有自动执行或自动重试工具的辅助器。
 
-读取不完整时按 `nextAction` 从 `nextOffset` 续读。glob 续页传 `data.continuation` 中的搜索游标，不传外层 Outcome 的续取描述。
+读取不完整时按 `nextAction` 从 `nextOffset` 续读，也可把返回的 `continuation` 信封直接作为同一工具的 `continuation` 参数传回（例如 `ops_grep({ continuation: result.continuation })`），信封会还原原查询、选项与下一页偏移。glob/grep 的原始搜索游标仍在 `data.continuation` 中。
 失败且 `effectState: "none"` 时，`error.nextAction` 可建议本步获准的读取操作，不建议写入。非 UTF-8 输入可改读 hex。文件不存在（`NOT_FOUND`）时核对当前代理的工作目录；路径是目录时，如本步可用，先用 `ops_glob({path})` 列举再选具体文件。
 遇到 `EDIT_CONFLICT` 时检查每个 `oldText` 是否恰好匹配一次。遇到 `REVISION_CONFLICT` 时重新读取并审阅当前内容，再决定是否使用新版本号。副作用不确定时先核实实际状态，不要重放写操作。
 

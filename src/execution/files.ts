@@ -17,7 +17,7 @@ import { inside, anchoredPath, sessionAnchors, sameAuthority, fileWriteRoots } f
 import { exchangePooled } from './worker-pool.js'
 import { resolveWorker } from './runtime.js'
 import { FILE_MUTATIONS } from '../policy.js'
-import { normalizeArguments } from '../capabilities/arguments.js'
+import { normalizeArguments, resolveContinuation } from '../capabilities/arguments.js'
 import { resolveReadFiles } from './read-files.js'
 import { withCallBudget, CallBudgetError } from '../kernel/call-budget.js'
 import { InvocationDeadlineError } from '../lifecycle/invocations.js'
@@ -114,7 +114,9 @@ async function invokeTrusted(ctx: Context, file: string, tool: string, args: unk
   if (!['read-only', 'workspace-write', 'danger-full-access'].includes(policy?.mode)
     || typeof policy.workspaceRoot !== 'string' || !path.isAbsolute(policy.workspaceRoot)) return failure('EXECUTOR_UNAVAILABLE', 'Invalid authoritative DSH policy.')
 
-  args = normalizeArguments(tool, args)
+  const resolvedContinuation = resolveContinuation(tool, args)
+  if (resolvedContinuation.error) return failure('INVALID_ARGUMENT', resolvedContinuation.error)
+  args = normalizeArguments(tool, resolvedContinuation.args)
   if (!record(args)) return failure('INVALID_ARGUMENT', 'Arguments must be an object.')
   const mutates = (FILE_MUTATIONS as readonly string[]).includes(tool)
   const reads = tool === 'read_files' ? resolveReadFiles(args, cwd) : undefined
