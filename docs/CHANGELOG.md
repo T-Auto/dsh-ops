@@ -9,6 +9,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Add an always-visible host-tool whitelist beside **Organize tools**: check cataloged host targets, save `pinnedHostTools` without a model call, and see or clear pins whose catalog entry is gone. The card requires an explicit catalog and rejects stale or invented targets; host authority is unchanged.
 - 在「整理工具」旁新增始终可见的宿主工具白名单：可勾选当前目录中的宿主目标，并在不调用模型的情况下保存 `pinnedHostTools`；也可查看或取消目录条目已消失的旧固定项。卡片要求显式目录配置，并拒绝过期或自造的宿主目标；宿主权限不变。
+- Restore the #752 host-module anchoring dropped in 0.5.12: resolve `@deepseek-ai/dsh-scope` and `@deepseek-ai/dsh-llm` from the running host entry first, then the profile layer, and only then the bare specifier. A `link:`ed checkout or hoisted profile copy can no longer load a second `dsh-scope` instance and fail session publication with `Publication scope must match its registration context`.
+- 恢复 #752 的宿主模块锚定：`@deepseek-ai/dsh-scope` 与 `@deepseek-ai/dsh-llm` 依次从运行入口、profile 层、最后裸导入解析。0.5.12 退回裸导入会让 `link:` 检出或 profile 中被提升的副本加载第二份 `dsh-scope`，导致会话发布报 `Publication scope must match its registration context`。
 
 ## [0.5.12] — [DSH 0.4.0+ only](release-notes/v0.5.12.md)
 
