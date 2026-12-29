@@ -141,13 +141,15 @@ export class WizardActions {
    * Save the organizer's always-visible host list.
    *
    * Only a cataloged host target, or a pin already in the settings, is accepted; the
-   * page cannot invent a target. A changed catalog or concurrent catalog operation
-   * invalidates the read revision so a stale tab cannot overwrite a newer choice.
+   * page cannot invent a target. A changed catalog, pin-affecting configuration or
+   * concurrent catalog operation invalidates the read revision so a stale tab cannot
+   * overwrite a newer choice.
    * @param input - the read revision and the complete desired pin list.
    * @returns the refreshed view after the host accepted the write.
    */
   async setPins(input: WizardPinRequest): Promise<WizardPinsView> {
     const request = parseWizardPinRequest(input)
+    if (this.legacyPtcRow()) throw new Error('This row still uses the legacy lean-ptc section. Migrate it to ops-ptc before changing pinned host tools.')
     if (this.pending && this.pending.expires <= this.now()) this.pending = undefined
     if (this.running || this.pending) throw new Error('another catalog operation is in progress')
     const current = this.pinsView()
@@ -164,6 +166,16 @@ export class WizardActions {
       return this.pinsView(pinned)
     } finally { this.running = false }
   }
+  /** Whether the stored row still declares the retired lean-ptc section. */
+  private legacyPtcRow(): boolean {
+    const raw = this.options.config?.()
+    if (raw !== null && typeof raw === 'object' && !Array.isArray(raw) && Object.hasOwn(raw, 'lean-ptc')) return true
+    const editor = this.options.context.get?.('configEditor') as {
+      entries?: () => readonly { options?: { id?: string; config?: unknown } }[]
+    } | undefined
+    const stored = editor?.entries?.()?.find?.(row => row.options?.id === 'dsh-ops')?.options?.config
+    return stored !== null && typeof stored === 'object' && !Array.isArray(stored) && Object.hasOwn(stored, 'lean-ptc')
+  }
   /** Build the pin view from the same validated row and catalog the session reads. */
   private pinsView(pinnedOverride?: string[]): WizardPinsView {
     const state = this.targetState()
@@ -177,14 +189,20 @@ export class WizardActions {
     const entries = raw === undefined ? [] : parseToolIndex(JSON.parse(raw), 'existing catalog', 'user')
     const reserved = new Set(loadToolIndex().entries.map(entry => entry.id))
     if (entries.some(entry => reserved.has(entry.id))) throw new Error('The user catalog shadows a bundled tool ID')
-    const hosts = entries.filter(entry => entry.kind === 'host')
-      .map(({ id, name, executor }) => ({ id, name, target: executor }))
+    const hosts: WizardPinsView['entries'] = []
+    const known = new Set<string>()
+    for (const entry of entries) {
+      if (entry.kind !== 'host' || known.has(entry.executor)) continue
+      known.add(entry.executor)
+      hosts.push({ id: entry.id, name: entry.name, target: entry.executor })
+    }
     const pinned = [...new Set(pinnedOverride ?? cfg.pinnedHostTools ?? [])].sort()
-    const known = new Set(hosts.map(entry => entry.target))
-    const revision = createHash('sha256').update(JSON.stringify([target.relative, state.configured, raw, pinned])).digest('hex')
+    const active = row.enabled && cfg.toolIndexFile !== undefined && cfg.dynamicTools === true && cfg.residentTools !== false
+    const revision = createHash('sha256').update(JSON.stringify([
+      target.relative, state.configured, raw, pinned, row.enabled, cfg.dynamicTools, cfg.residentTools,
+    ])).digest('hex')
     return { file: target.relative, configured: state.configured !== undefined, entries: hosts, pinned,
-      orphan: pinned.filter(target => !known.has(target)),
-      active: row.enabled && cfg.toolIndexFile !== undefined && cfg.dynamicTools === true && cfg.residentTools !== false, revision }
+      orphan: pinned.filter(name => !known.has(name)), active, revision }
   }
   private inventory(pending: Candidate[]): WizardTarget {
     const state = this.targetState()

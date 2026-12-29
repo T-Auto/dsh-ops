@@ -630,4 +630,31 @@ await test('organizer pins only known host targets and rejects a stale or invent
   await assert.rejects(noIndex.setPins({ revision: noIndex.pins().revision, pinned: ['webctl_tools'] }), /toolIndexFile/)
   assert.deepEqual(wizard.pins().entries.length, 2, 'reads never rewrite the catalog')
 }))
+
+await test('pin saves reject a legacy lean-ptc row before shadowing it', () => withTempDir('pinned-legacy', async home => {
+  seed(home, [entry('web', 'webctl_tools')])
+  const wizard = host(home, { config: () => ({ 'lean-ptc': { toolIndexFile: 'ops-tools.user.json' } }),
+    settings: () => { throw new Error('legacy row must not be written') } })
+  const view = wizard.pins()
+  assert.equal(view.configured, true)
+  await assert.rejects(wizard.setPins({ revision: view.revision, pinned: ['webctl_tools'] }), /legacy lean-ptc/)
+}))
+
+await test('pin revisions cover pin-affecting gates and aliases share one target row', () => withTempDir('pinned-gates', async home => {
+  seed(home, [entry('web', 'webctl_tools'), entry('web_alias', 'webctl_tools'), entry('office', 'office_tools')])
+  let dynamic = true
+  const wizard = host(home, {
+    config: () => ({ 'ops-ptc': { toolIndexFile: 'ops-tools.user.json', dynamicTools: dynamic } }),
+    settings: () => { throw new Error('stale revision must not be written') },
+  })
+  const view = wizard.pins()
+  assert.deepEqual(view.entries.map(row => row.target), ['webctl_tools', 'office_tools'])
+  assert.equal(view.active, true)
+  dynamic = false
+  const inactive = wizard.pins()
+  assert.equal(inactive.active, false)
+  assert.notEqual(inactive.revision, view.revision)
+  await assert.rejects(wizard.setPins({ revision: view.revision, pinned: ['office_tools'] }), /changed\. Reopen/)
+}))
+
 report('settings-wizard')
