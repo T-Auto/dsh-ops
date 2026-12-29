@@ -7,12 +7,11 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-- Stop a new session from making every open session re-read the tool registry. Registry writes now keep
-  the session they belong to even when the shared retry queue runs them later, so only that session and
-  its descendants re-check their tools, and a session's tool list asks the host once per tool name
-  (#1143, #1301).
-- 新建会话不再让所有已打开的会话重新读取工具注册表。注册写入即使由共享重试队列延后执行，也会保留其所属会话，
-  因此只有该会话及其子会话重新检查工具；会话的工具列表对每个工具名只询问宿主一次（#1143、#1301）。
+- Stop a new session from making every open session re-check the tools it publishes. Registry writes now
+  keep the session they belong to even when the shared retry queue runs them later, so only that session
+  and its descendants re-check (#1378, #1143, #1301).
+- 新建会话不再让所有已打开的会话重新检查各自发布的工具。注册写入即使由共享重试队列延后执行，也会保留其
+  所属会话，因此只有该会话及其子会话重新检查（#1378、#1143、#1301）。
 
 ## [0.5.12] — [DSH 0.4.0+ only](release-notes/v0.5.12.md)
 

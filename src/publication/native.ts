@@ -95,7 +95,7 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
           const remove = publicationRegistration(entry.ctx!, () => registerConditional(getTools(entry.ctx!) ?? tools, tool, {
             whenSync: activationScope => activationScope === agent && cover(agent)
               && isPtcScopeSync(tools, activationScope) === false,
-          }), agent)
+          }))
           registrations.push(remove)
           return remove
         }, { inheritable: false, priority: 10 })

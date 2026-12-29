@@ -198,12 +198,12 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     }
   }
   const register = (entry: Entry, owner: Context, definition: HostShellDefinition) =>
-    publicationRegistration(owner, () => withToolChange([entry.agent], () => {
+    publicationRegistration(owner, () => {
       if (stopped || entries.get(entry.agent) !== entry || entry.ctx !== owner) throw new Error('Bash owner retired')
       const tools = getTools(owner)
       if (typeof tools?.register !== 'function') throw new Error('Scoped tools.register unavailable')
       return tools.register(definition)
-    }))
+    }, entry.agent)
   /** Whether the host refused this very tool name in this very registry layer. */
   const nameConflict = (error: unknown): boolean => /is already registered/i.test(errorMessage(error))
 
@@ -332,12 +332,12 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
       if (toolLookup(tools, BASH_TOOL, agent)) {
         const owner = entry.ctx
         try {
-          const dispose = publicationRegistration(owner, () => withToolChange([agent], () => {
+          const dispose = publicationRegistration(owner, () => {
             if (stopped || entries.get(agent) !== entry || entry.ctx !== owner) throw new Error('Bash owner retired')
             const scoped = getTools(owner)
             if (typeof scoped?.restrict !== 'function') throw new Error('Scoped tools.restrict unavailable')
             return scoped.restrict({ deny: [BASH_TOOL] })
-          }))
+          }, agent)
           entry.dispose = dispose
           void publicationReady(dispose).then(() => {
             if (entry.dispose === dispose) entry.published = false

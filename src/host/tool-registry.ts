@@ -193,11 +193,13 @@ function registeredDefinitionsWithConditional(candidate: HostTools, scope?: obje
   if (known === undefined) return listed
   // Every open session registers the same names, and a scope resolves a name to one definition:
   // ask once per name, not once per definition.
-  const extra: ToolDefinition[] = []
-  for (const name of new Set([...known].map(definition => definition.name))) {
-    const definition = registrationOf(candidate, name, scope)
-    if (definition !== undefined && known.has(definition) && !listed.includes(definition)) extra.push(definition)
-  }
+  const present = new Set(listed)
+  const resolved = new Map<string, ToolDefinition | undefined>()
+  const extra = [...known].filter(definition => {
+    if (present.has(definition)) return false
+    if (!resolved.has(definition.name)) resolved.set(definition.name, registrationOf(candidate, definition.name, scope))
+    return resolved.get(definition.name) === definition
+  })
   return extra.length === 0 ? listed : [...listed, ...extra]
 }
 

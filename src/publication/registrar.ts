@@ -74,7 +74,8 @@ const published = new WeakMap<ToolDefinition, { root: object; current(): boolean
 const conditionalPublications = new WeakSet<ToolDefinition>()
 /**
  * One tools service rebuilds its complete visible table on every `definitions()`
- * call, and a live publication re-reads that table on every `tools/change`. With
+ * call, and a live publication re-reads that table on every `tools/change` that
+ * concerns its scope. With
  * every publication registering its own global listener, that cost grew with the
  * number of published tools (#1050, #1104). Publications sharing one underlying
  * service now share one answer per viewing scope, so one change costs one rebuild
@@ -335,7 +336,8 @@ export async function acquire(ctx: Context, scope: object | undefined, name: str
   const unwatch = ctx.on('tools/change', () => {
     if (!owed) return
     owed = false
-    refresh()
+    // A failed refresh leaves the publication withdrawn; any later change may repair it.
+    try { refresh() } catch (error) { owed = true; throw error }
   }, { global: true, prepend: true })
   const entry: Entry = { canonical, owner: ctx, currentDefinition: () => (!closed && !retired && live && grants.size > 0 ? definition : undefined), lease(owner) {
     if (owner !== ctx) throw new Error('Publication consumers must share a stable owner context')
