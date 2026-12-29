@@ -4,6 +4,8 @@ import { onToolChange, withToolChange } from '../lib/publication/changes.js'
 import { publicationReady, publicationRegistration } from '../lib/publication/reentry.js'
 import { acquire } from '../lib/publication/registrar.js'
 import { mountReplacements } from '../lib/publication/replacements.js'
+import { surfaceOf } from '../lib/publication/surface.js'
+import { installHostShellDenial } from '../lib/assembly/host-shell.js'
 import { registerConditional, toolDefinitions } from '../lib/host/tool-registry.js'
 import { publicToolName } from '../lib/policy.js'
 import { bootHost, shutdown } from './lib/host.mjs'
@@ -158,5 +160,98 @@ for (const shared of ['every session', 'their parent session']) {
     } finally { await shutdown(ctx) }
   })
 }
+
+await test('a counterpart withdrawn in another session while a new one hides its official tool gives the official tool back', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const counterpart = publicToolName('inspect_local_file')
+    const open = session(ctx, 'open'), added = session(ctx, 'added'), agents = [open]
+    ctx.provide('agents', { list: () => agents })
+    tools.register(tool('read'))
+    const withdraw = publicationRegistration(open.ctx, () => open.ctx.get('tools').register(tool(counterpart)), open)
+    added.ctx.get('tools').register(tool(counterpart))
+    await ctx.plugin({ apply(inner) { mountReplacements(inner, { id: 'nested-withdrawal', targets: new Map([['read', counterpart]]),
+      gate: { allows: () => true }, keepOfficial: () => false }) } })
+    await settle()
+    assert.equal(lookupOf(tools, 'read', open), undefined, 'the open session starts with the official tool hidden')
+    let withdrawn = false
+    ctx.on('tools/change', () => {
+      if (withdrawn || lookupOf(tools, 'read', added)) return
+      withdrawn = true
+      withdraw()
+    }, { global: true })
+    agents.push(added)
+
+    await ctx.serial('agent/created', { agent: added, source: 'create' })
+    await settle()
+
+    assert.equal(withdrawn, true)
+    assert.equal(lookupOf(tools, counterpart, open), undefined)
+    assert.ok(lookupOf(tools, 'read', open), 'a session must never lose both tools')
+  } finally { await shutdown(ctx) }
+})
+
+await test('a registration without a scope that lands inside another session\'s change still reaches every session', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const writer = session(ctx, 'writer'), open = session(ctx, 'open')
+    ;(await acquire(open.ctx, open, 'queued_global_fixture', metadata)).grant(grantTo(open))
+    const source = tool('queued_global_fixture')
+    let queued = false
+    ctx.on('tools/change', () => {
+      if (queued) return
+      queued = true
+      publicationRegistration(ctx, () => tools.register(source))
+    }, { global: true })
+    withToolChange([writer], () => publicationRegistration(writer.ctx, () => writer.ctx.get('tools').register(tool('unrelated')), writer))
+    await settle()
+    assert.equal(lookupOf(tools, 'queued_global_fixture', open), source)
+  } finally { await shutdown(ctx) }
+})
+
+await test('a refresh that failed is retried on the next change, whichever session it names', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const open = session(ctx, 'open'), other = session(ctx, 'other')
+    ;(await acquire(open.ctx, open, 'retried_fixture', metadata)).grant(grantTo(open))
+    let failing = false
+    tools.include({ get: () => undefined, getAll: () => { if (failing) throw new Error('transient registry failure'); return [] } })
+    failing = true
+    assert.throws(() => ctx.emit('tools/change'))
+    failing = false
+    assert.equal(lookupOf(tools, 'retried_fixture', open), undefined, 'the failed refresh withdrew the tool')
+    withToolChange([other], () => other.ctx.get('tools').register(tool('unrelated')))
+    assert.ok(lookupOf(tools, 'retried_fixture', open))
+  } finally { await shutdown(ctx) }
+})
+
+await test('another session withdrawing a tool leaves the listing of an open session in the same order', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    const publish = (agent, name) => registerConditional(agent.ctx.get('tools'), tool(name), { whenSync: () => false })
+    const other = session(ctx, 'other'), open = session(ctx, 'open')
+    const withdraw = publish(other, 'order_one')
+    publish(other, 'order_two')
+    publish(open, 'order_one')
+    publish(open, 'order_two')
+    const before = surfaceOf(tools, open)
+    withdraw()
+    assert.equal(surfaceOf(tools, open), before)
+  } finally { await shutdown(ctx) }
+})
+
+await test('denying a host shell tool in a new session names that session', async () => {
+  const { ctx, tools } = await bootHost()
+  try {
+    tools.register(tool('bash'))
+    await ctx.plugin({ inject: ['tools'], apply(inner) { installHostShellDenial(inner, { deniedHostTools: ['bash'] }) } })
+    const added = session(ctx, 'added')
+    const announced = []
+    onToolChange(ctx, scopes => { announced.push(scopes) })
+    await ctx.serial('agent/created', { agent: added, source: 'create' })
+    assert.equal(lookupOf(tools, 'bash', added), undefined)
+    assert.deepEqual(announced, [[added]])
+  } finally { await shutdown(ctx) }
+})
 
 report('session-sibling-cost')

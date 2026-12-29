@@ -5,6 +5,7 @@ import * as discoveryModule from '../lib/discovery/index.js'
 import * as ptcModule from '../lib/publication/ptc.js'
 import { mountSessionBash } from '../lib/session-shells.js'
 import { isPresentationProbe } from '../lib/publication/presentation.js'
+import { onToolChange } from '../lib/publication/changes.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { executableOf, lookupOf } from './lib/tools-service.mjs'
@@ -47,6 +48,7 @@ for (const mode of ['native', 'ptc']) await test(`new ${mode} sessions preserve 
     await ctx.plugin(discovery,{binaryPath:WORKER,required:true,allowedTools:DISCOVERY_POOL})
     await ctx.plugin(ptc,{binaryPath:WORKER,required:true,allowedTools:PTC_POOL})
     let changes=0, baselineChanges;ctx.on('tools/change',()=>{changes++})
+    const announced=[];onToolChange(ctx,scopes=>{announced.push(scopes)})
     for(let i=0;i<SESSIONS;i++){
       const agent={id:mode+'-'+i,session:{id:mode+'-'+i,header:{cwd:dir}}}
       const scope=createScope(ctx,agent);agent.ctx=scope.ctx;scopes.push(scope)
@@ -55,8 +57,9 @@ for (const mode of ['native', 'ptc']) await test(`new ${mode} sessions preserve 
       if(mode==='ptc') await agent.ctx.plugin({inject:['tools','systemPrompt'],apply(inner){selectExecutor(inner, 'ptc')}})
       await flush()
       const identities=agents.map(a=>['ops_bash','ops_load_sdk','ops_discover_tools'].map(name=>lookupOf(tools,name,a)))
-      counts.clear(); changes=0;agents.push(agent)
+      counts.clear(); changes=0; announced.length=0;agents.push(agent)
       await ctx.serial('agent/created',{agent});await flush()
+      assert.ok(announced.length>0 && announced.every(scopes=>scopes?.length && scopes.every(scope=>scope===agent)),'every change of an attach names the new session only')
       const old=agents.slice(0,-1)
       assert.equal(old.reduce((sum,a)=>sum+(counts.get(a)??0),0),0,'attach must not assemble old roots')
       old.forEach((a,j)=>['ops_bash','ops_load_sdk','ops_discover_tools'].forEach((name,k)=>assert.equal(lookupOf(tools,name,a),identities[j][k],name+' identity must survive sibling creation')))
