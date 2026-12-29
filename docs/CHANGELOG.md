@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Add an always-visible host-tool whitelist beside **Organize tools**: check cataloged host targets, save `pinnedHostTools` without a model call, and see or clear pins whose catalog entry is gone. The card requires an explicit catalog and rejects stale or invented targets; host authority is unchanged.
+- 在「整理工具」旁新增始终可见的宿主工具白名单：可勾选当前目录中的宿主目标，并在不调用模型的情况下保存 `pinnedHostTools`；也可查看或取消目录条目已消失的旧固定项。卡片要求显式目录配置，并拒绝过期或自造的宿主目标；宿主权限不变。
+
 ## [0.5.12] — [DSH 0.4.0+ only](release-notes/v0.5.12.md)
 
 - DSH 0.4.0+ only from 0.5.12: declare `>=0.4.0-rc.1` in both `engines.dsh` and the optional DSH peer, with optional Cordis `~4.3.0`, covering the DSH 0.4.0 RC line and later releases, and stop supporting DSH 0.3.x and versions below 0.4.0-rc.1. Move development to DSH `0.4.0-rc.1` / Cordis `4.3.0`. Reintroduce a deliberately small `src/adapter/dsh/` wire adapter for rc registration-lookup spelling and per-tool `tools:sdk` compaction; migrate LLM type augmentations to `@deepseek-ai/dsh-llm/types`, Cordis associated service keys to `:`, and fixtures for the removed PTC execution modes and `agent/request-finish` retry hook. Version-range checks cover DSH 0.4.0-rc.1 and later; the pinned rc.1 development host is part of the published compatibility range, and heavy interface or behavioral changes must not extend the adapter.

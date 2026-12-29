@@ -31,13 +31,16 @@ await test('the page matches the host descriptor, and the opt-in switches share 
     // card (which writes it when the row names none), and the PTC rows'
     // disclosurePolicy to the disclosure card — none is a boolean switch above.
     const cardKeys = [
-      ...(section === 'ops-ptc' ? ['toolIndexFile'] : ['bashPath']),
+      ...(section === 'ops-ptc' ? ['toolIndexFile', 'pinnedHostTools'] : ['bashPath']),
       ...(section === 'ptc' ? ['disclosurePolicy'] : []),
     ]
     assert.deepEqual([...group.fields.map(spec => spec.path[1]), 'enabled', ...cardKeys].sort(), Object.keys(Config.dict[section].dict).sort(), section)
     if (section !== 'ops-ptc') assert.equal(Config.dict[section].dict.bashPath.meta.volatile, true)
     if (section === 'ptc') assert.equal(Config.dict[section].dict.disclosurePolicy.meta.volatile, true)
-    if (section === 'ops-ptc') assert.equal(Config.dict[section].dict.toolIndexFile.meta.volatile, true)
+    if (section === 'ops-ptc') {
+      assert.equal(Config.dict[section].dict.toolIndexFile.meta.volatile, true)
+      assert.equal(Config.dict[section].dict.pinnedHostTools.meta.volatile, true)
+    }
   }
   // compat/panel/tui used to be three single-switch cards; they are one card now.
   const other = GROUPS.find(group => group.id === 'other')
