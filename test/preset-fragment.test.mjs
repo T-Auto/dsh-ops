@@ -67,17 +67,17 @@ await test('the fragment carries progress updates and every restored official ca
   }
 })
 
-await test('the selector shows a Chinese description under the unchanged preset name', () => {
-  // The host renders config.name and config.description verbatim in the preset
-  // selector, so these two strings are user-visible text. Pin the exact Chinese
-  // sentence and keep the ASCII name, which must read the same in every locale.
-  const expectedDescription = '代码驱动的 PTC 工具面，由 dsh-ops 的 ops_* 工具扩展。'
+await test('the selector shows the shipped English default description under the unchanged preset name', () => {
+  // The host preset schema carries one unlocalized description string and only
+  // translates its own built-in preset ids. ops-ptc publishes its own copy, so
+  // the fragment ships an English default that every UI locale renders verbatim.
+  const expectedDescription = 'Code-driven PTC tool surface, extended by dsh-ops ops_* tools.'
   assert.equal(PRESET_NAME, 'OPS (PTC)')
   assert.equal(PRESET_DESCRIPTION, expectedDescription)
   const { document } = parsePreset(text)
   const config = document[0].insert[0].config
   assert.equal(config.name, 'OPS (PTC)')
-  assert.equal(config.description, expectedDescription, 'the shipped fragment carries the Chinese selector text')
+  assert.equal(config.description, expectedDescription, 'the shipped fragment carries the English default selector text')
 })
 
 await test('the registry preset has one document row and no retired office row', () => {

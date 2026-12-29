@@ -67,9 +67,10 @@ Runtime checks show a busy state. Niubash installation shows observed download b
 time through the host `agentPresets.register`, using the shipped `presets/ops-ptc.patch.yml` fragment parsed by
 the host's `loadOverlayPatches`; there is no matching preset row in the plugin manager, and disabling the
 `dsh-ops` row removes the preset with it. In the host picker it is named `OPS (PTC)` and described as
-"代码驱动的 PTC 工具面，由 dsh-ops 的 ops_* 工具扩展。"; whether it is the default is controlled by
-the row's status card, which sets it once when pressed. Generation and the manual default paths are covered in
-[Presets and the default mode](presets.md).
+"Code-driven PTC tool surface, extended by dsh-ops ops_* tools." The host preset schema carries one
+unlocalized description string, so the shipped fragment uses this English default in every UI locale; whether
+it is the default is controlled by the row's status card, which sets it once when pressed. Generation and the
+manual default paths are covered in [Presets and the default mode](presets.md).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
