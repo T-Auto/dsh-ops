@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Cancel or drain non-2xx response bodies from the manual-install **open home** request and the report viewer's session-index/report loads, so repeated failures cannot leak undrained HTTP sockets/file descriptors; failure display, busy-state reset, and viewer fallback behavior are unchanged.
+- 手动安装「打开目录」请求及报告查看器的会话索引/报告加载返回非 2xx 时取消或读尽响应体，避免连续失败泄漏未排空的 HTTP 连接/文件描述符；失败提示、忙碌状态复位和查看器退级行为保持不变。
+
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 
 - Add an always-visible host-tool whitelist beside **Organize tools**: check cataloged host targets, save `pinnedHostTools` without a model call, and see or clear pins whose catalog entry is gone. The card requires an explicit catalog and rejects stale or invented targets; host authority is unchanged.
