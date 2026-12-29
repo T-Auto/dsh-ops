@@ -54,15 +54,24 @@ function hostModuleUrl(specifier: string): string | undefined {
   return entry === undefined ? undefined : moduleFrom(entry, specifier)
 }
 
+/** This package's own install root: a copy resolved inside it is never the running host's. */
+const packageRoot = new URL('../../', import.meta.url).href
+
 /** Package.json anchors in the profile layer, for hosts reachable only there. */
 function profileAnchors(): string[] {
   const layer = profileLayer()
   const anchors = [path.join(layer, 'package.json')]
+  let names: string[] = []
   try {
-    for (const entry of readdirSync(layer, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.isDirectory()) anchors.push(path.join(layer, entry.name, 'package.json'))
-    }
+    names = readdirSync(layer, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
   } catch { /* no profile layer */ }
+  // Prefer the profile that loads this copy, so a sibling profile's hoist is never chosen.
+  const own = path.relative(layer, fileURLToPath(packageRoot)).split(path.sep)[0]
+  if (own !== '' && own !== '..' && !path.isAbsolute(own)) {
+    const index = names.indexOf(own)
+    if (index > 0) names = [own, ...names.slice(0, index), ...names.slice(index + 1)]
+  }
+  for (const name of names) anchors.push(path.join(layer, name, 'package.json'))
   return anchors
 }
 
@@ -74,9 +83,6 @@ function profileModuleUrl(specifier: string): string | undefined {
   }
   return undefined
 }
-
-/** This package's own install root: a copy resolved inside it is never the running host's. */
-const packageRoot = new URL('../../', import.meta.url).href
 
 /** Whether one URL sits inside this package's checkout or the profile tree that loads it. */
 function untrustedSource(url: string): boolean {

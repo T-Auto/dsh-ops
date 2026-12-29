@@ -124,6 +124,7 @@ await test('a profile install without a host copy falls back to its profile laye
   withTempDir('host-scope-profile', async root => {
     const installed = installHost(root)
     scopeCopy(path.join(root, 'profiles', 'web'), 'hoisted')
+    scopeCopy(path.join(root, 'profiles', 'desktop'), 'desktop')
     const entry = hostEntry(path.join(root, 'host'), installed)
     const result = run(entry, path.join(root, 'host'), root)
     assert.equal(result.status, 0, result.stderr)
