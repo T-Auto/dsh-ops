@@ -1,6 +1,6 @@
 /** Opening one session must not make every live session re-read the tool registry (#1143, #1301). */
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { onToolChange } from '../lib/publication/changes.js'
+import { onToolChange, withToolChange } from '../lib/publication/changes.js'
 import { publicationReady, publicationRegistration } from '../lib/publication/reentry.js'
 import { acquire } from '../lib/publication/registrar.js'
 import { mountReplacements } from '../lib/publication/replacements.js'
@@ -140,5 +140,23 @@ await test('a scoped registration in a parent session still withdraws the fallba
     assert.equal(lookupOf(tools, 'inherited_fixture', child), source)
   } finally { await shutdown(ctx) }
 })
+
+for (const shared of ['every session', 'their parent session']) {
+  await test(`a source registered for ${shared} withdraws the fallback of every session that published one`, async () => {
+    const { ctx, tools } = await bootHost()
+    try {
+      const parent = shared === 'their parent session' ? session(ctx, 'parent') : undefined
+      const open = ['first', 'second', 'third'].map(id => session(ctx, id, parent))
+      for (const agent of open) (await acquire(agent.ctx, agent, 'shared_fixture', metadata)).grant(grantTo(agent))
+      const source = tool('shared_fixture')
+      // Another plugin registers directly, not through this package's queue, so each
+      // session's withdrawal announces itself while the others still owe theirs.
+      const register = () => (parent?.ctx ?? ctx).get('tools').register(source)
+      if (parent) withToolChange([parent], register)
+      else register()
+      for (const agent of open) assert.equal(lookupOf(tools, 'shared_fixture', agent), source, agent.id)
+    } finally { await shutdown(ctx) }
+  })
+}
 
 report('session-sibling-cost')
