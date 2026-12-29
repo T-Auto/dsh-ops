@@ -10,7 +10,7 @@ import { publicToolName } from '../lib/policy.js'
 requireWorker('canonical-file-runtime')
 
 await test('real worker Native text and run_code share the canonical file outcome', async () => {
-  const h = await canonicalFixture()
+  const h = await canonicalFixture(['read_files'])
   const dir = fs.mkdtempSync(path.join(TEST_HOME, 'canonical-files-'))
   const file = path.join(dir, 'canonical-file.txt')
   try {
@@ -52,9 +52,27 @@ await test('real worker Native text and run_code share the canonical file outcom
         assert.match(result.value.continuation, /^ops-next-v1:/)
         assert.equal(result.value.data.items.length, 1)
         assert.match(result.value.nextAction, /ops_glob /, 'the shared runtime renders the continuation as an executable call')
+        if (name === 'glob') {
+          const resumed = await executeCall(h.ctx, { agent: child, toolSet: c.toolSet, callId: 'case-glob-resume',
+            name: publicToolName('glob'), arguments: { continuation: result.value.continuation } })
+          assert.notEqual(resumed.value.status, 'error', JSON.stringify(resumed))
+          assert.equal(resumed.value.data.items.length, 1)
+          const itemPath = item => typeof item === 'string' ? item : item.path
+          assert.notEqual(itemPath(resumed.value.data.items[0]), itemPath(result.value.data.items[0]))
+        }
       }
       console.log('       Real worker branch:', name, result.value.status, result.value.error?.code ?? 'continuation')
     }
+    const longFile = path.join(dir, 'long-file.txt')
+    fs.writeFileSync(longFile, 'one\ntwo\nthree\n')
+    const readArgs = { files: [{ path: longFile, offset: 1, limit: 1 }] }
+    const readFirst = await executeCall(h.ctx, { agent: child, toolSet: c.toolSet, callId: 'case-read-files-first',
+      name: publicToolName('read_files'), arguments: readArgs })
+    assert.equal(readFirst.value.status, 'partial', JSON.stringify(readFirst))
+    const readNext = await executeCall(h.ctx, { agent: child, toolSet: c.toolSet, callId: 'case-read-files-continuation',
+      name: publicToolName('read_files'), arguments: { continuation: readFirst.value.continuation } })
+    assert.notEqual(readNext.value.status, 'error', JSON.stringify(readNext))
+    assert.equal(readNext.value.data.items[0].items[0].line, 2)
     const refused = await executeCall(h.ctx, { agent: child, toolSet: c.toolSet, callId: 'dir-refused',
       name: h.definition.name, arguments: { path: dir } })
     assert.equal(refused.value.status, 'error', JSON.stringify(refused))

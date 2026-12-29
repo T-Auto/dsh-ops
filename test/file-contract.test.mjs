@@ -101,6 +101,16 @@ await test('result help keeps stored-row completeness while defaults live only i
   assert.doesNotMatch(NATIVE_RESULT_DESCRIPTION, /defaults|Page defaults|equals filters before fields/)
 })
 
+await test('readers advertise continuation envelopes and read_files can resume without restating files', () => {
+  for (const tool of ['inspect_local_file', 'diff', 'read_files', 'read_table', 'read_docx', 'read_pdf']) {
+    assert.equal(PARAMETERS[tool].properties.continuation.type, 'string', tool)
+    assert.match(PARAMETERS[tool].properties.continuation.description, /continuation/i, tool)
+  }
+  assert.ok(!PARAMETERS.read_files.required.includes('files'))
+  assert.match(PARAMETERS.read_files.properties.files.description, /unless continuation supplies the next page/)
+  for (const tool of ['glob', 'grep']) assert.match(PARAMETERS[tool].properties.continuation.description, /ops-next-v1 envelope/)
+})
+
 await test('every file tool states that failures are values, not thrown errors', () => {
   for (const tool of Object.keys(PARAMETERS)) {
     if (tool === 'read_files') assert.match(DESCRIPTIONS[tool], /Failures return status:error\|rejected and error\.code, not exceptions\.$/)

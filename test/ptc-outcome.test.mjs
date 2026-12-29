@@ -1,6 +1,7 @@
 import { assertSupportedJsonSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { jsonSchemaToTs } from './lib/executor-packages.mjs'
 import { toOutcome } from '../lib/projections/ptc/outcome.js'
+import { normalizeArguments, resolveContinuation } from '../lib/capabilities/arguments.js'
 import { continuationFor, decodeContinuation } from '../lib/projections/ptc/continuation.js'
 import { outcomeSchema } from '../lib/projections/ptc/schema.js'
 import { canonicalOutput } from '../lib/projections/ptc/canonical-schema.js'
@@ -227,5 +228,39 @@ await test('canonical metadata accepts unavailable timestamps without weakening 
       : { ...data, items: [{ ...data.items[0], modified: 'not-a-time' }] }
     assert.ok(validateJsonSchemaValue(schema, { status: 'completed', data: invalid }).length > 0)
   }
+})
+await test('returned continuation envelopes are accepted as the same tool continuation argument', () => {
+  const grepArgs = { pattern: '环境', glob: ['*.md'], limit: 1 }
+  const first = toOutcome('grep', grepArgs, { complete: false, scanComplete: true, continuation: 'raw-1', nextOffset: 1, items: [{ path: '/a.md', line: 1, text: 'x' }] })
+  assert.equal(first.status, 'partial')
+  const resolvedGrep = resolveContinuation('grep', { continuation: first.continuation })
+  assert.equal(resolvedGrep.error, undefined)
+  assert.deepEqual(resolvedGrep.args, { ...grepArgs, continuation: 'raw-1', offset: 1 })
+  assert.deepEqual(normalizeArguments('grep', resolvedGrep.args), { ...grepArgs, continuation: 'raw-1', offset: 1 })
+  const second = toOutcome('grep', { continuation: first.continuation }, { complete: false, scanComplete: true, continuation: 'raw-2', nextOffset: 2, items: [{ path: '/b.md', line: 2, text: 'y' }] })
+  assert.equal(second.status, 'partial')
+  assert.deepEqual(decodeContinuation(second.continuation).args, { ...grepArgs, continuation: 'raw-2', offset: 2 })
+  assert.match(second.nextAction, /"pattern":"环境"/)
+
+  const filesArgs = { files: [{ path: '/a', offset: 1, limit: 2 }, { path: '/pending' }] }
+  const filesFirst = toOutcome('read_files', filesArgs, { status: 'partial', complete: false, nextIndex: 1, items: [{ complete: false, nextOffset: 3 }] })
+  assert.equal(filesFirst.status, 'partial')
+  const resolvedFiles = resolveContinuation('read_files', { continuation: filesFirst.continuation })
+  assert.equal(resolvedFiles.error, undefined)
+  assert.deepEqual(resolvedFiles.args, { files: [{ path: '/a', offset: 3, limit: 2 }, { path: '/pending' }] })
+  assert.deepEqual(normalizeArguments('read_files', resolvedFiles.args), resolvedFiles.args)
+  const filesSecond = toOutcome('read_files', { continuation: filesFirst.continuation }, { status: 'partial', complete: false, nextIndex: 2, items: [{ complete: false, nextOffset: 5 }, { complete: true }] })
+  assert.equal(filesSecond.status, 'partial')
+  assert.deepEqual(decodeContinuation(filesSecond.continuation).args, { files: [{ path: '/a', offset: 5, limit: 2 }] })
+
+  const resultFirst = toOutcome('result', { action: 'page', id: 'ref://s/result/x', root: '/original', limit: 1 }, { complete: false, nextOffset: 1, items: [{ n: 0 }] })
+  assert.equal(resultFirst.status, 'partial')
+  assert.deepEqual(resolveContinuation('result', { continuation: resultFirst.continuation }).args,
+    { action: 'page', id: 'ref://s/result/x', root: '/original', limit: 1, offset: 1 })
+
+  assert.deepEqual(resolveContinuation('grep', { pattern: 'x', continuation: 'raw-1' }).args, { pattern: 'x', continuation: 'raw-1' })
+  assert.equal(resolveContinuation('glob', { continuation: first.continuation }).error, 'continuation belongs to ops_grep, not ops_glob.')
+  assert.match(resolveContinuation('grep', { continuation: 'ops-next-v1:{bad' }).error, /not a valid/)
+  assert.equal(resolveContinuation('grep', { continuation: first.continuation, limit: 5 }).args.limit, 5)
 })
 report('ptc-outcome')

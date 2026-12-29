@@ -18,20 +18,23 @@ const searchPath: JsonSchemaNode = { ...string, description: 'Search root; relat
 const globFilter: JsonSchemaNode = { type: 'array', description: 'Relative glob ARRAY; "*.md" matches the top level only, "!" excludes. Also *, ?, [a-z], [!a-z], {a,b}, \\ escapes; malformed is INVALID_ARGUMENT. Omitted means all eligible files.', items: string }
 const joined: JsonSchemaNode = { type: 'boolean', description: 'PTC text: complete ranges use text instead of items (LF-joined, no added terminator).' }
 const dryRun: JsonSchemaNode = { type: 'boolean', description: 'Preview without writing; default false.' }
+const continuationParameter: JsonSchemaNode = { ...string, description: 'Continuation returned by a previous call of this same tool: an ops-next-v1 envelope (restores the full next call) or, for grep/glob, a raw cursor.' }
+const searchContinuation: JsonSchemaNode = { ...string, description: 'Continuation returned by this tool: ops-next-v1 envelope (restores query and offset) or raw cursor. Keep query options unchanged; SEARCH_STALE requires a fresh query.' }
 
 const edits = bounded({ path: filePath, expectedRevision: existingRevision, edits: { type: 'array', description: '1-100 nonoverlapping edits against the same original bytes.', items: bounded({ oldText: { ...string, description: 'Nonempty text that occurs exactly once in the original.' }, newText: { ...string, description: 'Literal replacement text; empty deletes the matched text.' } }, ['oldText', 'newText']) }, dryRun }, ['path', 'expectedRevision', 'edits'])
 
 export const PARAMETERS = Object.freeze({
   ...DOCUMENT_PARAMETERS,
-  read_files: bounded({ joined, files: { type: 'array', description: '1-32 file ranges.', items: bounded({
+  read_files: bounded({ joined, continuation: continuationParameter, files: { type: 'array', description: '1-32 file ranges; required unless continuation supplies the next page.', items: bounded({
     path: string, offset: { type: 'integer', description: 'Line >=1; default 1.' }, limit: range(1, 10000, 'Default 200.'),
-  }, ['path']) } }, ['files']),
+  }, ['path']) } }),
   inspect_local_file: bounded({
     path: filePath, joined,
     offset: { type: 'integer', description: '1-based line or 16-byte hex row; default 1. Legacy 0 also reads the first unit.' },
     limit: range(1, 10000, 'Default 200. A hex window is capped at 1900 rows (30,400 bytes) per page.'),
     encoding: { type: 'string', enum: ['utf-8'], description: 'Text encoding; only utf-8 is supported.' },
     view: { type: 'string', enum: ['text', 'hex'], description: 'Text lines (default) or 16-byte hex rows.' },
+    continuation: continuationParameter,
   }),
   glob: bounded({
     path: searchPath,
@@ -42,7 +45,7 @@ export const PARAMETERS = Object.freeze({
     offset: integer,
     limit: range(1, 10000, 'Default 100. Without pattern, pages also fit about 20k JSON characters.'),
     includeHidden: { type: 'boolean', description: 'Traverse dot-prefixed directories such as .github; default false. The plugin\'s own .dsh-ops sidecars stay excluded either way.' },
-    continuation: { ...string, description: 'Opaque cursor from a complete scan. Keep query options unchanged; omit offset or use nextOffset. SEARCH_STALE requires a fresh query.' },
+    continuation: searchContinuation,
   }),
   grep: bounded({
     path: searchPath,
@@ -58,10 +61,10 @@ export const PARAMETERS = Object.freeze({
     limit: range(1, 10000, 'Default 100.'),
     exactTotal: { type: 'boolean', description: 'Default true. False stops at the row limit with lower bounds and no stable cursor; summary and continuation still scan fully.' },
     includeHidden: { type: 'boolean', description: 'Traverse dot-prefixed directories such as .github; default false. The plugin\'s own .dsh-ops sidecars stay excluded either way.' },
-    continuation: { ...string, description: 'Opaque cursor from a complete scan. Keep query options unchanged; omit offset or use nextOffset. SEARCH_STALE requires a fresh query.' },
+    continuation: searchContinuation,
   }, ['pattern']),
   stat: bounded({ path: filePath }, ['path']),
-  diff: bounded({ path: filePath, content: { ...string, description: 'Complete proposed UTF-8 file content.' }, offset: integer, limit: range(1, 1000, 'Default 100.') }, ['path', 'content']),
+  diff: bounded({ path: filePath, content: { ...string, description: 'Complete proposed UTF-8 file content.' }, offset: integer, limit: range(1, 1000, 'Default 100.'), continuation: continuationParameter }, ['path', 'content']),
   write_file: bounded({ path: filePath, content: { ...string, description: 'Complete UTF-8 file content; empty writes an empty file.' }, expectedRevision: revision, dryRun }, ['path', 'content', 'expectedRevision']),
   edit_file: edits,
   copy: bounded({ path: filePath, to: { ...string, description: 'Absent destination file; relative to session cwd. Parents must exist.' }, expectedRevision: existingRevision }, ['path', 'to', 'expectedRevision']),

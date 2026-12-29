@@ -22,6 +22,7 @@ import { denied, authorityChanged, executionRestriction, normalizeNativeDenial, 
 import { inside, canonicalAnchor, sameAuthority } from '../authority-paths.js'
 import { prepareWorkspace } from '../workspace-preparation.js'
 import { rootOf } from '../host/service.js'
+import { resolveContinuation } from '../capabilities/arguments.js'
 export { resolveWorker } from './runtime.js'
 export function failure(code: string, message: string, effectState: EffectState = 'none') {
   return { status: 'error', error: { code, phase: effectState === 'none' ? 'preflight' : 'execute', retryable: false, effectState,
@@ -65,6 +66,10 @@ async function invokeTrusted(ctx: Context, file: string, tool: string, args: unk
   const policyService: SandboxPolicyService | undefined = ctx.get('sandboxPolicy')
   const subprocess: SubprocessRuntime | undefined = ctx.get('subprocess')
   if (!policyService?.resolve || !subprocess?.spawn) return failure('EXECUTOR_UNAVAILABLE', 'DSH policy and subprocess services are required.')
+  if (!record(args)) return failure('INVALID_ARGUMENT', 'Arguments must be an object.')
+  const resolvedContinuation = resolveContinuation(tool, args)
+  if (resolvedContinuation.error) return failure('INVALID_ARGUMENT', resolvedContinuation.error)
+  args = resolvedContinuation.args
   if (!record(args)) return failure('INVALID_ARGUMENT', 'Arguments must be an object.')
   const newJob = tool === 'batch' && (args.action === 'run' || args.action === 'plan')
   const mutates = tool !== 'result' || args.action !== 'page'

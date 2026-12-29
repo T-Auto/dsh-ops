@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Accept the returned `ops-next-v1` Outcome `continuation` envelope as the `continuation` argument of the same reader (`grep`, `glob`, `read_files`, `inspect_local_file`, `diff`, `read_table`, `read_docx`, `read_pdf`, and `result` pages); it restores the original call and next offset, while raw search cursors and explicit overrides keep working. The affected reader schemas now declare `continuation`, and `read_files` may resume from it without restating `files`.
+- 返回的 `ops-next-v1` Outcome `continuation` 信封可直接作为同一读取工具的 `continuation` 参数传回（`grep`、`glob`、`read_files`、`inspect_local_file`、`diff`、`read_table`、`read_docx`、`read_pdf` 与 `result` 分页），自动还原原调用与下一页偏移；原始搜索游标和显式覆盖仍然有效。受影响的读取工具 schema 现声明 `continuation`，`read_files` 可仅凭信封续读而不必重述 `files`。
+
 ## [0.5.12] — [DSH 0.4.0+ only](release-notes/v0.5.12.md)
 
 - DSH 0.4.0+ only from 0.5.12: declare `>=0.4.0-rc.1` in both `engines.dsh` and the optional DSH peer, with optional Cordis `~4.3.0`, covering the DSH 0.4.0 RC line and later releases, and stop supporting DSH 0.3.x and versions below 0.4.0-rc.1. Move development to DSH `0.4.0-rc.1` / Cordis `4.3.0`. Reintroduce a deliberately small `src/adapter/dsh/` wire adapter for rc registration-lookup spelling and per-tool `tools:sdk` compaction; migrate LLM type augmentations to `@deepseek-ai/dsh-llm/types`, Cordis associated service keys to `:`, and fixtures for the removed PTC execution modes and `agent/request-finish` retry hook. Version-range checks cover DSH 0.4.0-rc.1 and later; the pinned rc.1 development host is part of the published compatibility range, and heavy interface or behavioral changes must not extend the adapter.
