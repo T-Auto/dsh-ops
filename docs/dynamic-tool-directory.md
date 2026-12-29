@@ -209,6 +209,10 @@ Resident declarations increase first-step SDK size. Calling a resident tool does
 
 The first save checks bindings in an isolated scope and rechecks the file before configuring the row. A failed activation is not reported as a successful mount. Every model request uses a fresh routing ID, not a chat session.
 
+## Always-visible host whitelist
+
+**Pin always-visible tools**, beside **Organize tools** on the detail page, edits `pinnedHostTools` without a model call or a catalog write. It lists only `kind: "host"` entries in the active `ops-ptc` catalog. A save sends exact host `target` names, and the host accepts only targets already in the catalog or pins that were already configured. A pin lets the tool bypass model selection, but an explicit `toolIndexFile`, an enabled `ops-ptc` row and effective `residentTools` and `dynamicTools` switches remain required; the host still evaluates execution authority on every step. Existing pins whose entry left the catalog are shown as ineffective and can be cleared, but cannot be added back from this card. A catalog or configuration change during editing rejects the save and requires reopening the whitelist.
+
 ## Optional legacy wizard
 
 The legacy wizard is for at most 20 tools. Above that, **Generate catalog** opens the review flow without a model request or write. A small run requests low reasoning and an output ceiling of 128,000 tokens, not a fixed spend. Providers can enforce a lower limit or reject unsupported requests. An exhausted budget, empty answer or invalid response never triggers an automatic retry.
