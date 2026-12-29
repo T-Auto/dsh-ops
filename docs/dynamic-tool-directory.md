@@ -197,6 +197,8 @@ Review the model and draft. **Send and apply** shares the names and short descri
 
 If a single source exceeds 64 entries or cannot fit, each send handles at most 50 entries from it. A whole source of 51–64 that fits gets one batch. Updates reuse slots. The card shows collected and unlisted tools, free slots, overflow and the last check for the unchanged catalog. It stops at 256 entries; make room before adding more. No automatic follow-up call.
 
+The inventory scan itself is read-only. Entries marked **Not listed by the host** can be removed with **Remove N unlisted tools**, which is available even when there is no new batch. Cleanup removes only cataloged `kind: "host"` entries whose targets the live registry no longer lists; locked tools the organizer never offers and Team task tools whose services load with the board are kept, because their absence from this snapshot is not an uninstall. It calls no model, backs up the previous catalog, keeps every other entry and its revision metadata, and refreshes active sessions after the save. The same button is available beside a pending AI batch.
+
 OPS checks next-step bindings in an isolated PTC scope without running the tools. Conditional tools such as Team tasks may remain unverified. Retry failed items or send the next batch explicitly. To confirm a particular session, inspect `ops_tool_info`, select its ID with `ops_discover_tool`, then check the binding on the next step.
 
 Selection lifts the OPS restriction. The host still evaluates availability at each step. Team task tools require Team mode in the root session.

@@ -30,7 +30,7 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
       if (!answer.value.revision || !answer.value.pending) throw new Error(t('wizardUnavailable'))
       setInventory(answer.value)
       if (!open) return
-      if (answer.value.pending.length) setTarget(answer.value)
+      if (answer.value.pending.length || answer.value.notListed?.length) setTarget(answer.value)
       else setEmpty(true)
     } catch (reason) {
       if (request !== generation.current) return

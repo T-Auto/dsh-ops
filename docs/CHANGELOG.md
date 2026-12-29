@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Let **Organize tools** remove cataloged host entries whose targets are no longer listed by the live registry. The inventory remains read-only; the explicit cleanup button uses no model, keeps a verified backup, and refreshes active sessions (#1366).
+- 让「整理工具」可以移除目标已不在当前注册表中的宿主目录条目。清单扫描仍保持只读；显式清理按钮不调用模型、保留已验证的备份，并刷新活动会话（#1366）。
+
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 
 - Add an always-visible host-tool whitelist beside **Organize tools**: check cataloged host targets, save `pinnedHostTools` without a model call, and see or clear pins whose catalog entry is gone. The card requires an explicit catalog and rejects stale or invented targets; host authority is unchanged.
