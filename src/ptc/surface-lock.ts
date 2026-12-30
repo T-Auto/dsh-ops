@@ -43,18 +43,36 @@ export type LockReport = (hidden: readonly string[]) => void
 
 /** The host's reserved PTC presentation transport; `restrict` refuses to name it. */
 const RESERVED = 'run_code'
-const OFFICIAL_FILES = new Set(['read', 'read_image', 'grep', 'glob', 'write', 'edit'])
+const OFFICIAL_FILES = new Set(['read', 'read_image', 'grep', 'glob', 'write', 'edit', 'apply_patch'])
 
 /**
- * Keep the compact preset's delegation tools visible.
+ * Keep the compact preset's delegation, model-discovery and skill tools visible.
  *
  * These are the host tools the compact preset deliberately retains (#1139). They
  * belong to the preset, not to the profile, so they must survive a lockdown that
  * only targets profile-level plugins. The list is explicit rather than derived:
  * the host exposes no mapping from preset rows to tool names, and guessing one is
- * how #1139 happened.
+ * how #1139 happened. `subagent-control` is a plugin row, not a tool name; the
+ * real tools are listed individually. `interrupt_agent` stays absent because the
+ * upstream preset disables it with `interrupt: false`.
  */
-export const LOCK_ALWAYS_VISIBLE: readonly string[] = ['subagent', 'subagent_fork', 'subagent-control', 'skill']
+export const LOCK_ALWAYS_VISIBLE: readonly string[] = [
+  'subagent', 'subagent_fork', 'list_agents', 'send_message', 'wait_agent', 'list_subagent_models', 'skill',
+]
+
+/**
+ * Official host tools mounted by the capability rows `ops-ptc` keeps because the
+ * OPS surface has no replacement: jobs, schedule, web, document and plugin
+ * manager, plus the host `read_image` binding from `tool-fs`. They belong to the
+ * compact preset and survive the strict directory lock without catalog entries.
+ */
+export const LOCK_RESTORED_OFFICIAL_TOOLS: readonly string[] = Object.freeze([
+  'job_output', 'job_list', 'job_kill',
+  'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
+  'web_search', 'web_fetch',
+  'document_convert', 'document_recalculate', 'document_render',
+  'plugin_manager', 'read_image',
+])
 
 /**
  * Official host tools mounted by the upstream core rows the compact preset keeps
@@ -123,7 +141,9 @@ export function mountSurfaceLock(agent: Agent, keep: () => Iterable<string>, war
     try { restrictable = toolNameView(tools, agent)?.restrictable }
     catch { return notice('unavailable (registry name lookup failed)') }
     if (!restrictable) return notice('unavailable (missing tools.names)')
-    const visible = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...keep()])
+    const visible = new Set<string>([
+      ...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_RESTORED_OFFICIAL_TOOLS, ...keep(),
+    ])
     visible.delete(RESERVED)
     const catalogOnly = directory()
     const deny = [...restrictable]

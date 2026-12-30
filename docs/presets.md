@@ -37,8 +37,11 @@ the sync script, how to make it the default, and the ordering required before di
 - Identity inside the fragment: the declaration id is `preset-ops-ptc` (an internal fragment identifier, not a
   bundle row and not a plugin-manager row), and the preset's `id` / `name` / `description` / `order` are
   `ops-ptc` / `OPS (PTC)` / a one-sentence description / `6`. The fragment keeps upstream `config.plugins`
-  byte for byte. Registration keeps upstream goal, planning, compaction, todo, presentation, persona, instructions, time context, delegation, the PTC row,
-  `skill-filesystem` (with upstream directories) and `tool-skill`.
+  byte for byte. Registration keeps upstream goal, planning, compaction, todo, presentation, persona,
+  progress updates, instructions, time context, the flattened subagent rows, the PTC row,
+  `skill-filesystem` (with upstream directories), `tool-skill`, and the official capability rows
+  with no OPS replacement: jobs, schedule, web, document, plugin manager, plus `tool-fs` solely for
+  the host `read_image` binding.
 - The file header records the source and its `sha256`; the generator writes the new digest.
 
 Common commands:
@@ -128,11 +131,12 @@ default comes from that profile's own composition.
 | Plugin-manager row | a dedicated preset row | no preset row; lives and dies with the `dsh-ops` row |
 | Publication surface | Official PTC tools | Resident OPS bindings and skills, plus `ops_bash` by default. In the first `run_code` round call `tools.ops_bash({...})` directly; extra catalog tools use `ops_discover_tool` and `ops_tool_info`. The `ops_status` diagnostic is separate. |
 | Compaction | Official `compaction-basic` | The upstream `compaction` group is enabled by default. Overrides change only `compaction-basic` settings. |
-| Subagent delegation | upstream `delegation` group | Retains the upstream `delegation` group (`subagent`, `subagent_fork`, and `subagent-control`) because the `run_code` directory has no equivalent (#1139). The group's workflow plugins are disabled upstream |
+| Subagent delegation | top-level subagent rows (`tool-subagent-control`, `tool-subagent`, `tool-subagent-fork`) | Retains the upstream subagent rows because the `run_code` directory has no equivalent (#1139). The lock keeps `list_agents`, `send_message`, `wait_agent`, `list_subagent_models`, `subagent`, `subagent_fork` and `skill` visible; `interrupt_agent` stays disabled upstream |
+| Restored official tools | jobs, schedule, web, document, plugin manager and `read_image` | These upstream rows stay mounted because OPS has no equivalent; the surface lock exempts their tools from the strict directory lock. `tool-fs` is kept for `read_image` while its other file tools stay hidden, and `progress-updates` supplies the official progress prompt section |
 | Batch-call guidance | Off by default; opting in uses the legacy user-role lesson and notices | With `batchingGuidance` and `promptPolicy` on (default), system guidance uses only examples admitted this step. No opening user-role lesson; only file-tool bypass can trigger a notice. |
 | Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `instructionFileCandidates`, `personaSuffix`, `compactionThresholdRatio`, `compactionRetries`, `batchingGuidance`; `bash`, `bashPath`, `publishBashTool`, `allowSystemShellFallback`, `disclosurePolicy` and `residentTools` via YAML) |
 | Default preset | decided by the host/operator | set once by the detail page's button (`applied`/`no-update`); never forced; unloading restores the host default only when the current selection is still `ops-ptc` |
-| Ordering | order 2 | order 6, sorted after the official rows |
+| Ordering | order 3 | order 6, sorted after the official rows |
 
 See the OPS PTC section of the [configuration reference](configuration-reference.md) for startup tools, directory selection and guidance settings.
 
