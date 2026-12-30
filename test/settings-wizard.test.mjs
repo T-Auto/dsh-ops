@@ -673,4 +673,32 @@ await test('pin revisions cover pin-affecting gates and aliases share one target
   await assert.rejects(wizard.setPins({ revision: view.revision, pinned: ['office_tools'] }), /changed\. Reopen/)
 }))
 
+await test('maintenance counts groups and keeps group-covered tools out of pending', () => withTempDir('wizard-groups-inventory', async home => {
+  const groups = [{ id: 'srv', name: 'Server tools', description: 'Server tools.', prefixes: ['mcp__srv__'] }]
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 3, tools: [entry('docs', 'read_docs')], groups }, null, 2) + '\n')
+  const wizard = host(home, { llm: assert.fail, settings: assert.fail, tools: () => tools('read_docs', 'mcp__srv__one', 'mcp__srv__two', 'new_tool') })
+  const target = wizard.maintenanceTarget()
+  assert.equal(target.groups, 1)
+  assert.deepEqual(target.collected, ['read_docs'])
+  assert.deepEqual(target.pending?.map(item => item.split(':')[0]), ['new_tool'])
+  assert.deepEqual(target.capacity, { used: 2, limit: 256, available: 254, overflow: 0 })
+  assert.equal(target.batchSize, 1)
+}))
+
+await test('legacy wizard edits flat tools while preserving v3 groups', () => withTempDir('wizard-groups-save', async home => {
+  const groups = [{ id: 'srv', name: 'Server tools', description: 'Server tools.', prefixes: ['mcp__srv__'] }]
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 3, tools: [entry('docs', 'read_docs')], groups }, null, 2) + '\n')
+  const llm = proposals([entry('docs', 'read_docs'), entry('fresh', 'new_tool')])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('read_docs', 'new_tool') })
+  const result = await wizard.run(route)
+  assert.equal(result.status, 'preview', JSON.stringify(result))
+  assert.ok(result.preview)
+  const saved = await wizard.apply({ id: result.preview.id, mode: 'merge' })
+  assert.equal(saved.status, 'written', JSON.stringify(saved))
+  const doc = JSON.parse(fs.readFileSync(catalogFile(home), 'utf8'))
+  assert.equal(doc.version, 3)
+  assert.deepEqual(doc.groups, groups)
+  assert.equal(doc.tools.some(item => item.target === 'new_tool'), true)
+}))
+
 report('settings-wizard')

@@ -123,6 +123,8 @@ export interface WizardTarget {
   pending?: string[]
   /** User catalog host targets, not a claim that their bindings currently work. */
   collected?: string[]
+  /** Existing catalog groups preserved by this flat-entry wizard. */
+  groups?: number
   notListed?: string[]
   /** Last batch checked by this service on this exact document. */
   lastCheck?: { success: number; failed: number; unverified: number }

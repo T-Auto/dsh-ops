@@ -21,7 +21,7 @@ import { verifyBindings } from './maintenance-verify.js'
 import { parseMaintenance, type MaintenanceRequest, type MaintenanceReport } from './maintenance-contract.js'
 import type { Context } from '../host/types.js'
 import { isMissingToolReader, toolCatalog } from '../host/tool-registry.js'
-import { CATALOG_EXECUTORS, catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, MAX_ENTRIES, MAX_FILE_BYTES, parseToolIndex } from '../ptc/tool-index.js'
+import { CATALOG_EXECUTORS, catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, matchesHostPrefix, MAX_ENTRIES, MAX_FILE_BYTES, parseCatalog, parseToolIndex } from '../ptc/tool-index.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
 import { effectiveMode, resolveMergedConfig } from './merged.js'
@@ -209,8 +209,9 @@ export class WizardActions {
     if (state.error !== undefined) throw new Error(state.error)
     const target = resolveCatalogTarget(state.configured ?? WIZARD_CATALOG_FILE, this.home())
     if ('reason' in target) throw new Error(target.reason)
+    const bundled = loadToolIndex()
     const result: WizardTarget = { file: target.relative, configured: state.configured !== undefined,
-      reservedIds: loadToolIndex().entries.map(entry => entry.id) }
+      reservedIds: [...bundled.entries, ...bundled.groups].map(entry => entry.id) }
     // A failed check must never look like an empty catalog. Manual maintenance
     // remains available on older hosts and for invalid documents.
     try {
@@ -220,8 +221,10 @@ export class WizardActions {
       const registry = this.registry()
       if (!registry) return result
       const raw = readExisting(target.absolute, this.home())
-      const entries = raw === undefined ? [] : parseToolIndex(JSON.parse(raw), 'existing catalog', 'user')
-      if (entries.some(entry => result.reservedIds.includes(entry.id))) return result
+      const parsed = raw === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(raw), 'existing catalog', 'user')
+      const { entries, groups: catalogGroups } = parsed
+      result.groups = catalogGroups.length
+      if ([...entries, ...catalogGroups].some(entry => result.reservedIds.includes(entry.id))) return result
       const known = new Set(entries.filter(entry => entry.kind === 'host').map(entry => entry.executor))
       const excluded = new Set([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_RESTORED_OFFICIAL_TOOLS])
       const live = toolCatalog(registry).filter(tool => !excluded.has(tool.name))
@@ -236,10 +239,12 @@ export class WizardActions {
       const available = enumerableHostTools([...definitions.values()]).map(tool => candidate(tool, definitions.get(tool.name)!))
       const stamps = raw && JSON.parse(raw).opsToolRevisions
       for (const tool of available) {
+        if (catalogGroups.some(group => matchesHostPrefix(tool.name, group.prefixes))) continue
         const stamp = stamps?.[tool.name]
         if (!known.has(tool.name) || (typeof stamp === 'string' && stamp !== tool.fingerprint)) pending.push(tool)
       }
-      const slots = MAX_ENTRIES - entries.length
+      const used = entries.length + catalogGroups.length
+      const slots = MAX_ENTRIES - used
       const groups = nextBatch(pending, known, slots)
       result.sources = groups.map(group => ({ source: group[0]!.source, inferred: group[0]!.inferred, count: group.length }))
       result.collected = [...known]
@@ -249,7 +254,7 @@ export class WizardActions {
       }
       result.batchSize = groups.flat().length
       result.updates = pending.filter(t => known.has(t.name)).length
-      result.capacity = { used: entries.length, limit: MAX_ENTRIES, available: slots,
+      result.capacity = { used, limit: MAX_ENTRIES, available: slots,
         overflow: Math.max(0, pending.length - result.updates - slots) }
       result.pending = pending.map(tool => tool.name + ': ' + tool.description)
       result.revision = createHash('sha256').update(JSON.stringify([target.relative, state.configured, raw, available])).digest('hex')
