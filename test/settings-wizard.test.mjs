@@ -509,6 +509,22 @@ await test('maintenance reports only currently available plugin tools, without w
   assert.equal(disabled.pending, undefined)
 }))
 
+await test('maintenance excludes restored always-visible official tools from pending suggestions', () => withTempDir('draft-restored', async root => {
+  fs.mkdirSync(root, { recursive: true })
+  const restored = [
+    'job_output', 'job_list', 'job_kill',
+    'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
+    'web_search', 'web_fetch',
+    'document_convert', 'document_recalculate', 'document_render',
+    'plugin_manager', 'read_image',
+  ]
+  const wizard = host(root, { config: () => ({}), llm: assert.fail, settings: assert.fail, tools: () => tools(...restored, 'webctl_tools') })
+  const target = wizard.maintenanceTarget()
+  assert.deepEqual(target.pending, ['webctl_tools: webctl_tools does things.'],
+    'always-visible official tools are not unindexed catalog candidates')
+  assert.equal(target.pending.some(line => /^(job_output|read_image):/.test(line)), false)
+}))
+
 const proposal = (entries, name = 'ops_submit_and_check_catalog') => [
   { type: 'block-end', block: { type: 'tool-call', name, arguments: JSON.stringify({ entries }) } },
   { type: 'finish', reason: { kind: 'tool-calls' } },

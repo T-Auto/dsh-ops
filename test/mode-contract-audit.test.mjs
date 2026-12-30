@@ -73,7 +73,11 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
               }
               assert.equal(admitted.includes('ops_load_sdk'), false, 'the directory row publishes no typed loader')
               assert.equal(sdk.includes('ops_load_sdk:'), false, 'no loader declaration either')
-              for (const name of official) assert.equal(admitted.includes(name), false, name + ' is hidden')
+              assert.ok(admitted.includes('read_image'), 'read_image is retained from the host file toolkit')
+              assert.ok(sdk.includes('read_image:'), 'read_image is declared in the SDK')
+              for (const name of official.filter(name => name !== 'read_image')) {
+                assert.equal(admitted.includes(name), false, name + ' is hidden')
+              }
             } else {
               // hideOfficialTools defaults on: the replaced file tools leave the
               // admission set and the SDK; mutation and image tools stay.
@@ -95,6 +99,7 @@ for (const [mode, component] of [['ptc-control', undefined], ['ptc', Ptc], ['ops
           assert.equal(result.isError, false, JSON.stringify(result)); return result.value.result
         }
         if (mode === 'ops-ptc') {
+          assert.equal(await run('return typeof tools.read_image'), 'function', 'the official read_image binding stays callable')
           const query = await run("return await tools.ops_discover_tool({query:'id:stat'})")
           assert.equal(query.status, 'rejected', 'resident tools are absent from the index')
           const value = await run("return { stat: await tools.ops_stat({path:'note.txt'}), load: typeof tools.ops_load_sdk }")
