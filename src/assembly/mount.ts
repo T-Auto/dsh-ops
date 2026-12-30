@@ -17,7 +17,7 @@ import type { ConsumerPlan } from './types.js'
 import { toolLookup } from '../host/tool-registry.js'
 import { installHostShellDenial } from './host-shell.js'
 
-export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
+export function mountConsumer(ctx: Context, plan: ConsumerPlan): Promise<void> | undefined {
   const { gate, core } = plan
   let ptc: ReturnType<typeof mountPtc> | undefined
   let renderShellGuidance: (agent: Agent) => string = () => ''
@@ -70,4 +70,5 @@ export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
         residentTools: () => residents.map(publicToolName), external: plan.external })
   } else if (plan.files) ptc = mountPtc(ctx, plan.ptc, { ...gate, guidance: core.promptPolicy, resident: plan.residentTools, dynamic: plan.discovery, directory: plan.directory })
   if (plan.replaceOfficial) mountReplacements(ctx, { id: plan.id, targets: plan.replacementTargets, gate, keepOfficial: () => bashUnavailable, ptc })
+  return ptc?.ready
 }

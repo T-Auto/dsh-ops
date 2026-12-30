@@ -21,7 +21,7 @@ import { legacyComponent } from './legacy-component.mjs'
 import { workingDirectoryOver } from './host.mjs'
 import { adaptPtcCode, capturePtcReturn } from './ptc-compat.mjs'
 let identity = 0
-export async function bootLoop(root, { ptcMode = false, discoveryConfig = {}, preset = 'fixture', row, hostPlugins = [] } = {}) {
+export async function bootLoop(root, { ptcMode = false, discoveryConfig = {}, preset = 'fixture', row, hostPlugins = [], deferRow = false } = {}) {
   const ctx = new Context(); ctx.logger.level = 0
   // rc.5 asks the host for the directory a run_code call executes in.
   ctx.provide('workingDirectory', workingDirectoryOver(root))
@@ -68,10 +68,12 @@ export async function bootLoop(root, { ptcMode = false, discoveryConfig = {}, pr
   // Without a row the composition is the custom-preset integration fixture; with
   // one it is the shipped single row exactly as a profile mounts it, so a suite
   // can exercise a real mode (e.g. ops-ptc) instead of a synthetic preset.
-  const composition = row === undefined
-    ? integration({ preset, profile: ptcMode ? 'ptc' : 'native', binaryPath: WORKER, required: true, ...discoveryConfig })
+  const composition = row === undefined || deferRow
+    ? row === undefined
+      ? integration({ preset, profile: ptcMode ? 'ptc' : 'native', binaryPath: WORKER, required: true, ...discoveryConfig })
+      : undefined
     : { name: 'dsh-ops-shipped-row', apply: inner => applyShippedRow(inner, row) }
-  const ptcFiber = await ctx.plugin(composition)
+  const ptcFiber = composition === undefined ? undefined : await ctx.plugin(composition)
   // DSH 0.3 removed the loop's owned `agents` config (`z.never()`): agents are
   // created and resumed through `ctx.agents`. Omitting the key is the migration;
   // the loop still owns the parallel-call budget.
@@ -93,5 +95,9 @@ export async function bootLoop(root, { ptcMode = false, discoveryConfig = {}, pr
     assert.equal(queues.get(agent.session.id).length, 0)
     return { requests: requests.slice(start.requests), results: results.slice(start.results) }
   }
-  return { ctx, agent, run, ptcFiber, close: () => ctx.fiber.dispose() }
+  const mountRow = async () => {
+    assert.ok(deferRow && row !== undefined, 'mountRow requires deferRow with a row')
+    return ctx.plugin({ name: 'dsh-ops-shipped-row', apply: inner => applyShippedRow(inner, row) })
+  }
+  return { ctx, agent, run, ptcFiber, mountRow, close: () => ctx.fiber.dispose() }
 }
