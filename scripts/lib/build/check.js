@@ -11,6 +11,7 @@
 import { checkNiubash } from './niubash.mjs'
 import { NIUBASH_PACKAGE_PATH, NIUBASH_PIN, verifyNiubashPackageDir } from '../../../lib/cli/niubash-payload.js'
 import { checkNiubashTarball } from './niubash-tar.mjs'
+import { checkPackedJsIntegrity } from './js-integrity.mjs'
 import fs from 'node:fs'
 import { checkUnixWorkerModes } from './tar-modes.js'
 import path from 'node:path'
@@ -187,6 +188,18 @@ export async function stepCheck(context) {
       ok('modes', 'all three Unix workers have TAR mode 0755')
     } catch (error) {
       missing('modes', error.message)
+    }
+  }
+
+  // #1340: the final tgz is the shipped unit. Re-open it against the publish
+  // tree it was packed from: every JS member must be an ordinary, non-empty
+  // file whose size and sha256 match the pre-pack bytes.
+  if (fs.existsSync(mainTarball) && fs.existsSync(publishDir)) {
+    try {
+      const members = await checkPackedJsIntegrity(mainTarball, publishDir)
+      ok('js-integrity', `all ${members} packed JS member(s) are ordinary, non-empty and match the publish tree`)
+    } catch (error) {
+      missing('js-integrity', error.message)
     }
   }
 
