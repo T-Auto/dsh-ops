@@ -185,7 +185,7 @@ async function runScenario(root, { hostPlugins = [] } = {}) {
     executions.push({ label: 'first', isError: firstBatch.results[0]?.result.isError, result: firstBatch.results[0]?.result.value?.result })
     snapshots.steady = await snapshot('steady')
     const loadBatch = await group.host.run(agent, [stepWith('before-load', LOAD_PROGRAM), async request => {
-      // Sample the admitted SDK before this load-only turn releases its unused bindings.
+      // Sample the admitted SDK after this load-only turn completes.
       snapshots.loaded = await snapshot('loaded')
       return stepWith('after-load')(request)
     }])
@@ -297,9 +297,9 @@ await test('the four accounts of one PTC group: system, its SDK subset, the wire
   assert.equal(systemAt('after-notice'), snapshots.baseline.system.sha)
   assert.equal(systemAt('before-load'), snapshots.steady.system.sha)
   assert.equal(systemAt('after-load'), snapshots.loaded.system.sha)
-  assert.equal(systemAt('repeat'), snapshots.steady.system.sha, 'unused bindings retire before the next turn')
-  assert.equal(snapshots.repeat.system.sha, snapshots.steady.system.sha)
-  assert.equal(snapshots.repeat.sdk.sha, snapshots.steady.sdk.sha)
+  assert.equal(systemAt('repeat'), snapshots.loaded.system.sha, 'loaded bindings stay available on the next turn')
+  assert.equal(snapshots.repeat.system.sha, snapshots.loaded.system.sha)
+  assert.equal(snapshots.repeat.sdk.sha, snapshots.loaded.sdk.sha)
   printLedger(first)
   // E: the same fixture and code reproduce every byte in a fresh group.
   const second = await withTempDir('ptc-cost-accounts-b', root => runScenario(root, { hostPlugins: HOST_PLUGINS }))

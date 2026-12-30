@@ -7,6 +7,10 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Fix the dsh-ops settings detail page staying on "Loading host settings": serialize the public settings descriptor as the `{ uid, refs }` graph the host rehydrates with Schemastery, so non-empty `pinnedHostTools` arrays and preset records reach the form instead of collapsing its nested fields into missing refs.
+- 修复 dsh-ops 设置详情页停留在「正在加载宿主设置…」的问题：将公开设置描述符序列化为宿主用 Schemastery 还原所需的 `{ uid, refs }` 引用图，使非空的 `pinnedHostTools` 数组与预设记录能正常到达表单，不再因嵌套字段引用丢失而卡在加载状态。
+- Keep `ops-ptc` dynamic selections for the session instead of releasing tools unused in a completed user turn. The visible surface and `tools:sdk` no longer shrink and regrow on every turn, avoiding repeated full SDK replacements (about 45–65 KB each) and keeping prompt prefixes stable.
+- `ops-ptc` 的动态选择在会话内持续保留，不再在已完成的用户轮次结束时释放本轮未调用的工具；可见工具面与 `tools:sdk` 不再逐轮缩退再重载，避免重复整份 SDK 替换（每份约 45–65 KB）并保持提示前缀稳定。
 - Fix `ops-ptc` prompt behavior and missing official tool capabilities: regenerate the preset fragment from the installed 0.4.0-rc.1 upstream (restoring `progress-updates` and flattened delegation rows), restore official jobs, schedule, web, document, plugin-manager and `read_image` capabilities, exempt them from the strict directory lock, and use the real subagent-control and model-discovery tool names (`list_agents`, `send_message`, `wait_agent`, `list_subagent_models`) so they stay visible. Exclude these always-visible official tools from the Organize tools wizard's pending suggestions.
 - 修复 `ops-ptc` 的行为提示与官方工具缺口：从已安装的 0.4.0-rc.1 上游重新生成预设片段（补回 `progress-updates` 与扁平化的委派行），恢复 jobs、schedule、web、document、plugin manager 与 `read_image` 官方能力并在严格目录锁中放行，同时改用真实子代理控制与模型发现工具名（`list_agents`、`send_message`、`wait_agent`、`list_subagent_models`），避免被目录锁误藏；并在「整理工具」向导的待整理建议中排除这些默认可见工具。
 

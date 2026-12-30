@@ -112,7 +112,6 @@ interface Entry {
   index?: readonly IndexedTool[]
   pendingIndex: Set<string>
   selectedIndex: Set<string>
-  turn?: { id: number; user: boolean; used: Set<string> }
   indexDisposers: Map<string, () => void>
   /** Names the scope knew when the entry attached: the host entries a catalog may address. */
   knownHosts?: ReadonlySet<string>
@@ -547,11 +546,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         if (!owns(agent) || entries.get(agent) !== entry || !entry.ctx) return
         // A host entry can only address a tool visible before the lock was installed.
         if (lockProfile) entry.knownHosts = new Set(visibleNames(tools, agent).filter(name => name !== 'run_code'))
-        // Count dispatched bindings, including nested PTC calls, never mentions in code.
-        entry.disposers.push(agent.ctx!.on('tools/post-execute', async (exec, _result, next) => {
-          if (exec.agent === agent) entry.turn?.used.add(exec.name)
-          return next()
-        }))
         // A new host turn starts a fresh repeated-write window. This listener is
         // agent-scoped and unwinds with the entry's other disposers.
         if (gate.batching === true) {
@@ -795,28 +789,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
         // The lesson counts as taught only once the host commits the exact message
         // the pre-step delivered: a rejected or cancelled batch commits nothing, so
         // the next accepted batch teaches again instead of going silent forever.
-        if (event.type === 'turn/start') {
-          entry.turn = { id: event.data.turn, user: false, used: new Set() }
-        } else if (event.type === 'turn/end') {
-          const turn = entry.turn
-          if (!turn || turn.id !== event.data.turn) continue
-          entry.turn = undefined
-          if (!turn.user || event.data.reason?.kind !== 'completed') continue
-          const before = entry.selected.size + entry.selectedIndex.size
-          for (const item of entry.index ?? []) {
-            const binding = item.kind === 'host' ? item.executor : publicToolName(item.executor)
-            if (!turn.used.has(binding)) entry.selectedIndex.delete(item.id)
-          }
-          if (!catalog) for (const api of entry.selected) {
-            if (!turn.used.has(publicToolName(api))) entry.selected.delete(api)
-          }
-          if (before === entry.selected.size + entry.selectedIndex.size) continue
-          syncIndexTools(entry)
-          rotateFiles(entry)
-          entry.surface?.refresh()
-          withToolChange([agent], () => emitToolChange(ctx))
-        } else if (event.type === 'user/message') {
-          if (entry.turn && event.data.source?.kind === 'user') entry.turn.user = true
+        if (event.type === 'user/message') {
           if (entry.lessonId !== undefined && (event.data as { id?: unknown }).id === entry.lessonId) {
             entry.taught = true
             entry.lessonId = undefined
@@ -883,7 +856,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           .map(item => `- ${item.id}${item.name === item.id ? '' : ': ' + item.name} — ${item.description}`).join('\n') ?? ''
         return rules + 'Use current SDK bindings directly. Search or select with tools.' + publicToolName('discover_tool')
           + ' (id:<id>)' + (callable.has(publicToolName('tool_info')) ? ', inspect with tools.' + publicToolName('tool_info') : '')
-          + '. Selection takes effect next step if admitted. Unused selections expire after a completed user turn. Check Outcome status before data.'
+          + '. Selection takes effect next step if admitted and stays loaded for this session. Check Outcome status before data.'
           + (directory ? '\n\n### Available tools\n' + directory : '')
       }
       const guidance = 'OPS APIs return typed Outcome values. Inspect status before data; preserve partial coverage and continuation. Process results locally in run_code and expose only needed summaries with the active PTC runtime output API. References do not grant authority.'

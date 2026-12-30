@@ -466,7 +466,7 @@ await test('explicit pins follow host targets across turns and agents, never arb
   } finally { await shutdown(ctx) }
 }))
 
-await test('a completed idle turn releases dynamic bindings, preserving discovery and sibling scopes', () => withTempDir('idle', async root => {
+await test('dynamic bindings persist across completed turns, preserving discovery and sibling scopes', () => withTempDir('idle', async root => {
   const file = 'idle-probe.json', name = 'weather_probe'
   fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: [
     { id: name, name, description: 'Read the forecast; additional detail.', kind: 'host', target: name },
@@ -477,7 +477,6 @@ await test('a completed idle turn releases dynamic bindings, preserving discover
     const a = await mint(), b = await mint()
     const select = (agent, id) => direct(ctx, agent, publicToolName('discover_tool'), { query: 'id:' + id })
     const has = agent => code(ctx, agent, 'return typeof tools.weather_probe')
-    const base = await visible(ctx, a)
     const initial = await text(ctx, a)
     assert.match(initial, /weather_probe — Read the forecast/u)
     assert.doesNotMatch(initial, /weather_probe: weather_probe/u)
@@ -486,37 +485,45 @@ await test('a completed idle turn releases dynamic bindings, preserving discover
     await select(b, name); await step(ctx, b)
     for (let i = 0; i < 5; i++) await step(ctx, a)
     assert.equal(await has(a), 'function')
-    assert.ok((await visible(ctx, a)).includes('ops_diff'))
+    const selected = await visible(ctx, a)
+    assert.ok(selected.includes('ops_diff'))
     const sdk = (await assemblyFor(ctx, a)).sections.find(s => s.name === 'tools:sdk').text
     assert.doesNotMatch(sdk, /tools\.ops_load_sdk/u, 'catalog scopes do not expose a loader')
     await code(ctx, a, 'return await tools.weather_probe({})')
     await step(ctx, a); await finishTurn(ctx, a, 1)
     assert.equal(await has(a), 'function')
-    assert.deepEqual(await visible(ctx, a), base)
+    assert.deepEqual(await visible(ctx, a), selected, 'a completed turn keeps every selected binding')
     for (const [n, kind] of [[2, 'aborted'], [3, 'error'], [4, 'max-tokens']]) {
       await beginTurn(ctx, a, n); await finishTurn(ctx, a, n, kind)
       assert.equal(await has(a), 'function')
+      assert.deepEqual(await visible(ctx, a), selected)
     }
     await beginTurn(ctx, a, 5)
     await direct(ctx, a, publicToolName('tool_info'), { id: name })
     await step(ctx, a); await finishTurn(ctx, a, 5)
-    assert.equal(await has(a), 'undefined')
+    assert.equal(await has(a), 'function', 'a completed turn without a call keeps the selection')
+    assert.deepEqual(await visible(ctx, a), selected, 'the visible surface is unchanged, so no SDK replacement is forced')
     assert.equal(await has(b), 'function')
     assert.equal(await text(ctx, a), initial)
-    assert.equal((await select(a, name)).status, 'completed')
-    await step(ctx, a); assert.equal(await has(a), 'function')
+    const again = await select(a, name)
+    assert.equal(again.error.code, 'POLICY_DENIED', 'an already-selected entry stays selected')
+    assert.match(again.error.message, /already selected/u)
   } finally { await shutdown(ctx) }
 }))
 
-await test('the SDK loader drops only idle selections after a completed user turn', () => withTempDir('loader-idle', async root => {
+await test('the SDK loader keeps selections across completed user turns', () => withTempDir('loader-idle', async root => {
   const { ctx, mint } = await setup(root, { allowedTools: ['grep', 'stat'], alwaysLoaded: ['stat'] })
   try {
-    const a = await mint(), base = await visible(ctx, a)
+    const a = await mint()
     await beginTurn(ctx, a, 1); await load(ctx, a, ['grep']); await step(ctx, a)
     assert.equal(await callable(ctx, a, 'grep'), true)
+    const selected = await visible(ctx, a)
     await finishTurn(ctx, a, 1)
-    assert.deepEqual(await visible(ctx, a), base)
-    assert.equal((await load(ctx, a, ['grep'])).status, 'completed')
+    assert.equal(await callable(ctx, a, 'grep'), true, 'an idle completed turn keeps a loaded API')
+    assert.deepEqual(await visible(ctx, a), selected)
+    await beginTurn(ctx, a, 2); await step(ctx, a); await finishTurn(ctx, a, 2)
+    assert.equal(await callable(ctx, a, 'grep'), true)
+    assert.deepEqual(await visible(ctx, a), selected)
     await step(ctx, a); assert.equal(await callable(ctx, a, 'grep'), true)
   } finally { await shutdown(ctx) }
 }))
