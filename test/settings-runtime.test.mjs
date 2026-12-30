@@ -284,10 +284,11 @@ await test('the installed wizard RPCs preview and merge through the owner gatewa
   const file = 'gateway-catalog.json', absolute = path.join(TEST_HOME, file)
   const item = id => ({ id, name: id, description: 'Fixture', kind: 'host', target: id })
   fs.writeFileSync(absolute, JSON.stringify({ version: 2, tools: [item('manual')] }))
-  const refreshed = []
+  const refreshed = [], wrote = []
   let calls = 0
   try {
     ctx.provide('remoteAccess', { decide: () => ({ kind: 'allow' }) })
+    ctx.provide('settings', { async update(namespace, value) { wrote.push({ namespace, value }) } })
     ctx.provide('llm', { listProviders: () => [{ id: 'p' }], listModels: async () => [{ id: 'm' }],
       async *stream() { calls++; yield { type: 'text-delta', text: JSON.stringify({ tools: [item('fresh')] }) } } })
     ctx.provide('tools', { getAll: () => [{ name: 'fresh' }] })
@@ -307,6 +308,13 @@ await test('the installed wizard RPCs preview and merge through the owner gatewa
     assert.equal(calls, 1)
     assert.deepEqual(refreshed, [absolute])
     assert.deepEqual(JSON.parse(fs.readFileSync(absolute)).tools, [item('manual'), item('fresh')])
+    const pins = await invoke('wizardPins', {})
+    assert.equal(pins.configured, true, JSON.stringify(pins))
+    assert.deepEqual(pins.entries.map(row => row.target), ['manual', 'fresh'])
+    assert.deepEqual(pins.pinned, [])
+    const updated = await invoke('wizardSetPins', { request: { revision: pins.revision, pinned: ['fresh'] } })
+    assert.deepEqual(updated.pinned, ['fresh'])
+    assert.deepEqual(wrote, [{ namespace: 'dsh-ops', value: { 'ops-ptc': { pinnedHostTools: ['fresh'] } } }])
   } finally { await ctx.fiber.dispose() }
 })
 

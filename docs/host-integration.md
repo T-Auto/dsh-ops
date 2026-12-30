@@ -254,7 +254,7 @@ creating a session fails with `Publication scope must match its registration con
 shapes can resolve such a copy: a `link:`ed development checkout resolves the copy inside that
 checkout, and a profile install can resolve a copy another bundle hoisted into the profile tree
 before the host's interception layer runs. When the bare resolution starts inside either tree, the
-adapter re-points it at the copy the host's own entry (`process.argv[1]`) resolves, falling back to
-the profile layer; every other resolution already is the host's. A re-pointed URL that names the
+host layer re-points it at the copy the host's own entry (`process.argv[1]`) resolves, falling back to
+the profile layer before the bare specifier; every other resolution already is the host's. A re-pointed URL that names the
 same file as the bare one is left alone, so a spelling difference cannot load the file twice. No
 scope check is relaxed by that choice; the wrong copy simply never loads.
