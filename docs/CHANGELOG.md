@@ -10,6 +10,23 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Fix `ops-ptc` prompt behavior and missing official tool capabilities: regenerate the preset fragment from the installed 0.4.0-rc.1 upstream (restoring `progress-updates` and flattened delegation rows), restore official jobs, schedule, web, document, plugin-manager and `read_image` capabilities, exempt them from the strict directory lock, and use the real subagent-control and model-discovery tool names (`list_agents`, `send_message`, `wait_agent`, `list_subagent_models`) so they stay visible. Exclude these always-visible official tools from the Organize tools wizard's pending suggestions.
 - 修复 `ops-ptc` 的行为提示与官方工具缺口：从已安装的 0.4.0-rc.1 上游重新生成预设片段（补回 `progress-updates` 与扁平化的委派行），恢复 jobs、schedule、web、document、plugin manager 与 `read_image` 官方能力并在严格目录锁中放行，同时改用真实子代理控制与模型发现工具名（`list_agents`、`send_message`、`wait_agent`、`list_subagent_models`），避免被目录锁误藏；并在「整理工具」向导的待整理建议中排除这些默认可见工具。
 
+- Add version 3 host-tool groups to the `ops-ptc` catalog directory: each prefix group occupies
+  one discovery row, `ops_discover_tool` returns live host members with `@<group-id>/<target>`
+  selection keys, and `ops_tool_info` reports group and member details. The 256-entry cap counts
+  flat entries plus groups, and version 1/2 catalogs remain valid.
+- 为 `ops-ptc` 工具目录新增 version 3 host 工具分组：每个前缀分组只占一行发现入口，
+  `ops_discover_tool` 按需返回实时宿主成员及 `@<group-id>/<target>` 选择键，
+  `ops_tool_info` 返回分组与成员详情。256 条上限按展平条目数加分组条目数计算，version 1/2
+  目录保持兼容。
+
+- Add the YAML-only `ignoredHostTools` prefix list for `ops-ptc` to hide matching host tools from
+  the catalog directory and prefix groups. The legacy catalog wizard preserves existing version 3
+  groups, counts them toward capacity, excludes tools already covered by a group prefix from
+  pending work, and displays the current group count.
+- 新增仅 YAML 的 `ops-ptc` 配置 `ignoredHostTools` 前缀列表，使匹配的宿主工具从工具目录与
+  前缀分组中隐藏。旧版目录向导会保留已有 version 3 分组，将分组计入容量，跳过已被组前缀覆盖
+  的工具，并显示当前分组数量。
+
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 
 - Add an always-visible host-tool whitelist beside **Organize tools**: check cataloged host targets, save `pinnedHostTools` without a model call, and see or clear pins whose catalog entry is gone. The card requires an explicit catalog and rejects stale or invented targets; host authority is unchanged.

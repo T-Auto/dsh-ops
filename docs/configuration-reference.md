@@ -79,8 +79,9 @@ the row's status card, which sets it once when pressed. Generation and the manua
 | `hidePwsh` | true | Hide the official Windows shell while Bash is callable; disabled entirely when `global.hidePwsh` is false. Does not apply to `ops-ptc`: it drops the upstream `tool-bash`/`tool-pwsh` rows and its PTC surface lock hides inherited non-OPS tools except the preset's explicit exemptions (see Dynamic tool directory) |
 | `hideOfficialTools` | true | No effect on `ops-ptc`, whose scope lock filters inherited official file tools independently. For replacement modes such as `ptc`: hide the official file tools this mode replaces, including PTC presentation: when the projection can serve the matching `ops_*` API, official `read/glob/grep` leave the tool surface and the SDK declaration. The guidance for a hidden name retires from the assembled prompt in both presentations and one `dsh-ops:replaced-official` note names the executable replacement (#1085). `write`/`edit`/`read_image` stay; a name the projection cannot serve keeps its official tool (an unattached projection, `glob`/`grep` under `dynamicTools: false`, or a name excluded by a narrowed `allowedTools`). Disabled entirely when `global.hideOfficialTools` is false |
 | `dynamicTools` | true | Publish the progressive selector: `ops-ptc` publishes the JSON directory `ops_discover_tool` and `ops_tool_info`; ordinary `ptc` publishes the SDK loader `ops_load_sdk`. Effective only while `global.dynamicTools` is also on (AND gate) |
-| `toolIndexFile` | none | `ops-ptc` only; a user JSON catalog under DSH home appended to the bundled `catalogs/ops-tools.json`; `version` 1 carries executor entries, `version` 2 adds `kind: "host"` entries, never shadowing bundled IDs; any invalid entry rejects the whole document; the path cannot escape DSH home. The detail page opens an official PTC draft and suggests `ops-tools.user.json` when unset. Clicking makes no writes. |
-| `pinnedHostTools` | `[]` | Always-visible host list for `ops-ptc`. Check cataloged host entries in **Pin always-visible tools** beside **Organize tools** on the detail page, or write YAML directly. With `toolIndexFile`, dynamic tools and residents enabled, exact host `target` names take effect, e.g. `[compress, decompress]`. A matching catalog entry and a registered, host-admitted tool are both required. Not catalog IDs or OPS names; use `alwaysLoaded: [read_files]` for OPS APIs. |
+| `toolIndexFile` | none | `ops-ptc` only; a user JSON catalog under DSH home appended to the bundled `catalogs/ops-tools.json`; `version` 1 carries executor entries, `version` 2 adds `kind: "host"` entries, and `version` 3 adds optional literal-prefix `groups`; never shadows bundled IDs or bundled group IDs; any invalid entry rejects the whole document; the path cannot escape DSH home. The detail page opens an official PTC draft and suggests `ops-tools.user.json` when unset. Clicking makes no writes. |
+| `pinnedHostTools` | `[]` | Always-visible host list for `ops-ptc`. Check cataloged host entries in **Pin always-visible tools** beside **Organize tools** on the detail page, or write YAML directly. With `toolIndexFile`, dynamic tools and residents enabled, exact host `target` names take effect, e.g. `[compress, decompress]`. A matching catalog entry and a registered, host-admitted tool are both required. Pinned targets never join prefix groups at runtime; unpinning returns a matching target to its group. Not catalog IDs or OPS names; use `alwaysLoaded: [read_files]` for OPS APIs. |
+| `ignoredHostTools` | `[]` | YAML only, `ops-ptc`, with an explicit `toolIndexFile`. Lists host tool-name prefixes using the same literal-prefix grammar and matcher as group prefixes; a single trailing `*` is accepted as notation, e.g. `[mcp__server__*, remove_me]`. Matching host tools stay hidden from directory rendering, search and selection, and are excluded from group membership even when a group prefix or flat entry would cover them. Not catalog IDs or OPS names. |
 | `disclosurePolicy` | `on-demand` | YAML-only explicit first-round disclosure tier: `on-demand` keeps the legacy progressive path (resident + loader); `full` publishes the whole `allowedTools` pool plus `result` in the first round with no loader (implemented; see the D3 addendum in docs/design-decisions-20261119.md). Effective only while `global.dynamicTools` is on — the explicit opt-in never overrides the bundle switch; while it is off the row keeps its legacy resident/always-loaded surface and the saved choice is preserved. Rejected on non-PTC rows; illegal values are errors naming the key and the received value or type. No upgrade, settings save or switch flip ever writes this key for you |
 | `batchingGuidance` | true for `ops-ptc`, false otherwise | YAML only. `false` disables batching rules and notices, not tool access. An omitted `ops-ptc` section in an older whole-row override retains the default. |
 | `spillRetentionDays` | 30 | Host subprocess spill retention window; `0` reports only and never deletes |
@@ -108,27 +109,39 @@ the same shape:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "tools": [
     { "id": "inspect", "name": "Inspect workspace files", "description": "Inspect bounded text or metadata.", "executor": "inspect_local_file" },
     { "id": "webctl", "name": "Browser tools", "description": "Fetch and search web pages.", "kind": "host", "target": "webctl_tools" }
+  ],
+  "groups": [
+    { "id": "rea-binary", "name": "REA binary analysis", "description": "Inspect, trace, diff and annotate binaries.", "prefixes": ["mcp__rea__binary_"] }
   ]
 }
 ```
 
-- `version` must be `1` or `2`; the bundled catalog stays version 1, and version 2 is the form that
-  documents host entries. Both versions are validated against the same field set.
+- `version` must be `1`, `2` or `3`; the bundled catalog stays version 1, version 2 adds host
+  entries, and version 3 adds optional prefix groups. Versions 1 and 2 must not contain `groups`.
+  Every version is validated against the same entry field set.
 - An **executor entry** (the default when `kind` is absent, or `kind: "executor"`) requires
   `executor`, one of the implemented OPS executors, and forbids `target`.
 - A **host entry** (`kind: "host"`) requires `target`, the name of a tool another plugin registered:
   `^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`, neither `run_code` nor `ops_`-prefixed. It forbids `executor`.
 - `id` (`^[a-z][a-z0-9._-]{0,63}$`), `name` and `description` are required on every entry; `name`
   and `description` must be one line of printable text, at most 80 and 96 characters.
+- A **group** (`version` 3 only) has exactly `id`, `name`, `description` and a non-empty `prefixes`
+  array. Its id uses the same grammar and shares the tools+groups id namespace. `name`/`description`
+  follow the same 80/96 one-line rules. Each prefix is a literal host-tool name prefix
+  (`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`, never `run_code` or `ops_`-prefixed, at most 64 characters).
+  Duplicate, mutually-prefixed or cross-group-overlapping prefixes are rejected, as is any prefix
+  matching the `target` of a flat host entry; flat executor entries are unaffected. Matching is
+  literal `startsWith`, never a regex. Groups are discovery entries, not tools.
 - The first violation rejects the whole document — unknown field, duplicate id, unimplemented
   executor, reserved host target, oversized metadata. For a user file the `ops-ptc` mount logs the
   reason and serves the bundled catalog alone; a broken bundled catalog still fails initialization.
-  Limits and path rules are unchanged: 256 KiB, 256 entries, a regular non-symlink file inside the
-  DSH home, and user ids that cannot shadow bundled ids.
+  Limits and path rules are unchanged except that the 256-entry cap counts flat entries **plus**
+  group entries (runtime-derived members do not consume slots): 256 KiB, 256 entries, a regular
+  non-symlink file inside the DSH home, and user ids that cannot shadow bundled ids.
 
 ### Batch-call guidance (`batchingGuidance`)
 
