@@ -1,8 +1,9 @@
 /**
  * Agent-scope surface lock.
  *
- * The compact preset exposes its OPS baseline, delegation, skills, core tools and selected
- * host tools. Inherited file tools follow the same rule as any profile tool.
+ * The compact preset exposes its OPS baseline, skills, delegation and model-discovery tools,
+ * restored official capability tools, core tools and selected host tools. Replaced official
+ * file tools stay hidden by the two exclusion rules below.
  *
  * Two properties matter for correctness:
  * - Only *inherited* names are restrictable. Tools registered in the agent's own
@@ -43,7 +44,7 @@ export type LockReport = (hidden: readonly string[]) => void
 
 /** The host's reserved PTC presentation transport; `restrict` refuses to name it. */
 const RESERVED = 'run_code'
-const OFFICIAL_FILES = new Set(['read', 'read_image', 'grep', 'glob', 'write', 'edit', 'apply_patch'])
+const OFFICIAL_FILES = new Set(['read', 'grep', 'glob', 'write', 'edit', 'apply_patch'])
 
 /**
  * Keep the compact preset's delegation, model-discovery and skill tools visible.
@@ -56,9 +57,9 @@ const OFFICIAL_FILES = new Set(['read', 'read_image', 'grep', 'glob', 'write', '
  * real tools are listed individually. `interrupt_agent` stays absent because the
  * upstream preset disables it with `interrupt: false`.
  */
-export const LOCK_ALWAYS_VISIBLE: readonly string[] = [
+export const LOCK_ALWAYS_VISIBLE: readonly string[] = Object.freeze([
   'subagent', 'subagent_fork', 'list_agents', 'send_message', 'wait_agent', 'list_subagent_models', 'skill',
-]
+])
 
 /**
  * Official host tools mounted by the capability rows `ops-ptc` keeps because the

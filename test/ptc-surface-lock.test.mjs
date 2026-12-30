@@ -105,6 +105,18 @@ await test('the restored official capability tools survive the strict directory 
   await ctx.fiber.dispose()
 })
 
+await test('non-strict surfaces hide only replaced official file tools and keep read_image', async () => {
+  const { ctx, agent, names } = await scopeFixture([
+    'read', 'read_image', 'grep', 'glob', 'edit', 'write', 'apply_patch', 'skill', 'webctl_tools', 'ops_status', 'ops_bash',
+  ])
+  const lock = mountSurfaceLock(agent, () => [], () => {}, undefined, () => false)
+  assert.deepEqual(await names(),
+    ['ops_bash', 'ops_status', 'read_image', 'skill', 'webctl_tools'].sort(),
+    'without a catalog the lock hides replaced official files but keeps read_image and unrelated profile tools')
+  lock.dispose()
+  await ctx.fiber.dispose()
+})
+
 await test('the official goal, todo, present, plan-mode and question tools survive the lockdown', async () => {
   const restored = ['create_goal', 'get_goal', 'update_goal', 'todo_write', 'present', 'exit_plan_mode', 'ask_user_question']
   assert.deepEqual([...LOCK_CORE_OFFICIAL_TOOLS].sort(), [...restored].sort(),

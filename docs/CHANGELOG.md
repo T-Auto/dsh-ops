@@ -7,8 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-- Fix `ops-ptc` prompt behavior and missing official tool capabilities: regenerate the preset fragment from the installed 0.4.0-rc.1 upstream (restoring `progress-updates` and flattened delegation rows), restore official jobs, schedule, web, document, plugin-manager and `read_image` capabilities, exempt them from the strict directory lock, and use the real subagent-control and model-discovery tool names (`list_agents`, `send_message`, `wait_agent`, `list_subagent_models`) so they stay visible.
-- 修复 `ops-ptc` 的行为提示与官方工具缺口：从已安装的 0.4.0-rc.1 上游重新生成预设片段（补回 `progress-updates` 与扁平化的委派行），恢复 jobs、schedule、web、document、plugin manager 与 `read_image` 官方能力并在严格目录锁中放行，同时改用真实子代理控制与模型发现工具名（`list_agents`、`send_message`、`wait_agent`、`list_subagent_models`），避免被目录锁误藏。
+- Fix `ops-ptc` prompt behavior and missing official tool capabilities: regenerate the preset fragment from the installed 0.4.0-rc.1 upstream (restoring `progress-updates` and flattened delegation rows), restore official jobs, schedule, web, document, plugin-manager and `read_image` capabilities, exempt them from the strict directory lock, and use the real subagent-control and model-discovery tool names (`list_agents`, `send_message`, `wait_agent`, `list_subagent_models`) so they stay visible. Exclude these always-visible official tools from the Organize tools wizard's pending suggestions.
+- 修复 `ops-ptc` 的行为提示与官方工具缺口：从已安装的 0.4.0-rc.1 上游重新生成预设片段（补回 `progress-updates` 与扁平化的委派行），恢复 jobs、schedule、web、document、plugin manager 与 `read_image` 官方能力并在严格目录锁中放行，同时改用真实子代理控制与模型发现工具名（`list_agents`、`send_message`、`wait_agent`、`list_subagent_models`），避免被目录锁误藏；并在「整理工具」向导的待整理建议中排除这些默认可见工具。
 
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 

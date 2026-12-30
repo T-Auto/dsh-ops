@@ -14,7 +14,7 @@
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { service } from '../host/service.js'
-import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS } from '../ptc/surface-lock.js'
+import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS, LOCK_RESTORED_OFFICIAL_TOOLS } from '../ptc/surface-lock.js'
 import { candidate, nextBatch, type Candidate } from './maintenance-batch.js'
 import { propose } from './maintenance-model.js'
 import { verifyBindings } from './maintenance-verify.js'
@@ -223,7 +223,7 @@ export class WizardActions {
       const entries = raw === undefined ? [] : parseToolIndex(JSON.parse(raw), 'existing catalog', 'user')
       if (entries.some(entry => result.reservedIds.includes(entry.id))) return result
       const known = new Set(entries.filter(entry => entry.kind === 'host').map(entry => entry.executor))
-      const excluded = new Set([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS])
+      const excluded = new Set([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_RESTORED_OFFICIAL_TOOLS])
       const live = toolCatalog(registry).filter(tool => !excluded.has(tool.name))
       const conditional = []
       if (service(this.options.context, 'agentTeams') && service(this.options.context, 'subagents')) {
