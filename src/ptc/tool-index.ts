@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { capability, FILE_TOOLS, PTC_TOOLS } from '../capabilities/registry.js'
+import { isHostToolName } from './host-name.js'
 import { dshHome } from '../paths.js'
 import { PACKAGE_ROOT } from '../execution/runtime.js'
 
@@ -106,11 +107,7 @@ export function isIndexedToolId(value: unknown): value is string {
  * regardless: `run_code` is the PTC presentation transport and `ops_` names belong
  * to this package — a catalog must never be able to address either.
  */
-export const HOST_TOOL_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/u
-/** Narrow an unknown value to a host tool name this catalog accepts. */
-export function isHostToolName(value: unknown): value is string {
-  return typeof value === 'string' && HOST_TOOL_NAME.test(value) && value !== 'run_code' && !value.startsWith('ops_')
-}
+export { HOST_TOOL_NAME, isHostToolName } from './host-name.js'
 
 /**
  * Characters a catalog name or description may never contain.

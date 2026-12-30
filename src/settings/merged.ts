@@ -271,6 +271,9 @@ function modeSection(mode: ModeKey): Field {
     // shape a hand-written document has to match, and a path only a YAML edit can set
     // would leave the wizard writing a file the row never reads.
     toolIndexFile: editable('string', 'User catalog document, relative to the DSH home, appended to the bundled catalog.'),
+    // The organizer whitelist writes this from the detail page, so the host
+    // settings service must accept the path as live-editable too.
+    pinnedHostTools: editable('array', 'Always-visible host tool targets pinned for this mode.', { type: 'string' }),
   } }
   return { type: 'object', dict: { enabled: boolean('Apply this mode to its sessions.'),
     ...(plan.residentTools ? { residentTools: boolean('Publish baseline file tools independently of dynamic loading.') } : {}),
