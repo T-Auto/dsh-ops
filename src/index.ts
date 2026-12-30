@@ -4,6 +4,7 @@ import { applyResolvedMode } from './presets/builtin.js'
 import { resolveModeConfig } from './presets/config.js'
 import { resolveMergedConfig, effectiveMode, dynamicForMode } from './settings/merged.js'
 import { MODE_IDS } from './presets/types.js'
+import { setHeadlessFallbackMode } from './presets/registry.js'
 import { beginMergedRow, endMergedRow } from './settings/legacy-rows.js'
 import { mountIntegration, mountModeDiagnostics } from './integration/index.js'
 import { gateConsumer } from './assembly/gates.js'
@@ -49,6 +50,8 @@ export async function apply(root: Context, rawConfig: unknown): Promise<void> {
   const retention = config.resultCache
   configureResultCacheGc(retention.enabled ? retention.config : undefined)
   root.effect(() => () => configureResultCacheGc(undefined), 'dsh-ops: result cache retention')
+  const resetHeadlessFallback = setHeadlessFallbackMode(root, config.other.config.headlessFallbackMode)
+  root.effect(() => resetHeadlessFallback, 'dsh-ops: headless fallback mode')
   // The ops-ptc preset is a runtime contribution, not a bundle row: registering it
   // through the host registry means disabling this row can never leave a profile's
   // selected preset dangling. It never blocks the rest of apply.

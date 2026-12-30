@@ -24,6 +24,7 @@ Plugin authors can also mount the [public integration API](integration-api.md) i
 | `panel`, `tui` | Disabled by default; opt-in capture and read-only sidebar |
 | `resultCache` | Enabled; sweeps idle result-cache roots at start-up and after the last owner unloads. `maxRoots`/`maxTotalBytes` default 0 (report only), `maxAgeMs` defaults to 3600000 (idle grace), `sweepEnabled` defaults true |
 | `other.pwsh7Link` | When absent follows companion detection; saved boolean wins |
+| `other.headlessFallbackMode` | YAML-only; built-in mode (`minimal`, `standard`, `ptc`, `ops-ptc`, `cordis`) or `none` used when the host has no `agentPresets` registry (default `standard`) |
 | `disk` | Read-only ownership report; `status.includeRepository` false and `status.maxEntries` 5000 by default; the `retention` block is a validated contract only (no eviction in this release) |
 
 `disk.status.*` and the reserved `disk.retention.*` keys are YAML-only. See [Disk and cache](disk-and-cache.md) for

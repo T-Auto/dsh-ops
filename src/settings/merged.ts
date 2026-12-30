@@ -14,6 +14,7 @@
 import { ConfigError } from '../config.js'
 import { resolveModeConfig, type ModeConfig } from '../presets/config.js'
 import { MODE_IDS } from '../presets/types.js'
+import type { HeadlessFallbackMode } from '../presets/registry.js'
 import { MODE_PLANS } from '../presets/defaults.js'
 import { resolveDiscoveryConfig } from '../discovery/config.js'
 import { resolveConfig, resolveResultCacheConfig, type DownloadGuardConfig, type ResultCacheConfig } from '../config.js'
@@ -66,7 +67,7 @@ export interface MergedConfig {
   readonly panel: FeatureState<PanelConfig>
   readonly tui: FeatureState<ActivityConfig>
   readonly disk: FeatureState<DiskConfig>
-  readonly other: FeatureState<{ pwsh7Link: boolean }>
+  readonly other: FeatureState<{ pwsh7Link: boolean; headlessFallbackMode: HeadlessFallbackMode }>
 }
 
 const ENABLED_BY_DEFAULT: Readonly<Record<Feature, boolean>> = Object.freeze({
@@ -207,15 +208,28 @@ function diskState(value: unknown): FeatureState<DiskConfig> {
     : { enabled, config: resolved as DiskConfig }
 }
 
-function otherState(value: unknown): FeatureState<{ pwsh7Link: boolean }> {
+const HEADLESS_FALLBACK_MODES: readonly HeadlessFallbackMode[] = [...MODE_IDS, 'none']
+
+function otherState(value: unknown): FeatureState<{ pwsh7Link: boolean; headlessFallbackMode: HeadlessFallbackMode }> {
   const raw = object('other', value)
   if (Object.hasOwn(raw, 'config') && Object.keys(raw).every(key => ['config', 'raw', 'enabled'].includes(key))) return otherState(raw.raw ?? raw.config)
   // `enabled` may arrive from the validated shape; this section has no enable switch.
-  for (const key of Object.keys(raw)) if (key !== 'pwsh7Link' && key !== 'enabled') throw new ConfigError(`unknown other key ${JSON.stringify(key)}`)
-  // Absent keeps detection in charge; only a saved boolean counts as an explicit choice.
+  for (const key of Object.keys(raw)) if (key !== 'pwsh7Link' && key !== 'headlessFallbackMode' && key !== 'enabled') throw new ConfigError(`unknown other key ${JSON.stringify(key)}`)
+  // Absent keeps detection/defaults in charge; only explicit values are preserved in raw.
   const saved = raw.pwsh7Link
-  return { enabled: false, config: { pwsh7Link: typeof saved === 'boolean' ? saved : false },
-    raw: typeof saved === 'boolean' ? { pwsh7Link: saved } : {} }
+  const fallbackRaw = raw.headlessFallbackMode
+  if (fallbackRaw !== undefined && (typeof fallbackRaw !== 'string' || !HEADLESS_FALLBACK_MODES.includes(fallbackRaw as HeadlessFallbackMode))) {
+    throw new ConfigError(`other.headlessFallbackMode must be one of ${HEADLESS_FALLBACK_MODES.join(', ')}`)
+  }
+  const headlessFallbackMode: HeadlessFallbackMode = (fallbackRaw as HeadlessFallbackMode | undefined) ?? 'standard'
+  return {
+    enabled: false,
+    config: { pwsh7Link: typeof saved === 'boolean' ? saved : false, headlessFallbackMode },
+    raw: {
+      ...(typeof saved === 'boolean' ? { pwsh7Link: saved } : {}),
+      ...(fallbackRaw !== undefined ? { headlessFallbackMode } : {}),
+    },
+  }
 }
 
 function tuiState(value: unknown): FeatureState<ActivityConfig> {
