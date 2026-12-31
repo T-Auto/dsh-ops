@@ -185,7 +185,7 @@ async function runScenario(root, { hostPlugins = [] } = {}) {
     executions.push({ label: 'first', isError: firstBatch.results[0]?.result.isError, result: firstBatch.results[0]?.result.value?.result })
     snapshots.steady = await snapshot('steady')
     const loadBatch = await group.host.run(agent, [stepWith('before-load', LOAD_PROGRAM), async request => {
-      // Sample the admitted SDK after this load-only turn completes.
+      // Sample the admitted SDK after the load step commits; snapshots.repeat is the post-turn check.
       snapshots.loaded = await snapshot('loaded')
       return stepWith('after-load')(request)
     }])
