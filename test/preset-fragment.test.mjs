@@ -50,6 +50,23 @@ await test('the fragment declares the ops-ptc identity and records its upstream 
   assert.ok(pluginCount >= 20, 'the fragment carries the upstream plugin list, not a stub')
 })
 
+await test('the fragment carries progress updates and every restored official capability row', () => {
+  const plugins = parsePreset(text).row.config.plugins
+  const byId = new Map(plugins.map(row => [row.id, row]))
+  assert.equal(byId.get('progress-updates')?.name, '@deepseek-ai/dsh-progress-updates',
+    'the behavior:progress-updates prompt plugin is present in the generated fragment')
+  for (const [id, name] of [
+    ['tool-fs', '@deepseek-ai/dsh-tool-fs'],
+    ['tool-jobs', '@deepseek-ai/dsh-tool-jobs'],
+    ['tool-schedule', '@deepseek-ai/dsh-tool-schedule'],
+    ['tool-web', '@deepseek-ai/dsh-tool-web'],
+    ['tool-document', '@deepseek-ai/dsh-tool-document'],
+    ['tool-plugin-manager', '@deepseek-ai/dsh-plugin-manager/tools'],
+  ]) {
+    assert.equal(byId.get(id)?.name, name, `the fragment declares the upstream ${id} row`)
+  }
+})
+
 await test('the selector shows a Chinese description under the unchanged preset name', () => {
   // The host renders config.name and config.description verbatim in the preset
   // selector, so these two strings are user-visible text. Pin the exact Chinese

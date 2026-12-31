@@ -88,8 +88,11 @@ function fakeHost(dir) {
 }
 
 const expectedCore = [
-    'agent-instructions', 'command-goal', 'compaction', 'delegation', 'persona',
-    'planning', 'present', 'skill-filesystem', 'time-context', 'tool-ask-user', 'tool-goal', 'tool-registry-ptc', 'tool-skill', 'tool-todo',
+    'agent-instructions', 'command-goal', 'compaction', 'persona', 'planning', 'present',
+    'progress-updates', 'skill-filesystem', 'time-context',
+    'tool-ask-user', 'tool-document', 'tool-fs', 'tool-goal', 'tool-jobs',
+    'tool-plugin-manager', 'tool-registry-ptc', 'tool-schedule', 'tool-skill',
+    'tool-subagent', 'tool-subagent-control', 'tool-subagent-fork', 'tool-todo', 'tool-web',
   ]
 
 await test('the running host copy resolves from the checkout before any fallback', async () => {
@@ -190,13 +193,22 @@ await test('a root registers the compact ops-ptc definition through the host pre
     assert.ok(fragmentIds.has(id), `dropped row ${id} is missing from the upstream preset fragment`)
   }
 
-  const delegation = definition.plugins.find(plugin => plugin.id === 'delegation')
-  assert.ok(delegation, 'the compact preset keeps the delegation group')
-  assert.equal(delegation.group, true, 'the loader mounts delegation as a group')
-  assert.ok(Array.isArray(delegation.config), 'delegation contains a nested plugin list')
-  const delegationIds = new Set(delegation.config.map(plugin => plugin.id))
-  for (const id of ['tool-subagent', 'tool-subagent-fork', 'tool-subagent-control']) {
-    assert.ok(delegationIds.has(id), `the delegation group contains ${id}`)
+  for (const id of ['tool-subagent', 'tool-subagent-control', 'tool-subagent-fork']) {
+    const row = definition.plugins.find(plugin => plugin.id === id)
+    assert.ok(row, `the compact preset keeps the flattened upstream ${id} row`)
+    assert.equal(row.group, undefined, `${id} is a top-level row after upstream flattened delegation`)
+  }
+  for (const [id, name] of [
+    ['progress-updates', '@deepseek-ai/dsh-progress-updates'],
+    ['tool-fs', '@deepseek-ai/dsh-tool-fs'],
+    ['tool-jobs', '@deepseek-ai/dsh-tool-jobs'],
+    ['tool-schedule', '@deepseek-ai/dsh-tool-schedule'],
+    ['tool-web', '@deepseek-ai/dsh-tool-web'],
+    ['tool-document', '@deepseek-ai/dsh-tool-document'],
+    ['tool-plugin-manager', '@deepseek-ai/dsh-plugin-manager/tools'],
+  ]) {
+    assert.equal(definition.plugins.find(plugin => plugin.id === id)?.name, name,
+      `the compact preset keeps the restored upstream ${id} row`)
   }
 
   // #1209: the compact preset restores upstream core rows the JSON directory
@@ -235,7 +247,7 @@ await test('a root registers the compact ops-ptc definition through the host pre
   }
   const names = definition.plugins.map(plugin => plugin.name)
   assert.ok(names.includes('@deepseek-ai/dsh-tool-registry-ptc'), 'the PTC registry row is present')
-  assert.equal(names.includes('@deepseek-ai/dsh-tool-document'), false, 'the alpha.3 document row is not part of the compact preset')
+  assert.ok(names.includes('@deepseek-ai/dsh-tool-document'), 'the restored official document row is part of the compact preset')
   assert.equal(definition.plugins.some(plugin => plugin.id === 'tool-bash'), false, 'shell plugins are not part of the compact preset')
 })
 

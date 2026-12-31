@@ -37,18 +37,18 @@ export const PRESET_ID = 'ops-ptc'
  * the generated upstream fragment stays mounted, so a host row with a service,
  * command, or tool is not silently dropped by an allowlist again (#1139, #1209).
  *
- * The restored upstream core rows are `command-goal`, `tool-goal`, `planning`
- * (`plan-mode`), `compaction` (`compaction-basic`, `command-compact`,
- * `tool-result-pruner`), `tool-todo`, `tool-ask-user`, and `present`. The `delegation`
- * group stays kept for the same reason (#1139); its workflow plugins are already
- * disabled upstream.
+ * The restored upstream core rows are `progress-updates`, `command-goal`,
+ * `tool-goal`, `planning` (`plan-mode`), `compaction` (`compaction-basic`,
+ * `command-compact`, `tool-result-pruner`), `tool-todo`, `tool-ask-user`, and
+ * `present`. The delegated subagent rows stay kept for the same reason (#1139),
+ * as do the official capability rows with no OPS replacement: jobs, schedule,
+ * web, document and plugin manager. `tool-fs` stays mounted solely for the host
+ * `read_image` binding; the PTC surface lock keeps its other file tools hidden.
  *
  * The PTC row is named by the shipped 0.3.0 fragment (`tool-registry-ptc`).
  */
 export const COMPACT_PLUGIN_DROP: readonly string[] = Object.freeze([
-  'tool-bash', 'tool-pwsh', 'tool-fs', 'tool-fs-search', 'tool-jobs', 'tool-schedule',
-  'tool-web', 'tool-document',
-  'tool-plugin-manager', 'tool-plugin-market',
+  'tool-bash', 'tool-pwsh', 'tool-fs-search', 'tool-plugin-market',
 ])
 
 /** The profile entry whose volatile `selectedDefault` names the default preset. */
@@ -637,7 +637,8 @@ export function registerOpsPtcPreset(root: Context, options: RegistrationOptions
 /**
  * Project a host preset definition onto the compact ops-ptc surface by removing
  * only {@link COMPACT_PLUGIN_DROP}. Identity rows, delegation, the restored
- * official core rows, and the PTC registry row stay mounted (#1139, #1209).
+ * official core and capability rows, and the PTC registry row stay mounted
+ * (#1139, #1209).
  * @param definition - a parsed fragment for the 0.3.0 host line.
  * @returns the plugins the host registry should see.
  * @throws {Error} names the missing row when the PTC registry row is absent, so
