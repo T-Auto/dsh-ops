@@ -105,4 +105,27 @@ await test('alias path resolves to the same catalog version entry on Windows cas
   assert.equal(first.status, 'written')
 }))
 
+await test('retention ignores unrelated paths in old state but expires generated backups', () => withTempDir('catalog-retention', async home => {
+  let now = Date.now()
+  const { store, file } = setup(home, undefined, () => now)
+  fs.writeFileSync(file, doc())
+  const result = await store.commit(file, doc(), doc('V1'), 'rebuild')
+  assert.equal(result.status, 'written')
+  const state = stateOf(home)
+  const entry = Object.values(state.catalogs)[0]
+  const nested = path.join('catalog.json.bak-folder', 'keep.json')
+  const other = path.join('dsh-ops', 'catalog-versions', 'keep.json')
+  fs.mkdirSync(path.dirname(path.join(home, nested)))
+  for (const name of [nested, other]) fs.writeFileSync(path.join(home, name), 'keep')
+  entry.notices.push({ ...entry.notices[0], backup: nested })
+  entry.versions.unshift({ ...entry.versions[0], snapshot: other })
+  fs.writeFileSync(path.join(home, 'dsh-ops', 'catalog-state.json'), JSON.stringify(state))
+  now += 15 * 86400000
+  for (let i = 2; i <= 6; i++) {
+    assert.equal((await store.commit(file, doc('V' + (i - 1)), doc('V' + i), 'rebuild')).status, 'written')
+  }
+  assert.equal(fs.existsSync(path.join(home, result.backup)), false)
+  for (const name of [nested, other]) assert.equal(fs.readFileSync(path.join(home, name), 'utf8'), 'keep')
+}))
+
 report('catalog-store')

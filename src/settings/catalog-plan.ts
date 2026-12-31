@@ -1,6 +1,6 @@
 /** Pure catalog planner: the single authority producing a complete next document from a proposal. */
 import { createHash } from 'node:crypto'
-import { isCatalogText, isHostToolPrefix, isIndexedToolId, loadToolIndex, matchesHostPrefix, DEFAULT_CATALOG_LIMITS, type CatalogLimits, parseCatalog, validateToolIndexCombination } from '../ptc/tool-index.js'
+import { isCatalogText, isHostToolPrefix, isIndexedToolId, loadToolIndex, matchesHostPrefix, formatByteLimit, DEFAULT_CATALOG_LIMITS, type CatalogLimits, parseCatalog, validateToolIndexCombination } from '../ptc/tool-index.js'
 import type { CatalogProposal, GroupProposal, LiveTool } from './catalog-model.js'
 
 export type CatalogOperation = 'extend' | 'refresh' | 'rebuild'
@@ -82,7 +82,7 @@ function finalize(operation: CatalogOperation, base: Base | undefined, doc: Reco
   limits: CatalogLimits, extra: Pick<CatalogPlan, 'uncollected' | 'preserved'> = {}): CatalogPlan {
   try {
     const text = JSON.stringify(doc, null, 2) + '\n'
-    if (Buffer.byteLength(text) > limits.maxFileBytes) throw new Error('the catalog exceeds ' + limits.maxFileBytes + ' bytes')
+    if (Buffer.byteLength(text) > limits.maxFileBytes) throw new Error('the catalog exceeds ' + formatByteLimit(limits.maxFileBytes))
     const user = parseCatalog(doc, 'planned catalog', 'user', limits)
     const reserved = bundledIds()
     for (const item of [...user.entries, ...user.groups]) if (reserved.has(item.id)) throw new Error('planned catalog shadows bundled id ' + item.id)

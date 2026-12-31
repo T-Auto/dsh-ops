@@ -7,6 +7,7 @@ import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
+import { WizardActions } from '../lib/settings/wizard-actions.js'
 import { mountPtc } from '../lib/publication/ptc.js'
 import { withToolChange } from '../lib/publication/changes.js'
 import { resolveModeConfig } from '../lib/presets/config.js'
@@ -641,6 +642,25 @@ await test('tool info declares only the reachable success shape', () => {
   assert.equal('available' in data, false)
   assert.deepEqual(data.status.enum, ['completed'])
 })
+const route = { provider: 'p', model: 'm' }
+function catalogWizard(ctx, file, proposed, options = {}) {
+  return new WizardActions({ context: ctx, config: () => ({ 'ops-ptc': { toolIndexFile: file } }),
+    llm: () => ({ listProviders: () => [{ id: 'p' }], listModels: async () => [{ id: 'm' }],
+      async *stream(request) {
+        if (request.tools?.[0]?.name === 'ops_submit_and_check_catalog') {
+          const batch = JSON.parse(request.messages[0].content[0].text.split('\n').at(-1))
+          const entries = batch.map(({ index, name }) => {
+            const item = proposed.find(entry => entry.target === name)
+            return { index, name: item.name, description: item.description }
+          })
+          yield { type: 'block-end', block: { type: 'tool-call', name: request.tools[0].name, arguments: JSON.stringify({ entries }) } }
+          yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        } else {
+          yield { type: 'text-delta', text: JSON.stringify({ groups: [], flat: proposed.map(item => item.target) }) }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        }
+      } }), ...options })
+}
 const hostEntry = id => ({ id, kind: 'host', target: id + '_tools', name: id, description: id + ' fixture' })
 await test('a late MCP registration is selectable only in catalogued, host-permitted scopes', () => withTempDir('ptc-late-mcp', async root => {
   const file = 'late-mcp.json', target = 'mcp__local__ping'
@@ -821,11 +841,11 @@ await test('a default catalog becomes visible only after its settings binding su
     const wizard = catalogWizard(ctx, undefined, [hostEntry('default')], { config: () => ({}),
       settings: () => ({ async update() { if (++attempts === 1) throw new Error('unavailable') } }) })
     assert.equal((await wizard.run(route)).status, 'failed')
-    assert.doesNotMatch(await text(ctx, agent), /- default — default fixture/u)
+    assert.doesNotMatch(await text(ctx, agent), /- default_tools: default — default fixture/u)
     assert.equal((await wizard.run(route)).status, 'unchanged')
     assert.equal(attempts, 2)
     for (const current of [agent, await mint()]) {
-      assert.match(await text(ctx, current), /- default — default fixture/u)
+      assert.match(await text(ctx, current), /- default_tools: default — default fixture/u)
       assert.equal(await code(ctx, current, 'return typeof tools.default_tools;'), 'undefined')
     }
   } finally { await shutdown(ctx) }
@@ -846,7 +866,7 @@ await test('a wizard save through an aliased home refreshes the same physical ca
     const result = await wizard.run(route)
     assert.equal(result.status, 'written', JSON.stringify(result))
     assert.deepEqual(events, [absolute])
-    assert.match(await text(ctx, agent), /- fresh — fresh fixture/u)
+    assert.match(await text(ctx, agent), /- fresh_tools: fresh — fresh fixture/u)
   } finally { await shutdown(ctx) }
 }))
 

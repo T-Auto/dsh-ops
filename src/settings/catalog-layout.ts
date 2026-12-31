@@ -31,7 +31,7 @@ export interface LayoutGroup { name: string; description: string; prefixes: stri
 export interface LayoutDecision { groups: LayoutGroup[]; flat: string[] }
 export interface LayoutCatalogEntry { id: string; name: string; description: string; kind: 'host'; target: string }
 export interface LayoutCatalogDocument { version: number; tools: LayoutCatalogEntry[] }
-export interface LayoutInput { catalog: LayoutCatalogDocument; usage: CatalogUsageInput; pinned?: readonly string[]; capacity?: number }
+export interface LayoutInput { catalog: LayoutCatalogDocument; usage: CatalogUsageInput; pinned?: readonly string[]; capacity?: number; totalSlots?: number }
 export interface LayoutCallOptions { signal?: AbortSignal; timeoutMs?: number; maxTokens?: number; reasoningEffort?: CatalogReasoningEffort }
 export interface LayoutValidation { ok: boolean; errors: string[] }
 
@@ -39,17 +39,17 @@ const isObject = (value: unknown): value is Record<string, unknown> => !!value &
 const overlaps = (left: string, right: string): boolean => left.startsWith(right) || right.startsWith(left)
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
-export function buildLayoutUserMessage(catalog: LayoutCatalogDocument, usage: CatalogUsageInput, pinned: readonly string[] = [], capacity = MAX_ENTRIES): string {
+export function buildLayoutUserMessage(catalog: LayoutCatalogDocument, usage: CatalogUsageInput, pinned: readonly string[] = [], capacity = MAX_ENTRIES, totalSlots = MAX_ENTRIES): string {
   const targets = new Set(catalog.tools.map(tool => tool.target))
   const keptPins = [...new Set(pinned.filter(target => targets.has(target)))]
   const limit = Number.isInteger(capacity) && capacity >= 0 ? capacity : MAX_ENTRIES
   return 'Generate the layout decision from these two JSON documents.\n\nCatalog:\n' + JSON.stringify(catalog, null, 2) + '\n\nUsage:\n' + JSON.stringify(usage, null, 2)
     + '\n\nLayout requirements:\n- Pinned targets (keep each in flat; no group prefix may match them): ' + (keptPins.length ? keptPins.join(', ') : 'none')
-    + '\n- Capacity: flat.length + groups.length must be <= ' + limit + ' after reserving space for existing entries.'
+    + '\n- Capacity: flat.length + groups.length must be <= ' + limit + ' (existing preserved entries reserve ' + (totalSlots - limit) + ' of the ' + totalSlots + ' slots)'
 }
 
-export function buildLayoutRepairMessage(catalog: LayoutCatalogDocument, usage: CatalogUsageInput, previousResponse: string, errors: readonly string[], pinned: readonly string[] = [], capacity = MAX_ENTRIES): string {
-  return buildLayoutUserMessage(catalog, usage, pinned, capacity)
+export function buildLayoutRepairMessage(catalog: LayoutCatalogDocument, usage: CatalogUsageInput, previousResponse: string, errors: readonly string[], pinned: readonly string[] = [], capacity = MAX_ENTRIES, totalSlots = MAX_ENTRIES): string {
+  return buildLayoutUserMessage(catalog, usage, pinned, capacity, totalSlots)
     + '\n\nYour previous answer was rejected:\n' + previousResponse.trim()
     + '\n\nValidation errors:\n' + errors.map(error => '- ' + error).join('\n')
     + '\n\nReturn a complete corrected JSON object only.'
@@ -174,11 +174,11 @@ export async function proposeCatalogLayout(llm: CatalogLlm, route: ModelRoute, i
   const targets = input.catalog.tools.map(tool => tool.target)
   const pinned = input.pinned ?? []
   const capacity = input.capacity ?? MAX_ENTRIES
-  const first = buildLayoutUserMessage(input.catalog, input.usage, pinned, capacity)
+  const first = buildLayoutUserMessage(input.catalog, input.usage, pinned, capacity, input.totalSlots)
   const raw1 = await callLayoutText(llm, route, LAYOUT_SYSTEM_PROMPT, first, options)
   const firstErrors = parseAndValidate(raw1, targets, pinned, capacity)
   if (firstErrors.decision) return firstErrors.decision
-  const repair = buildLayoutRepairMessage(input.catalog, input.usage, raw1, firstErrors.errors, pinned, capacity)
+  const repair = buildLayoutRepairMessage(input.catalog, input.usage, raw1, firstErrors.errors, pinned, capacity, input.totalSlots)
   const raw2 = await callLayoutText(llm, route, LAYOUT_SYSTEM_PROMPT, repair, options)
   const second = parseAndValidate(raw2, targets, pinned, capacity)
   if (second.decision) return second.decision

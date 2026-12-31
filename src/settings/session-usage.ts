@@ -3,7 +3,7 @@
  *
  * Only event type, tool name and event time are read from local session logs under
  * `<home>/sessions`. No message body, arguments, results or conversation content
- * leave this module. The catalog layout stage receives aggregated counts only.
+ * leave this module. The catalog layout stage receives aggregate counts and last-use timestamps, not raw events.
  *
  * Defaults are bounded: last 30 days, at most 300 files, at most 16 MiB compressed
  * and 64 MiB decompressed per file, and at most 384 MiB compressed / 1280 MiB
@@ -70,13 +70,17 @@ function logFiles(root: string, cutoff: number, maxFileCompressedBytes: number):
   const walk = (dir: string, depth: number): void => {
     if (depth > 4) return
     let entries: fs.Dirent[]
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    try {
+      if (!fs.lstatSync(dir).isDirectory()) return
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch { return }
     for (const entry of entries) {
       const file = path.join(dir, entry.name)
       if (entry.isDirectory()) { walk(file, depth + 1); continue }
       if (!entry.isFile() || !SESSION_FILE.test(entry.name)) continue
       try {
-        const stat = fs.statSync(file)
+        const stat = fs.lstatSync(file)
+        if (!stat.isFile()) continue
         if (stat.mtimeMs < cutoff) continue
         if (stat.size > maxFileCompressedBytes) { skipped++; continue }
         found.push({ path: file, size: stat.size, modified: stat.mtimeMs, session: path.dirname(file) })
@@ -131,19 +135,20 @@ export function collectSessionUsage(home: string = dshHome(), limits: SessionUsa
   const latest = new Map<string, number>()
   for (let index = 0; index < collected.files.length; index++) {
     const entry = collected.files[index]!
-    if (filesScanned >= maxFiles) { filesTruncated = collected.files.length - index; truncatedBy = 'files'; break }
+    if (index >= maxFiles) { filesTruncated = collected.files.length - index; truncatedBy = 'files'; break }
     if (totalCompressed + entry.size > maxTotalCompressedBytes) { filesTruncated = collected.files.length - index; truncatedBy = 'totalCompressedBytes'; break }
+    totalCompressed += entry.size
     const decoded = decode(entry.path, maxFileDecompressedBytes)
     if (!decoded.ok) { filesSkipped++; continue }
     if (totalDecompressed + decoded.bytes > maxTotalDecompressedBytes) { filesTruncated = collected.files.length - index; truncatedBy = 'totalDecompressedBytes'; break }
     filesScanned++
-    totalCompressed += entry.size
     totalDecompressed += decoded.bytes
     const seen = new Set<string>()
     for (const line of decoded.text.split('\n')) {
       if (!line) continue
       let event: { type?: unknown; time?: unknown; data?: { name?: unknown } }
       try { event = JSON.parse(line) } catch { continue }
+      if (!event || typeof event.time !== 'number' || !Number.isFinite(event.time) || event.time < cutoff || event.time > now) continue
       let name: unknown
       if (event.type === 'tool/ptc-dispatch-start') name = event.data?.name
       else if (event.type === 'tool/call') {
@@ -153,10 +158,8 @@ export function collectSessionUsage(home: string = dshHome(), limits: SessionUsa
       if (typeof name !== 'string' || !isHostToolName(name)) continue
       totals.set(name, (totals.get(name) ?? 0) + 1)
       seen.add(name)
-      if (typeof event.time === 'number') {
-        const prior = latest.get(name)
-        if (prior === undefined || event.time > prior) latest.set(name, event.time)
-      }
+      const prior = latest.get(name)
+      if (prior === undefined || event.time > prior) latest.set(name, event.time)
     }
     for (const name of seen) {
       let sessions = presence.get(name)

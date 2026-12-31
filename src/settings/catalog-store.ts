@@ -50,7 +50,7 @@ const snapshotSafe = (snapshot: string): boolean => {
   const normalized = snapshot.replace(/\\/gu, '/')
   if (!normalized.startsWith(snapshotPrefix)) return false
   const name = normalized.slice(snapshotPrefix.length)
-  return name.length > 0 && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0')
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.json$/u.test(name)
 }
 const isVersion = (value: unknown): value is CatalogVersionRecord => isRecord(value)
   && typeof value.id === 'string' && typeof value.at === 'number' && isKind(value.kind)
@@ -65,11 +65,11 @@ const backupStamp = (at: number): string => new Date(at).toISOString().replace(/
 /** One store per process owns all writes; every mutation is enqueued and compares its base first. */
 export class CatalogStore {
   private readonly home: string
-  private readonly emit: (absolute: string) => void
+  private readonly emit: ((absolute: string) => void) | undefined
   private readonly now: () => number
   private queue: Promise<unknown> = Promise.resolve()
 
-  constructor(options: { home: string; emit: (absolute: string) => void; now?: () => number }) {
+  constructor(options: { home: string; emit?: (absolute: string) => void; now?: () => number }) {
     this.home = options.home
     this.emit = options.emit
     this.now = options.now ?? Date.now
@@ -140,11 +140,10 @@ export class CatalogStore {
   private removeSnapshot(record: CatalogVersionRecord): void {
     if (!snapshotSafe(record.snapshot)) return
     try {
-      const root = fs.realpathSync.native(path.join(this.home, CATALOG_VERSIONS_DIR))
+      const root = path.join(fs.realpathSync.native(this.home), CATALOG_VERSIONS_DIR)
       const absolute = this.snapshotPath(record.snapshot)
-      const real = fs.realpathSync.native(absolute)
-      if (real !== root && !real.startsWith(root + path.sep)) return
-      fs.rmSync(absolute, { force: true })
+      if (path.relative(root, fs.realpathSync.native(path.dirname(absolute))) !== '') return
+      if (fs.lstatSync(absolute).isFile()) fs.rmSync(absolute, { force: true })
     } catch { /* best effort */ }
   }
 
@@ -160,13 +159,18 @@ export class CatalogStore {
     const prefix = path.resolve(key) + '.bak-'
     const candidate = process.platform === 'win32' ? absolute.toLowerCase() : absolute
     const expected = process.platform === 'win32' ? prefix.toLowerCase() : prefix
-    return candidate.startsWith(expected) ? absolute : undefined
+    if (!candidate.startsWith(expected) || !/^\d{8}T\d{9}Z-[0-9a-f]{8}$/u.test(absolute.slice(prefix.length))) return undefined
+    return absolute
   }
 
   private removeBackup(key: string, backup: string | undefined): void {
     const absolute = this.backupPath(key, backup)
     if (absolute === undefined) return
-    try { fs.rmSync(absolute, { force: true }) } catch { /* best effort */ }
+    try {
+      const parent = path.join(fs.realpathSync.native(this.home), path.relative(this.home, path.dirname(absolute)))
+      if (path.relative(parent, fs.realpathSync.native(path.dirname(absolute))) !== '') return
+      if (fs.lstatSync(absolute).isFile()) fs.rmSync(absolute, { force: true })
+    } catch { /* best effort */ }
   }
 
   private trimNotices(entry: CatalogStateEntry, key: string, at: number): void {
@@ -235,7 +239,7 @@ export class CatalogStore {
         }
         this.saveState(state)
         let message: string | undefined
-        try { this.emit(catalogEventPath(key)) } catch (error) { message = 'catalog saved but refresh failed: ' + errorText(error) }
+        try { this.emit?.(catalogEventPath(key)) } catch (error) { message = 'catalog saved but refresh failed: ' + errorText(error) }
         return { status: 'written', version: record, ...(backupRelative !== undefined ? { backup: backupRelative } : {}), ...(message ? { message } : {}) }
       } catch (error) {
         if (!committed) {
@@ -246,7 +250,7 @@ export class CatalogStore {
           return { status: 'failed', message: errorText(error) }
         }
         let message = 'catalog saved but maintenance state could not be recorded: ' + errorText(error)
-        try { this.emit(catalogEventPath(absolute)) } catch (emitError) { message += '; refresh failed: ' + errorText(emitError) }
+        try { this.emit?.(catalogEventPath(absolute)) } catch (emitError) { message += '; refresh failed: ' + errorText(emitError) }
         return { status: 'written', message, ...(backupRelative !== undefined ? { backup: backupRelative } : {}), stateError: errorText(error) }
       }
     })

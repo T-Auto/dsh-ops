@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Restrict catalog retention to generated backup and snapshot files, ignore linked session directories, and disclose usage summaries before generation. / 目录清理仅处理生成的备份和快照文件，忽略链接到别处的会话目录，并在生成前说明用量统计的发送范围。
+- Verify the JavaScript members of the final release archive against the staged sources. / 发布前对照暂存源文件校验最终归档中的 JavaScript 文件。
+
 - Fix the dsh-ops settings detail page staying on "Loading host settings": serialize the public settings descriptor as the `{ uid, refs }` graph the host rehydrates with Schemastery, so non-empty `pinnedHostTools` arrays and preset records reach the form instead of collapsing its nested fields into missing refs.
 - 修复 dsh-ops 设置详情页停留在「正在加载宿主设置…」的问题：将公开设置描述符序列化为宿主用 Schemastery 还原所需的 `{ uid, refs }` 引用图，使非空的 `pinnedHostTools` 数组与预设记录能正常到达表单，不再因嵌套字段引用丢失而卡在加载状态。
 - Keep `ops-ptc` dynamic selections for the session instead of releasing tools unused in a completed user turn. The visible surface and `tools:sdk` no longer shrink and regrow on every turn, avoiding repeated full SDK replacements (about 45–65 KB each) and keeping prompt prefixes stable.

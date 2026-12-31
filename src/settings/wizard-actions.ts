@@ -12,7 +12,7 @@
  * @module dsh-ops/settings/wizard-actions
  */
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { service } from '../host/service.js'
 import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS, LOCK_RESTORED_OFFICIAL_TOOLS } from '../ptc/surface-lock.js'
 import { candidate, nextBatch, type Candidate } from './maintenance-batch.js'
@@ -468,13 +468,10 @@ export class WizardActions {
       const document = catalogDocument(kept, metadata)
       if (Buffer.byteLength(document) > this.limits().maxFileBytes) throw new Error('Catalog too large')
       parseToolIndex(JSON.parse(document), 'maintenance prune', 'user', this.limits())
-      const plan: CatalogPlan = {
-        preview: { id: randomUUID(), added: [], changed: [], omitted: [] },
-        merged: document, replacement: document, discarded: [],
-      }
+      const plan: CatalogPlan = { id: randomUUID(), merged: document }
       this.running = true
       try {
-        const saved = await this.save({ target, configured: current.configured ? current.file : undefined, previous, plan, expires: 0 }, 'merge')
+        const saved = await this.save({ target, configured: current.configured ? current.file : undefined, previous, plan })
         if (saved.status !== 'written' && saved.status !== 'unchanged') throw new Error(saved.message)
         if (readExisting(target.absolute, this.home(), this.limits()) !== document) throw new Error('Catalog changed after saving')
         report.saved = true

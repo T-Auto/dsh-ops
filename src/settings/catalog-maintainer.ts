@@ -30,15 +30,8 @@ export class CatalogMaintainer {
 
   constructor(options: CatalogMaintainerOptions) {
     this.options = options
-    const home = this.home()
-    this.store = new CatalogStore({
-      home,
-      now: options.now,
-      emit: absolute => {
-        if (options.emit) options.emit(absolute)
-        else options.context.emit?.('dsh-ops/catalog-saved', absolute)
-      },
-    })
+    // A new default file is not active until the settings binding succeeds.
+    this.store = new CatalogStore({ home: this.home(), now: options.now })
   }
 
   private home(): string { return dshHome(this.options.env ?? process.env) }
@@ -202,10 +195,11 @@ export class CatalogMaintainer {
         }),
       }
       const usage = buildUsageInput(collectSessionUsage(this.home(), { now: startedAt }), labeled.map(tool => tool.name), this.now())
-      const capacity = Math.max(0, (cfg.limits ?? DEFAULT_CATALOG_LIMITS).maxEntries - reservedExecutors)
+      const totalSlots = (cfg.limits ?? DEFAULT_CATALOG_LIMITS).maxEntries
+      const capacity = Math.max(0, totalSlots - reservedExecutors)
       const decision = labeled.length === 0
         ? { groups: [], flat: [] }
-        : await proposeCatalogLayout(llm, route, { catalog: flatCatalog, usage, pinned: cfg.pinned, capacity }, { signal: this.lifetime.signal, timeoutMs: this.timeoutMs() })
+        : await proposeCatalogLayout(llm, route, { catalog: flatCatalog, usage, pinned: cfg.pinned, capacity, totalSlots }, { signal: this.lifetime.signal, timeoutMs: this.timeoutMs() })
       if (this.currentRevision() !== revision) throw new Error(CATALOG_CHANGED)
       if (labeled.length > 0) this.remember(route)
       const proposal: CatalogProposal = {
@@ -236,6 +230,14 @@ export class CatalogMaintainer {
         if (!settings) return { ...result, status: 'failed', message: 'catalog written but toolIndexFile could not be configured: the host settings service is unavailable' }
         try { await settings.update('dsh-ops', { 'ops-ptc': { toolIndexFile: target.relative } }) }
         catch (error) { return { ...result, status: 'failed', message: 'catalog written but toolIndexFile could not be configured: ' + errorText(error) } }
+      }
+      try {
+        const saved = catalogEventPath(target.absolute)
+        if (this.options.emit) this.options.emit(saved)
+        else this.options.context.emit?.('dsh-ops/catalog-saved', saved)
+      } catch (error) {
+        const message = [result.message, 'catalog saved but refresh failed: ' + errorText(error)].filter(Boolean).join('; ')
+        return { ...result, message }
       }
       return result
     } catch (error) {

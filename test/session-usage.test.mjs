@@ -33,9 +33,9 @@ await test('collectSessionUsage applies day, file count and size caps with expli
   const write = (name, time, content) => { const file = path.join(home, 'sessions', 'proj', name, 'session.v4.jsonl'); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); fs.utimesSync(file, time / 1000, time / 1000) }
   const now = Date.now()
   write('old', now - 40 * 86400000, lines([ev('tool/ptc-dispatch-start', 'old_tool', 1)]))
-  write('new-a', now - 1000, lines([ev('tool/ptc-dispatch-start', 'a', 1000)]))
-  write('new-b', now - 500, lines([ev('tool/ptc-dispatch-start', 'b', 1000)]))
-  write('new-c', now - 100, lines([ev('tool/ptc-dispatch-start', 'c', 1000)]))
+  write('new-a', now - 1000, lines([ev('tool/ptc-dispatch-start', 'a', now - 1000)]))
+  write('new-b', now - 500, lines([ev('tool/ptc-dispatch-start', 'b', now - 1000)]))
+  write('new-c', now - 100, lines([ev('tool/ptc-dispatch-start', 'c', now - 1000)]))
   const capped = collectSessionUsage(home, { now, maxFiles: 2, days: 30 })
   assert.equal(capped.filesScanned, 2)
   assert.equal(capped.filesTruncated, 1)
@@ -44,6 +44,20 @@ await test('collectSessionUsage applies day, file count and size caps with expli
   const small = collectSessionUsage(home, { now, maxFileDecompressedBytes: 10, days: 30 })
   assert.equal(small.filesScanned, 0)
   assert.ok(small.filesSkipped >= 3)
+}))
+
+await test('usage excludes linked roots and stale events in recent files', () => withTempDir('usage-root', async home => {
+  const dir = path.join(home, 'other')
+  const sessions = path.join(home, 'sessions')
+  const now = Date.now()
+  fs.mkdirSync(dir)
+  fs.writeFileSync(path.join(dir, 'session.v4.jsonl'), lines([null, ev('tool/call', 'recent', now),
+    ev('tool/call', 'stale', now - 31 * 86400000), ev('tool/call', 'future', now + 1)]))
+  fs.symlinkSync(dir, sessions, process.platform === 'win32' ? 'junction' : 'dir')
+  assert.equal(collectSessionUsage(home, { now }).filesScanned, 0)
+  fs.unlinkSync(sessions)
+  fs.renameSync(dir, sessions)
+  assert.deepEqual(collectSessionUsage(home, { now }).tools.map(row => row.name), ['recent'])
 }))
 
 report('session-usage')
