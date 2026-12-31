@@ -1,7 +1,7 @@
 import { parseMaintenance, type MaintenanceReport, type MaintenanceRequest } from './maintenance-contract.js'
 /** Shared strict descriptors for operator-only settings actions; no host value imports. */
 import type { InvocationDescriptor, RemoteResult, TypertCodec } from '../host/types.js'
-import { parseWizardChoice, parseWizardDecision, parseWizardPinRequest } from './wizard-contract.js'
+import { parseWizardChoice, parseWizardPinRequest } from './wizard-contract.js'
 import type { WizardRemote } from './wizard-contract.js'
 export const RUNTIME_ACTIONS = ['install-bash', 'remove-bash', 'upgrade-pwsh'] as const
 export type RuntimeAction = typeof RUNTIME_ACTIONS[number]
@@ -156,7 +156,6 @@ export const RUNTIME_DESCRIPTORS: readonly InvocationDescriptor[] = Object.freez
   // listing routes is free, running spends the operator's quota, remembering writes
   // only this plugin's own memory file.
   method('wizardModels'), method('wizardRun', { wire: 'choice', codec: wizardChoice }),
-  method('wizardApply', { wire: 'decision', codec: codec('WizardDecision', parseWizardDecision) }),
   method('wizardRemember', { wire: 'choice', codec: wizardChoice }),
   // The organizer card reads and saves the always-visible host list; neither call invokes a model.
   method('wizardPins'), method('wizardSetPins', { wire: 'request', codec: codec('WizardPinRequest', parseWizardPinRequest) }),

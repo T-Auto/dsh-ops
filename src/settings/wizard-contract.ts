@@ -9,7 +9,6 @@
  */
 import type { RemoteResult } from '../host/types.js'
 import { isHostToolName } from '../ptc/host-name.js'
-import type { ProposedTool } from './wizard-parse.js'
 
 /** One selectable model: one option in the operator's dropdown. */
 export interface WizardModel {
@@ -25,40 +24,17 @@ export interface WizardModel {
 /** The operator's pick. Nothing else is trusted from the page. */
 export interface WizardChoice { provider: string; model: string }
 
-/** One proposed entry this package refused, and the parser's reason. */
-export interface WizardDiscard { id: string; reason: string }
-
-/** The browser may choose how to save, but cannot supply catalog contents or a path. */
-export interface WizardDecision { id: string; mode: 'merge' | 'replace' | 'cancel' }
-export interface WizardPreview {
-  id: string
-  added: ProposedTool[]
-  changed: { before: ProposedTool; after: ProposedTool }[]
-  omitted: ProposedTool[]
-}
-
-export function parseWizardDecision(value: unknown): WizardDecision {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a wizard decision')
-  const { id, mode } = value as Record<string, unknown>
-  if (Object.keys(value).some(key => key !== 'id' && key !== 'mode')
-    || typeof id !== 'string' || !/^[a-f0-9-]{36}$/u.test(id)
-    || (mode !== 'merge' && mode !== 'replace' && mode !== 'cancel')) throw new Error('Invalid wizard decision')
-  return { id, mode }
-}
-
 /** What one run did. */
 export interface WizardResult {
-  status: 'written' | 'unchanged' | 'preview' | 'cancelled' | 'failed' | 'unavailable'
-  answerProblem?: 'budget' | 'empty' | 'format' | 'batch'
-  preview?: WizardPreview
+  status: 'written' | 'unchanged' | 'failed' | 'unavailable'
   backup?: string
   message: string
   /** The catalog document that was written, relative to the DSH home. */
   file?: string
   /** Entries the run kept. */
   kept?: number
-  /** Proposals the parser refused; the run still writes the entries it kept. */
-  discarded?: WizardDiscard[]
+  /** Groups in the saved catalog. */
+  groups?: number
 }
 
 /** What the dropdown can offer right now. */
@@ -142,10 +118,8 @@ export interface WizardRemote {
   wizardTarget(): Promise<RemoteResult<WizardTarget>>
   /** List the models a model call may target, and the row's catalog path. */
   wizardModels(): Promise<RemoteResult<WizardCatalog>>
-  /** Generate once. Changes to an existing catalog require a separate decision. */
+  /** Generate once; an existing catalog is backed up and replaced directly. */
   wizardRun(choice: WizardChoice): Promise<RemoteResult<WizardResult>>
-  /** Consume the current preview without another model request. */
-  wizardApply(decision: WizardDecision): Promise<RemoteResult<WizardResult>>
   /** Remember the chosen route without calling it. */
   wizardRemember(choice: WizardChoice): Promise<RemoteResult<WizardCatalog>>
   /** Read the always-visible host bindings available to the organizer card. */

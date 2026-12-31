@@ -10,8 +10,12 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ProposedTool } from './wizard-parse.js'
 import { readIndexText } from '../ptc/tool-index.js'
+
+/** Temporary local copy for catalogDocument until phase 3 removes the legacy writer. */
+type ProposedTool =
+  | { id: string; name: string; description: string; kind: 'host'; target: string }
+  | { id: string; name: string; description: string; kind: 'executor'; executor: string }
 
 /** Missing is distinct from an existing document that cannot be validated. */
 export function readExisting(file: string, home?: string): string | undefined {
@@ -27,6 +31,10 @@ export interface CatalogTarget { relative: string; absolute: string }
 
 /** One refusal, in the shape the caller reports instead of throwing at the page. */
 export interface CatalogRefusal { reason: string }
+
+/** OPS state files a catalog document must never overwrite. */
+const INTERNAL_STATE_FILES = new Set(['dsh-ops/wizard.json', 'dsh-ops/catalog-state.json', 'dsh-ops/catalog-policy.json'])
+const INTERNAL_STATE_PREFIXES = ['dsh-ops/catalog-versions/']
 
 /**
  * Resolve the row's `toolIndexFile` against the DSH home.
@@ -49,6 +57,10 @@ export function resolveCatalogTarget(userFile: string | undefined, home: string)
   const absolute = path.resolve(home, userFile)
   const root = path.resolve(home)
   if (absolute !== root && !absolute.startsWith(root + path.sep)) return { reason: 'toolIndexFile must stay inside the DSH home' }
+  const normalized = process.platform === 'win32' ? segments.join('/').toLowerCase() : segments.join('/')
+  if (INTERNAL_STATE_FILES.has(normalized) || INTERNAL_STATE_PREFIXES.some(prefix => normalized.startsWith(prefix))) {
+    return { reason: 'toolIndexFile must not name an internal maintenance state file' }
+  }
   return { relative: userFile, absolute }
 }
 
