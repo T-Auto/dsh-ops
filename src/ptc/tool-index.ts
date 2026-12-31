@@ -51,10 +51,7 @@ export const DEFAULT_CATALOG_FILE = 'ops-tools.user.json'
 /** Effective entry and byte caps for one user catalog. */
 export interface CatalogLimits { maxEntries: number; maxFileBytes: number }
 /** Bounds accepted for explicit `maxCatalogEntries` / `maxCatalogBytes` configuration. */
-export const MIN_CATALOG_ENTRIES = 1
-export const MAX_CATALOG_ENTRIES = 4096
-export const MIN_CATALOG_BYTES = 16 * 1024
-export const MAX_CATALOG_BYTES = 16 * 1024 * 1024
+export { MAX_CATALOG_BYTES, MAX_CATALOG_ENTRIES, MIN_CATALOG_BYTES, MIN_CATALOG_ENTRIES } from './catalog-bounds.js'
 export const MAX_ENTRIES = 256
 export const DEFAULT_CATALOG_LIMITS: CatalogLimits = Object.freeze({ maxEntries: MAX_ENTRIES, maxFileBytes: MAX_FILE_BYTES })
 /** Combine optional configured caps with the unchanged defaults. */

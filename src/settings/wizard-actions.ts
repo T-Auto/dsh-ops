@@ -191,8 +191,9 @@ export class WizardActions {
     const merged = resolveMergedConfig(this.options.config?.())
     const row = merged['ops-ptc']
     const cfg = resolveModeConfig(effectiveMode(row, merged.global, false), 'ops-ptc')
-    const raw = readExisting(target.absolute, this.home())
-    const entries = raw === undefined ? [] : parseToolIndex(JSON.parse(raw), 'existing catalog', 'user')
+    const limits = resolveCatalogLimits(cfg.maxCatalogEntries, cfg.maxCatalogBytes)
+    const raw = readExisting(target.absolute, this.home(), limits)
+    const entries = raw === undefined ? [] : parseToolIndex(JSON.parse(raw), 'existing catalog', 'user', limits)
     const reserved = new Set(loadToolIndex().entries.map(entry => entry.id))
     if (entries.some(entry => reserved.has(entry.id))) throw new Error('The user catalog shadows a bundled tool ID')
     const hosts: WizardPinsView['entries'] = []

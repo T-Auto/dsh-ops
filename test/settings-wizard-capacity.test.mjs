@@ -106,6 +106,23 @@ await test('configured capacity admits the existing catalog plus the overflow th
   assert.deepEqual(preview().capacity, { used: 259, limit: 512, available: 253, overflow: 0 })
 }))
 
+await test('configured capacity also lets the pin organizer read and save more than 256 host targets', () => withTempDir('configured-pins', async home => {
+  const rows = catalog(300)
+  fs.writeFileSync(path.join(home, 'tools.json'), JSON.stringify({ version: 2, tools: rows }))
+  const written = []
+  const wizard = new WizardActions({
+    context: { get: () => undefined }, env: { DSH_HOME: home },
+    config: () => ({ 'ops-ptc': { toolIndexFile: 'tools.json', maxCatalogEntries: 512, maxCatalogBytes: 1024 * 1024 } }),
+    settings: () => ({ async update(namespace, value) { written.push({ namespace, value }) } }),
+  })
+  const view = wizard.pins()
+  assert.equal(view.entries.length, 300)
+  const pinned = view.entries.map(entry => entry.target)
+  const saved = await wizard.setPins({ revision: view.revision, pinned })
+  assert.equal(saved.pinned.length, 300)
+  assert.deepEqual(written, [{ namespace: 'dsh-ops', value: { 'ops-ptc': { pinnedHostTools: [...pinned].sort() } } }])
+}))
+
 await test('partial proposals and failed-only retries leave unsaved tools pending', () => withTempDir('partial', async home => {
   const { preview, send, llm, calls } = setup(home, [], make(274, rea))
   llm.accept = 1

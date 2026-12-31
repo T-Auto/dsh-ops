@@ -8,6 +8,7 @@
  * @module dsh-ops/settings/wizard-contract
  */
 import type { RemoteResult } from '../host/types.js'
+import { MAX_CATALOG_ENTRIES } from '../ptc/catalog-bounds.js'
 import { isHostToolName } from '../ptc/host-name.js'
 import type { ProposedTool } from './wizard-parse.js'
 
@@ -109,7 +110,7 @@ export function parseWizardPinRequest(value: unknown): WizardPinRequest {
   const { revision, pinned } = value as Record<string, unknown>
   if (Object.keys(value).some(key => key !== 'revision' && key !== 'pinned')
     || typeof revision !== 'string' || !/^[a-f0-9]{64}$/u.test(revision)
-    || !Array.isArray(pinned) || pinned.length > 256
+    || !Array.isArray(pinned) || pinned.length > MAX_CATALOG_ENTRIES
     || pinned.some(name => !isHostToolName(name))
     || new Set(pinned).size !== pinned.length) throw new Error('Invalid pinned tools request')
   return { revision, pinned: [...pinned] as string[] }
