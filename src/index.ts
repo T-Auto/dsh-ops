@@ -72,7 +72,7 @@ export async function apply(root: Context, rawConfig: unknown): Promise<void> {
       const state = config[mode]
       const effective = resolveModeConfig(effectiveMode(state, config.global, typeof config.other.raw?.pwsh7Link === 'boolean' ? config.other.raw.pwsh7Link : companionVersion({ sweep: false }) !== undefined), mode)
       await host.plugin({ name: `dsh-ops/consumer-${mode}`, async apply(ctx: Context) {
-        applyResolvedMode(ctx, effective, mode, { enabled: state.enabled,
+        await applyResolvedMode(ctx, effective, mode, { enabled: state.enabled,
           discovery: { ...config.discovery.config, enabled: config.discovery.enabled },
           dynamic: dynamicForMode(state, config.global) })
         // Built-in modes answer ops_status too (#753): the named diagnosis used

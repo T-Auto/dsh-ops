@@ -3,7 +3,7 @@ import type { Agent, AssembleContext, Context, PromptPresentation, ToolActivatio
 import type {} from '../host/types.js'
 import { executionToolStep } from '../host/tool-registry.js'
 import { onToolChange, withToolChange } from './changes.js'
-import { appendReentry, publicationError, publicationLeaseState, publicationOwnerLive, publicationRegistration } from './reentry.js'
+import { appendReentry, publicationError, publicationLeaseState, publicationOwnerLive, publicationPending, publicationReady, publicationRegistration } from './reentry.js'
 import { isConditionalPublication, publishedDefinition } from './registrar.js'
 import { visibleNames } from './surface.js'
 import { loadScopes } from '../host/service.js'
@@ -54,11 +54,18 @@ export interface ReplacementPublication {
   ptc?: PtcServability
 }
 
-/** Select the official fallback and its counterpart in the same host resolve. */
-export function mountReplacements(root: Context, publication: ReplacementPublication): void {
+/**
+ * Select the official fallback and its counterpart in the same host resolve.
+ *
+ * The returned promise settles after the controller has inspected the existing
+ * Agents and any restriction that pass queued has settled, so a row `apply`
+ * that awaits it cannot expose the unfiltered official surface for one model
+ * step. Mounts without replacement targets stay inert.
+ */
+export function mountReplacements(root: Context, publication: ReplacementPublication): Promise<void> | undefined {
   const { id: mode, targets, gate, keepOfficial, ptc } = publication
-  if (targets.size === 0) return
-  root.inject(['tools'], async ctx => {
+  if (targets.size === 0) return undefined
+  const mounting = root.inject(['tools'], async ctx => {
     const tools = ctx.get('tools')
     if (!tools) return
     const { scopeChainOf } = await loadScopes()
@@ -308,6 +315,16 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         if (allowed === true) reconcileAgent(agent, scopes)
       }
     }
+    /** Wait for every restriction the initial pass queued, including deferred retries. */
+    const settleRestrictions = async (): Promise<void> => {
+      for (;;) {
+        const pending = [...entries.values()]
+          .map(entry => entry.restrictDispose)
+          .filter((dispose): dispose is () => void => dispose !== undefined && publicationPending(dispose))
+        if (pending.length === 0) return
+        await Promise.allSettled(pending.map(dispose => publicationReady(dispose)))
+      }
+    }
     ctx.on('agent/created', ({ agent }) => { inactive.delete(agent); reconcileAgent(agent) })
     ctx.on('agent/disposed', ({ agent }) => retire(agent))
     // Fail open (#962): a counterpart that settled with an unrecoverable runtime failure
@@ -440,7 +457,9 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
       for (const agent of entries.keys()) retire(agent)
     }, `dsh-ops: ${mode} replacements`)
     reconcile()
+    await settleRestrictions()
   })
+  return Promise.resolve(mounting).then(() => undefined)
 }
 
 

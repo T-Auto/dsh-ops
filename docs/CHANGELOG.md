@@ -25,6 +25,14 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 将 `OPS (PTC)` 预设的默认描述改为英文「Code-driven PTC tool surface, extended by dsh-ops ops_* tools.」。宿主预设声明只接受一个未本地化的 `description` 字符串，且只翻译宿主内置预设 id，因此生成片段不再在非中文界面中显示中文描述（#1298）。
 - Fix `ops-ptc` prompt behavior and missing official tool capabilities: regenerate the preset fragment from the installed 0.4.0-rc.1 upstream (restoring `progress-updates` and flattened delegation rows), restore official jobs, schedule, web, document, plugin-manager and `read_image` capabilities, exempt them from the strict directory lock, and use the real subagent-control and model-discovery tool names (`list_agents`, `send_message`, `wait_agent`, `list_subagent_models`) so they stay visible. Exclude these always-visible official tools from the Organize tools wizard's pending suggestions.
 - 修复 `ops-ptc` 的行为提示与官方工具缺口：从已安装的 0.4.0-rc.1 上游重新生成预设片段（补回 `progress-updates` 与扁平化的委派行），恢复 jobs、schedule、web、document、plugin manager 与 `read_image` 官方能力并在严格目录锁中放行，同时改用真实子代理控制与模型发现工具名（`list_agents`、`send_message`、`wait_agent`、`list_subagent_models`），避免被目录锁误藏；并在「整理工具」向导的待整理建议中排除这些默认可见工具。
+- Wait for native publication and the replacement controller's initial scope pass, including any
+  restriction deferred by host re-entry, before a row `apply` resolves, so applying a native or
+  integration row to an existing Agent cannot expose the official tools it replaces for one model
+  step (#1383). A single Agent's failed native publication is logged and isolated instead of
+  rejecting the row apply.
+- 行 `apply` 现在会等待 native 发布和替换控制器的首次作用域扫描（含因宿主拒绝重入而延迟的限制）完成；
+  把 native 或 integration 模式行应用到已有 Agent 时，首个模型步骤不会再看到本应被替换的官方工具
+  （#1383）。单个 Agent 的 native 发布失败只记录日志并被隔离，不会让整行 `apply` 失败。
 
 - Add version 3 host-tool groups to the `ops-ptc` catalog directory: each prefix group occupies
   one discovery row, `ops_discover_tool` returns live host members with `@<group-id>/<target>`
