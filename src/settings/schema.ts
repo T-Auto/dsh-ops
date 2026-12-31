@@ -8,7 +8,13 @@ export type Field = {
   inner?: Field
   dict?: Record<string, Field>
 }
-export type SerializedField = { uid: number; refs: Record<string, Field> }
+export type SerializedNode = {
+  type: Field['type']
+  meta: NonNullable<Field['meta']>
+  inner?: number
+  dict?: Record<string, number>
+}
+export type SerializedField = { uid: number; refs: Record<string, SerializedNode> }
 export interface Descriptor extends Field {
   readonly uid: number
   meta: NonNullable<Field['meta']>
@@ -28,14 +34,14 @@ function descriptor(field: Field): Descriptor {
     // leaves nested inner/dict fields as plain objects, and the client turns
     // them into undefined refs (the form then never leaves its loading state).
     toJSON() {
-      const refs: Record<string, Field> = {}
+      const refs: Record<string, SerializedNode> = {}
       const visit = (current: Descriptor): number => {
         const key = String(current.uid)
         if (!(key in refs)) {
-          const copy: Record<string, unknown> = { type: current.type, meta: { ...current.meta } }
+          const copy: SerializedNode = { type: current.type, meta: { ...current.meta } }
           if (current.inner) copy.inner = visit(current.inner)
           if (current.dict) copy.dict = Object.fromEntries(Object.entries(current.dict).map(([name, child]) => [name, visit(child)]))
-          refs[key] = copy as Field
+          refs[key] = copy
         }
         return current.uid
       }
