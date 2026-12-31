@@ -4,6 +4,7 @@ import path from 'node:path'
 import { Config as MergedConfig } from '../lib/settings/merged.js'
 import { disclosureOps, executorOps } from '../lib/ui/settings/row-schema.js'
 import { parse } from 'yaml'
+import z from '@deepseek-ai/schemastery'
 import { profileFixture } from './lib/settings-profile.mjs'
 // These suites exercise the pre-merge component modules directly.
 process.env.DSH_OPS_LEGACY_ROWS = '1'
@@ -150,13 +151,29 @@ await test('the actual shell component starts and reloads through the profile ad
 await test('host descriptor projections cannot remove metadata from later descriptions', () => {
   for (const Config of [Hiding.Config, DiscoveryConfig, ShellConfig]) {
     assert.equal(Config['~standard'].vendor, 'dsh-ops')
-    const copy = Config.toJSON()
+    const copy = new z(Config.toJSON())
     for (const key of Object.keys(copy.dict)) {
       delete copy.dict[key].meta.volatile
       assert.equal(Config.dict[key].meta.volatile, true)
-      assert.equal(Config.toJSON().dict[key].meta.volatile, true)
+      assert.equal(new z(Config.toJSON()).dict[key].meta.volatile, true)
     }
   }
+})
+
+await test('the host form rehydrates non-empty volatile arrays and preset records for the client', async () => {
+  const pinned = ['read', 'glob', 'grep']
+  const presets = { 'ops-custom': { enabled: true, profile: 'ptc', allowedTools: ['glob'] } }
+  const { ctx, snapshot } = await profileFixture('ops-form-rehydrate', {
+    Config: MergedConfig, apply() {},
+  }, { presets, 'ops-ptc': { toolIndexFile: 'ops-tools.user.json', pinnedHostTools: pinned } })
+  try {
+    const view = snapshot()
+    assert.ok(view, 'the merged row exposes a settings form')
+    const form = new z(JSON.parse(JSON.stringify(view.schema)))
+    const value = form(view.value)
+    assert.deepEqual(value['ops-ptc'].pinnedHostTools, pinned)
+    assert.deepEqual(value.presets, presets)
+  } finally { await shutdown(ctx) }
 })
 for (const [label, modulePath, config, change, invalid] of [
   ['file', '../lib/settings/file-config.js', { extraGuidance: 'preserve ordinary config', promptPolicy: true }, ['promptPolicy', false], ['required', 'yes']],

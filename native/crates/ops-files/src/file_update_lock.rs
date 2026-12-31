@@ -96,7 +96,16 @@ impl UpdateLock {
         mut open: impl FnMut(&Dir, &str) -> Result<File>,
     ) -> Result<Self> {
         for _ in 0..BIND_ATTEMPTS {
-            let lock = open(parent, name)?;
+            let lock = match open(parent, name) {
+                Ok(lock) => lock,
+                // A finishing holder removes the sidecar between this writer's
+                // create-exclusive attempt and its follow-up open. The name is
+                // gone for the same reason `binding` reports Moved: start over
+                // instead of surfacing the lock artifact's disappearance as a
+                // missing business target.
+                Err(error) if error.code == "NOT_FOUND" => continue,
+                Err(error) => return Err(error),
+            };
             // Non-blocking on purpose: a busy path is reported, never waited on.
             FileExt::try_lock_exclusive(&lock)
                 .map_err(|error| publication::lock_error(error, contention))?;
@@ -319,6 +328,42 @@ mod tests {
         assert!(
             !fixture.root.join(&name).exists(),
             "the bound holder removes the sidecar it published under"
+        );
+    }
+
+    /// A sidecar removed between this writer's create-exclusive attempt and its
+    /// follow-up open must restart acquisition, not surface as a missing target.
+    #[test]
+    fn an_acquisition_restarts_when_a_finishing_holder_removes_the_sidecar() {
+        let fixture = Fixture::new("vanished");
+        let name = Fixture::sidecar("notes.txt");
+        let mut vanished = false;
+        let lock = UpdateLock::acquire_with(&fixture.dir, &name, "busy", |parent, name| {
+            if !vanished {
+                vanished = true;
+                // The create-exclusive attempt saw the old sidecar, then the
+                // finishing holder removed it before the follow-up open.
+                return Err(Failure::new(
+                    "NOT_FOUND",
+                    "No such file or directory (os error 2)",
+                ));
+            }
+            publication::open_update_lock(parent, name, "busy")
+        })
+        .expect("the acquisition restarts after the sidecar disappears");
+        assert_eq!(
+            lock.binding(),
+            Binding::Bound,
+            "the retry binds to a live sidecar"
+        );
+        assert!(
+            fixture.root.join(&name).is_file(),
+            "the live holder keeps its sidecar"
+        );
+        drop(lock);
+        assert!(
+            !fixture.root.join(&name).exists(),
+            "the bound holder removes its sidecar when released"
         );
     }
 }

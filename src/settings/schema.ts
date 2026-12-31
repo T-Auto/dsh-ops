@@ -8,20 +8,45 @@ export type Field = {
   inner?: Field
   dict?: Record<string, Field>
 }
+export type SerializedNode = {
+  type: Field['type']
+  meta: NonNullable<Field['meta']>
+  inner?: number
+  dict?: Record<string, number>
+}
+export type SerializedField = { uid: number; refs: Record<string, SerializedNode> }
 export interface Descriptor extends Field {
+  readonly uid: number
   meta: NonNullable<Field['meta']>
   inner?: Descriptor
   dict?: Record<string, Descriptor>
-  toJSON(): Field
+  toJSON(): SerializedField
 }
+let nextUid = 1
 function descriptor(field: Field): Descriptor {
   return {
-    type: field.type, meta: { ...field.meta },
+    uid: nextUid++, type: field.type, meta: { ...field.meta },
     ...(field.inner ? { inner: descriptor(field.inner) } : {}),
     ...(field.dict ? { dict: Object.fromEntries(Object.entries(field.dict).map(([key, value]) => [key, descriptor(value)])) } : {}),
-    // The host strips volatile metadata from its validation copy. Returning a
-    // detached tree keeps that operation from corrupting subsequent descriptions.
-    toJSON() { return JSON.parse(JSON.stringify({ ...this, toJSON: undefined })) as Field },
+    // The host strips volatile metadata from its validation copy, then rehydrates
+    // the form with Schemastery. That deserializer only resolves nodes from the
+    // { uid, refs } graph real Schemastery schemas emit; a plain nested tree
+    // leaves nested inner/dict fields as plain objects, and the client turns
+    // them into undefined refs (the form then never leaves its loading state).
+    toJSON() {
+      const refs: Record<string, SerializedNode> = {}
+      const visit = (current: Descriptor): number => {
+        const key = String(current.uid)
+        if (!(key in refs)) {
+          const copy: SerializedNode = { type: current.type, meta: { ...current.meta } }
+          if (current.inner) copy.inner = visit(current.inner)
+          if (current.dict) copy.dict = Object.fromEntries(Object.entries(current.dict).map(([name, child]) => [name, visit(child)]))
+          refs[key] = copy
+        }
+        return current.uid
+      }
+      return { uid: visit(this), refs }
+    },
   }
 }
 export const editable = (type: Field['type'], description: string, inner?: Field): Field => ({

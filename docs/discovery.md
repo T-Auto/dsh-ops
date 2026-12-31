@@ -16,7 +16,7 @@ queued publication drains and the public prompt service rebuilds stale snapshots
 tools remain owner-scoped. Parents, children and siblings select independently.
 
 In `ops-ptc`, use the bindings in this step’s SDK. With dynamic tools enabled, `tools.ops_tool_info` describes an entry. If `read` is listed, `await tools.ops_discover_tool({query:"id:read"})` selects `ops_read_files` for the next step if admitted. Ordinary `ptc` uses `ops_load_sdk` instead. Neither selector executes the tool.
-A completed user turn drops dynamic selections unused in that turn, not residents. After a mode or permission change, check the SDK again: a previous selection grants no authority.
+Dynamic selections persist for the session, including across completed user turns; residents and other sessions are unaffected. After a mode or permission change, check the SDK again: a previous selection grants no authority.
 
 The merged row owns the following Native discovery settings (inside `discovery`):
 
