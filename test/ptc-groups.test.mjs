@@ -69,6 +69,7 @@ const basic = {
     { id: 'srv', name: 'Server tools', description: 'Tools registered by the local MCP server', prefixes: ['mcp__srv__'] },
     { id: 'readers', name: 'Read helpers', description: 'Should exclude fixed official tools', prefixes: ['create_'] },
     { id: 'opscheck', name: 'OPS helpers', description: 'Should exclude OPS-owned tools', prefixes: ['ops'] },
+    { id: 'webhelpers', name: 'Web helpers', description: 'Should exclude restored official tools', prefixes: ['web_'] },
   ],
 }
 
@@ -76,7 +77,7 @@ await test('grouped catalog renders group entries, keeps flat tools locked, and 
   const file = 'groups-basic.json'
   writeCatalog(file, basic)
   const { ctx, mint } = await setup(root, { toolIndexFile: file },
-    ['webctl_tools', 'mcp__srv__one', 'mcp__srv__two', 'create_goal', 'ops_probe'])
+    ['webctl_tools', 'mcp__srv__one', 'mcp__srv__two', 'create_goal', 'ops_probe', 'web_search'])
   try {
     const agent = await mint()
     const guidance = await text(ctx, agent)
@@ -100,6 +101,9 @@ await test('grouped catalog renders group entries, keeps flat tools locked, and 
     const opsGroup = await direct(ctx, agent, publicToolName('discover_tool'), { query: 'ops helpers' })
     assert.equal(opsGroup.data.matches.find(item => item.id === 'opscheck')?.memberCount, 0, JSON.stringify(opsGroup))
     assert.equal(opsGroup.data.matches.some(item => item.executor === 'ops_probe'), false)
+    const webGroup = await direct(ctx, agent, publicToolName('discover_tool'), { query: 'web helpers' })
+    assert.equal(webGroup.data.matches.find(item => item.id === 'webhelpers')?.memberCount, 0, JSON.stringify(webGroup))
+    assert.equal(webGroup.data.matches.some(item => item.executor === 'web_search'), false)
     // A group entry itself is not selectable and mounts nothing.
     const refusedGroup = await direct(ctx, agent, publicToolName('discover_tool'), { query: 'id:srv' })
     assert.notEqual(refusedGroup.status, 'completed', JSON.stringify(refusedGroup))

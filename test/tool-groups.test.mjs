@@ -88,6 +88,14 @@ await test('group membership is live, excludes pinned and reserved tools, and en
   assert.equal(groupMemberEligible('subagent'), false)
   assert.equal(groupMemberEligible('ops_bash'), false)
   assert.equal(groupMemberEligible('run_code'), false)
+  for (const name of ['web_search', 'web_fetch', 'job_output', 'schedule_create', 'document_render', 'plugin_manager', 'read_image']) {
+    assert.equal(groupMemberEligible(name), false, name)
+  }
+  const webGroup = group('web', ['web_'])
+  assert.deepEqual(resolveGroupMembers(webGroup, [
+    { name: 'web_search', description: 'Official web search' },
+    { name: 'web_custom', description: 'Custom web tool' },
+  ], new Set()).map(member => member.target), ['web_custom'])
   const longGroup = group('a-very-long-group-id', ['mcp__srv__'])
   assert.deepEqual(resolveGroupMembers(longGroup, [{ name: 'mcp__srv__' + 'z'.repeat(54), description: 'long' }]), [])
 })

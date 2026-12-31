@@ -1,10 +1,10 @@
 import { isHostToolName, matchesHostPrefix, memberSelectionKey } from './tool-index.js'
 import type { IndexedGroup, IndexedTool, ToolIndex } from './tool-index.js'
-import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS } from './surface-lock.js'
+import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS, LOCK_RESTORED_OFFICIAL_TOOLS } from './surface-lock.js'
 
 /** Host tools already fixed on the visible surface; groups must never fold them. */
 const RESERVED_FOR_GROUPS: ReadonlySet<string> = new Set([
-  ...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, 'run_code',
+  ...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_RESTORED_OFFICIAL_TOOLS, 'run_code',
 ])
 
 /** One live host definition considered for group membership. */
