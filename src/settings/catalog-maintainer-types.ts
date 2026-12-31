@@ -1,4 +1,5 @@
 /** Shared types for the catalog generator. */
+import type { CatalogLimits } from '../ptc/tool-index.js'
 import type { Context } from '../host/types.js'
 import type { CatalogLlm } from './catalog-model.js'
 import type { CatalogCommitResult } from './catalog-store.js'
@@ -23,4 +24,4 @@ export interface CatalogMaintainerOptions {
   emit?: (absolute: string) => void
 }
 export type CatalogOperationResult = CatalogCommitResult | { status: 'busy' | 'unavailable'; message?: string }
-export interface ResolvedCatalog { enabled: boolean; rowEnabled: boolean; dynamic: boolean; configured: boolean; target?: CatalogTarget; ignored: string[]; pinned: string[]; reason?: string }
+export interface ResolvedCatalog { limits?: CatalogLimits; enabled: boolean; rowEnabled: boolean; dynamic: boolean; configured: boolean; target?: CatalogTarget; ignored: string[]; pinned: string[]; reason?: string }

@@ -22,6 +22,9 @@ export const MAX_PERSONA_SUFFIX_LINES = 120
 export interface ModeConfig extends ResolvedConfig {
   allowedTools: PtcConfig['allowedTools']
   toolIndexFile: PtcConfig['toolIndexFile']
+  /** Explicit user-catalog capacity; omitted keeps the 256-entry/256-KiB defaults. */
+  maxCatalogEntries?: PtcConfig['maxCatalogEntries']
+  maxCatalogBytes?: PtcConfig['maxCatalogBytes']
   pinnedHostTools?: PtcConfig['pinnedHostTools']
   ignoredHostTools?: PtcConfig['ignoredHostTools']
   /** Instruction files the `ops-ptc` preset's `agent-instructions` row looks for; undefined keeps the host default. */
@@ -57,13 +60,13 @@ export const MODE_CONFIG_KEYS: readonly string[] = Object.freeze([
   'binaryPath', 'required', 'denyCredentialReads', 'promptPolicy', 'extraGuidance',
   'bashPath', 'publishBashTool', 'allowSystemShellFallback', 'configUpdateVersion',
   'spillRetentionDays', 'spillTotalBudgetMiB', 'spillSweepEnabled',
-  'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools', 'ignoredHostTools', 'instructionFileCandidates',
+  'allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools', 'ignoredHostTools', 'maxCatalogEntries', 'maxCatalogBytes', 'instructionFileCandidates',
   'personaSuffix', 'compactionThresholdRatio', 'compactionRetries',
   'bash', 'hidePwsh', 'hideOfficialTools', 'dynamicTools', 'residentTools',
   'batchingGuidance', 'batchingTelemetry',
 ])
 
-const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools', 'ignoredHostTools'])
+const PTC_KEYS = new Set(['allowedTools', 'alwaysLoaded', 'disclosurePolicy', 'toolIndexFile', 'pinnedHostTools', 'ignoredHostTools', 'maxCatalogEntries', 'maxCatalogBytes'])
 /** Keys that configure the `ops-ptc` preset declaration rather than this row's own surface. */
 const PRESET_KEYS = new Set(['instructionFileCandidates', 'personaSuffix', 'compactionThresholdRatio', 'compactionRetries'])
 /** Boolean switches and gates, each supplying its own default below. */
@@ -157,7 +160,7 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
   // publishes the JSON directory, so a row without that surface must not accept
   // them and silently do nothing.
   if (plan !== undefined && !plan.directory) {
-    for (const key of ['toolIndexFile', 'pinnedHostTools', 'ignoredHostTools']) {
+    for (const key of ['toolIndexFile', 'pinnedHostTools', 'ignoredHostTools', 'maxCatalogEntries', 'maxCatalogBytes']) {
       if (Object.hasOwn(raw, key)) throw new Error(`${key} applies to the ops-ptc row only`)
     }
     for (const key of PRESET_KEYS) {
@@ -185,6 +188,8 @@ export function resolveModeConfig(rawConfig?: unknown, mode?: ModeId): ModeConfi
     disclosurePolicy: api.disclosurePolicy ?? 'on-demand', toolIndexFile: api.toolIndexFile,
     ...(api.pinnedHostTools ? { pinnedHostTools: api.pinnedHostTools } : {}),
     ...(api.ignoredHostTools ? { ignoredHostTools: api.ignoredHostTools } : {}),
+    ...(api.maxCatalogEntries === undefined ? {} : { maxCatalogEntries: api.maxCatalogEntries }),
+    ...(api.maxCatalogBytes === undefined ? {} : { maxCatalogBytes: api.maxCatalogBytes }),
     instructionFileCandidates: instructionFileCandidates(raw.instructionFileCandidates),
     personaSuffix: parsePersonaSuffix(raw.personaSuffix),
     compactionThresholdRatio: parseCompactionThresholdRatio(raw.compactionThresholdRatio),

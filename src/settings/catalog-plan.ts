@@ -1,10 +1,11 @@
 /** Pure catalog planner: the single authority producing a complete next document from a proposal. */
 import { createHash } from 'node:crypto'
-import { isCatalogText, isHostToolPrefix, isIndexedToolId, loadToolIndex, matchesHostPrefix, MAX_ENTRIES, MAX_FILE_BYTES, parseCatalog, validateToolIndexCombination } from '../ptc/tool-index.js'
+import { isCatalogText, isHostToolPrefix, isIndexedToolId, loadToolIndex, matchesHostPrefix, DEFAULT_CATALOG_LIMITS, type CatalogLimits, parseCatalog, validateToolIndexCombination } from '../ptc/tool-index.js'
 import type { CatalogProposal, GroupProposal, LiveTool } from './catalog-model.js'
 
 export type CatalogOperation = 'extend' | 'refresh' | 'rebuild'
 export interface CatalogPlanContext {
+  limits?: CatalogLimits
   live: readonly LiveTool[]
   ignoredPrefixes: readonly string[]
   pinned: readonly string[]
@@ -52,10 +53,10 @@ interface Base {
   stamps: Record<string, string>
 }
 
-function parseBase(previous: string | undefined): Base {
+function parseBase(previous: string | undefined, limits: CatalogLimits): Base {
   const raw = previous === undefined ? { version: 3, tools: [] } : JSON.parse(previous) as Record<string, unknown>
   if (!isRecord(raw)) throw new Error('existing catalog must be an object')
-  const doc = parseCatalog(raw, 'existing catalog', 'user')
+  const doc = parseCatalog(raw, 'existing catalog', 'user', limits)
   const stampsRaw = raw.opsToolRevisions
   const stamps: Record<string, string> = {}
   if (isRecord(stampsRaw)) for (const [key, value] of Object.entries(stampsRaw)) if (typeof value === 'string') stamps[key] = value
@@ -78,11 +79,11 @@ function nextId(source: string, kind: 'flat' | 'group', used: Set<string>): stri
 }
 
 function finalize(operation: CatalogOperation, base: Base | undefined, doc: Record<string, unknown>, items: CatalogPlanItem[], diff: CatalogChanges,
-  extra: Pick<CatalogPlan, 'uncollected' | 'preserved'> = {}): CatalogPlan {
+  limits: CatalogLimits, extra: Pick<CatalogPlan, 'uncollected' | 'preserved'> = {}): CatalogPlan {
   try {
     const text = JSON.stringify(doc, null, 2) + '\n'
-    if (Buffer.byteLength(text) > MAX_FILE_BYTES) throw new Error('the catalog exceeds 256 KiB')
-    const user = parseCatalog(doc, 'planned catalog', 'user')
+    if (Buffer.byteLength(text) > limits.maxFileBytes) throw new Error('the catalog exceeds ' + limits.maxFileBytes + ' bytes')
+    const user = parseCatalog(doc, 'planned catalog', 'user', limits)
     const reserved = bundledIds()
     for (const item of [...user.entries, ...user.groups]) if (reserved.has(item.id)) throw new Error('planned catalog shadows bundled id ' + item.id)
     const bundled = loadToolIndex()
@@ -104,7 +105,8 @@ const prefixOverlap = (prefixes: readonly string[], existing: readonly string[])
  * entry for such a target is preserved unchanged. Targets no longer live are ordinary rebuild removals.
  */
 export function planRebuild(previous: string | undefined, proposal: CatalogProposal, context: CatalogPlanContext): CatalogPlan {
-  const base = previous === undefined ? undefined : parseBase(previous)
+  const limits = context.limits ?? DEFAULT_CATALOG_LIMITS
+  const base = previous === undefined ? undefined : parseBase(previous, limits)
   const live = new Map(context.live.map(tool => [tool.name, tool]))
   const isIgnored = (name: string): boolean => matchesHostPrefix(name, context.ignoredPrefixes)
   const items: CatalogPlanItem[] = []
@@ -129,7 +131,7 @@ export function planRebuild(previous: string | undefined, proposal: CatalogPropo
     if (!tool) { refuse('target is not currently offered: ' + entry.target); continue }
     if (isIgnored(entry.target)) { refuse('ignored target cannot be added: ' + entry.target); continue }
     if (flatEntries.has(entry.target)) { refuse('duplicate flat target ' + entry.target); continue }
-    if (total >= MAX_ENTRIES) { refuse('catalog has reached the 256-entry limit'); continue }
+    if (total >= limits.maxEntries) { refuse('catalog has reached the ' + limits.maxEntries + '-entry limit'); continue }
     const old = oldFlat.get(entry.target)
     const oldRaw = old === undefined || base === undefined ? undefined : base.rawTools[base.entries.indexOf(old)]
     if (preserveExisting.has(entry.target) && old !== undefined && isRecord(oldRaw)) {
@@ -158,7 +160,7 @@ export function planRebuild(previous: string | undefined, proposal: CatalogPropo
     if (conflict !== undefined) { refuse('group prefix ' + conflict + ' overlaps another group'); continue }
     const flatConflict = [...flatEntries.keys()].find(target => group.prefixes.some(prefix => target.startsWith(prefix)))
     if (flatConflict !== undefined) { refuse('group prefix matches flat host target ' + flatConflict); continue }
-    if (total >= MAX_ENTRIES) { refuse('catalog has reached the 256-entry limit'); continue }
+    if (total >= limits.maxEntries) { refuse('catalog has reached the ' + limits.maxEntries + '-entry limit'); continue }
     const id = nextId(group.name + '|' + group.prefixes[0], 'group', used)
     rawGroups.push({ id, name: group.name, description: group.description, prefixes: [...group.prefixes] })
     prefixes.push(...group.prefixes)
@@ -170,7 +172,7 @@ export function planRebuild(previous: string | undefined, proposal: CatalogPropo
     const old = oldFlat.get(name)
     const rawIndex = old === undefined ? -1 : base!.entries.indexOf(old)
     const oldRaw = rawIndex >= 0 ? base!.rawTools[rawIndex] : undefined
-    if (old !== undefined && isRecord(oldRaw) && total < MAX_ENTRIES) {
+    if (old !== undefined && isRecord(oldRaw) && total < limits.maxEntries) {
       rawTools.push(oldRaw)
       if (typeof oldRaw.id === 'string') used.add(oldRaw.id)
       if (base!.stamps[name] !== undefined) stamps[name] = base!.stamps[name]!
@@ -198,5 +200,5 @@ export function planRebuild(previous: string | undefined, proposal: CatalogPropo
   }
   diff.groupsRemoved.push(...oldGroups.keys())
   const doc: Record<string, unknown> = { ...(base?.raw ?? {}), version: 3, tools: rawTools, groups: rawGroups, opsToolRevisions: stamps }
-  return finalize('rebuild', base, doc, items, diff, { uncollected, preserved })
+  return finalize('rebuild', base, doc, items, diff, limits, { uncollected, preserved })
 }

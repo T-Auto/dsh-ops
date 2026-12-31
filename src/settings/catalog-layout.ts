@@ -45,7 +45,7 @@ export function buildLayoutUserMessage(catalog: LayoutCatalogDocument, usage: Ca
   const limit = Number.isInteger(capacity) && capacity >= 0 ? capacity : MAX_ENTRIES
   return 'Generate the layout decision from these two JSON documents.\n\nCatalog:\n' + JSON.stringify(catalog, null, 2) + '\n\nUsage:\n' + JSON.stringify(usage, null, 2)
     + '\n\nLayout requirements:\n- Pinned targets (keep each in flat; no group prefix may match them): ' + (keptPins.length ? keptPins.join(', ') : 'none')
-    + '\n- Capacity: flat.length + groups.length must be <= ' + limit + ' (existing preserved entries reserve ' + Math.max(0, MAX_ENTRIES - limit) + ' of the 256 slots).'
+    + '\n- Capacity: flat.length + groups.length must be <= ' + limit + ' after reserving space for existing entries.'
 }
 
 export function buildLayoutRepairMessage(catalog: LayoutCatalogDocument, usage: CatalogUsageInput, previousResponse: string, errors: readonly string[], pinned: readonly string[] = [], capacity = MAX_ENTRIES): string {

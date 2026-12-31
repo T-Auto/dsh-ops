@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { catalogEventPath, loadToolIndex, parseCatalog, validateToolIndexCombination } from '../ptc/tool-index.js'
+import { catalogEventPath, DEFAULT_CATALOG_LIMITS, type CatalogLimits, loadToolIndex, parseCatalog, validateToolIndexCombination } from '../ptc/tool-index.js'
 import { readExisting, writeCatalogAtomic } from './wizard-file.js'
 import { CATALOG_VERSIONS_DIR } from './catalog-policy.js'
 import type { CatalogOperation } from './catalog-plan.js'
@@ -123,18 +123,18 @@ export class CatalogStore {
     return state.catalogs[key] ?? (state.catalogs[key] = { versions: [], notices: [] })
   }
 
-  private validated(next: string): void {
-    const parsed = parseCatalog(JSON.parse(next), 'catalog write', 'user')
+  private validated(next: string, limits: CatalogLimits): void {
+    const parsed = parseCatalog(JSON.parse(next), 'catalog write', 'user', limits)
     const bundled = loadToolIndex()
     const reserved = new Set([...bundled.entries.map(entry => entry.id), ...bundled.groups.map(group => group.id)])
     for (const item of [...parsed.entries, ...parsed.groups]) if (reserved.has(item.id)) throw new Error('catalog write shadows bundled id ' + item.id)
     validateToolIndexCombination([...bundled.entries, ...parsed.entries], [...bundled.groups, ...parsed.groups], 'catalog write')
   }
 
-  private writeVersionSnapshot(record: CatalogVersionRecord, text: string): void {
+  private writeVersionSnapshot(record: CatalogVersionRecord, text: string, limits: CatalogLimits): void {
     const absolute = this.snapshotPath(record.snapshot)
-    writeCatalogAtomic(absolute, text, this.home, { previous: undefined })
-    if (readExisting(absolute, this.home) !== text) throw new Error('the version snapshot could not be verified')
+    writeCatalogAtomic(absolute, text, this.home, { previous: undefined }, limits)
+    if (readExisting(absolute, this.home, limits) !== text) throw new Error('the version snapshot could not be verified')
   }
 
   private removeSnapshot(record: CatalogVersionRecord): void {
@@ -187,7 +187,7 @@ export class CatalogStore {
   }
 
   /** Commit one validated document if the file is still exactly the base the planner saw. */
-  commit(absolute: string, base: string | undefined, next: string, operation: CatalogOperation, summary?: string, counts?: CatalogCommitCounts): Promise<CatalogCommitResult> {
+  commit(absolute: string, base: string | undefined, next: string, operation: CatalogOperation, summary?: string, counts?: CatalogCommitCounts, limits: CatalogLimits = DEFAULT_CATALOG_LIMITS): Promise<CatalogCommitResult> {
     return this.enqueue(() => {
       const key = path.resolve(absolute)
       let snapshotRecord: CatalogVersionRecord | undefined
@@ -196,9 +196,9 @@ export class CatalogStore {
       let notice: CatalogBackupNotice | undefined
       let committed = false
       try {
-        const current = readExisting(key, this.home)
+        const current = readExisting(key, this.home, limits)
         if (current !== base) return { status: 'stale', message: 'the catalog changed; recompute before writing' }
-        this.validated(next)
+        this.validated(next, limits)
         const state = this.loadState()
         const entry = this.entry(state, key)
         entry.path = key
@@ -212,8 +212,8 @@ export class CatalogStore {
           if (current !== undefined) {
             backupAbsolute = this.backupFileName(key, at)
             backupRelative = path.relative(this.home, backupAbsolute)
-            writeCatalogAtomic(backupAbsolute, current, this.home, { previous: undefined })
-            if (readExisting(backupAbsolute, this.home) !== current) throw new Error('the rebuild backup could not be verified')
+            writeCatalogAtomic(backupAbsolute, current, this.home, { previous: undefined }, limits)
+            if (readExisting(backupAbsolute, this.home, limits) !== current) throw new Error('the rebuild backup could not be verified')
           }
           notice = {
             id: randomUUID(), at, kind: 'rebuild', summary: summary ?? 'rebuilt catalog', digest: record.digest, manualEdits,
@@ -221,9 +221,9 @@ export class CatalogStore {
           }
         }
         snapshotRecord = record
-        this.writeVersionSnapshot(record, next)
-        writeCatalogAtomic(key, next, this.home, { previous: base })
-        if (readExisting(key, this.home) !== next) throw new Error('the saved catalog does not match the planned document')
+        this.writeVersionSnapshot(record, next, limits)
+        writeCatalogAtomic(key, next, this.home, { previous: base }, limits)
+        if (readExisting(key, this.home, limits) !== next) throw new Error('the saved catalog does not match the planned document')
         committed = true
         entry.lastDigest = record.digest
         entry.currentVersionId = record.id
@@ -241,7 +241,7 @@ export class CatalogStore {
         if (!committed) {
           if (snapshotRecord) this.removeSnapshot(snapshotRecord)
           if (backupAbsolute !== undefined) {
-            try { if (readExisting(key, this.home) === base) fs.rmSync(backupAbsolute, { force: true }) } catch { /* keep a backup whose target may have been replaced */ }
+            try { if (readExisting(key, this.home, limits) === base) fs.rmSync(backupAbsolute, { force: true }) } catch { /* keep a backup whose target may have been replaced */ }
           }
           return { status: 'failed', message: errorText(error) }
         }

@@ -13,7 +13,7 @@ import { discoveryDefinition, requestedIndexQuery } from '../projections/ptc/dis
 import { toolInfoDefinition, requestedToolInfoId } from '../projections/ptc/tool-info.js'
 import path from 'node:path'
 import { dshHome } from '../paths.js'
-import { catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, matchesHostPrefix, resolveGroupSelection } from '../ptc/tool-index.js'
+import { catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, matchesHostPrefix, resolveCatalogLimits, resolveGroupSelection } from '../ptc/tool-index.js'
 import { mountSurfaceLock } from '../ptc/surface-lock.js'
 import type { SurfaceLock } from '../ptc/surface-lock.js'
 import type { IndexedGroup, IndexedTool } from '../ptc/tool-index.js'
@@ -142,6 +142,7 @@ export function apply(root: Context, rawConfig: unknown, gate: PtcGate = { allow
 }
 export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { allows: () => true }): PtcServability {
   const config = resolvePtcConfig(rawConfig)
+  const catalogLimits = resolveCatalogLimits(config.maxCatalogEntries, config.maxCatalogBytes)
   // The accessor is synchronous while attachment is asynchronous; every answer
   // before the publisher owns the agent is "unknown", which keeps official tools.
   let servable: ((agent: Agent) => ReadonlySet<ApiName> | undefined) | undefined
@@ -198,7 +199,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     // vanished with no visible error (measured: zero tools, empty guidance).
     // Degrading to the bundled catalog keeps PTC usable and records the cause once
     // per mount; only the user document can degrade — a broken package still throws.
-    const toolIndex = catalog ? loadToolIndex({ userFile: config.toolIndexFile,
+    const toolIndex = catalog ? loadToolIndex({ userFile: config.toolIndexFile, limits: catalogLimits,
       onUserError: reason => ctx.logger.warn('dsh-ops: user tool catalog ignored (' + reason + '); using the bundled catalog') }) : undefined
     // Keep bundled IDs reserved at parse time, but never advertise or re-mount
     // a binding that is already resident, including a user alias for it.
@@ -472,7 +473,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     if (catalog) ctx.on('dsh-ops/catalog-saved', absolute => {
       const userFile = config.toolIndexFile ?? DEFAULT_CATALOG_FILE
       if (stopped || catalogEventPath(path.resolve(dshHome(), userFile)) !== absolute) return
-      const loaded = loadToolIndex({ userFile })
+      const loaded = loadToolIndex({ userFile, limits: catalogLimits })
       const items = loaded.entries
       const next = items.filter(extra)
       const nextGroups = loaded.groups

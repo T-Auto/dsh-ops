@@ -3,7 +3,7 @@ import { isMissingToolReader, toolDefinitions } from '../host/tool-registry.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
 import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS, LOCK_RESTORED_OFFICIAL_TOOLS } from '../ptc/surface-lock.js'
-import { catalogEventPath, DEFAULT_CATALOG_FILE, matchesHostPrefix, MAX_ENTRIES, parseCatalog } from '../ptc/tool-index.js'
+import { catalogEventPath, DEFAULT_CATALOG_FILE, matchesHostPrefix, DEFAULT_CATALOG_LIMITS, resolveCatalogLimits, parseCatalog, type CatalogLimits } from '../ptc/tool-index.js'
 import { CatalogStore } from './catalog-store.js'
 import type { CatalogMaintainerOptions, CatalogSettings, CatalogToolRegistry, CatalogOperationResult, ResolvedCatalog } from './catalog-maintainer-types.js'
 import { CATALOG_CHANGED, CatalogEnumerationError, catalogRevision, errorText } from './catalog-maintainer-utils.js'
@@ -54,7 +54,7 @@ export class CatalogMaintainer {
       const row = merged['ops-ptc']
       if (!row?.enabled) return { enabled: false, rowEnabled: false, dynamic: false, configured: false, ignored: [], pinned: [], reason: 'ops-ptc is disabled' }
       const config = resolveModeConfig(effectiveMode(row, merged.global, false), 'ops-ptc')
-      const base = { rowEnabled: true, dynamic: config.dynamicTools, ignored: config.ignoredHostTools ?? [], pinned: config.pinnedHostTools ?? [] }
+      const base = { limits: resolveCatalogLimits(config.maxCatalogEntries, config.maxCatalogBytes), rowEnabled: true, dynamic: config.dynamicTools, ignored: config.ignoredHostTools ?? [], pinned: config.pinnedHostTools ?? [] }
       if (!config.dynamicTools) return { ...base, enabled: false, configured: false, reason: 'dynamic tools are off' }
       if (!config.toolIndexFile && !allowUnconfigured) return { ...base, enabled: false, configured: false, reason: 'no toolIndexFile is configured' }
       const target = resolveCatalogTarget(config.toolIndexFile ?? DEFAULT_CATALOG_FILE, this.home())
@@ -80,10 +80,10 @@ export class CatalogMaintainer {
   }
 
   /** Whether the existing document has host-derived layout a rebuild would replace. */
-  private hasHostLayout(base: string | undefined): boolean {
+  private hasHostLayout(base: string | undefined, limits?: CatalogLimits): boolean {
     if (base === undefined) return false
     try {
-      const doc = parseCatalog(JSON.parse(base), 'existing catalog', 'user')
+      const doc = parseCatalog(JSON.parse(base), 'existing catalog', 'user', limits)
       return doc.groups.length > 0 || doc.entries.some(entry => entry.kind === 'host')
     } catch { return false }
   }
@@ -92,7 +92,7 @@ export class CatalogMaintainer {
     try {
       const fresh = this.resolve(true)
       if (!fresh.enabled || !fresh.target) return undefined
-      const raw = readExisting(fresh.target.absolute, this.home())
+      const raw = readExisting(fresh.target.absolute, this.home(), fresh.limits)
       const live: LiveTool[] = this.availableCandidates().map(tool => ({ name: tool.name, description: tool.description, fingerprint: tool.fingerprint }))
       return catalogRevision(fresh, raw, live)
     } catch { return undefined }
@@ -129,7 +129,7 @@ export class CatalogMaintainer {
       const reason = errorText(error)
       return { status: error instanceof CatalogEnumerationError && error.unavailable ? 'unavailable' : 'failed', message: reason }
     }
-    if (enumerated.length === 0 && this.hasHostLayout(plannerBase)) {
+    if (enumerated.length === 0 && this.hasHostLayout(plannerBase, cfg.limits)) {
       const reason = 'the host tool registry published no tool a catalog could describe; the existing catalog was kept'
       return { status: 'failed', message: reason }
     }
@@ -180,7 +180,7 @@ export class CatalogMaintainer {
       const previousRaw = storeBase ?? plannerBase
       if (previousRaw !== undefined) {
         try {
-          const previous = parseCatalog(JSON.parse(previousRaw), 'existing catalog', 'user')
+          const previous = parseCatalog(JSON.parse(previousRaw), 'existing catalog', 'user', cfg.limits)
           reservedExecutors = previous.entries.filter(entry => entry.kind !== 'host').length
           for (const entry of previous.entries) if (entry.kind === 'host') previousFlat.set(entry.executor, { name: entry.name, description: entry.description })
         } catch { /* an unreadable old document has no labels to carry over */ }
@@ -202,7 +202,7 @@ export class CatalogMaintainer {
         }),
       }
       const usage = buildUsageInput(collectSessionUsage(this.home(), { now: startedAt }), labeled.map(tool => tool.name), this.now())
-      const capacity = Math.max(0, MAX_ENTRIES - reservedExecutors)
+      const capacity = Math.max(0, (cfg.limits ?? DEFAULT_CATALOG_LIMITS).maxEntries - reservedExecutors)
       const decision = labeled.length === 0
         ? { groups: [], flat: [] }
         : await proposeCatalogLayout(llm, route, { catalog: flatCatalog, usage, pinned: cfg.pinned, capacity }, { signal: this.lifetime.signal, timeoutMs: this.timeoutMs() })
@@ -217,7 +217,7 @@ export class CatalogMaintainer {
       }
       const live: LiveTool[] = candidates.map(tool => ({ name: tool.name, description: tool.description, fingerprint: tool.fingerprint }))
       const preserveExisting = failed.filter(tool => previousFlat.has(tool.name)).map(tool => tool.name)
-      const plan = planRebuild(plannerBase, proposal, { live, ignoredPrefixes: cfg.ignored, pinned: cfg.pinned, ...(preserveExisting.length > 0 ? { preserveExisting } : {}) })
+      const plan = planRebuild(plannerBase, proposal, { limits: cfg.limits, live, ignoredPrefixes: cfg.ignored, pinned: cfg.pinned, ...(preserveExisting.length > 0 ? { preserveExisting } : {}) })
       if (!plan.document) {
         const reason = plan.items.find(item => item.outcome === 'refused' && item.reason)?.reason
           ?? plan.items.find(item => item.reason)?.reason ?? 'rebuild proposal was rejected'
@@ -229,7 +229,7 @@ export class CatalogMaintainer {
         + (preservedCount > 0 ? ', ' + preservedCount + ' existing entries preserved' : '')
         + (uncollectedCount > 0 ? ', ' + uncollectedCount + ' tools left pending' : '')
       if (this.currentRevision() !== revision) throw new Error(CATALOG_CHANGED)
-      const result = await this.store.commit(target.absolute, storeBase, plan.document, 'rebuild', summary, { added: plan.changes.added.length + plan.changes.groupsAdded.length, changed: plan.changes.updated.length + plan.changes.groupsChanged.length })
+      const result = await this.store.commit(target.absolute, storeBase, plan.document, 'rebuild', summary, { added: plan.changes.added.length + plan.changes.groupsAdded.length, changed: plan.changes.updated.length + plan.changes.groupsChanged.length }, cfg.limits)
       if (result.status !== 'written') return result
       if (!cfg.configured) {
         const settings = this.settings()
@@ -253,7 +253,7 @@ export class CatalogMaintainer {
     this.busy = 'rebuild'
     try {
       let raw: string | undefined, plannerBase: string | undefined
-      try { raw = readExisting(cfg.target.absolute, this.home()); if (raw !== undefined) { parseCatalog(JSON.parse(raw), 'existing catalog', 'user'); plannerBase = raw } } catch { plannerBase = undefined }
+      try { raw = readExisting(cfg.target.absolute, this.home(), cfg.limits); if (raw !== undefined) { parseCatalog(JSON.parse(raw), 'existing catalog', 'user', cfg.limits); plannerBase = raw } } catch { plannerBase = undefined }
       return await this.rebuildInternal(cfg, raw, plannerBase, routeOverride)
     } finally { this.busy = undefined }
   }

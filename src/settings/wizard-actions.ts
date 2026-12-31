@@ -21,7 +21,7 @@ import { verifyBindings } from './maintenance-verify.js'
 import { parseMaintenance, type MaintenanceRequest, type MaintenanceReport } from './maintenance-contract.js'
 import type { Context } from '../host/types.js'
 import { isMissingToolReader, toolCatalog } from '../host/tool-registry.js'
-import { catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, matchesHostPrefix, MAX_ENTRIES, MAX_FILE_BYTES, parseCatalog, parseToolIndex } from '../ptc/tool-index.js'
+import { catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, matchesHostPrefix, resolveCatalogLimits, type CatalogLimits, parseCatalog, parseToolIndex } from '../ptc/tool-index.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
 import { effectiveMode, resolveMergedConfig } from './merged.js'
@@ -142,6 +142,12 @@ export class WizardActions {
       return value === undefined ? {} : { configured: value }
     } catch (error) { return { error: text(error) } }
   }
+  /** Effective user-catalog caps from the same row configuration. */
+  private limits(): CatalogLimits {
+    const merged = resolveMergedConfig(this.options.config?.())
+    const row = resolveModeConfig(effectiveMode(merged['ops-ptc'], merged.global, false), 'ops-ptc')
+    return resolveCatalogLimits(row.maxCatalogEntries, row.maxCatalogBytes)
+  }
   /** Read-only inventory for an operator draft. No model or settings writes. */
   maintenanceTarget(): WizardTarget { return this.inventory([]) }
   /** Current always-visible host list and the catalog entries it can pin. No writes. */
@@ -194,8 +200,8 @@ export class WizardActions {
     const row = merged['ops-ptc']
     const cfg = resolveModeConfig(effectiveMode(row, merged.global, false), 'ops-ptc')
     const bundled = loadToolIndex()
-    const raw = readExisting(target.absolute, this.home())
-    const parsed = raw === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(raw), 'existing catalog', 'user')
+    const raw = readExisting(target.absolute, this.home(), this.limits())
+    const parsed = raw === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(raw), 'existing catalog', 'user', this.limits())
     const { entries, groups } = parsed
     const reserved = new Set([...bundled.entries, ...bundled.groups].map(entry => entry.id))
     if ([...entries, ...groups].some(entry => reserved.has(entry.id))) throw new Error('The user catalog shadows a bundled tool ID')
@@ -231,8 +237,8 @@ export class WizardActions {
       if (!row.enabled || !resolveModeConfig(effectiveMode(row, merged.global, false), 'ops-ptc').dynamicTools) return result
       const registry = this.registry()
       if (!registry) return result
-      const raw = readExisting(target.absolute, this.home())
-      const parsed = raw === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(raw), 'existing catalog', 'user')
+      const raw = readExisting(target.absolute, this.home(), this.limits())
+      const parsed = raw === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(raw), 'existing catalog', 'user', this.limits())
       const { entries, groups: catalogGroups } = parsed
       result.groups = catalogGroups.length
       if ([...entries, ...catalogGroups].some(entry => result.reservedIds.includes(entry.id))) return result
@@ -255,7 +261,7 @@ export class WizardActions {
         if (!known.has(tool.name) || (typeof stamp === 'string' && stamp !== tool.fingerprint)) pending.push(tool)
       }
       const used = entries.length + catalogGroups.length
-      const slots = MAX_ENTRIES - used
+      const slots = this.limits().maxEntries - used
       const groups = nextBatch(pending, known, slots)
       result.sources = groups.map(group => ({ source: group[0]!.source, inferred: group[0]!.inferred, count: group.length }))
       result.collected = [...known]
@@ -265,7 +271,7 @@ export class WizardActions {
       }
       result.batchSize = groups.flat().length
       result.updates = pending.filter(t => known.has(t.name)).length
-      result.capacity = { used, limit: MAX_ENTRIES, available: slots,
+      result.capacity = { used, limit: this.limits().maxEntries, available: slots,
         overflow: Math.max(0, pending.length - result.updates - slots) }
       result.pending = pending.map(tool => tool.name + ': ' + tool.description)
       result.revision = createHash('sha256').update(JSON.stringify([target.relative, state.configured, raw, available])).digest('hex')
@@ -389,7 +395,7 @@ export class WizardActions {
       return { status: 'failed', message: 'the host does not offer ' + choice.provider + ' · ' + choice.model + ' right now; reopen the list and pick again' }
     }
     let previous: string | undefined
-    try { previous = readExisting(resolved.absolute, home) }
+    try { previous = readExisting(resolved.absolute, home, this.limits()) }
     catch (error) { return { status: 'failed', message: 'cannot use the existing catalog: ' + text(error) } }
     try {
       const result = await this.generator().rebuildNow({ provider: choice.provider, model: choice.model })
@@ -399,9 +405,9 @@ export class WizardActions {
       if (result.status !== 'written') {
         return { status: 'failed', message: result.message ?? 'catalog generation did not complete', file: resolved.relative }
       }
-      const saved = readExisting(resolved.absolute, home)
+      const saved = readExisting(resolved.absolute, home, this.limits())
       if (saved === undefined) return { status: 'failed', message: 'the saved catalog is missing', file: resolved.relative }
-      const parsed = parseCatalog(JSON.parse(saved), 'wizard catalog', 'user')
+      const parsed = parseCatalog(JSON.parse(saved), 'wizard catalog', 'user', this.limits())
       const changed = saved !== previous
       const message = (changed ? 'wrote ' : 'kept ') + parsed.entries.length + ' entries and ' + parsed.groups.length + ' groups in ' + resolved.relative
       const details = { file: resolved.relative, kept: parsed.entries.length, groups: parsed.groups.length, ...(result.backup ? { backup: result.backup } : {}) }
@@ -425,13 +431,13 @@ export class WizardActions {
     const target = resolveCatalogTarget(current.file, this.home())
     if ('reason' in target) throw new Error(target.reason)
     if (target.absolute === path.join(this.home(), MEMORY)) throw new Error('Invalid catalog location')
-    const previous = readExisting(target.absolute, this.home())
-    const parsed = previous === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(previous), 'existing catalog', 'user')
+    const previous = readExisting(target.absolute, this.home(), this.limits())
+    const parsed = previous === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(previous), 'existing catalog', 'user', this.limits())
     const { entries, groups: catalogGroups } = parsed
     const used = new Set([...current.reservedIds, ...entries.map(entry => entry.id), ...catalogGroups.map(group => group.id)])
     const existing = new Map(entries.filter(item => item.kind === 'host').map(item => [item.executor, item]))
     const eligible = pending.filter(tool => !request.retry || request.retry.includes(tool.name))
-    const slots = MAX_ENTRIES - entries.length - catalogGroups.length
+    const slots = this.limits().maxEntries - entries.length - catalogGroups.length
     const batch = nextBatch(eligible, existing, slots).flat()
     const report: MaintenanceReport = { success: [], failed: [], unverified: [], remaining: pending.length, saved: false }
     let checkedDocument = previous
@@ -446,7 +452,7 @@ export class WizardActions {
     // save and retry, then ensure the catalog did not change during the probe.
     const verify = async (document: string | undefined) => {
       await verifyBindings(this.options.context, check, report)
-      if (readExisting(target.absolute, this.home()) !== document) throw new Error('Catalog changed after saving')
+      if (readExisting(target.absolute, this.home(), this.limits()) !== document) throw new Error('Catalog changed after saving')
     }
     this.running = true
     try {
@@ -472,8 +478,8 @@ export class WizardActions {
           used.add(id)
           return [{ id, ...labels, kind: 'host' as const, target: dest }]
         })
-        const plan = planCatalog(previous, tools, hosts)
-        if (!plan || !tools.length || Buffer.byteLength(plan.merged) > MAX_FILE_BYTES) throw new Error('No valid proposal fits the catalog')
+        const plan = planCatalog(previous, tools, hosts, this.limits())
+        if (!plan || !tools.length || Buffer.byteLength(plan.merged) > this.limits().maxFileBytes) throw new Error('No valid proposal fits the catalog')
         const doc = JSON.parse(plan.merged)
         const accepted = new Map(tools.map(item => [item.target, item]))
         const stamps = new Map(Object.entries(doc.opsToolRevisions ?? {}))
@@ -484,8 +490,8 @@ export class WizardActions {
           if (proposal && item.id === proposal.id) item.description = proposal.description
         }
         plan.merged = JSON.stringify(doc, null, 2) + '\n'
-        if (Buffer.byteLength(plan.merged) > MAX_FILE_BYTES) throw new Error('Catalog too large')
-        parseToolIndex(doc, 'maintenance proposal', 'user')
+        if (Buffer.byteLength(plan.merged) > this.limits().maxFileBytes) throw new Error('Catalog too large')
+        parseToolIndex(doc, 'maintenance proposal', 'user', this.limits())
         const saved = await this.save({ target, configured: current.configured ? current.file : undefined, previous, plan },
           async actual => {
             for (const name of hosts) {
@@ -497,7 +503,7 @@ export class WizardActions {
           })
         if (saved.status !== 'written' && saved.status !== 'unchanged') throw new Error(saved.message)
         report.saved = true
-        if (readExisting(target.absolute, this.home()) !== plan.merged) throw new Error('Catalog changed after saving')
+        if (readExisting(target.absolute, this.home(), this.limits()) !== plan.merged) throw new Error('Catalog changed after saving')
         checkedDocument = plan.merged
       } else {
         await verify(previous)
@@ -535,19 +541,19 @@ export class WizardActions {
     let backup: string | undefined
     let kept: number
     try {
-      if (readExisting(absolute, home) !== previous) throw new Error('the catalog changed. Run Generate catalog again.')
+      if (readExisting(absolute, home, this.limits()) !== previous) throw new Error('the catalog changed. Run Generate catalog again.')
       if (changed) {
         if (previous !== undefined) {
           const suffix = '.bak-wizard-' + plan.id
-          writeCatalogAtomic(absolute + suffix, previous, home, { previous: undefined })
-          if (readExisting(absolute + suffix, home) !== previous) throw new Error('the backup could not be verified')
+          writeCatalogAtomic(absolute + suffix, previous, home, { previous: undefined }, this.limits())
+          if (readExisting(absolute + suffix, home, this.limits()) !== previous) throw new Error('the backup could not be verified')
           backup = file + suffix
         }
-        writeCatalogAtomic(absolute, document, home, { previous })
+        writeCatalogAtomic(absolute, document, home, { previous }, this.limits())
       }
-      const actual = readExisting(absolute, home)
+      const actual = readExisting(absolute, home, this.limits())
       if (actual !== document) throw new Error('the saved catalog does not match the planned catalog')
-      const entries = parseToolIndex(JSON.parse(actual), 'wizard catalog', 'user')
+      const entries = parseToolIndex(JSON.parse(actual), 'wizard catalog', 'user', this.limits())
       kept = entries.length
       if (beforeConfigure) await beforeConfigure(entries)
     } catch (error) {

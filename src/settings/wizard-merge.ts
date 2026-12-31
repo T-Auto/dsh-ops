@@ -1,6 +1,6 @@
 /** Match proposals against operator data before any existing catalog can change. */
 import { randomUUID } from 'node:crypto'
-import { MAX_FILE_BYTES, loadToolIndex, parseToolIndex } from '../ptc/tool-index.js'
+import { DEFAULT_CATALOG_LIMITS, formatByteLimit, loadToolIndex, parseToolIndex, type CatalogLimits } from '../ptc/tool-index.js'
 import type { ProposedTool } from './wizard-parse.js'
 import { catalogDocument } from './wizard-file.js'
 
@@ -10,9 +10,9 @@ export interface CatalogPlan { id: string; merged: string }
 
 /** Keep original spelling, ordering and metadata while adding accepted proposals. */
 export function planCatalog(previous: string | undefined, proposals: readonly ProposedTool[],
-  hosts: ReadonlySet<string>): CatalogPlan | undefined {
+  hosts: ReadonlySet<string>, limits: CatalogLimits = DEFAULT_CATALOG_LIMITS): CatalogPlan | undefined {
   const raw = previous === undefined ? { version: 2, tools: [] } : JSON.parse(previous)
-  const old = parseToolIndex(raw, 'existing catalog', 'user').map<ProposedTool>(item => {
+  const old = parseToolIndex(raw, 'existing catalog', 'user', limits).map<ProposedTool>(item => {
     const { id, name, description, executor } = item
     return item.kind === 'host' ? { id, name, description, kind: 'host', target: executor }
       : { id, name, description, kind: 'executor', executor }
@@ -42,8 +42,8 @@ export function planCatalog(previous: string | undefined, proposals: readonly Pr
   }
   const render = (tools: readonly ProposedTool[]): string => {
     const text = catalogDocument(tools, raw)
-    parseToolIndex(JSON.parse(text), 'wizard catalog', 'user')
-    if (Buffer.byteLength(text) > MAX_FILE_BYTES) throw new Error('the merged catalog exceeds 256 KiB')
+    parseToolIndex(JSON.parse(text), 'wizard catalog', 'user', limits)
+    if (Buffer.byteLength(text) > limits.maxFileBytes) throw new Error('the merged catalog exceeds ' + formatByteLimit(limits.maxFileBytes))
     return text
   }
   const merged = previous !== undefined && !added.length ? previous : render([...raw.tools, ...added])
