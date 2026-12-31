@@ -11,7 +11,6 @@ import { bashToolDefinition, DEFAULT_BASH_TIMEOUT_MS } from './shells.js'
 import { BashArgumentError } from './shells/argument-error.js'
 import { MODES } from './permissions.js'
 import { hostBashDefinition } from './shells/host-tool.js'
-import { withToolChange } from './publication/changes.js'
 import { publicationLeaseError, publicationLeaseState, publicationReady, publicationRegistration } from './publication/reentry.js'
 import { startSessionBash } from './shells/session-execution.js'
 import { resolveSessionDirectory } from './host/service.js'
@@ -185,7 +184,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
   const clear = (entry: Entry) => {
     // Keep cleanup isolated: one failed layer must not strand other sessions.
     try {
-      withToolChange([entry.agent], () => entry.dispose?.())
+      entry.dispose?.()
     } catch (error) {
       ctx.logger?.warn?.(`dsh-ops: bash tool teardown failed; continuing with the remaining sessions: ${errorMessage(error)}`)
     } finally {
@@ -198,12 +197,12 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
     }
   }
   const register = (entry: Entry, owner: Context, definition: HostShellDefinition) =>
-    publicationRegistration(owner, () => withToolChange([entry.agent], () => {
+    publicationRegistration(owner, () => {
       if (stopped || entries.get(entry.agent) !== entry || entry.ctx !== owner) throw new Error('Bash owner retired')
       const tools = getTools(owner)
       if (typeof tools?.register !== 'function') throw new Error('Scoped tools.register unavailable')
       return tools.register(definition)
-    }))
+    }, entry.agent)
   /** Whether the host refused this very tool name in this very registry layer. */
   const nameConflict = (error: unknown): boolean => /is already registered/i.test(errorMessage(error))
 
@@ -332,12 +331,12 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
       if (toolLookup(tools, BASH_TOOL, agent)) {
         const owner = entry.ctx
         try {
-          const dispose = publicationRegistration(owner, () => withToolChange([agent], () => {
+          const dispose = publicationRegistration(owner, () => {
             if (stopped || entries.get(agent) !== entry || entry.ctx !== owner) throw new Error('Bash owner retired')
             const scoped = getTools(owner)
             if (typeof scoped?.restrict !== 'function') throw new Error('Scoped tools.restrict unavailable')
             return scoped.restrict({ deny: [BASH_TOOL] })
-          }))
+          }, agent)
           entry.dispose = dispose
           void publicationReady(dispose).then(() => {
             if (entry.dispose === dispose) entry.published = false

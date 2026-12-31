@@ -109,21 +109,22 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     const broken = new WeakSet<Agent>()
     const counterparts = new Set(targets.values())
     let stopped = false, mutating = false
-    let materializing = 0
+    let ownWrite = false
     /**
-     * Run one of this controller's own registry writes.
+     * Run exactly one of this controller's own registry writes.
      *
      * A registry host materializes the replacement condition as a scope
      * restriction, so every decision this controller makes emits the
      * `tools/change` it listens to. Re-deriving from such a self-caused event
      * would evaluate the counterpart admission again and never settle for a
-     * condition that alternates. The listener below skips exactly the emission
-     * this window covers; a local change from another row (a shell row
-     * withdrawing its tool) still re-derives.
+     * condition that alternates. The listener below skips exactly the first
+     * emission of the write. Any change nested inside that emission, such as a
+     * shell row withdrawing its tool in another session, still re-derives.
      */
     const materialize = <T>(action: () => T): T => {
-      materializing += 1
-      try { return action() } finally { materializing -= 1 }
+      const outer = ownWrite
+      ownWrite = true
+      try { return action() } finally { ownWrite = outer }
     }
     let scheduled: ReturnType<typeof setImmediate> | undefined
     const defer = (): void => {
@@ -133,7 +134,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     }
     const lift = (agent: Agent, entry: Entry): void => {
       if (entry.shadows.size === 0 && entry.restrictDispose === undefined && entry.denyKey === '') return
-      materialize(() => withToolChange([agent], () => {
+      withToolChange([agent], () => {
         noteMaskedNames(tools, agent, [])
         for (const shadow of entry.shadows.values()) shadow.dispose()
         entry.shadows.clear()
@@ -143,7 +144,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           entry.denyKey = ''
           dispose()
         }
-      }))
+      })
     }
     const warn = (agent: Agent, error: unknown): void => {
       ctx.logger.warn(`dsh-ops: ${mode} replacement publication failed for agent ${agent.id}: ${publicationError(error)}`)
@@ -196,14 +197,14 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
             let deferredRefusal = false
             let probeLift: (() => void) | undefined
             try {
-              probeLift = materialize(() => getTools(agent.ctx)!.restrict!({ deny: [probeName] }))
+              probeLift = materialize(() => withToolChange([agent], () => getTools(agent.ctx)!.restrict!({ deny: [probeName] })))
               landed = toolLookup(tools, probeName, agent) === undefined
             } catch (error) {
               refused = true
               // A held registry write is deferred by the publication queue, not a
               // refused scope filter: the real restriction below still owes its retry.
               deferredRefusal = appendReentry(error)
-            } finally { try { materialize(() => probeLift?.()) } catch { /* the probe is best-effort */ } }
+            } finally { try { materialize(() => withToolChange([agent], () => probeLift?.())) } catch { /* the probe is best-effort */ } }
             if (refused && !deferredRefusal) return
             if (!refused && !landed) {
               inactive.add(agent)
@@ -215,7 +216,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           }
           linkChecked.add(agent)
         }
-        materialize(() => withToolChange([agent], () => {
+        withToolChange([agent], () => {
           const hiddenNames: string[] = []
           for (const [official, counterpart] of targets) {
             if (!isCurrent(agent, entry)) return
@@ -249,8 +250,9 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           if (hiddenNames.length === 0 || !isCurrent(agent, entry)) return
           const dispose = publicationRegistration(agent.ctx, () => {
             if (!isCurrent(agent, entry)) return () => {}
-            return getTools(agent.ctx)!.restrict!({ deny: hiddenNames })
-          })
+            const undo = materialize(() => getTools(agent.ctx)!.restrict!({ deny: hiddenNames }))
+            return () => materialize(undo)
+          }, agent)
           const newLease = publicationLeaseState(dispose)
           if (!isCurrent(agent, entry) || newLease === 'cancelled' || newLease === 'failed') {
             dispose()
@@ -262,7 +264,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           // landed still declares the official: record it so every projection of the
           // scope follows the decision without another registry read (#961).
           noteMaskedNames(tools, agent, hiddenNames)
-        }))
+        })
         return
     }
     const reconcileAgent = (agent: Agent, scopes?: readonly object[]): void => {
@@ -421,24 +423,16 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
     if (gate.watch) ctx.effect(() => gate.watch!(() => reconcile()), `dsh-ops: ${mode} replacement observer`)
     // A held step must lose a newly restricted fallback just as it loses an inherited official.
     // The host emits tools/change synchronously after changing its restriction layer.
-    onToolChange(ctx, (scopes, origin) => {
-      if (stopped) return
+    onToolChange(ctx, scopes => {
+      if (ownWrite) { ownWrite = false; return }
       // A registry host materializes the replacement condition as a scope restriction,
       // so every decision this controller makes emits the change it listens to. That
       // self-caused event proves nothing about the condition: re-deriving from it would
       // evaluate the counterpart admission again and (for a condition that alternates)
-      // never settle. Only the host's own changes re-derive here; the row's switch
-      // arrives through `gate.watch` and the publication through its registration.
-      if (origin === 'local') {
-        // The `materialize()` window names the emissions this controller caused
-        // itself. Any other local change — a shell row withdrawing the counterpart
-        // it published, a row switch clearing a layer — is authority the mask
-        // depends on, so it re-derives like a host change does.
-        if (materializing === 0) reconcile(scopes)
-        return
-      }
-      if (mutating) { defer(); return }
-      reconcile(scopes); return
+      // never settle. Every other change — a shell row withdrawing the counterpart it
+      // published, a row switch clearing a layer — is authority the mask depends on,
+      // so it re-derives, after the current pass when one is running.
+      reconcile(scopes)
     })
     ctx.effect(() => () => {
       stopped = true

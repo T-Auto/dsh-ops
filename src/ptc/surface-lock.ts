@@ -17,6 +17,7 @@
 import type { Agent } from '../host/types.js'
 import { toolNameView } from '../host/tool-registry.js'
 import { TOOL_PREFIX } from '../policy.js'
+import { withToolChange } from '../publication/changes.js'
 
 /** The restriction surface this module needs; narrowed because the host ships no types for it. */
 interface RestrictionRuntime {
@@ -114,7 +115,7 @@ export function mountSurfaceLock(agent: Agent, keep: (inherited: ReadonlySet<str
     lastNotice = reason
   }
   const release = (): boolean => {
-    try { lift?.() }
+    try { if (lift) withToolChange([agent], lift) }
     catch { notice('cleanup failed, previous restriction may remain active'); return false }
     lift = undefined
     installed = undefined
@@ -188,7 +189,7 @@ export function mountSurfaceLock(agent: Agent, keep: (inherited: ReadonlySet<str
     lastNotice = undefined
     try {
       internal++
-      try { lift = tools.restrict({ deny }) } finally { internal-- }
+      try { lift = withToolChange([agent], () => tools.restrict({ deny })) } finally { internal-- }
       installed = signature
       report?.(deny)
     } catch (error) {

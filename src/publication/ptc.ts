@@ -1,6 +1,6 @@
 /** Stable, scoped PTC definitions; DSH resolves selection once per model step. */
 import type { Agent, Context, Fiber, ToolActivationContext, ToolDefinition, ToolRunContext } from '../host/types.js'
-import { loadUserMessage, service } from '../host/service.js'
+import { loadUserMessage, loadScopes, service } from '../host/service.js'
 import { resolvePtcConfig } from '../config.js'
 import { acquirePtcFile, acquireSharedFile, isSharedFileApi } from './scope-owner.js'
 import { publishedDefinition, type PublicationLease } from './registrar.js'
@@ -42,7 +42,7 @@ import { activationIsPtc, inspectPresentation, isPresentationProbe } from './pre
 import { visibleNames } from './surface.js'
 import { publicationRegistration, publicationReady } from './reentry.js'
 import { retired as retiredLegacyRow } from '../settings/legacy-rows.js'
-import { emitToolChange, withToolChange } from './changes.js'
+import { emitToolChange, onToolChange, withToolChange } from './changes.js'
 import { executionToolStep, getTools, isPtcScopeSync, registerConditional, stepAdmitsDefinition, toolDefinitions, toolExecutable, toolLookup, type ToolStepLike } from '../host/tool-registry.js'
 export { resolvePtcConfig } from '../config.js'
 export const name = 'dsh-ops-ptc'
@@ -715,7 +715,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
           entry.disposers.push(publicationRegistration(entry.ctx!, () => registerConditional(getTools(entry.ctx!) ?? tools, def, {
             whenSync: activationScope => activationScope === agent && permitted(agent, api) && selected(entry, api)
               && isPtcScopeSync(tools, activationScope) === true,
-          })))
+          }), agent))
         }
         for (const api of pool) {
           const def = definition(api, execute(entry, api))
@@ -889,14 +889,19 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       }
     })
     if (gate.watch) ctx.effect(() => gate.watch!(refresh), 'dsh-ops: PTC consumer observer')
-    // Reapply the relevant restriction when late tools register.
+    // Reapply the relevant restriction when late tools register for this scope or an
+    // ancestor. A sibling session's publication cannot move this scope's inherited names.
+    const { scopeChainOf } = await loadScopes()
     let handlingToolChange = false
-    if (catalog || baseline) ctx.effect(() => ctx.on('tools/change', () => {
-      // Our own probe release/reinstall emits tools/change synchronously; ignore
-      // those nested events so one host change does not cascade through every scope.
+    if (catalog || baseline) ctx.effect(() => onToolChange(ctx, scopes => {
       if (handlingToolChange) return
       handlingToolChange = true
-      try { for (const [, entry] of entries) entry.surface?.hostChanged() } finally { handlingToolChange = false }
+      try {
+        for (const [agent, entry] of entries) {
+          if (scopes?.length && !scopes.some(scope => scopeChainOf(agent).includes(scope))) continue
+          entry.surface?.hostChanged()
+        }
+      } finally { handlingToolChange = false }
     }), 'dsh-ops: surface lock registry watch')
     const renderGuidance = (agent: Agent, stepOrSet?: ToolStepLike): string => {
       const entry = entries.get(agent)

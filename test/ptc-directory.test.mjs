@@ -8,6 +8,7 @@ import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import { mountPtc } from '../lib/publication/ptc.js'
+import { withToolChange } from '../lib/publication/changes.js'
 import { resolveModeConfig } from '../lib/presets/config.js'
 import { publicToolName } from '../lib/policy.js'
 import { toolDefinitions, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
@@ -868,6 +869,26 @@ await test('configured capacity mounts and reloads a user catalog above the defa
     const reloaded = await info('alias-299')
     assert.equal(reloaded.status, 'completed', JSON.stringify(reloaded))
     assert.match(await text(ctx, owner), /- alias-299: Alias 299 — Stat alias 299/u)
+  } finally { await shutdown(ctx) }
+}))
+
+await test('a sibling session publication refreshes only its own surface lock', () => withTempDir('ptc-sibling-lock', async root => {
+  const { ctx, mint, hostTools } = await setup(root, {}, { directory: true, allows: () => true }, ['profile_tools'])
+  try {
+    const first = await mint(), second = await mint()
+    const service = hostTools[Symbol.for('cordis.original')] ?? hostTools
+    const reads = []
+    const original = service.names
+    service.names = function (...args) { reads.push(args[0]); return original.apply(this, args) }
+    try {
+      reads.length = 0
+      withToolChange([second], () => second.ctx.get('tools').register({
+        name: 'second_extra', description: 'fixture', parameters: { type: 'object', properties: {} },
+        output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}),
+      }))
+      assert.ok(reads.includes(second), 'the changed session refreshes its surface lock')
+      assert.equal(reads.includes(first), false, 'a sibling publication does not read another session\'s surface')
+    } finally { service.names = original }
   } finally { await shutdown(ctx) }
 }))
 

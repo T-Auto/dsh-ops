@@ -15,6 +15,12 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 修复并发 `ops_replace` 时，完成中的写入者在创建独占更新锁文件与后续打开之间删除 sidecar，导致调用返回 `NOT_FOUND` 的问题；锁获取现在会重新尝试并按争用语义报告。
 - Make the `ops-ptc` user-catalog entry and byte caps configurable with `maxCatalogEntries` (1–4096, default 256) and `maxCatalogBytes` (16 KiB–16 MiB, default 256 KiB). Mounting, catalog reloads, wizard planning/capacity and `pinnedHostTools` share the effective limits; the bundled catalog keeps its built-in caps.
 - `ops-ptc` 用户目录的条目与字节上限改由 `maxCatalogEntries`（1–4096，默认 256）与 `maxCatalogBytes`（16 KiB–16 MiB，默认 256 KiB）配置。挂载、目录热重载、向导规划/容量与 `pinnedHostTools` 共用有效上限；内置目录仍按内置上限校验。
+- Stop a new session from making every open session re-check the tools it publishes. Registry writes now
+  keep the session they belong to even when the shared retry queue runs them later, so only that session
+  and its descendants re-check (#1378, #1143, #1301).
+- 新建会话不再让所有已打开的会话重新检查各自发布的工具。注册写入即使由共享重试队列延后执行，也会保留其
+  所属会话，因此只有该会话及其子会话重新检查（#1378、#1143、#1301）。
+
 - Fix `ops-ptc` prompt behavior and missing official tool capabilities: regenerate the preset fragment from the installed 0.4.0-rc.1 upstream (restoring `progress-updates` and flattened delegation rows), restore official jobs, schedule, web, document, plugin-manager and `read_image` capabilities, exempt them from the strict directory lock, and use the real subagent-control and model-discovery tool names (`list_agents`, `send_message`, `wait_agent`, `list_subagent_models`) so they stay visible. Exclude these always-visible official tools from the Organize tools wizard's pending suggestions.
 - 修复 `ops-ptc` 的行为提示与官方工具缺口：从已安装的 0.4.0-rc.1 上游重新生成预设片段（补回 `progress-updates` 与扁平化的委派行），恢复 jobs、schedule、web、document、plugin manager 与 `read_image` 官方能力并在严格目录锁中放行，同时改用真实子代理控制与模型发现工具名（`list_agents`、`send_message`、`wait_agent`、`list_subagent_models`），避免被目录锁误藏；并在「整理工具」向导的待整理建议中排除这些默认可见工具。
 
