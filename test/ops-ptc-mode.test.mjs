@@ -20,8 +20,6 @@ import path from 'node:path'
 import { assert, test, report, waitFor, withTempDir, TEST_HOME } from './lib/harness.mjs'
 import { apply } from '../lib/index.js'
 import { CatalogMaintainer } from '../lib/settings/catalog-maintainer.js'
-import { writeLastRoute } from '../lib/settings/catalog-route.js'
-import { writeAutoMaintenance } from '../lib/settings/catalog-policy.js'
 import { requireWorker } from './lib/boundary.mjs'
 import { bootLoop } from './lib/agent-loop.mjs'
 import { entryRow } from './lib/ptc-entry.mjs'
@@ -172,8 +170,6 @@ await test('a re-enabled production row uses a merged wizard catalog in the same
       assert.match(directory(before), /- original — Profile fixture/)
       assert.doesNotMatch(directory(before), /- live — Profile fixture/)
     } finally { before.dispose() }
-    writeLastRoute(TEST_HOME, { provider: 'fixture', model: 'model' })
-    writeAutoMaintenance(TEST_HOME, true)
     let labeledTargets = []
     const flatCheckName = publicToolName('submit_and_check_catalog')
     const maintainer = new CatalogMaintainer({ context: host.ctx, config: () => config,
@@ -193,13 +189,12 @@ await test('a re-enabled production row uses a merged wizard catalog in the same
           yield { type: 'text-delta', text: JSON.stringify({ groups: [], flat: labeledTargets }) }
           yield { type: 'finish', reason: { kind: 'stop' } }
         } }) })
-    try {
-      await maintainer.start()
-      await waitFor(async () => {
-        const captured = await prepareStep(host.ctx, agent)
-        try { return directory(captured).includes('- live_fixture: live — Profile fixture') } finally { captured.dispose() }
-      })
-    } finally { await maintainer.dispose() }
+    const rebuilt = await maintainer.rebuildNow({ provider: 'fixture', model: 'model' })
+    assert.equal(rebuilt.status, 'written', JSON.stringify(rebuilt))
+    await waitFor(async () => {
+      const captured = await prepareStep(host.ctx, agent)
+      try { return directory(captured).includes('- live_fixture: live — Profile fixture') } finally { captured.dispose() }
+    })
     const run = await host.run(agent, [request => {
       assert.match(requestText(request), /- original_fixture: original — Profile fixture/)
       assert.match(requestText(request), /- live_fixture: live — Profile fixture/)

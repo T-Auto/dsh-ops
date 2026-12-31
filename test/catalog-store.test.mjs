@@ -151,4 +151,130 @@ await test('alias path resolves to the same catalog version entry on Windows cas
   assert.equal(first.status, 'written')
 }))
 
+await test('rebuild backs up a replaced catalog, flags manual edits and undo restores the backup', () => withTempDir('catalog-store-undo', async home => {
+  const fixed = Date.parse('2026-12-29T12:00:00Z')
+  const { store, events, file } = setup(home, undefined, () => fixed)
+  const original = doc('ORIGINAL'), rebuilt = doc('REBUILT')
+  fs.writeFileSync(file, original)
+  const result = await store.commit(file, original, rebuilt, 'rebuild', 'rebuilt catalog summary')
+  assert.equal(result.status, 'written', JSON.stringify(result))
+  const entry = onlyEntry(home)
+  assert.equal(entry.notices.length, 1)
+  const notice = entry.notices[0]
+  assert.equal(notice.kind, 'rebuild')
+  assert.equal(notice.summary, 'rebuilt catalog summary')
+  assert.equal(notice.manualEdits, true)
+  assert.ok(notice.backup && notice.backup.includes('.bak-20261229T120000000Z-'), notice.backup)
+  assert.equal(path.dirname(path.join(home, notice.backup)), path.dirname(file))
+  assert.equal(fs.readFileSync(path.join(home, notice.backup), 'utf8'), original)
+  let view = store.historyView(file)
+  let row = view.records.find(record => record.type === 'notice')
+  assert.equal(row?.manualEdits, true)
+  assert.equal(row?.undoable, true)
+  const undone = await store.undoRebuild(file)
+  assert.equal(undone.status, 'written', JSON.stringify(undone))
+  assert.equal(fs.readFileSync(file, 'utf8'), original)
+  assert.equal(events.length, 2)
+  view = store.historyView(file)
+  row = view.records.find(record => record.type === 'notice')
+  assert.equal(row?.undoable, false)
+  assert.equal(typeof row?.undoneAt, 'number')
+  assert.ok(view.lastSuccess, 'the completed rebuild remains the last successful maintenance')
+  const restored = await store.restoreVersion(file, result.version.id)
+  assert.equal(restored.status, 'written', JSON.stringify(restored))
+  assert.equal(fs.readFileSync(file, 'utf8'), rebuilt)
+  const before = fs.readFileSync(file, 'utf8')
+  assert.equal((await store.undoRebuild(file)).status, 'failed')
+  assert.equal(fs.readFileSync(file, 'utf8'), before)
+}))
+
+await test('rebuild notices distinguish OPS writes from later manual edits and only the latest rebuild is undoable', () => withTempDir('catalog-store-manual-edits', async home => {
+  let clock = Date.parse('2026-12-29T12:00:00Z')
+  const { store, file } = setup(home, undefined, () => ++clock)
+  const a = doc('A'), b = doc('B'), manual = doc('MANUAL'), c = doc('C')
+  assert.equal((await store.commit(file, undefined, a, 'rebuild', 'first')).status, 'written')
+  let entry = onlyEntry(home)
+  assert.equal(entry.notices.length, 1)
+  assert.equal(entry.notices[0].manualEdits, false)
+  assert.equal(entry.notices[0].backup, undefined)
+  assert.equal(store.historyView(file).records.find(record => record.type === 'notice')?.undoable, false)
+  assert.equal((await store.commit(file, a, b, 'rebuild', 'second')).status, 'written')
+  entry = onlyEntry(home)
+  assert.equal(entry.notices[1].manualEdits, false)
+  assert.equal(store.historyView(file).records.find(record => record.type === 'notice' && record.id === entry.notices[1].id)?.undoable, true)
+  fs.writeFileSync(file, manual)
+  assert.equal((await store.commit(file, manual, c, 'rebuild', 'third')).status, 'written')
+  entry = onlyEntry(home)
+  assert.equal(entry.notices.length, 3)
+  assert.equal(entry.notices.at(-1).manualEdits, true)
+  const notices = store.historyView(file).records.filter(record => record.type === 'notice')
+  assert.equal(notices.filter(record => record.undoable).length, 1)
+  assert.equal(notices.find(record => record.undoable)?.id, entry.notices.at(-1).id)
+  const refreshed = await store.commit(file, c, doc('D'), 'refresh')
+  assert.equal(refreshed.status, 'written')
+  assert.equal(onlyEntry(home).notices.length, 3)
+}))
+
+await test('undo refuses a changed catalog or damaged backup without writing', () => withTempDir('catalog-store-undo-refusals', async home => {
+  const { store, file } = setup(home)
+  const original = doc('ORIGINAL'), rebuilt = doc('REBUILT')
+  fs.writeFileSync(file, original)
+  assert.equal((await store.commit(file, original, rebuilt, 'rebuild', 'rebuilt')).status, 'written')
+  const notice = onlyEntry(home).notices[0]
+  fs.writeFileSync(file, doc('EXTERNAL'))
+  assert.equal(store.historyView(file).records.find(record => record.type === 'notice')?.undoable, false)
+  assert.equal((await store.undoRebuild(file)).status, 'failed')
+  assert.equal(fs.readFileSync(file, 'utf8'), doc('EXTERNAL'))
+  fs.writeFileSync(file, rebuilt)
+  fs.rmSync(path.join(home, notice.backup))
+  assert.equal(store.historyView(file).records.find(record => record.type === 'notice')?.undoable, false)
+  assert.equal((await store.undoRebuild(file)).status, 'failed')
+  assert.equal(fs.readFileSync(file, 'utf8'), rebuilt)
+}))
+
+await test('rebuild backup notices keep the newest five and remove older backups', () => withTempDir('catalog-store-backup-retention', async home => {
+  let clock = 1000
+  const { store, file } = setup(home, undefined, () => ++clock)
+  let previous, firstBackup
+  for (let index = 0; index < 7; index++) {
+    const next = doc('R' + index)
+    const result = await store.commit(file, previous, next, 'rebuild', 'r' + index)
+    assert.equal(result.status, 'written', JSON.stringify(result))
+    if (index === 1) firstBackup = onlyEntry(home).notices[1]?.backup
+    previous = next
+  }
+  const entry = onlyEntry(home)
+  assert.equal(entry.notices.length, 5)
+  assert.ok(firstBackup)
+  assert.equal(fs.existsSync(path.join(home, firstBackup)), false)
+  const notices = store.historyView(file).records.filter(record => record.type === 'notice')
+  assert.equal(notices.length, 5)
+  assert.equal(notices.filter(record => record.undoable).length, 1)
+}))
+
+await test('version trimming never removes a file outside the catalog versions directory', () => withTempDir('catalog-store-snapshot-containment', async home => {
+  const { store, file } = setup(home)
+  const first = await store.commit(file, undefined, doc('A'), 'refresh')
+  assert.equal(first.status, 'written', JSON.stringify(first))
+  const victim = path.join(path.dirname(home), 'snapshot-victim-' + path.basename(home) + '.txt')
+  fs.writeFileSync(victim, 'do not delete')
+  const statePath = path.join(home, 'dsh-ops', 'catalog-state.json')
+  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+  const entry = Object.values(state.catalogs)[0]
+  const base = entry.versions[0]
+  entry.versions = [
+    { ...base, id: 'evil', snapshot: path.relative(home, victim) },
+    { ...base, id: 'v1' }, { ...base, id: 'v2' }, { ...base, id: 'v3' }, { ...base, id: 'v4' },
+  ]
+  entry.currentVersionId = 'v4'
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2))
+  const after = await store.commit(file, doc('A'), doc('B'), 'refresh')
+  assert.equal(after.status, 'written', JSON.stringify(after))
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'do not delete')
+  const saved = onlyEntry(home)
+  assert.equal(saved.versions.some(version => version.id === 'evil'), false)
+  assert.equal(store.historyView(file).records.some(record => record.type === 'version' && record.id === 'evil'), false)
+  fs.rmSync(victim, { force: true })
+}))
+
 report('catalog-store')

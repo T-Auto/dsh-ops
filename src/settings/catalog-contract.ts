@@ -39,7 +39,18 @@ export interface CatalogSwitchRecordView {
   toAt: number
   toKind: 'rebuild' | 'extend' | 'refresh'
 }
-export type CatalogRecordView = CatalogVersionView | CatalogHistoryFailureView | CatalogSwitchRecordView
+export interface CatalogNoticeView {
+  type: 'notice'
+  id: string
+  at: number
+  kind: 'rebuild'
+  summary: string
+  manualEdits: boolean
+  backup?: string
+  undoable: boolean
+  undoneAt?: number
+}
+export type CatalogRecordView = CatalogVersionView | CatalogHistoryFailureView | CatalogSwitchRecordView | CatalogNoticeView
 export interface CatalogMaintenanceStatus {
   pending: string[]
   stale: string[]
@@ -91,5 +102,6 @@ export interface CatalogRemote {
   catalogRebuild(): Promise<RemoteResult<CatalogActionResult>>
   catalogRetryFailed(): Promise<RemoteResult<CatalogMaintenanceStatus>>
   catalogRestoreVersion(versionId: string): Promise<RemoteResult<CatalogActionResult>>
+  catalogUndoRebuild(): Promise<RemoteResult<CatalogActionResult>>
   catalogSetAutoMaintenance(enabled: boolean): Promise<RemoteResult<CatalogMaintenanceStatus>>
 }
