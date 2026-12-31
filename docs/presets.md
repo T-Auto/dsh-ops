@@ -82,7 +82,9 @@ bundle:
 - The action only changes the default preset choice; it changes no tool surface, permission or preset content.
 
 In the host picker the preset is named `OPS (PTC)` and described as
-"代码驱动的 PTC 工具面，由 dsh-ops 的 ops_* 工具扩展。".
+"Code-driven PTC tool surface, extended by dsh-ops ops_* tools." The host preset schema carries one
+unlocalized description string and only translates its own built-in preset ids, so the shipped fragment uses
+this English default in every UI locale.
 
 ## Setting another default preset manually
 

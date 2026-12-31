@@ -21,6 +21,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 新建会话不再让所有已打开的会话重新检查各自发布的工具。注册写入即使由共享重试队列延后执行，也会保留其
   所属会话，因此只有该会话及其子会话重新检查（#1378、#1143、#1301）。
 
+- Ship an English default description for the `OPS (PTC)` preset: "Code-driven PTC tool surface, extended by dsh-ops ops_* tools." The host preset declaration schema accepts only one unlocalized description string and translates only its own built-in preset ids, so the generated fragment no longer shows a Chinese-only description in non-Chinese UIs (#1298).
+- 将 `OPS (PTC)` 预设的默认描述改为英文「Code-driven PTC tool surface, extended by dsh-ops ops_* tools.」。宿主预设声明只接受一个未本地化的 `description` 字符串，且只翻译宿主内置预设 id，因此生成片段不再在非中文界面中显示中文描述（#1298）。
 - Fix `ops-ptc` prompt behavior and missing official tool capabilities: regenerate the preset fragment from the installed 0.4.0-rc.1 upstream (restoring `progress-updates` and flattened delegation rows), restore official jobs, schedule, web, document, plugin-manager and `read_image` capabilities, exempt them from the strict directory lock, and use the real subagent-control and model-discovery tool names (`list_agents`, `send_message`, `wait_agent`, `list_subagent_models`) so they stay visible. Exclude these always-visible official tools from the Organize tools wizard's pending suggestions.
 - 修复 `ops-ptc` 的行为提示与官方工具缺口：从已安装的 0.4.0-rc.1 上游重新生成预设片段（补回 `progress-updates` 与扁平化的委派行），恢复 jobs、schedule、web、document、plugin manager 与 `read_image` 官方能力并在严格目录锁中放行，同时改用真实子代理控制与模型发现工具名（`list_agents`、`send_message`、`wait_agent`、`list_subagent_models`），避免被目录锁误藏；并在「整理工具」向导的待整理建议中排除这些默认可见工具。
 

@@ -14,7 +14,7 @@
       config:
         id: ops-ptc
         name: 'OPS (PTC)'
-        description: 代码驱动的 PTC 工具面，由 dsh-ops 的 ops_* 工具扩展。
+        description: Code-driven PTC tool surface, extended by dsh-ops ops_* tools.
         order: 6
         plugins:
           - id: persona
