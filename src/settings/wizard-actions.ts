@@ -26,7 +26,7 @@ import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
 import { effectiveMode, resolveMergedConfig } from './merged.js'
 import { enumerableHostTools } from './wizard-tools.js'
-import { readCatalog, readExisting, resolveCatalogTarget, writeCatalogAtomic, type CatalogTarget } from './wizard-file.js'
+import { catalogDocument, readCatalog, readExisting, resolveCatalogTarget, writeCatalogAtomic, type CatalogTarget } from './wizard-file.js'
 import { planCatalog, type CatalogPlan } from './wizard-merge.js'
 import { CatalogMaintainer } from './catalog-maintainer.js'
 import type { CatalogLlm } from './catalog-model.js'
@@ -75,6 +75,8 @@ export const WIZARD_CATALOG_FILE = DEFAULT_CATALOG_FILE
 const MAX_PROVIDERS = 20
 const MAX_MODELS = 200
 const DEFAULT_TIMEOUT_MS = 120_000
+/** Conditional host capabilities: a missing service is not proof of uninstallation. */
+const CONDITIONAL_HOST_TOOLS = ['team_task_create', 'team_task_list', 'team_task_get', 'team_task_update'] as const
 
 const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
@@ -244,7 +246,8 @@ export class WizardActions {
       if ([...entries, ...catalogGroups].some(entry => result.reservedIds.includes(entry.id))) return result
       const known = new Set(entries.filter(entry => entry.kind === 'host').map(entry => entry.executor))
       const excluded = new Set([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_RESTORED_OFFICIAL_TOOLS])
-      const live = toolCatalog(registry).filter(tool => !excluded.has(tool.name))
+      const registeredTools = toolCatalog(registry)
+      const live = registeredTools.filter(tool => !excluded.has(tool.name))
       const conditional = []
       if (service(this.options.context, 'agentTeams') && service(this.options.context, 'subagents')) {
         for (const action of ['create', 'list', 'get', 'update']) conditional.push({
@@ -254,6 +257,10 @@ export class WizardActions {
       // MCP registers its resource tools with the first provider. The service alone is insufficient.
       const definitions = new Map([...conditional, ...live].map(tool => [tool.name, tool]))
       const available = enumerableHostTools([...definitions.values()]).map(tool => candidate(tool, definitions.get(tool.name)!))
+      // Staleness is a fact about the registry, not about what the organizer may
+      // offer: locked and conditional tools never enter `available`, and pruning
+      // one would delete a binding the host still lists.
+      const registered = new Set([...registeredTools.map(tool => tool.name), ...CONDITIONAL_HOST_TOOLS])
       const stamps = raw && JSON.parse(raw).opsToolRevisions
       for (const tool of available) {
         if (catalogGroups.some(group => matchesHostPrefix(tool.name, group.prefixes))) continue
@@ -265,7 +272,7 @@ export class WizardActions {
       const groups = nextBatch(pending, known, slots)
       result.sources = groups.map(group => ({ source: group[0]!.source, inferred: group[0]!.inferred, count: group.length }))
       result.collected = [...known]
-      result.notListed = result.collected.filter(name => !definitions.has(name))
+      result.notListed = result.collected.filter(name => !registered.has(name))
       if (raw && this.lastCheck?.path === target.absolute && this.lastCheck.digest === catalogDigest(raw)) {
         result.lastCheck = this.lastCheck.counts
       }
@@ -274,7 +281,7 @@ export class WizardActions {
       result.capacity = { used, limit: this.limits().maxEntries, available: slots,
         overflow: Math.max(0, pending.length - result.updates - slots) }
       result.pending = pending.map(tool => tool.name + ': ' + tool.description)
-      result.revision = createHash('sha256').update(JSON.stringify([target.relative, state.configured, raw, available])).digest('hex')
+      result.revision = createHash('sha256').update(JSON.stringify([target.relative, state.configured, raw, available, [...registered].sort()])).digest('hex')
     } catch { /* Incomplete registry or unreadable file: do not suggest a write. */ }
     return result
   }
@@ -427,7 +434,9 @@ export class WizardActions {
     const pending: Candidate[] = []
     const current = this.inventory(pending)
     if (!current.pending || current.revision !== request.revision) throw new Error('Catalog changed. Reopen maintenance.')
-    if (request.retry?.some(name => !this.failures.has(name))) throw new Error('Only failed targets can be retried')
+    // Pruning carries no retry list, so read the batch-only field through one narrowed value.
+    const retried = request.prune === true ? undefined : request.retry
+    if (retried?.some(name => !this.failures.has(name))) throw new Error('Only failed targets can be retried')
     const target = resolveCatalogTarget(current.file, this.home())
     if ('reason' in target) throw new Error(target.reason)
     if (target.absolute === path.join(this.home(), MEMORY)) throw new Error('Invalid catalog location')
@@ -436,10 +445,50 @@ export class WizardActions {
     const { entries, groups: catalogGroups } = parsed
     const used = new Set([...current.reservedIds, ...entries.map(entry => entry.id), ...catalogGroups.map(group => group.id)])
     const existing = new Map(entries.filter(item => item.kind === 'host').map(item => [item.executor, item]))
-    const eligible = pending.filter(tool => !request.retry || request.retry.includes(tool.name))
+    const eligible = pending.filter(tool => !retried || retried.includes(tool.name))
     const slots = this.limits().maxEntries - entries.length - catalogGroups.length
     const batch = nextBatch(eligible, existing, slots).flat()
     const report: MaintenanceReport = { success: [], failed: [], unverified: [], remaining: pending.length, saved: false }
+    if (request.prune) {
+      const stale = new Set(current.notListed ?? [])
+      if (!stale.size) throw new Error('No unlisted tools to remove')
+      const raw = JSON.parse(previous ?? 'null') as Record<string, unknown>
+      const kept = entries.filter(item => !(item.kind === 'host' && stale.has(item.executor)))
+        .map(item => item.kind === 'host'
+          ? { id: item.id, name: item.name, description: item.description, kind: 'host' as const, target: item.executor }
+          : { id: item.id, name: item.name, description: item.description, kind: 'executor' as const, executor: item.executor })
+      const metadata: Record<string, unknown> = { ...raw }
+      const revisions = raw.opsToolRevisions
+      if (revisions !== null && typeof revisions === 'object' && !Array.isArray(revisions)) {
+        const remaining = Object.fromEntries(Object.entries(revisions as Record<string, unknown>)
+          .filter(([name]) => !stale.has(name)))
+        if (Object.keys(remaining).length) metadata.opsToolRevisions = remaining
+        else delete metadata.opsToolRevisions
+      }
+      const document = catalogDocument(kept, metadata)
+      if (Buffer.byteLength(document) > this.limits().maxFileBytes) throw new Error('Catalog too large')
+      parseToolIndex(JSON.parse(document), 'maintenance prune', 'user', this.limits())
+      const plan: CatalogPlan = {
+        preview: { id: randomUUID(), added: [], changed: [], omitted: [] },
+        merged: document, replacement: document, discarded: [],
+      }
+      this.running = true
+      try {
+        const saved = await this.save({ target, configured: current.configured ? current.file : undefined, previous, plan, expires: 0 }, 'merge')
+        if (saved.status !== 'written' && saved.status !== 'unchanged') throw new Error(saved.message)
+        if (readExisting(target.absolute, this.home(), this.limits()) !== document) throw new Error('Catalog changed after saving')
+        report.saved = true
+        report.removed = [...stale]
+        this.failures = new Set([...this.failures].filter(name => !stale.has(name)))
+        this.lastCheck = undefined
+        return report
+      } catch (error) {
+        report.problem = text(error)
+        return report
+      } finally {
+        this.running = false
+      }
+    }
     let checkedDocument = previous
     const hosts = new Set(batch.map(tool => tool.name))
     const retry = new Set(request.retry)

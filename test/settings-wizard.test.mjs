@@ -47,6 +47,13 @@ await test('wizard RPCs accept only declared arguments without a caller signal',
   assert.equal(RUNTIME_DESCRIPTORS.some(row => row.method === 'wizardApply'), false, 'the obsolete preview RPC is gone')
   const pins = RUNTIME_DESCRIPTORS.find(row => row.method === 'wizardSetPins').parameters[0].codec.create()
   assert.deepEqual(pins.parse({ revision: 'a'.repeat(64), pinned: ['webctl_tools'] }), { revision: 'a'.repeat(64), pinned: ['webctl_tools'] })
+  const maintain = RUNTIME_DESCRIPTORS.find(row => row.method === 'maintain').parameters[0].codec.create()
+  assert.deepEqual(maintain.parse({ revision: 'a'.repeat(64), prune: true }), { revision: 'a'.repeat(64), prune: true })
+  assert.throws(() => maintain.parse({ revision: 'a'.repeat(64), prune: true,
+    route: { provider: 'prov', model: 'model-a' }, draft: 'Organize' }), /Invalid maintenance request/)
+  assert.deepEqual(maintain.parse({ revision: 'a'.repeat(64), prune: false,
+    route: { provider: 'prov', model: 'model-a' }, draft: 'Organize' }),
+  { revision: 'a'.repeat(64), route: { provider: 'prov', model: 'model-a' }, draft: 'Organize' })
   for (const pinned of [['webctl_tools', 'webctl_tools'], ['ops_bash'], ['run_code'], ['bad name']]) {
     assert.throws(() => pins.parse({ revision: 'a'.repeat(64), pinned }), /Invalid pinned tools request/)
   }
@@ -422,6 +429,78 @@ await test('preserve aliases and reserve bundled IDs, no false success without a
   assert.equal(partial.lastCheck, undefined)
   seed(home, [entry('mine', 'office')])
   assert.equal(wizard.maintenanceTarget().lastCheck, undefined, 'do not attribute stale counts to a replaced catalog')
+}))
+await test('prune removes only unlisted host entries without a model call', () => withTempDir('prune-unlisted', async home => {
+  const previous = JSON.stringify({ version: 2, tools: [
+    entry('web', 'webctl_tools'),
+    entry('gone', 'gone_tool'),
+    entry('gone_alias', 'gone_tool'),
+    entry('kept_skill', 'skill'),
+    { id: 'local_stat', name: 'Local stat', description: 'Local stat tool', kind: 'executor', executor: 'stat' },
+  ], opsToolRevisions: { kept_marker: 'keep', gone_tool: 'drop' } })
+  fs.writeFileSync(catalogFile(home), previous)
+  const llm = model([])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('webctl_tools', 'skill') })
+  const before = wizard.maintenanceTarget()
+  assert.deepEqual(before.notListed, ['gone_tool'])
+  assert.equal(before.batchSize, 0)
+  const signal = new AbortController().signal
+  await assert.rejects(wizard.maintain({ revision: before.revision, prune: true, retry: ['gone_tool'] }, signal),
+    /Invalid maintenance request/)
+  const report = await wizard.maintain({ revision: before.revision, prune: true }, signal)
+  assert.equal(report.saved, true, report.problem)
+  assert.deepEqual(report.removed, ['gone_tool'])
+  assert.equal(llm.calls.length, 0)
+  const written = JSON.parse(fs.readFileSync(catalogFile(home), 'utf8'))
+  assert.deepEqual(written.tools.map(row => row.id), ['web', 'kept_skill', 'local_stat'])
+  assert.ok(written.tools.every(row => row.target !== 'gone_tool'))
+  assert.ok(written.tools.some(row => row.target === 'skill'), 'a locked tool the organizer never offers is still live')
+  assert.deepEqual(written.tools.find(row => row.id === 'local_stat'), { id: 'local_stat', name: 'Local stat',
+    description: 'Local stat tool', kind: 'executor', executor: 'stat' })
+  assert.deepEqual(written.opsToolRevisions, { kept_marker: 'keep' })
+  const backups = fs.readdirSync(home).filter(name => name.startsWith('ops-tools.user.json.bak-wizard-'))
+  assert.equal(backups.length, 1)
+  assert.equal(fs.readFileSync(path.join(home, backups[0]), 'utf8'), previous, 'the backup is the exact previous document')
+  const after = wizard.maintenanceTarget()
+  assert.deepEqual(after.notListed, [])
+  assert.equal(after.batchSize, 0)
+  await assert.rejects(wizard.maintain({ revision: after.revision, prune: true }, signal), /No unlisted tools/)
+}))
+await test('prune stale entries and add pending tools as separate explicit mixed-step actions', () => withTempDir('prune-mixed', async home => {
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 2, tools: [entry('web', 'webctl_tools'), entry('gone', 'gone_tool')] }))
+  const llm = model(proposal([label]))
+  const wizard = host(home, { llm: () => llm, tools: () => tools('webctl_tools', 'fresh_tool') })
+  const signal = new AbortController().signal
+  const before = wizard.maintenanceTarget()
+  assert.deepEqual(before.notListed, ['gone_tool'])
+  assert.equal(before.batchSize, 1)
+  const pruned = await wizard.maintain({ revision: before.revision, prune: true }, signal)
+  assert.equal(pruned.saved, true, pruned.problem)
+  assert.deepEqual(pruned.removed, ['gone_tool'])
+  assert.equal(pruned.remaining, 1)
+  assert.equal(llm.calls.length, 0)
+  const after = wizard.maintenanceTarget()
+  assert.deepEqual(after.notListed, [])
+  assert.equal(after.batchSize, 1)
+  assert.deepEqual(after.pending, ['fresh_tool: fresh_tool does things.'])
+  const added = await wizard.maintain({ route, draft: 'Describe tools', revision: after.revision }, signal)
+  assert.equal(added.saved, true, added.problem)
+  assert.deepEqual(added.failed, [])
+  assert.deepEqual(added.unverified, ['fresh_tool'])
+  assert.equal(llm.calls.length, 1)
+  assert.deepEqual(actual(home).map(row => row.id), ['web', 'fresh_tool'])
+}))
+await test('a conditional host tool whose service is absent is never pruned', () => withTempDir('prune-conditional', async home => {
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 2, tools: [
+    entry('team', 'team_task_create'), entry('gone', 'gone_tool')] }))
+  const wizard = host(home, { llm: assert.fail, tools: () => tools('webctl_tools') })
+  const before = wizard.maintenanceTarget()
+  assert.deepEqual(before.collected, ['team_task_create', 'gone_tool'])
+  assert.deepEqual(before.notListed, ['gone_tool'], 'the Team board lists its tools only while its services load')
+  const report = await wizard.maintain({ revision: before.revision, prune: true }, new AbortController().signal)
+  assert.equal(report.saved, true, report.problem)
+  assert.deepEqual(report.removed, ['gone_tool'])
+  assert.deepEqual(actual(home).map(row => row.target), ['team_task_create'])
 }))
 await test('whole plugin batches, manual sends, and changed definitions', () => withTempDir('batches', async home => {
   const group = (pluginName, count) => Array.from({ length: count }, (_, i) => ({
