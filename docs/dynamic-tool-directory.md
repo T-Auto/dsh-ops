@@ -281,61 +281,26 @@ The first save checks bindings in an isolated scope and rechecks the file before
 
 **Pin always-visible tools**, beside **Organize tools** on the detail page, edits `pinnedHostTools` without a model call or a catalog write. It lists only `kind: "host"` entries in the active `ops-ptc` catalog. A save sends exact host `target` names, and the host accepts only targets already in the catalog or pins that were already configured. A pin lets the tool bypass model selection, but an explicit `toolIndexFile`, an enabled `ops-ptc` row and effective `residentTools` and `dynamicTools` switches remain required; the host still evaluates execution authority on every step. Existing pins whose entry left the catalog are shown as ineffective and can be cleared, but cannot be added back from this card. A catalog change or a change to pin-affecting configuration during editing rejects the save and requires reopening the whitelist. Rows still using the legacy `lean-ptc` section must be migrated to `ops-ptc` before pins can be saved.
 
-## Optional legacy wizard
+## Legacy catalog wizard
 
-The legacy wizard is for at most 20 tools. Above that, **Generate catalog** opens the review flow without a model request or write. A small run requests low reasoning and an output ceiling of 128,000 tokens, not a fixed spend. Providers can enforce a lower limit or reject unsupported requests. An exhausted budget, empty answer or invalid response never triggers an automatic retry.
+**Generate catalog** rebuilds the whole `ops-ptc` catalog as a layered version 3 document. The `ops-ptc` row must be enabled with dynamic tools on; a row with no `toolIndexFile` uses `ops-tools.user.json` and gets that setting written when the catalog is saved.
 
 Open **Legacy catalog wizard** to list models. Live refresh below applies to wizard saves, not external edits. Resident tools and their aliases stay out of the directory for both existing and new agents.
 
-- **Generate and review.** For at most 20 tools, choose a model and click **Generate catalog** to spend quota on one model request.
-  The first run writes accepted entries. For changes to an existing catalog, review additions, proposed edits and entries
-  missing from the answer before saving. Cancel to leave the file alone. Saving uses no further model quota.
-  A preview expires after ten minutes. A new run, a file edit or a path change requires a fresh review.
-- **Keep existing tools.** The wizard matches IDs first, then matches by kind and target. The default merge only
-  appends additions and preserves custom names, descriptions, IDs and aliases. It rejects proposals that reassign
-  an ID, shadow a bundled ID or name a host target outside the offered list. To adopt the proposed list, check the
-  confirmation box and click **Back up and replace**. The wizard verifies a sibling `.bak-wizard-<UUID>` backup
-  before replacing the file. Invalid originals, failed backups and merges over 256 entries (flat entries plus groups) or 256 KiB leave it intact.
-- **Groups in a version 3 catalog.** The wizard edits flat `tools` only and does not create groups.
-  When the existing file is version 3, saving preserves `version: 3` and its `groups`; a new catalog
-  or a version 1/2 catalog is written as version 2 flat entries. Existing groups count toward the
-  256-entry capacity, and tools already covered by a group prefix are not offered as pending work.
-  The catalog card and batch summary show the current group count.
-- **When changes take effect.** Once verification and configuration succeed, active `ops-ptc` sessions using the
-  file refresh search and tool info immediately. The next step shows the new directory. Selections survive only
-  when ID, kind and target still match. The same permissions and next-step activation rule still apply.
-  The wizard reports configuration and refresh failures and retries those steps even for an identical answer.
-- **What it may write.** Only `{ id, name, description, kind, target | executor }`, rebuilt field by
-  field from the answer. The grammar is the reader's: `isIndexedToolId`, `isCatalogText` and
-  `isHostToolName` from `src/ptc/tool-index.ts`, so the wizard cannot accept a line the row would
-  then refuse as a whole document. Every refusal keeps its own reason in the card's report; an answer
-  with nothing usable writes nothing.
-- **Where it writes.** `$DSH_HOME/<toolIndexFile>`, resolved and checked exactly like the reader's
-  path (relative, no `..`, inside the home), then written atomically — temporary sibling, rename,
-  and a read-back through `parseToolIndex()` (which validates groups through `parseCatalog()`). A row with no `toolIndexFile` gets
-  `ops-tools.user.json` configured when the catalog is saved.
-  A row whose configuration cannot be parsed refuses before any model call, because the reader
-  would reject that row too.
-- **What it remembers.** The last route, in `$DSH_HOME/dsh-ops/wizard.json`. The dropdown
-  preselects it; nothing else about the run is stored.
-- **What it refuses.** An id the bundled catalog already uses (the reader rejects a user document
-  that shadows one, so the entry joins the refusal ledger instead of being written), a second run
-  while one is in flight, a parent directory that resolves outside the home through a symlink, and
-  an existing catalog path that is not a regular file. Both follow-up writes are reported in the
-  result: a route that could not be remembered, or a row that still reads the bundled catalog,
-  turns the run into a reported failure even though the document was written. Residual risk, stated
-  rather than hidden: Node offers no `openat`-style write, so a process that swaps a directory for a
-  symlink between the containment check and the rename is not excluded outright. The write
-  re-resolves the directory immediately before the rename to narrow that window, and the trust
-  boundary is the operator's own DSH home — the reader makes the same assumption.
-- **What it never does.** Change the profile's default model, enable a row, or reshape an answer it
-  refused. Refusals are reported, not repaired.
+- **Generate a layered catalog.** Choose a host-provided model and click **Generate catalog**. OPS first asks the model for flat names and descriptions in batches over the live host tools (excluding always-visible official tools and `ignoredHostTools` matches), retrying rejected label rows once while keeping the old labels for tools that still fail. It then asks for one whole-catalog layout decision that partitions the labeled tools into flat entries and up to 64 prefix groups, with one repair request for an invalid layout answer. `pinnedHostTools` targets remain flat entries, and existing user `executor` entries and unrelated top-level document metadata are preserved. The generated document is version 3; the 256-entry cap counts flat entries plus groups, and every group prefix must match live host tools without overlapping flat entries or other groups.
+- **Direct write and backup.** Generation no longer has the 20-tool limit, the preview/merge/replace review, or binding verification. When the catalog changes, OPS verifies a timestamped sibling backup of an existing file before atomically replacing the catalog and emitting `catalog-saved`; version snapshots stay under `$DSH_HOME/dsh-ops/catalog-versions`. The result summary appends the saved group count; the card and batch summaries continue to show the current group count. No valid label, an invalid layout after repair, a model failure or a catalog/tool change during the model calls writes nothing.
+- **When changes take effect.** Once the atomic write, read-back validation and configuration succeed, active `ops-ptc` sessions using the file refresh search and tool info immediately. The next step shows the new directory. Selections survive only when ID, kind and target still match. The same permissions and next-step activation rule still apply. The wizard reports configuration failures; a row whose `toolIndexFile` could not be configured is reported as a failure even though the document was written.
+- **What it writes.** A complete version 3 document whose generated host entries are `{ id, name, description, kind: "host", target }` and whose groups are `{ id, name, description, prefixes }`. IDs are derived deterministically from the target or group and never shadow a bundled catalog ID; generated text must pass `isCatalogText`, `isIndexedToolId` and `isHostToolPrefix` from `src/ptc/tool-index.ts`, and the whole document must pass `parseCatalog()` and `validateToolIndexCombination()`. Invalid generated rows are not written.
+- **Where it writes.** `$DSH_HOME/<toolIndexFile>`, resolved and checked exactly like the reader's path (relative, no `..`, inside the home), then written atomically — temporary sibling, rename, and a read-back through `parseCatalog()`. A row with no `toolIndexFile` gets `ops-tools.user.json` configured when the catalog is saved. A row whose configuration cannot be parsed refuses before any model call, because the reader would reject that row too.
+- **What it remembers.** The last successful route, in `$DSH_HOME/dsh-ops/wizard.json`. The dropdown preselects it; catalog history and backup records live in `$DSH_HOME/dsh-ops/catalog-state.json` and `catalog-versions/`.
+- **What it refuses.** A second run while one is in flight; a parent directory that resolves outside the home through a symlink; an existing catalog path that is not a regular file; and any stale write when the catalog or live tool set changed during a model call. Residual risk, stated rather than hidden: Node offers no `openat`-style write, so a process that swaps a directory for a symlink between the containment check and the rename is not excluded outright. The write re-resolves the directory immediately before the rename to narrow that window, and the trust boundary is the operator's own DSH home — the reader makes the same assumption.
+- **What it never does.** Change the profile's default model, enable a row, or automatically retry a transient model error. Refused generated rows are reported, not repaired.
 
 ## Focused verification
 
 ```console
 npm run build
-node test/run.mjs discovery-catalog settings-wizard settings-runtime ptc-directory tool-index wizard-parse
+node test/run.mjs discovery-catalog settings-wizard settings-legacy-wizard-ui settings-runtime catalog-model catalog-layout catalog-planner catalog-store catalog-maintainer catalog-recovery ptc-directory tool-index wizard-parse
 ```
 
 The suite uses real Cordis scopes, system-prompt assembly and tool dispatch, with no native worker
