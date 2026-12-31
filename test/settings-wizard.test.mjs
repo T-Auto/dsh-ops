@@ -4,7 +4,7 @@ import path from 'node:path'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { RUNTIME_DESCRIPTORS } from '../lib/settings/runtime-contract.js'
 import { WizardActions } from '../lib/settings/wizard-actions.js'
-import { parseToolIndex } from '../lib/ptc/tool-index.js'
+import { MAX_ENTRIES, parseToolIndex } from '../lib/ptc/tool-index.js'
 
 const catalog = JSON.stringify({ version: 2, tools: [
   { id: 'web', name: 'Web tools', description: 'Fetch and search web pages.', kind: 'host', target: 'webctl_tools' },
@@ -671,6 +671,99 @@ await test('pin revisions cover pin-affecting gates and aliases share one target
   assert.equal(inactive.active, false)
   assert.notEqual(inactive.revision, view.revision)
   await assert.rejects(wizard.setPins({ revision: view.revision, pinned: ['office_tools'] }), /changed\. Reopen/)
+}))
+
+await test('maintenance counts groups and keeps group-covered tools out of pending', () => withTempDir('wizard-groups-inventory', async home => {
+  const groups = [{ id: 'srv', name: 'Server tools', description: 'Server tools.', prefixes: ['mcp__srv__'] }]
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 3, tools: [entry('docs', 'read_docs')], groups }, null, 2) + '\n')
+  const wizard = host(home, { llm: assert.fail, settings: assert.fail, tools: () => tools('read_docs', 'mcp__srv__one', 'mcp__srv__two', 'new_tool') })
+  const target = wizard.maintenanceTarget()
+  assert.equal(target.groups, 1)
+  assert.deepEqual(target.collected, ['read_docs'])
+  assert.deepEqual(target.pending?.map(item => item.split(':')[0]), ['new_tool'])
+  assert.deepEqual(target.capacity, { used: 2, limit: 256, available: 254, overflow: 0 })
+  assert.equal(target.batchSize, 1)
+}))
+
+await test('legacy wizard edits flat tools while preserving v3 groups', () => withTempDir('wizard-groups-save', async home => {
+  const groups = [{ id: 'srv', name: 'Server tools', description: 'Server tools.', prefixes: ['mcp__srv__'] }]
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 3, tools: [entry('docs', 'read_docs')], groups }, null, 2) + '\n')
+  const llm = proposals([entry('docs', 'read_docs'), entry('fresh', 'new_tool')])
+  const wizard = host(home, { llm: () => llm, tools: () => tools('read_docs', 'new_tool') })
+  const result = await wizard.run(route)
+  assert.equal(result.status, 'preview', JSON.stringify(result))
+  assert.ok(result.preview)
+  const saved = await wizard.apply({ id: result.preview.id, mode: 'merge' })
+  assert.equal(saved.status, 'written', JSON.stringify(saved))
+  const doc = JSON.parse(fs.readFileSync(catalogFile(home), 'utf8'))
+  assert.equal(doc.version, 3)
+  assert.deepEqual(doc.groups, groups)
+  assert.equal(doc.tools.some(item => item.target === 'new_tool'), true)
+}))
+
+const maintenanceModel = () => {
+  const sent = []
+  const llm = model([])
+  llm.stream = options => {
+    const items = JSON.parse(options.messages[0].content[0].text.split('\n').at(-1))
+    sent.push(items.length)
+    const entries = items.map(({ index }) => ({ index, name: 'Probe', description: 'Test tool' }))
+    return (async function* () {
+      yield { type: 'block-end', block: { type: 'tool-call', name: 'ops_submit_and_check_catalog', arguments: JSON.stringify({ entries }) } }
+      yield { type: 'finish', reason: { kind: 'tool-calls' } }
+    })()
+  }
+  return { llm, sent }
+}
+
+await test('maintenance counts groups toward capacity and adds only the remaining slots', () => withTempDir('wizard-groups-capacity', async home => {
+  const groups = [{ id: 'srv', name: 'Server tools', description: 'Server tools.', prefixes: ['mcp__srv__'] }]
+  const flat = Array.from({ length: MAX_ENTRIES - 2 }, (_, index) => entry('t' + index, 'old_' + index))
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 3, tools: flat, groups }, null, 2) + '\n')
+  const { llm, sent } = maintenanceModel()
+  const wizard = host(home, { llm: () => llm, tools: () => tools('extra_one', 'extra_two', 'mcp__srv__covered') })
+  const target = wizard.maintenanceTarget()
+  assert.equal(target.groups, 1)
+  assert.deepEqual(target.capacity, { used: MAX_ENTRIES - 1, limit: MAX_ENTRIES, available: 1, overflow: 1 })
+  assert.equal(target.batchSize, 1)
+  assert.equal(target.pending?.length, 2)
+  const result = await wizard.maintain({ route, draft: 'go', revision: target.revision }, new AbortController().signal)
+  assert.equal(result.saved, true, result.problem)
+  assert.deepEqual(sent, [1], 'the group must consume one of the 256 slots')
+  const doc = JSON.parse(fs.readFileSync(catalogFile(home), 'utf8'))
+  assert.equal(doc.version, 3)
+  assert.deepEqual(doc.groups, groups)
+  assert.equal(doc.tools.length, MAX_ENTRIES - 1)
+  assert.equal(doc.tools.filter(item => item.target === 'extra_one' || item.target === 'extra_two').length, 1)
+}))
+
+await test('maintenance reserves existing group ids when generating a tool id', () => withTempDir('wizard-groups-id', async home => {
+  const groups = [{ id: 'srv', name: 'Server tools', description: 'Server tools.', prefixes: ['mcp__srv__'] }]
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 3, tools: [], groups }, null, 2) + '\n')
+  const { llm, sent } = maintenanceModel()
+  const wizard = host(home, { llm: () => llm, tools: () => tools('srv') })
+  const target = wizard.maintenanceTarget()
+  assert.equal(target.batchSize, 1)
+  const result = await wizard.maintain({ route, draft: 'go', revision: target.revision }, new AbortController().signal)
+  assert.equal(result.saved, true, result.problem)
+  assert.deepEqual(sent, [1])
+  const doc = JSON.parse(fs.readFileSync(catalogFile(home), 'utf8'))
+  assert.deepEqual(doc.groups, groups)
+  assert.equal(doc.tools.length, 1)
+  assert.equal(doc.tools[0].target, 'srv')
+  assert.notEqual(doc.tools[0].id, 'srv', 'a generated id must not collide with an existing group id')
+}))
+
+await test('pin view treats group-covered targets as known and reserves bundled group ids', () => withTempDir('wizard-groups-pins', async home => {
+  const groups = [{ id: 'srv', name: 'Server tools', description: 'Server tools.', prefixes: ['mcp__srv__'] }]
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 3, tools: [], groups }, null, 2) + '\n')
+  const wizard = host(home, { config: () => ({ 'ops-ptc': { toolIndexFile: 'ops-tools.user.json', pinnedHostTools: ['mcp__srv__one'] } }) })
+  const view = wizard.pins()
+  assert.deepEqual(view.pinned, ['mcp__srv__one'])
+  assert.deepEqual(view.orphan, [], 'a group-covered target is a valid pin target')
+  const shadow = [{ id: 'search', name: 'Shadow', description: 'Shadow group.', prefixes: ['mcp__shadow__'] }]
+  fs.writeFileSync(catalogFile(home), JSON.stringify({ version: 3, tools: [], groups: shadow }, null, 2) + '\n')
+  assert.throws(() => wizard.pins(), /shadows a bundled tool ID/)
 }))
 
 report('settings-wizard')

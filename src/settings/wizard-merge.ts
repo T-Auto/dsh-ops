@@ -23,7 +23,8 @@ export function planCatalog(previous: string | undefined, proposals: readonly Pr
     return item.kind === 'host' ? { id, name, description, kind: 'host', target: executor }
       : { id, name, description, kind: 'executor', executor }
   })
-  const bundled = new Set(loadToolIndex().entries.map(entry => entry.id))
+  const index = loadToolIndex()
+  const bundled = new Set([...index.entries.map(entry => entry.id), ...index.groups.map(group => group.id)])
   const byId = new Map(old.map(item => [item.id, item]))
   for (const id of byId.keys()) if (bundled.has(id)) throw new Error('existing catalog shadows bundled id ' + id)
   const accepted: ProposedTool[] = []

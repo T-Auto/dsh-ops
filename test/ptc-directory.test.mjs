@@ -9,7 +9,6 @@ import NodePtc from '@deepseek-ai/dsh-ptc-runtime-node'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import { mountPtc } from '../lib/publication/ptc.js'
 import { resolveModeConfig } from '../lib/presets/config.js'
-import { WizardActions } from '../lib/settings/wizard-actions.js'
 import { publicToolName } from '../lib/policy.js'
 import { toolDefinitions, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
 import { renderSdkDirectory } from '../lib/projections/ptc/directory.js'
@@ -383,37 +382,26 @@ await test('Team admission is independent of sibling host selections', () => wit
     const restore = agent.ctx.get('tools').restrict({ deny: ['ordinary_probe'] })
     try {
       const unavailable = await select(names[1])
-      assert.equal(unavailable.error?.code, 'EXECUTOR_UNAVAILABLE', JSON.stringify(unavailable))
-      assert.match(unavailable.error.message, /Re-selecting cannot enable it/)
+      assert.equal(unavailable.error?.code, 'POLICY_DENIED', JSON.stringify(unavailable))
+      assert.match(unavailable.error.message, /not available in this scope or current policy/u)
     } finally { restore() }
+    assert.equal(await code(ctx, agent, 'return typeof tools.ordinary_probe'), 'undefined',
+      'host revocation clears the flat selection instead of restoring it later')
+    assert.equal((await select(names[1])).status, 'completed')
+    await step(ctx, agent)
     assert.equal(await code(ctx, agent, 'return typeof tools.ordinary_probe'), 'function')
   } finally { await shutdown(ctx) }
 }))
 
-await test('one maintenance call produces a selectable PTC binding without invoking it', () => withTempDir('maintenance', async root => {
+await test('a catalog entry committed by maintenance becomes selectable without invoking it', () => withTempDir('maintenance', async root => {
   const file = 'maintenance.json'
   const { ctx, mint } = await setup(root, { toolIndexFile: file }, { directory: true, allows: () => true, dynamic: true }, ['webctl_tools'])
   try {
-    const route = { provider: 'fixture', model: 'test' }
-    let calls = 0
-    const llm = { listProviders: () => [{ id: route.provider }], listModels: async () => [{ id: route.model }],
-      async *stream(request) {
-        calls++
-        const name = publicToolName('submit_and_check_catalog')
-        assert.deepEqual(request.tools.map(tool => tool.name), [name])
-        const entries = [{ index: 0, name: 'Web', description: 'Find pages' }]
-        yield { type: 'block-end', block: { type: 'tool-call', name, arguments: JSON.stringify({ entries }) } }
-        yield { type: 'finish', reason: { kind: 'tool-calls' } }
-      } }
-    const wizard = new WizardActions({ context: ctx, llm: () => llm, config: () => ({ 'ops-ptc': { toolIndexFile: file } }),
-      tools: () => ({ getAll: () => [{ name: 'webctl_tools', description: 'Find pages' }] }) })
-    const { revision } = wizard.maintenanceTarget()
-    assert.equal(calls, 0)
-    const report = await wizard.maintain({ route, revision, draft: 'Organize' }, new AbortController().signal)
-    assert.deepEqual(report.success, ['webctl_tools'], JSON.stringify(report))
-    assert.equal(calls, 1)
     const owner = await mint()
-    const receipt = await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:webctl_tools'})`)
+    fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2,
+      tools: [{ id: 'web', name: 'Web', description: 'Find pages', kind: 'host', target: 'webctl_tools' }] }))
+    await ctx.serial('dsh-ops/catalog-saved', path.resolve(TEST_HOME, file))
+    const receipt = await code(ctx, owner, `return await tools.ops_discover_tool({query:'id:web'})`)
     assert.equal(receipt.status, 'completed', JSON.stringify(receipt))
     await step(ctx, owner)
     assert.equal(await code(ctx, owner, 'return typeof tools.webctl_tools'), 'function')
@@ -560,11 +548,18 @@ await test('a host catalog entry is described but stays behind the lock until se
 }))
 
 await test('bundled OPS discovery preserves existing and late profile tools', () => withTempDir('ptc-directory-inherit', async root => {
-  const { ctx, mint, hostTools } = await setup(root, {}, { directory: true, allows: () => true, dynamic: true }, ['github_help'])
+  const { ctx, mint, hostTools } = await setup(root, {}, { directory: true, allows: () => true, dynamic: true }, ['github_help', 'read', 'mcp__local__ping'])
   try {
     const owner = await mint()
     assert.ok((await visible(ctx, owner)).includes('ops_stat'))
     assert.deepEqual(await code(ctx, owner, 'return await tools.github_help({});'), {})
+    const sdk = (await assemblyFor(ctx, owner)).sections.find(row => row.name === 'tools:sdk').text
+    assert.match(sdk, /github_help/)
+    assert.match(sdk, /mcp__local__ping/)
+    assert.match(await text(ctx, owner), /SDK bindings directly, including MCP and plugin tools/)
+    assert.deepEqual(await code(ctx, owner, 'return [typeof tools.read, await tools.mcp__local__ping({})]'), ['undefined', {}])
+    const search = await direct(ctx, owner, publicToolName('discover_tool'), { query: 'mcp__local' })
+    assert.deepEqual(search.data.matches, [], 'the OPS directory is not an inventory of SDK bindings')
     const remove = hostTools.register({ name: 'late_tools', description: 'registered mid-session',
       parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
     assert.deepEqual(await code(ctx, owner, 'return await tools.late_tools({});'), {})
@@ -646,13 +641,83 @@ await test('tool info declares only the reachable success shape', () => {
   assert.deepEqual(data.status.enum, ['completed'])
 })
 const hostEntry = id => ({ id, kind: 'host', target: id + '_tools', name: id, description: id + ' fixture' })
-function catalogWizard(ctx, file, proposed, options = {}) {
-  return new WizardActions({ context: ctx, config: () => ({ 'ops-ptc': { toolIndexFile: file } }),
-    llm: () => ({ listProviders: () => [{ id: 'p' }], listModels: async () => [{ id: 'm' }],
-      async *stream() { yield { type: 'text-delta', text: JSON.stringify({ tools: proposed }) } } }), ...options })
-}
-const route = { provider: 'p', model: 'm' }
-await test('the first wizard save refreshes the mounted directory without remounting or exposing a schema', () => withTempDir('ptc-directory-first', async root => {
+await test('a late MCP registration is selectable only in catalogued, host-permitted scopes', () => withTempDir('ptc-late-mcp', async root => {
+  const file = 'late-mcp.json', target = 'mcp__local__ping'
+  fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: [{ ...hostEntry('ping'), target }] }))
+  const { ctx, mint, hostTools } = await setup(root, { toolIndexFile: file }, { directory: true, allows: () => true }, ['other_tools'])
+  try {
+    const owner = await mint(), denied = await mint()
+    denied.ctx.get('tools').restrict({ deny: [target] })
+    const select = agent => direct(ctx, agent, publicToolName('discover_tool'), { query: 'id:ping' })
+    assert.equal((await select(owner)).error.code, 'POLICY_DENIED')
+    const connect = () => hostTools.register({ name: target, description: 'Ping local server', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({ ok: true }) })
+    const remove = connect()
+    assert.match(await text(ctx, owner), /- ping — ping fixture/)
+    assert.doesNotMatch(await text(ctx, denied), /ping fixture/)
+    assert.equal((await select(denied)).error.code, 'POLICY_DENIED')
+    assert.equal((await select(owner)).data.tool, target)
+    assert.equal(await code(ctx, owner, 'return typeof tools.mcp__local__ping'), 'undefined')
+    await step(ctx, owner)
+    assert.deepEqual(await code(ctx, owner, 'return await tools.mcp__local__ping({})'), { ok: true })
+    remove()
+    assert.doesNotMatch(await text(ctx, owner), /ping fixture/)
+    assert.equal((await select(owner)).error.code, 'POLICY_DENIED')
+    const disconnect = connect()
+    assert.equal(await code(ctx, owner, 'return typeof tools.mcp__local__ping'), 'undefined', 'no stale active selection')
+    assert.equal((await select(owner)).status, 'completed')
+    disconnect()
+    connect()
+    await step(ctx, owner)
+    assert.equal(await code(ctx, owner, 'return typeof tools.mcp__local__ping'), 'undefined', 'no stale pending selection')
+    assert.equal((await select(owner)).status, 'completed')
+    await step(ctx, owner)
+    assert.deepEqual(await code(ctx, owner, 'return await tools.mcp__local__ping({})'), { ok: true })
+  } finally { await shutdown(ctx) }
+}))
+
+await test('only catalogued, explicitly pinned late tools become resident', () => withTempDir('ptc-late-pin', async root => {
+  const file = 'late-pin.json'
+  fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: [hostEntry('pinned')] }))
+  const { ctx, mint, hostTools } = await setup(root, { toolIndexFile: file, pinnedHostTools: ['pinned_tools', 'missing_tools'] },
+    { directory: true, allows: () => true })
+  try {
+    const owner = await mint()
+    for (const name of ['pinned_tools', 'missing_tools']) hostTools.register({ name, description: name,
+      parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
+    assert.deepEqual(await code(ctx, owner, 'return [typeof tools.pinned_tools, typeof tools.missing_tools]'), ['function', 'undefined'])
+  } finally { await shutdown(ctx) }
+}))
+
+await test('saving a catalog can address a plugin registered after the original lock', () => withTempDir('ptc-late-save', async root => {
+  const file = 'late-save.json'
+  fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: [] }))
+  const { ctx, mint, hostTools } = await setup(root, { toolIndexFile: file }, { directory: true, allows: () => true })
+  try {
+    const owner = await mint()
+    hostTools.register({ name: 'fresh_tools', description: 'Fresh', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] }, execute: async () => ({}) })
+    assert.equal(await code(ctx, owner, 'return typeof tools.fresh_tools'), 'undefined')
+    fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: [hostEntry('fresh')] }))
+    await ctx.serial('dsh-ops/catalog-saved', path.resolve(TEST_HOME, file))
+    const info = await direct(ctx, owner, publicToolName('tool_info'), { id: 'fresh' })
+    assert.equal(info.data?.executor, 'fresh_tools', JSON.stringify(info))
+    assert.equal(await code(ctx, owner, 'return typeof tools.fresh_tools'), 'undefined')
+  } finally { await shutdown(ctx) }
+}))
+
+await test('unavailable host entries do not consume the search limit', () => withTempDir('ptc-index-limit', async root => {
+  const file = 'search-limit.json'
+  fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: [hostEntry('aoffline'), hostEntry('zonline')] }))
+  const { ctx, mint } = await setup(root, { toolIndexFile: file }, { directory: true, allows: () => true }, ['zonline_tools'])
+  try {
+    const agent = await mint()
+    const result = await direct(ctx, agent, publicToolName('discover_tool'), { query: 'fixture', limit: 1 })
+    assert.deepEqual(result.data.matches.map(item => item.id), ['zonline'])
+  } finally { await shutdown(ctx) }
+}))
+
+await test('committing a first catalog refreshes the mounted directory without remounting or exposing a schema', () => withTempDir('ptc-directory-first', async root => {
   const file = 'catalogs/initial.json'
   const { ctx, mint } = await setup(root, { toolIndexFile: file }, { directory: true, allows: () => true }, ['fresh_tools'])
   try {
@@ -660,8 +725,9 @@ await test('the first wizard save refreshes the mounted directory without remoun
     const info = () => direct(ctx, a, publicToolName('tool_info'), { id: 'fresh' })
     assert.equal((await info()).error.code, 'NOT_FOUND')
     const alias = { id: 'local-info', executor: 'stat', name: 'File', description: 'Stat alias' }
-    const saved = await catalogWizard(ctx, file, [hostEntry('fresh'), alias]).run(route)
-    assert.equal(saved.status, 'written', JSON.stringify(saved))
+    fs.mkdirSync(path.dirname(path.join(TEST_HOME, file)), { recursive: true })
+    fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 3, tools: [hostEntry('fresh'), alias], groups: [] }, null, 2) + '\n')
+    await ctx.serial('dsh-ops/catalog-saved', path.resolve(TEST_HOME, file))
     assert.equal((await info()).data?.executor, 'fresh_tools', 'the existing agent sees the new index immediately')
     for (const agent of [a, b, await mint()]) {
       const directory = await text(ctx, agent)
@@ -699,12 +765,9 @@ await test('replacing the directory revokes removed selections and preserves sta
     assert.ok(profile().includes('old_tools'))
     for (const id of ['pending', 'stat']) assert.equal((await discover('id:' + id)).status, 'completed')
     const proposed = [hostEntry('new'), hostEntry('stay'), { ...alias, id: 'writer', executor: 'edit_file' }]
-    const wizard = catalogWizard(ctx, file, proposed)
-    const result = await wizard.run(route)
-    assert.equal(result.status, 'preview', JSON.stringify(result))
     assert.doesNotMatch(await text(ctx, owner), /- new — new fixture/u)
-    const saved = await wizard.apply({ id: result.preview.id, mode: 'replace' })
-    assert.equal(saved.status, 'written', JSON.stringify(saved))
+    fs.writeFileSync(path.join(TEST_HOME, file), JSON.stringify({ version: 2, tools: proposed }, null, 2) + '\n')
+    ctx.emit('dsh-ops/catalog-saved', path.resolve(TEST_HOME, file))
     assert.equal(profile().includes('old_tools'), false)
     assert.ok(profile().includes('stay_tools'))
     assert.equal(profile().includes('pending_tools'), false)
@@ -746,43 +809,6 @@ await test('a different catalog, a failed reload and a reused ID never transfer 
       assert.match(await text(ctx, agent), /- old: other/u)
       assert.ok(!toolDefinitions(ctx.get('tools'), agent).some(item => ['old_tools', 'other_tools'].includes(item.name)))
     }
-  } finally { await shutdown(ctx) }
-}))
-
-await test('a default catalog becomes visible only after its settings binding succeeds', () => withTempDir('ptc-directory-default', async root => {
-  const { ctx, mint } = await setup(root, {}, { directory: true, allows: () => true }, ['default_tools'])
-  try {
-    const agent = await mint()
-    let attempts = 0
-    const wizard = catalogWizard(ctx, undefined, [hostEntry('default')], { config: () => ({}),
-      settings: () => ({ async update() { if (++attempts === 1) throw new Error('unavailable') } }) })
-    assert.equal((await wizard.run(route)).status, 'failed')
-    assert.doesNotMatch(await text(ctx, agent), /- default — default fixture/u)
-    assert.equal((await wizard.run(route)).status, 'unchanged')
-    assert.equal(attempts, 2)
-    for (const current of [agent, await mint()]) {
-      assert.match(await text(ctx, current), /- default — default fixture/u)
-      assert.equal(await code(ctx, current, 'return typeof tools.default_tools;'), 'undefined')
-    }
-  } finally { await shutdown(ctx) }
-}))
-
-await test('a wizard save through an aliased home refreshes the same physical catalog', () => withTempDir('catalog-alias', async root => {
-  const home = path.join(root, 'home'), alias = path.join(root, 'alias')
-  fs.mkdirSync(home)
-  fs.symlinkSync(home, alias, process.platform === 'win32' ? 'junction' : 'dir')
-  const file = 'tools.json', absolute = path.join(home, file)
-  const { ctx, mint } = await setup(root, { toolIndexFile: path.relative(TEST_HOME, path.join(alias, file)) },
-    { directory: true, allows: () => true }, ['fresh_tools'])
-  try {
-    const agent = await mint()
-    const events = []
-    ctx.on('dsh-ops/catalog-saved', saved => events.push(saved))
-    const wizard = catalogWizard(ctx, file, [hostEntry('fresh')], { env: { DSH_HOME: alias } })
-    const result = await wizard.run(route)
-    assert.equal(result.status, 'written', JSON.stringify(result))
-    assert.deepEqual(events, [absolute])
-    assert.match(await text(ctx, agent), /- fresh — fresh fixture/u)
   } finally { await shutdown(ctx) }
 }))
 

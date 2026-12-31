@@ -12,7 +12,7 @@ export function BatchSummary({ target, t }: Pick<Props, 'target' | 't'>) {
   const capacity = target.capacity
   if (!total) return null
   return <div>
-    <div>{t('catalogNew')} {total - updated} · {t('catalogUpdated')} {updated} · {t('catalogBatch')} {target.batchSize ?? total}</div>
+    <div>{t('catalogNew')} {total - updated} · {t('catalogUpdated')} {updated} · {t('catalogBatch')} {target.batchSize ?? total}{!!target.groups && ` · ${t('catalogGroups')} ${target.groups}`}</div>
     {capacity && <div>{t('catalogCapacity')} {capacity.used}/{capacity.limit} · {t('catalogAvailable')} {capacity.available}
       {capacity.overflow > 0 && <div>{t('catalogOverflow')} {capacity.overflow} · {t('catalogFreeSpace')}</div>}
     </div>}

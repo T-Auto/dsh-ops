@@ -262,6 +262,23 @@ await test('the whitelist editor is lazy, saves only host targets and spends no 
   }
 })
 
+await test('wizard card and batch summary report existing catalog groups', async () => {
+  for (const locale of [en, zh]) {
+    const inventory = { ...target, revision: 'a'.repeat(64), groups: 2, collected: ['read_docs'], pending: ['new_tool'], batchSize: 1,
+      capacity: { used: 3, limit: 256, available: 253, overflow: 0 } }
+    const card = await mount(async () => ok(inventory), assert.fail, locale, {
+      wizardModels: async () => ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }),
+      maintain: assert.fail,
+    })
+    try {
+      assert.ok(card.container.textContent.includes(locale.catalogGroups + ' 2'), card.container.textContent)
+      await card.click()
+      assert.ok(card.container.textContent.includes(locale.catalogGroups + ' 2'), card.container.textContent)
+      assert.ok(card.container.textContent.includes('3/256'), card.container.textContent)
+    } finally { await card.close() }
+  }
+})
+
 await test('whitelist without an index is read-only and reports a load error', async () => {
   const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64) }), assert.fail, en, {
     wizardPins: async () => ok({ file: 'extra/tools.json', configured: false, active: false, revision: 'b'.repeat(64),

@@ -59,7 +59,8 @@ export function resolveCatalogTarget(userFile: string | undefined, home: string)
  * @returns the JSON text, newline-terminated.
  */
 export function catalogDocument(tools: readonly ProposedTool[], metadata: Record<string, unknown> = {}): string {
-  return JSON.stringify({ ...metadata, version: 2, tools }, null, 2) + '\n'
+  const version = metadata.version === 3 ? 3 : 2
+  return JSON.stringify({ ...metadata, version, tools }, null, 2) + '\n'
 }
 
 /**

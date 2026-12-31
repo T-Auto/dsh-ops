@@ -47,7 +47,7 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
       <p className="ops-field-hint">{t('wizardHint')}</p>
       {!target && collected && <div className="ops-catalog-review">
         <details>
-          <summary>{t('catalogCollected')} {collected.length} · {t('catalogNew')} {(inventory?.pending?.length ?? 0) - updated} · {t('catalogUpdated')} {updated}</summary>
+          <summary>{t('catalogCollected')} {collected.length}{!!inventory?.groups && ` · ${t('catalogGroups')} ${inventory.groups}`} · {t('catalogNew')} {(inventory?.pending?.length ?? 0) - updated} · {t('catalogUpdated')} {updated}</summary>
           <ul>{collected.map(name => <li key={name}>{name}
             {inventory?.notListed?.includes(name) && ` · ${t('catalogNotListed')}`}</li>)}</ul>
         </details>

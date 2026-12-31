@@ -21,7 +21,7 @@ import { verifyBindings } from './maintenance-verify.js'
 import { parseMaintenance, type MaintenanceRequest, type MaintenanceReport } from './maintenance-contract.js'
 import type { Context } from '../host/types.js'
 import { isMissingToolReader, toolCatalog } from '../host/tool-registry.js'
-import { CATALOG_EXECUTORS, catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, MAX_ENTRIES, MAX_FILE_BYTES, parseToolIndex } from '../ptc/tool-index.js'
+import { CATALOG_EXECUTORS, catalogEventPath, DEFAULT_CATALOG_FILE, loadToolIndex, matchesHostPrefix, MAX_ENTRIES, MAX_FILE_BYTES, parseCatalog, parseToolIndex } from '../ptc/tool-index.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
 import { effectiveMode, resolveMergedConfig } from './merged.js'
@@ -185,10 +185,12 @@ export class WizardActions {
     const merged = resolveMergedConfig(this.options.config?.())
     const row = merged['ops-ptc']
     const cfg = resolveModeConfig(effectiveMode(row, merged.global, false), 'ops-ptc')
+    const bundled = loadToolIndex()
     const raw = readExisting(target.absolute, this.home())
-    const entries = raw === undefined ? [] : parseToolIndex(JSON.parse(raw), 'existing catalog', 'user')
-    const reserved = new Set(loadToolIndex().entries.map(entry => entry.id))
-    if (entries.some(entry => reserved.has(entry.id))) throw new Error('The user catalog shadows a bundled tool ID')
+    const parsed = raw === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(raw), 'existing catalog', 'user')
+    const { entries, groups } = parsed
+    const reserved = new Set([...bundled.entries, ...bundled.groups].map(entry => entry.id))
+    if ([...entries, ...groups].some(entry => reserved.has(entry.id))) throw new Error('The user catalog shadows a bundled tool ID')
     const hosts: WizardPinsView['entries'] = []
     const known = new Set<string>()
     for (const entry of entries) {
@@ -196,21 +198,23 @@ export class WizardActions {
       known.add(entry.executor)
       hosts.push({ id: entry.id, name: entry.name, target: entry.executor })
     }
+    const groupCovered = (name: string): boolean => groups.some(group => matchesHostPrefix(name, group.prefixes))
     const pinned = [...new Set(pinnedOverride ?? cfg.pinnedHostTools ?? [])].sort()
     const active = row.enabled && cfg.toolIndexFile !== undefined && cfg.dynamicTools === true && cfg.residentTools !== false
     const revision = createHash('sha256').update(JSON.stringify([
       target.relative, state.configured, raw, pinned, row.enabled, cfg.dynamicTools, cfg.residentTools,
     ])).digest('hex')
     return { file: target.relative, configured: state.configured !== undefined, entries: hosts, pinned,
-      orphan: pinned.filter(name => !known.has(name)), active, revision }
+      orphan: pinned.filter(name => !known.has(name) && !groupCovered(name)), active, revision }
   }
   private inventory(pending: Candidate[]): WizardTarget {
     const state = this.targetState()
     if (state.error !== undefined) throw new Error(state.error)
     const target = resolveCatalogTarget(state.configured ?? WIZARD_CATALOG_FILE, this.home())
     if ('reason' in target) throw new Error(target.reason)
+    const bundled = loadToolIndex()
     const result: WizardTarget = { file: target.relative, configured: state.configured !== undefined,
-      reservedIds: loadToolIndex().entries.map(entry => entry.id) }
+      reservedIds: [...bundled.entries, ...bundled.groups].map(entry => entry.id) }
     // A failed check must never look like an empty catalog. Manual maintenance
     // remains available on older hosts and for invalid documents.
     try {
@@ -220,8 +224,10 @@ export class WizardActions {
       const registry = this.registry()
       if (!registry) return result
       const raw = readExisting(target.absolute, this.home())
-      const entries = raw === undefined ? [] : parseToolIndex(JSON.parse(raw), 'existing catalog', 'user')
-      if (entries.some(entry => result.reservedIds.includes(entry.id))) return result
+      const parsed = raw === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(raw), 'existing catalog', 'user')
+      const { entries, groups: catalogGroups } = parsed
+      result.groups = catalogGroups.length
+      if ([...entries, ...catalogGroups].some(entry => result.reservedIds.includes(entry.id))) return result
       const known = new Set(entries.filter(entry => entry.kind === 'host').map(entry => entry.executor))
       const excluded = new Set([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_RESTORED_OFFICIAL_TOOLS])
       const live = toolCatalog(registry).filter(tool => !excluded.has(tool.name))
@@ -236,10 +242,12 @@ export class WizardActions {
       const available = enumerableHostTools([...definitions.values()]).map(tool => candidate(tool, definitions.get(tool.name)!))
       const stamps = raw && JSON.parse(raw).opsToolRevisions
       for (const tool of available) {
+        if (catalogGroups.some(group => matchesHostPrefix(tool.name, group.prefixes))) continue
         const stamp = stamps?.[tool.name]
         if (!known.has(tool.name) || (typeof stamp === 'string' && stamp !== tool.fingerprint)) pending.push(tool)
       }
-      const slots = MAX_ENTRIES - entries.length
+      const used = entries.length + catalogGroups.length
+      const slots = MAX_ENTRIES - used
       const groups = nextBatch(pending, known, slots)
       result.sources = groups.map(group => ({ source: group[0]!.source, inferred: group[0]!.inferred, count: group.length }))
       result.collected = [...known]
@@ -249,7 +257,7 @@ export class WizardActions {
       }
       result.batchSize = groups.flat().length
       result.updates = pending.filter(t => known.has(t.name)).length
-      result.capacity = { used: entries.length, limit: MAX_ENTRIES, available: slots,
+      result.capacity = { used, limit: MAX_ENTRIES, available: slots,
         overflow: Math.max(0, pending.length - result.updates - slots) }
       result.pending = pending.map(tool => tool.name + ': ' + tool.description)
       result.revision = createHash('sha256').update(JSON.stringify([target.relative, state.configured, raw, available])).digest('hex')
@@ -476,11 +484,12 @@ export class WizardActions {
     if ('reason' in target) throw new Error(target.reason)
     if (target.absolute === path.join(this.home(), MEMORY)) throw new Error('Invalid catalog location')
     const previous = readExisting(target.absolute, this.home())
-    const entries = previous === undefined ? [] : parseToolIndex(JSON.parse(previous), 'existing catalog', 'user')
-    const used = new Set([...current.reservedIds, ...entries.map(entry => entry.id)])
+    const parsed = previous === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(previous), 'existing catalog', 'user')
+    const { entries, groups: catalogGroups } = parsed
+    const used = new Set([...current.reservedIds, ...entries.map(entry => entry.id), ...catalogGroups.map(group => group.id)])
     const existing = new Map(entries.filter(item => item.kind === 'host').map(item => [item.executor, item]))
     const eligible = pending.filter(tool => !request.retry || request.retry.includes(tool.name))
-    const slots = MAX_ENTRIES - entries.length
+    const slots = MAX_ENTRIES - entries.length - catalogGroups.length
     const batch = nextBatch(eligible, existing, slots).flat()
     const report: MaintenanceReport = { success: [], failed: [], unverified: [], remaining: pending.length, saved: false }
     let checkedDocument = previous
