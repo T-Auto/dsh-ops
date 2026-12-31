@@ -188,7 +188,9 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
       for (const agent of [...entries.keys()]) detach(agent)
       ownership.dispose()
     }, `dsh-ops: ${mode} native lifecycle`)
-    await Promise.all([...entries.values()].map(entry => entry.ready))
+    // An Agent whose publication fails is detached and logged by its own catch;
+    // one broken existing Agent must not reject the whole row apply.
+    await Promise.allSettled([...entries.values()].map(entry => entry.ready))
     ownership.refresh()
   })
   return Object.assign((agent: Agent) => ownsGuidance(agent), { ready: Promise.resolve(mounting).then(() => undefined) })

@@ -72,9 +72,12 @@ export function mountConsumer(ctx: Context, plan: ConsumerPlan): Promise<void> |
         extraGuidanceOwner: agent => shellOwnsGuidance(agent) || nativeOwnsGuidance(agent),
         residentTools: () => residents.map(publicToolName), external: plan.external })
   } else if (plan.files) ptc = mountPtc(ctx, plan.ptc, { ...gate, guidance: core.promptPolicy, resident: plan.residentTools, dynamic: plan.discovery, directory: plan.directory })
-  const replacementReady = plan.replaceOfficial
+  const mountReplacement = (): Promise<void> | undefined => plan.replaceOfficial
     ? mountReplacements(ctx, { id: plan.id, targets: plan.replacementTargets, gate, keepOfficial: () => bashUnavailable, ptc })
     : undefined
-  const readiness = [nativeReady, replacementReady].filter((value): value is Promise<void> => value !== undefined)
-  return readiness.length === 0 ? undefined : Promise.all(readiness).then(() => undefined)
+  // A replacement controller can only mask a counterpart that already exists.
+  // Publish the native surface first so its initial pass sees that counterpart;
+  // otherwise a later tools/change pass could still be pending when apply resolves.
+  if (nativeReady === undefined) return mountReplacement()
+  return nativeReady.then(() => mountReplacement())
 }
