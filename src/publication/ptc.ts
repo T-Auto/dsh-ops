@@ -152,7 +152,6 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
   mountWorkspacePreparation(root)
   root.inject(['tools', 'systemPrompt', 'sandboxPolicy', 'subprocess'], async ctx => {
     const tools = ctx.get('tools')!, prompt = ctx.get('systemPrompt')!
-    const { scopeChainOf } = await loadScopes()
     mountResultLifecycle(ctx)
     const entries = new Map<Agent, Entry>(), retired = new WeakSet<Agent>()
     let stopped = false
@@ -854,6 +853,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
     if (gate.watch) ctx.effect(() => gate.watch!(refresh), 'dsh-ops: PTC consumer observer')
     // Reapply the relevant restriction when late tools register for this scope or an
     // ancestor. A sibling session's publication cannot move this scope's inherited names.
+    const { scopeChainOf } = await loadScopes()
     if (catalog || baseline) ctx.effect(() => onToolChange(ctx, scopes => {
       for (const [agent, entry] of entries) {
         if (scopes?.length && !scopes.some(scope => scopeChainOf(agent).includes(scope))) continue
