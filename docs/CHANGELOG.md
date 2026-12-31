@@ -27,8 +27,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   前缀分组中隐藏。旧版目录向导会保留已有 version 3 分组，将分组计入容量，跳过已被组前缀覆盖
   的工具，并显示当前分组数量。
 
-- Rebuild the whole `ops-ptc` catalog as a layered version 3 document when clicking **Generate catalog** in the legacy catalog wizard: label live host tools in batches, choose flat entries and prefix groups, validate the generated document, then back up and atomically replace the catalog and refresh active sessions. The run is no longer limited to 20 tools, no longer requires preview/merge confirmation, skips binding verification, and appends the saved group count to its result summary; the Organize tools batch flow and other UI hints stay unchanged.
-- 点击旧版目录向导的「生成目录」时，将整份 `ops-ptc` 目录重建为分层的 version 3 文档：按批标注当前宿主工具，选择展平条目与前缀分组，校验生成的文档后先备份再原子替换目录并刷新活动会话。本次生成不再受 20 个工具上限限制，也不再需要预览/合并确认，不执行绑定验证，并在结果摘要中追加已保存的分组数量；「整理工具」批量流程与其他 UI 提示保持不变。
+- Rebuild the whole `ops-ptc` catalog as a layered version 3 document when clicking **Generate catalog** in the legacy catalog wizard: label live host tools in batches (excluding restored official always-visible tools and `ignoredHostTools` matches), choose flat entries and prefix groups with pinned targets and remaining capacity, validate the generated document, then back up and atomically replace the catalog and refresh active sessions. The run is no longer limited to 20 tools, no longer uses the preview/merge/replace flow, skips binding verification, reports refresh/state failures as failures, appends the saved group count to its result summary, and removes the obsolete preview RPC; the Organize tools batch flow stays unchanged.
+- 点击旧版目录向导的「生成目录」时，将整份 `ops-ptc` 目录重建为分层的 version 3 文档：按批标注当前宿主工具（排除已恢复的官方常驻工具与 `ignoredHostTools` 匹配项），结合固定目标与剩余容量选择展平条目与前缀分组，校验生成的文档后先备份再原子替换目录并刷新活动会话。本次生成不再受 20 个工具上限限制，不再使用预览/合并/替换流程，不执行绑定验证，会将刷新或状态保存失败报告为失败，在结果摘要中追加已保存的分组数量，并移除过时的预览 RPC；「整理工具」批量流程保持不变。
 
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 

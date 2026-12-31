@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { CatalogMaintainer } from '../lib/settings/catalog-maintainer.js'
-import { checkName, flatCheckName } from '../lib/settings/catalog-model.js'
+import { flatCheckName } from '../lib/settings/catalog-model.js'
 import { writeLastRoute } from '../lib/settings/catalog-route.js'
 import { parseCatalog } from '../lib/ptc/tool-index.js'
 import { candidate } from '../lib/settings/maintenance-batch.js'
@@ -249,6 +249,31 @@ await test('manual rebuild reports failure when the host settings service is una
   assert.match(result.message ?? '', /settings service is unavailable/u)
   const saved = JSON.parse(fs.readFileSync(path.join(home, 'ops-tools.user.json'), 'utf8'))
   assert.equal(saved.tools.some(entry => entry.target === 'notes_tool'), true)
+}))
+
+await test('a failed rebuild reports the refused reason rather than a preserved-entry note', () => withTempDir('gen-refused-reason', async home => {
+  const previousDoc = { version: 3,
+    tools: [
+      { id: 'keep', name: 'Old tool', description: 'Old description.', kind: 'host', target: 'old_tool' },
+      { id: 'native', name: 'Native', description: 'Existing executor.', executor: 'glob' },
+    ],
+    groups: [],
+    marker: 'x'.repeat(250 * 1024),
+  }
+  write(home, 'catalog.json', previousDoc)
+  const names = ['old_tool', ...Array.from({ length: 60 }, (_, index) => 'new_tool_' + index)]
+  const llm = fakeLlm((text, call, options) => {
+    if (isFlatCall(options)) {
+      const batch = batchOf(text)
+      return { entries: batch.map(tool => tool.name === 'old_tool'
+        ? { index: tool.index, name: 'bad\nname', description: 'bad' }
+        : { index: tool.index, name: 'New ' + tool.index, description: 'New tool description.' }) }
+    }
+    return { groups: [], flat: names }
+  })
+  const result = await maintainerFor(home, llm, names).rebuildNow({ provider: 'p', model: 'm' })
+  assert.equal(result.status, 'failed', JSON.stringify(result))
+  assert.match(result.message, /256 KiB/u)
 }))
 
 report('catalog-maintainer')

@@ -2,11 +2,10 @@
 import { isMissingToolReader, toolDefinitions } from '../host/tool-registry.js'
 import { dshHome } from '../paths.js'
 import { resolveModeConfig } from '../presets/config.js'
-import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS } from '../ptc/surface-lock.js'
-import { catalogEventPath, DEFAULT_CATALOG_FILE, matchesHostPrefix, parseCatalog } from '../ptc/tool-index.js'
+import { LOCK_ALWAYS_VISIBLE, LOCK_CORE_OFFICIAL_TOOLS, LOCK_RESTORED_OFFICIAL_TOOLS } from '../ptc/surface-lock.js'
+import { catalogEventPath, DEFAULT_CATALOG_FILE, matchesHostPrefix, MAX_ENTRIES, parseCatalog } from '../ptc/tool-index.js'
 import { CatalogStore } from './catalog-store.js'
 import type { CatalogMaintainerOptions, CatalogSettings, CatalogToolRegistry, CatalogOperationResult, ResolvedCatalog } from './catalog-maintainer-types.js'
-export type { CatalogToolRegistry, CatalogSettings, CatalogMaintainerOptions, CatalogFailure, CatalogMaintenanceStatus, CatalogModelOption, CatalogModelsView, CatalogOperationResult } from './catalog-maintainer-types.js'
 import { CATALOG_CHANGED, CatalogEnumerationError, catalogRevision, errorText } from './catalog-maintainer-utils.js'
 import { collectSessionUsage, buildUsageInput } from './session-usage.js'
 import { MODEL_TIMEOUT_MS, proposeFlatBatch, type CatalogLlm, type CatalogProposal, type FlatLabel, type LiveTool } from './catalog-model.js'
@@ -17,6 +16,9 @@ import { candidate, nextBatch, type Candidate } from './maintenance-batch.js'
 import { effectiveMode, resolveMergedConfig } from './merged.js'
 import { readExisting, resolveCatalogTarget } from './wizard-file.js'
 import { enumerableHostTools } from './wizard-tools.js'
+
+/** Official tools the host keeps visible without a catalog entry. */
+const VISIBLE_OFFICIAL = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS, ...LOCK_RESTORED_OFFICIAL_TOOLS])
 
 /** One catalog generator per service; every document write goes through its CatalogStore. */
 export class CatalogMaintainer {
@@ -74,8 +76,7 @@ export class CatalogMaintainer {
   }
 
   private availableCandidates(): Candidate[] {
-    const excluded = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS])
-    return this.enumeratedCandidates().filter(tool => !excluded.has(tool.name))
+    return this.enumeratedCandidates().filter(tool => !VISIBLE_OFFICIAL.has(tool.name))
   }
 
   /** Whether the existing document has host-derived layout a rebuild would replace. */
@@ -122,8 +123,7 @@ export class CatalogMaintainer {
     let enumerated: Candidate[]
     try {
       enumerated = this.enumeratedCandidates()
-      const excluded = new Set<string>([...LOCK_ALWAYS_VISIBLE, ...LOCK_CORE_OFFICIAL_TOOLS])
-      candidates = enumerated.filter(tool => !excluded.has(tool.name) && !matchesHostPrefix(tool.name, cfg.ignored))
+      candidates = enumerated.filter(tool => !VISIBLE_OFFICIAL.has(tool.name) && !matchesHostPrefix(tool.name, cfg.ignored))
     }
     catch (error) {
       const reason = errorText(error)
@@ -176,10 +176,12 @@ export class CatalogMaintainer {
       }
       // A failed new label must not erase an already catalogued tool: its old values stand in for layout.
       const previousFlat = new Map<string, FlatLabel>()
+      let reservedExecutors = 0
       const previousRaw = storeBase ?? plannerBase
       if (previousRaw !== undefined) {
         try {
           const previous = parseCatalog(JSON.parse(previousRaw), 'existing catalog', 'user')
+          reservedExecutors = previous.entries.filter(entry => entry.kind !== 'host').length
           for (const entry of previous.entries) if (entry.kind === 'host') previousFlat.set(entry.executor, { name: entry.name, description: entry.description })
         } catch { /* an unreadable old document has no labels to carry over */ }
       }
@@ -200,9 +202,10 @@ export class CatalogMaintainer {
         }),
       }
       const usage = buildUsageInput(collectSessionUsage(this.home(), { now: startedAt }), labeled.map(tool => tool.name), this.now())
+      const capacity = Math.max(0, MAX_ENTRIES - reservedExecutors)
       const decision = labeled.length === 0
         ? { groups: [], flat: [] }
-        : await proposeCatalogLayout(llm, route, { catalog: flatCatalog, usage, pinned: cfg.pinned }, { signal: this.lifetime.signal, timeoutMs: this.timeoutMs() })
+        : await proposeCatalogLayout(llm, route, { catalog: flatCatalog, usage, pinned: cfg.pinned, capacity }, { signal: this.lifetime.signal, timeoutMs: this.timeoutMs() })
       if (this.currentRevision() !== revision) throw new Error(CATALOG_CHANGED)
       if (labeled.length > 0) this.remember(route)
       const proposal: CatalogProposal = {
@@ -216,7 +219,8 @@ export class CatalogMaintainer {
       const preserveExisting = failed.filter(tool => previousFlat.has(tool.name)).map(tool => tool.name)
       const plan = planRebuild(plannerBase, proposal, { live, ignoredPrefixes: cfg.ignored, pinned: cfg.pinned, ...(preserveExisting.length > 0 ? { preserveExisting } : {}) })
       if (!plan.document) {
-        const reason = plan.items.find(item => item.reason)?.reason ?? 'rebuild proposal was rejected'
+        const reason = plan.items.find(item => item.outcome === 'refused' && item.reason)?.reason
+          ?? plan.items.find(item => item.reason)?.reason ?? 'rebuild proposal was rejected'
         return { status: 'failed', message: reason }
       }
       const preservedCount = plan.preserved?.length ?? 0

@@ -10,8 +10,6 @@ export interface CatalogPlanContext {
   pinned: readonly string[]
   /** Rebuild targets whose new label failed: an accepted flat row reuses the old raw entry and stamp. */
   preserveExisting?: readonly string[]
-  /** Manual retry: allow these existing flat targets to refresh even when their live definition is unchanged. */
-  refreshUnchanged?: readonly string[]
 }
 export interface CatalogPlanItem {
   kind: 'flat' | 'group' | 'refresh'
@@ -97,114 +95,8 @@ function finalize(operation: CatalogOperation, base: Base | undefined, doc: Reco
   }
 }
 
-const refusedAll = (operation: CatalogOperation, proposal: CatalogProposal, reason: string): CatalogPlan => ({
-  operation,
-  items: [
-    ...proposal.entries.map(entry => ({ kind: 'flat' as const, target: entry.target, outcome: 'refused' as const, reason })),
-    ...proposal.groups.map(group => ({ kind: 'group' as const, groupName: group.name, outcome: 'refused' as const, reason })),
-  ],
-  changes: changes(),
-})
-
 const prefixOverlap = (prefixes: readonly string[], existing: readonly string[]): string | undefined =>
   prefixes.find(prefix => existing.some(other => overlaps(prefix, other)))
-
-/** Append-only incremental admission for pending host tools. */
-export function planExtend(previous: string | undefined, proposal: CatalogProposal, context: CatalogPlanContext): CatalogPlan {
-  const base = parseBase(previous)
-  const used = new Set([...bundledIds(), ...base.entries.map(entry => entry.id), ...base.groups.map(group => group.id)])
-  const live = new Map(context.live.map(tool => [tool.name, tool]))
-  const rawTools = [...base.rawTools]
-  const rawGroups = [...base.rawGroups]
-  const stamps = { ...base.stamps }
-  const existingFlat = new Set(base.entries.filter(entry => entry.kind === 'host').map(entry => entry.executor))
-  const existingPrefixes = base.groups.flatMap(group => [...group.prefixes])
-  const acceptedFlat = new Set<string>()
-  const acceptedPrefixes: string[] = []
-  const items: CatalogPlanItem[] = []
-  const diff = changes()
-  let total = base.entries.length + base.groups.length
-  const isIgnored = (name: string): boolean => matchesHostPrefix(name, context.ignoredPrefixes)
-  for (const entry of proposal.entries) {
-    const refuse = (reason: string): void => { items.push({ kind: 'flat', target: entry.target, outcome: 'refused', reason }) }
-    const tool = live.get(entry.target)
-    if (!isCatalogText(entry.name, 80) || !isCatalogText(entry.description, 96)) { refuse('entry text is invalid'); continue }
-    if (!tool) { refuse('target is not a currently offered host tool'); continue }
-    if (isIgnored(entry.target)) { refuse('target is excluded by ignoredHostTools'); continue }
-    if (existingFlat.has(entry.target)) { refuse('target already has a flat entry; extend cannot modify existing entries'); continue }
-    if (acceptedFlat.has(entry.target)) { refuse('target is repeated'); continue }
-    if (matchesHostPrefix(entry.target, [...existingPrefixes, ...acceptedPrefixes])) { refuse('target is already covered by a group prefix'); continue }
-    if (total >= MAX_ENTRIES) { refuse('catalog has reached the 256-entry limit'); continue }
-    const id = nextId(entry.target, 'flat', used)
-    rawTools.push({ id, name: entry.name, description: entry.description, kind: 'host', target: entry.target })
-    stamps[entry.target] = tool.fingerprint
-    acceptedFlat.add(entry.target)
-    total++
-    diff.added.push(entry.target)
-    items.push({ kind: 'flat', target: entry.target, outcome: 'accepted' })
-  }
-  for (const group of proposal.groups) {
-    const refuse = (reason: string): void => { items.push({ kind: 'group', groupName: group.name, outcome: 'refused', reason }) }
-    if (!isCatalogText(group.name, 80) || !isCatalogText(group.description, 96)) { refuse('group text is invalid'); continue }
-    if (!Array.isArray(group.prefixes) || group.prefixes.length === 0 || group.prefixes.some(prefix => !isHostToolPrefix(prefix))) { refuse('group prefixes are invalid'); continue }
-    if (group.prefixes.some((prefix, index) => group.prefixes.some((other, otherIndex) => index !== otherIndex && overlaps(prefix, other)))) { refuse('group prefixes overlap each other'); continue }
-    const conflict = prefixOverlap(group.prefixes, [...existingPrefixes, ...acceptedPrefixes])
-    if (conflict !== undefined) { refuse('prefix overlaps existing group prefix ' + conflict); continue }
-    const flatConflict = [...existingFlat, ...acceptedFlat].find(target => group.prefixes.some(prefix => target.startsWith(prefix)))
-    if (flatConflict !== undefined) { refuse('prefix matches flat host target ' + flatConflict); continue }
-    if (!group.prefixes.some(prefix => context.live.some(tool => tool.name.startsWith(prefix)))) { refuse('group prefix matches no currently offered host tool'); continue }
-    if (total >= MAX_ENTRIES) { refuse('catalog has reached the 256-entry limit'); continue }
-    const id = nextId(group.name + '|' + group.prefixes[0], 'group', used)
-    rawGroups.push({ id, name: group.name, description: group.description, prefixes: [...group.prefixes] })
-    acceptedPrefixes.push(...group.prefixes)
-    total++
-    diff.groupsAdded.push(id)
-    items.push({ kind: 'group', groupId: id, groupName: group.name, outcome: 'accepted' })
-  }
-  if (!items.some(item => item.outcome === 'accepted')) return { operation: 'extend', items, changes: changes() }
-  const version = base.raw.version === 3 || rawGroups.length > 0 ? 3 : 2
-  const doc: Record<string, unknown> = { ...base.raw, version, tools: rawTools }
-  if (version === 3) doc.groups = rawGroups; else delete doc.groups
-  if (Object.keys(stamps).length > 0) doc.opsToolRevisions = stamps
-  return finalize('extend', base, doc, items, diff)
-}
-
-/** Metadata-only refresh for existing flat host entries with drifted live definitions. */
-export function planRefresh(previous: string, proposal: CatalogProposal, context: CatalogPlanContext): CatalogPlan {
-  const base = parseBase(previous)
-  const live = new Map(context.live.map(tool => [tool.name, tool]))
-  const baseRawTools = [...base.rawTools]
-  const rawTools = [...baseRawTools]
-  const stamps = { ...base.stamps }
-  const items: CatalogPlanItem[] = []
-  const diff = changes()
-  const updated = new Set<string>()
-  for (const group of proposal.groups) items.push({ kind: 'group', groupName: group.name, outcome: 'refused', reason: 'refresh cannot create or change groups' })
-  const isIgnored = (name: string): boolean => matchesHostPrefix(name, context.ignoredPrefixes)
-  for (const entry of proposal.entries) {
-    const refuse = (reason: string): void => { items.push({ kind: 'refresh', target: entry.target, outcome: 'refused', reason }) }
-    if (!isCatalogText(entry.name, 80) || !isCatalogText(entry.description, 96)) { refuse('entry text is invalid'); continue }
-    const index = base.entries.findIndex(item => item.kind === 'host' && item.executor === entry.target)
-    if (index < 0) { refuse('target is not an existing flat host entry'); continue }
-    const tool = live.get(entry.target)
-    if (!tool) { refuse('target is not currently registered'); continue }
-    if (isIgnored(entry.target)) { refuse('target is excluded by ignoredHostTools'); continue }
-    if (updated.has(entry.target)) { refuse('target is repeated'); continue }
-    if (stamps[entry.target] === tool.fingerprint && !context.refreshUnchanged?.includes(entry.target)) { refuse('target definition has not changed'); continue }
-    const rawIndex = base.entries.indexOf(base.entries[index])
-    const raw = baseRawTools[rawIndex]
-    if (!isRecord(raw)) { refuse('existing entry cannot be updated'); continue }
-    rawTools[rawIndex] = { ...raw, name: entry.name, description: entry.description }
-    stamps[entry.target] = tool.fingerprint
-    updated.add(entry.target)
-    diff.updated.push(entry.target)
-    items.push({ kind: 'refresh', target: entry.target, outcome: 'accepted' })
-  }
-  if (updated.size === 0) return { operation: 'refresh', items, changes: changes() }
-  const doc: Record<string, unknown> = { ...base.raw, tools: rawTools, opsToolRevisions: stamps }
-  if (base.raw.version !== 3) delete doc.groups
-  return finalize('refresh', base, doc, items, diff)
-}
 
 /**
  * Full tolerant rebuild: every valid proposal row is admitted on its own. Targets still live but left
@@ -242,6 +134,7 @@ export function planRebuild(previous: string | undefined, proposal: CatalogPropo
     const oldRaw = old === undefined || base === undefined ? undefined : base.rawTools[base.entries.indexOf(old)]
     if (preserveExisting.has(entry.target) && old !== undefined && isRecord(oldRaw)) {
       rawTools.push(oldRaw)
+      if (typeof oldRaw.id === 'string') used.add(oldRaw.id)
       if (base!.stamps[entry.target] !== undefined) stamps[entry.target] = base!.stamps[entry.target]!
       flatEntries.set(entry.target, { name: old.name, description: old.description })
       preserved.push(entry.target)
@@ -279,6 +172,7 @@ export function planRebuild(previous: string | undefined, proposal: CatalogPropo
     const oldRaw = rawIndex >= 0 ? base!.rawTools[rawIndex] : undefined
     if (old !== undefined && isRecord(oldRaw) && total < MAX_ENTRIES) {
       rawTools.push(oldRaw)
+      if (typeof oldRaw.id === 'string') used.add(oldRaw.id)
       if (base!.stamps[name] !== undefined) stamps[name] = base!.stamps[name]!
       total++
       preserved.push(name)

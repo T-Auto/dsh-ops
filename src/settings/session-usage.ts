@@ -23,8 +23,6 @@ export interface SessionUsage {
   tools: SessionUsageRow[]
   filesScanned: number
   filesSkipped: number
-  /** Compatibility alias for filesSkipped. */
-  skippedFiles: number
   filesTruncated: number
   truncatedBy: UsageTruncation
   window: { days: number; from: string; to: string }
@@ -36,11 +34,6 @@ export interface SessionUsageLimits {
   maxFileDecompressedBytes?: number
   maxTotalCompressedBytes?: number
   maxTotalDecompressedBytes?: number
-  /** Legacy aliases kept for callers/tests written against the earlier collector. */
-  maxFileBytes?: number
-  maxDecompressedBytes?: number
-  maxTotalBytes?: number
-  maxTotalInputBytes?: number
   now?: number
 }
 export interface CatalogUsageInput {
@@ -121,10 +114,10 @@ export function collectSessionUsage(home: string = dshHome(), limits: SessionUsa
   const now = limits.now ?? Date.now()
   const days = limits.days ?? DEFAULTS.days
   const maxFiles = limits.maxFiles ?? DEFAULTS.maxFiles
-  const maxFileCompressedBytes = limits.maxFileCompressedBytes ?? limits.maxFileBytes ?? DEFAULTS.maxFileCompressedBytes
-  const maxFileDecompressedBytes = limits.maxFileDecompressedBytes ?? limits.maxDecompressedBytes ?? DEFAULTS.maxFileDecompressedBytes
-  const maxTotalCompressedBytes = limits.maxTotalCompressedBytes ?? limits.maxTotalInputBytes ?? DEFAULTS.maxTotalCompressedBytes
-  const maxTotalDecompressedBytes = limits.maxTotalDecompressedBytes ?? limits.maxTotalBytes ?? DEFAULTS.maxTotalDecompressedBytes
+  const maxFileCompressedBytes = limits.maxFileCompressedBytes ?? DEFAULTS.maxFileCompressedBytes
+  const maxFileDecompressedBytes = limits.maxFileDecompressedBytes ?? DEFAULTS.maxFileDecompressedBytes
+  const maxTotalCompressedBytes = limits.maxTotalCompressedBytes ?? DEFAULTS.maxTotalCompressedBytes
+  const maxTotalDecompressedBytes = limits.maxTotalDecompressedBytes ?? DEFAULTS.maxTotalDecompressedBytes
   const cutoff = now - days * 86400000
   const collected = logFiles(path.join(home, 'sessions'), cutoff, maxFileCompressedBytes)
   let filesSkipped = collected.skipped
@@ -176,7 +169,7 @@ export function collectSessionUsage(home: string = dshHome(), limits: SessionUsa
     lastUsedAt: new Date(latest.get(name) ?? now).toISOString(),
   })).sort((left, right) => right.calls - left.calls || left.name.localeCompare(right.name))
   return {
-    tools, filesScanned, filesSkipped, skippedFiles: filesSkipped, filesTruncated, truncatedBy,
+    tools, filesScanned, filesSkipped, filesTruncated, truncatedBy,
     window: { days, from: new Date(cutoff).toISOString(), to: new Date(now).toISOString() },
   }
 }
@@ -199,19 +192,4 @@ export function buildUsageInput(usage: SessionUsage, targets: readonly string[],
     },
     usage: rows.map(row => ({ target: row.name, calls: row.calls, sessions: row.sessions, lastUsedAt: row.lastUsedAt })),
   }
-}
-
-/** Render only the offered tools' aggregated counts for the legacy indexed extend prompt. */
-export function usageMessage(usage: SessionUsage | undefined, offered: readonly string[]): string[] {
-  if (!usage || usage.filesScanned === 0) {
-    return ['Local session usage: unavailable (no readable local session logs); classify from the tool list and descriptions only.']
-  }
-  const offeredSet = new Set(offered)
-  const rows = usage.tools.filter(row => offeredSet.has(row.name)).slice(0, 64)
-  if (rows.length === 0) {
-    return ['Local session usage: no recorded calls for these tools; classify from the tool list and descriptions only.']
-  }
-  return ['Local session tool-call counts aggregated from local session logs (counts only, no conversation content):',
-    ...rows.map(row => '- ' + row.name + ': ' + row.calls + ' calls in ' + row.sessions + ' sessions'),
-    'Treat these counts as guidance for common vs long-tail tools, not as the only signal.']
 }

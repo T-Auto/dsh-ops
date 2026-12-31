@@ -1,4 +1,4 @@
-/** Serialized catalog writer: version snapshots, failure history and version restore. */
+/** Serialized catalog writer: version snapshots, timestamped backups and stale-base checks. */
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -6,9 +6,6 @@ import { catalogEventPath, loadToolIndex, parseCatalog, validateToolIndexCombina
 import { readExisting, writeCatalogAtomic } from './wizard-file.js'
 import { CATALOG_VERSIONS_DIR } from './catalog-policy.js'
 import type { CatalogOperation } from './catalog-plan.js'
-import type {
-  CatalogHistoryFailureView, CatalogLastSuccessView, CatalogNoticeView, CatalogRecordView, CatalogSwitchRecordView, CatalogVersionView,
-} from './catalog-contract.js'
 
 export interface CatalogVersionRecord {
   id: string
@@ -19,15 +16,6 @@ export interface CatalogVersionRecord {
   digest: string
   snapshot: string
 }
-export interface CatalogFailureRecord { id: string; at: number; key: string; reason: string }
-export interface CatalogSwitchRecord {
-  id: string
-  at: number
-  fromVersionId?: string
-  toVersionId: string
-  toAt: number
-  toKind: 'rebuild' | 'extend' | 'refresh'
-}
 export interface CatalogBackupNotice {
   id: string
   at: number
@@ -36,27 +24,20 @@ export interface CatalogBackupNotice {
   digest: string
   manualEdits: boolean
   backup?: string
-  backupDigest?: string
-  undoneAt?: number
 }
 export interface CatalogCommitCounts { added: number; changed: number }
-export interface CatalogCommitResult { status: 'written' | 'stale' | 'failed'; message?: string; version?: CatalogVersionRecord; stateError?: string }
-export interface CatalogHistoryView { records: CatalogRecordView[]; lastSuccess?: CatalogLastSuccessView }
+export interface CatalogCommitResult { status: 'written' | 'stale' | 'failed'; message?: string; version?: CatalogVersionRecord; backup?: string; stateError?: string }
 interface CatalogStateEntry {
   path?: string
   lastDigest?: string
   currentVersionId?: string
   versions: CatalogVersionRecord[]
-  failures: CatalogFailureRecord[]
-  switches: CatalogSwitchRecord[]
   notices: CatalogBackupNotice[]
 }
 interface CatalogState { version: 2; catalogs: Record<string, CatalogStateEntry> }
 
 const STATE = path.join('dsh-ops', 'catalog-state.json')
 const MAX_VERSIONS = 5
-const MAX_FAILURES = 5
-const MAX_SWITCHES = 5
 const MAX_NOTICES = 5
 const BACKUP_TTL_MS = 14 * 24 * 60 * 60 * 1000
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
@@ -75,16 +56,10 @@ const isVersion = (value: unknown): value is CatalogVersionRecord => isRecord(va
   && typeof value.id === 'string' && typeof value.at === 'number' && isKind(value.kind)
   && typeof value.digest === 'string' && typeof value.snapshot === 'string' && snapshotSafe(value.snapshot)
   && optionalNumber(value.added) && optionalNumber(value.changed)
-const isFailure = (value: unknown): value is CatalogFailureRecord => isRecord(value)
-  && typeof value.id === 'string' && typeof value.at === 'number' && typeof value.key === 'string' && typeof value.reason === 'string'
-const isSwitch = (value: unknown): value is CatalogSwitchRecord => isRecord(value)
-  && typeof value.id === 'string' && typeof value.at === 'number' && typeof value.toVersionId === 'string'
-  && typeof value.toAt === 'number' && isKind(value.toKind) && (value.fromVersionId === undefined || typeof value.fromVersionId === 'string')
 const isNotice = (value: unknown): value is CatalogBackupNotice => isRecord(value)
   && typeof value.id === 'string' && typeof value.at === 'number' && value.kind === 'rebuild'
   && typeof value.summary === 'string' && typeof value.digest === 'string' && typeof value.manualEdits === 'boolean'
-  && (value.backup === undefined || typeof value.backup === 'string') && (value.backupDigest === undefined || typeof value.backupDigest === 'string')
-  && (value.undoneAt === undefined || typeof value.undoneAt === 'number')
+  && (value.backup === undefined || typeof value.backup === 'string')
 const backupStamp = (at: number): string => new Date(at).toISOString().replace(/[-:.]/gu, '')
 
 /** One store per process owns all writes; every mutation is enqueued and compares its base first. */
@@ -121,8 +96,6 @@ export class CatalogStore {
           ...(typeof raw.lastDigest === 'string' ? { lastDigest: raw.lastDigest } : {}),
           ...(typeof raw.currentVersionId === 'string' ? { currentVersionId: raw.currentVersionId } : {}),
           versions: Array.isArray(raw.versions) ? raw.versions.filter(isVersion) : [],
-          failures: Array.isArray(raw.failures) ? raw.failures.filter(isFailure) : [],
-          switches: Array.isArray(raw.switches) ? raw.switches.filter(isSwitch) : [],
           notices: Array.isArray(raw.notices) ? raw.notices.filter(isNotice) : [],
         }
       }
@@ -147,7 +120,7 @@ export class CatalogStore {
 
   private entry(state: CatalogState, absolute: string): CatalogStateEntry {
     const key = this.key(absolute)
-    return state.catalogs[key] ?? (state.catalogs[key] = { versions: [], failures: [], switches: [], notices: [] })
+    return state.catalogs[key] ?? (state.catalogs[key] = { versions: [], notices: [] })
   }
 
   private validated(next: string): void {
@@ -156,14 +129,6 @@ export class CatalogStore {
     const reserved = new Set([...bundled.entries.map(entry => entry.id), ...bundled.groups.map(group => group.id)])
     for (const item of [...parsed.entries, ...parsed.groups]) if (reserved.has(item.id)) throw new Error('catalog write shadows bundled id ' + item.id)
     validateToolIndexCombination([...bundled.entries, ...parsed.entries], [...bundled.groups, ...parsed.groups], 'catalog write')
-  }
-
-  private snapshotValid(record: CatalogVersionRecord): boolean {
-    if (!snapshotSafe(record.snapshot)) return false
-    try {
-      const text = readExisting(this.snapshotPath(record.snapshot), this.home)
-      return text !== undefined && digest(text) === record.digest
-    } catch { return false }
   }
 
   private writeVersionSnapshot(record: CatalogVersionRecord, text: string): void {
@@ -198,16 +163,6 @@ export class CatalogStore {
     return candidate.startsWith(expected) ? absolute : undefined
   }
 
-  private backupValid(key: string, notice: CatalogBackupNotice): boolean {
-    if (notice.backup === undefined || notice.backupDigest === undefined) return false
-    const absolute = this.backupPath(key, notice.backup)
-    if (absolute === undefined) return false
-    try {
-      const text = readExisting(absolute, this.home)
-      return text !== undefined && digest(text) === notice.backupDigest
-    } catch { return false }
-  }
-
   private removeBackup(key: string, backup: string | undefined): void {
     const absolute = this.backupPath(key, backup)
     if (absolute === undefined) return
@@ -237,6 +192,7 @@ export class CatalogStore {
       const key = path.resolve(absolute)
       let snapshotRecord: CatalogVersionRecord | undefined
       let backupAbsolute: string | undefined
+      let backupRelative: string | undefined
       let notice: CatalogBackupNotice | undefined
       let committed = false
       try {
@@ -253,18 +209,15 @@ export class CatalogStore {
         }
         if (operation === 'rebuild') {
           const manualEdits = current !== undefined && (entry.lastDigest === undefined || entry.lastDigest !== digest(current))
-          let backup: string | undefined
-          let backupDigest: string | undefined
           if (current !== undefined) {
             backupAbsolute = this.backupFileName(key, at)
-            backup = path.relative(this.home, backupAbsolute)
-            backupDigest = digest(current)
+            backupRelative = path.relative(this.home, backupAbsolute)
             writeCatalogAtomic(backupAbsolute, current, this.home, { previous: undefined })
             if (readExisting(backupAbsolute, this.home) !== current) throw new Error('the rebuild backup could not be verified')
           }
           notice = {
             id: randomUUID(), at, kind: 'rebuild', summary: summary ?? 'rebuilt catalog', digest: record.digest, manualEdits,
-            ...(backup !== undefined ? { backup } : {}), ...(backupDigest !== undefined ? { backupDigest } : {}),
+            ...(backupRelative !== undefined ? { backup: backupRelative } : {}),
           }
         }
         snapshotRecord = record
@@ -283,7 +236,7 @@ export class CatalogStore {
         this.saveState(state)
         let message: string | undefined
         try { this.emit(catalogEventPath(key)) } catch (error) { message = 'catalog saved but refresh failed: ' + errorText(error) }
-        return { status: 'written', version: record, ...(message ? { message } : {}) }
+        return { status: 'written', version: record, ...(backupRelative !== undefined ? { backup: backupRelative } : {}), ...(message ? { message } : {}) }
       } catch (error) {
         if (!committed) {
           if (snapshotRecord) this.removeSnapshot(snapshotRecord)
@@ -294,148 +247,8 @@ export class CatalogStore {
         }
         let message = 'catalog saved but maintenance state could not be recorded: ' + errorText(error)
         try { this.emit(catalogEventPath(absolute)) } catch (emitError) { message += '; refresh failed: ' + errorText(emitError) }
-        return { status: 'written', message, stateError: errorText(error) }
+        return { status: 'written', message, ...(backupRelative !== undefined ? { backup: backupRelative } : {}), stateError: errorText(error) }
       }
     })
-  }
-
-  /** Restore the catalog to a kept successful version and record the switch. */
-  restoreVersion(absolute: string, versionId: string): Promise<CatalogCommitResult> {
-    return this.enqueue(() => {
-      const key = path.resolve(absolute)
-      let committed = false
-      try {
-        const state = this.loadState()
-        const entry = state.catalogs[this.key(absolute)]
-        if (!entry) return { status: 'failed', message: 'the version history is unavailable' }
-        const version = entry.versions.find(item => item.id === versionId)
-        if (!version) return { status: 'failed', message: 'this version is no longer available' }
-        if (entry.currentVersionId === versionId) return { status: 'failed', message: 'this version is already current' }
-        if (!this.snapshotValid(version)) return { status: 'failed', message: 'the version snapshot is missing or damaged' }
-        const current = readExisting(key, this.home)
-        if (current === undefined || entry.lastDigest === undefined || digest(current) !== entry.lastDigest) {
-          return { status: 'failed', message: 'the catalog changed outside maintenance; restore was not applied' }
-        }
-        const saved = readExisting(this.snapshotPath(version.snapshot), this.home)
-        if (saved === undefined) return { status: 'failed', message: 'the version snapshot is missing or damaged' }
-        this.validated(saved)
-        writeCatalogAtomic(key, saved, this.home, { previous: current })
-        if (readExisting(key, this.home) !== saved) throw new Error('the restored catalog could not be verified')
-        committed = true
-        const at = this.now()
-        const from = entry.currentVersionId
-        entry.lastDigest = digest(saved)
-        entry.currentVersionId = version.id
-        const record: CatalogSwitchRecord = {
-          id: randomUUID(), at, ...(from ? { fromVersionId: from } : {}), toVersionId: version.id, toAt: version.at, toKind: version.kind,
-        }
-        entry.switches.push(record)
-        if (entry.switches.length > MAX_SWITCHES) entry.switches = entry.switches.slice(-MAX_SWITCHES)
-        this.saveState(state)
-        let message: string | undefined
-        try { this.emit(catalogEventPath(key)) } catch (error) { message = 'catalog restored but refresh failed: ' + errorText(error) }
-        return { status: 'written', ...(message ? { message } : {}) }
-      } catch (error) {
-        if (!committed) return { status: 'failed', message: errorText(error) }
-        let message = 'catalog restored but maintenance state could not be recorded: ' + errorText(error)
-        try { this.emit(catalogEventPath(absolute)) } catch (emitError) { message += '; refresh failed: ' + errorText(emitError) }
-        return { status: 'written', message, stateError: errorText(error) }
-      }
-    })
-  }
-
-  /** Restore the document a rebuild replaced, only while the catalog is still that rebuild's output. */
-  undoRebuild(absolute: string): Promise<CatalogCommitResult> {
-    return this.enqueue(() => {
-      const key = path.resolve(absolute)
-      let committed = false
-      try {
-        const state = this.loadState()
-        const entry = state.catalogs[this.key(absolute)]
-        const notice = entry?.notices.at(-1)
-        if (!entry || notice === undefined) return { status: 'failed', message: 'there is no rebuild backup to undo' }
-        if (notice.undoneAt !== undefined) return { status: 'failed', message: 'the latest rebuild has already been undone' }
-        if (notice.backup === undefined) return { status: 'failed', message: 'the latest rebuild did not replace an existing catalog' }
-        const backupAbsolute = this.backupPath(key, notice.backup)
-        if (backupAbsolute === undefined || !this.backupValid(key, notice)) return { status: 'failed', message: 'the rebuild backup is missing or damaged' }
-        const current = readExisting(key, this.home)
-        if (current === undefined || digest(current) !== notice.digest) {
-          return { status: 'failed', message: 'the catalog changed after the rebuild; undo was not applied' }
-        }
-        const saved = readExisting(backupAbsolute, this.home)
-        if (saved === undefined) return { status: 'failed', message: 'the rebuild backup is missing or damaged' }
-        writeCatalogAtomic(key, saved, this.home, { previous: current })
-        if (readExisting(key, this.home) !== saved) throw new Error('the restored catalog could not be verified')
-        committed = true
-        const at = this.now()
-        notice.undoneAt = at
-        entry.lastDigest = digest(saved)
-        delete entry.currentVersionId
-        this.saveState(state)
-        let message: string | undefined
-        try { this.emit(catalogEventPath(key)) } catch (error) { message = 'catalog restored but refresh failed: ' + errorText(error) }
-        return { status: 'written', ...(message ? { message } : {}) }
-      } catch (error) {
-        if (!committed) return { status: 'failed', message: errorText(error) }
-        let message = 'catalog restored but maintenance state could not be recorded: ' + errorText(error)
-        try { this.emit(catalogEventPath(absolute)) } catch (emitError) { message += '; refresh failed: ' + errorText(emitError) }
-        return { status: 'written', message, stateError: errorText(error) }
-      }
-    })
-  }
-
-  /** Persist one failure record, deduplicated and capped at five. */
-  recordFailure(absolute: string, input: { key: string; reason: string }): Promise<CatalogFailureRecord> {
-    return this.enqueue(() => {
-      const state = this.loadState()
-      const entry = this.entry(state, absolute)
-      const existing = entry.failures.find(item => item.key === input.key && item.reason === input.reason)
-      if (existing) return existing
-      const record: CatalogFailureRecord = { id: randomUUID(), at: this.now(), key: input.key, reason: input.reason }
-      entry.failures.push(record)
-      if (entry.failures.length > MAX_FAILURES) entry.failures = entry.failures.slice(-MAX_FAILURES)
-      this.saveState(state)
-      return record
-    })
-  }
-
-  /** Chronological history plus the maintenance info of the currently active version. */
-  historyView(absolute: string): CatalogHistoryView {
-    const state = this.loadState()
-    const entryKey = this.key(absolute)
-    const entry = state.catalogs[entryKey]
-    if (!entry) return { records: [] }
-    const currentId = entry.currentVersionId
-    const versions: CatalogVersionView[] = entry.versions.map(version => ({
-      type: 'version', id: version.id, at: version.at, kind: version.kind,
-      ...(version.added !== undefined && version.changed !== undefined ? { added: version.added, changed: version.changed } : {}),
-      current: version.id === currentId,
-      restorable: version.id !== currentId && this.snapshotValid(version),
-    }))
-    const failures: CatalogHistoryFailureView[] = entry.failures.map(failure => ({ type: 'failure', ...failure }))
-    const switches: CatalogSwitchRecordView[] = entry.switches.map(record => ({ type: 'switch', ...record }))
-    let currentDigest: string | undefined
-    try {
-      const currentText = readExisting(path.resolve(absolute), this.home)
-      currentDigest = currentText === undefined ? undefined : digest(currentText)
-    } catch { currentDigest = undefined }
-    const latestNotice = entry.notices.at(-1)
-    const notices: CatalogNoticeView[] = entry.notices.map(notice => ({
-      type: 'notice', id: notice.id, at: notice.at, kind: notice.kind, summary: notice.summary, manualEdits: notice.manualEdits,
-      ...(notice.backup !== undefined ? { backup: notice.backup } : {}),
-      ...(notice.undoneAt !== undefined ? { undoneAt: notice.undoneAt } : {}),
-      undoable: notice === latestNotice && notice.undoneAt === undefined && notice.backup !== undefined
-        && currentDigest === notice.digest && this.backupValid(entryKey, notice),
-    }))
-    const records: CatalogRecordView[] = [...versions, ...failures, ...switches, ...notices].sort((left, right) => right.at - left.at)
-    const current = entry.versions.find(version => version.id === currentId) ?? (currentId === undefined ? entry.versions.at(-1) : undefined)
-    const lastSuccess: CatalogLastSuccessView | undefined = current
-      ? { at: current.at, kind: current.kind, ...(current.added !== undefined && current.changed !== undefined ? { added: current.added, changed: current.changed } : {}) }
-      : undefined
-    return { records, ...(lastSuccess ? { lastSuccess } : {}) }
-  }
-
-  lastDigest(absolute: string): string | undefined {
-    return this.loadState().catalogs[this.key(absolute)]?.lastDigest
   }
 }

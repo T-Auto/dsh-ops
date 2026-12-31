@@ -44,6 +44,7 @@ await test('wizard RPCs accept only declared arguments without a caller signal',
     assert.deepEqual(descriptor.parameters.map(parameter => parameter.wire), wires)
     assert.equal(descriptor.cancellation, undefined)
   }
+  assert.equal(RUNTIME_DESCRIPTORS.some(row => row.method === 'wizardApply'), false, 'the obsolete preview RPC is gone')
   const pins = RUNTIME_DESCRIPTORS.find(row => row.method === 'wizardSetPins').parameters[0].codec.create()
   assert.deepEqual(pins.parse({ revision: 'a'.repeat(64), pinned: ['webctl_tools'] }), { revision: 'a'.repeat(64), pinned: ['webctl_tools'] })
   for (const pinned of [['webctl_tools', 'webctl_tools'], ['ops_bash'], ['run_code'], ['bad name']]) {
@@ -534,5 +535,44 @@ await test('maintenance counts groups and keeps group-covered tools out of pendi
   assert.equal(target.batchSize, 1)
 }))
 
+
+await test('generate excludes restored official always-visible tools', () => withTempDir('wizard-restored-tools', async home => {
+  const llm = layeredModel()
+  const wizard = host(home, { llm: () => llm, tools: () => tools('read_image', 'job_output', 'webctl_tools') })
+  const result = await wizard.run(route)
+  assert.equal(result.status, 'written', JSON.stringify(result))
+  assert.deepEqual(flatBatch(llm.calls[0]).map(tool => tool.name), ['webctl_tools'])
+  assert.deepEqual(actualDoc(home).tools.map(item => item.target), ['webctl_tools'])
+}))
+
+await test('the layout prompt names pinned targets and reports the capacity reserved by executor entries', () => withTempDir('wizard-layout-context', async home => {
+  writeDoc(home, { version: 3, tools: [{ id: 'glob', name: 'Glob files', description: 'Find files by pattern.', executor: 'glob' }], groups: [] })
+  const llm = layeredModel(options => options.tools?.[0]?.name === flatCheck ? undefined : { groups: [], flat: ['webctl_tools'] })
+  const wizard = host(home, { config: () => ({ 'ops-ptc': { toolIndexFile: 'ops-tools.user.json', pinnedHostTools: ['webctl_tools'] } }),
+    llm: () => llm, tools: () => tools('webctl_tools') })
+  const result = await wizard.run(route)
+  assert.equal(result.status, 'written', JSON.stringify(result))
+  const layoutCall = llm.calls.find(call => call.tools === undefined)
+  const prompt = layoutCall.messages[0].content[0].text
+  assert.match(prompt, /Pinned targets[^\n]*webctl_tools/u)
+  assert.match(prompt, /flat\.length \+ groups\.length must be <= 255 \(existing preserved entries reserve 1 of the 256 slots\)/u)
+  const doc = actualDoc(home)
+  assert.ok(doc.tools.some(item => item.executor === 'glob'), 'executor entry is preserved')
+  assert.ok(doc.tools.some(item => item.target === 'webctl_tools'))
+}))
+
+await test('a failed refresh reports failure, keeps the write and returns the backup path', () => withTempDir('wizard-refresh-failure', async home => {
+  writeDoc(home, { version: 2, tools: [{ id: 'docs', name: 'Read docs', description: 'Reads docs.', kind: 'host', target: 'read_docs' }] })
+  const llm = layeredModel(options => options.tools?.[0]?.name === flatCheck ? undefined : { groups: [], flat: ['read_docs'] })
+  const wizard = host(home, { context: { get: () => undefined, emit: () => { throw new Error('refresh offline') } },
+    llm: () => llm, tools: () => tools('read_docs') })
+  const result = await wizard.run(route)
+  assert.equal(result.status, 'failed', JSON.stringify(result))
+  assert.match(result.message, /refresh failed: refresh offline/u)
+  assert.match(result.backup ?? '', /^ops-tools\.user\.json\.bak-/u)
+  assert.equal(result.file, 'ops-tools.user.json')
+  assert.equal(result.kept, 1)
+  assert.equal(actualDoc(home).tools.some(item => item.target === 'read_docs'), true)
+}))
 
 report('settings-wizard')

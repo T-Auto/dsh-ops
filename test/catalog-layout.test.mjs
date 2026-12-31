@@ -1,6 +1,6 @@
 /** Stage-2 catalog layout prompt, validation and one-repair behavior. */
 import { assert, test, report } from './lib/harness.mjs'
-import { proposeCatalogLayout, validateLayoutDecision, LAYOUT_SYSTEM_PROMPT, LAYOUT_MAX_TOKENS } from '../lib/settings/catalog-layout.js'
+import { proposeCatalogLayout, validateLayoutDecision, buildLayoutUserMessage, LAYOUT_SYSTEM_PROMPT, LAYOUT_MAX_TOKENS } from '../lib/settings/catalog-layout.js'
 import { CATALOG_REASONING_EFFORTS } from '../lib/settings/catalog-model.js'
 
 const catalog = {
@@ -44,6 +44,16 @@ await test('layout validator checks coverage, prefix overlap, text and pinned ta
   assert.equal(validateLayoutDecision({ groups: [], flat: ['edit', 'mcp__rea__a'] }, targets).ok, false)
   assert.equal(validateLayoutDecision({ groups: [], flat: ['edit'] }, targets, ['edit']).ok, false)
   assert.equal(validateLayoutDecision({ groups: [{ name: 'X', description: 'X.', prefixes: ['mcp__rea__'] }, { name: 'Y', description: 'Y.', prefixes: ['mcp__rea__a'] }], flat: ['edit'] }, targets).ok, false)
+  assert.equal(validateLayoutDecision(good, targets, ['mcp__rea__a']).ok, false, 'a pinned target inside a group is refused')
+  assert.equal(validateLayoutDecision(good, targets, [], 2).ok, true)
+  assert.equal(validateLayoutDecision(good, targets, [], 1).ok, false, 'capacity counts flat entries plus groups')
+})
+
+await test('layout user message carries pinned targets and the remaining capacity', () => {
+  const message = buildLayoutUserMessage(catalog, usage, ['edit', 'not_in_catalog'], 2)
+  assert.match(message, /Pinned targets[^\n]*edit/u)
+  assert.doesNotMatch(message, /Pinned targets[^\n]*not_in_catalog/u)
+  assert.match(message, /flat\.length \+ groups\.length must be <= 2 \(existing preserved entries reserve 254 of the 256 slots\)/u)
 })
 
 await test('proposeCatalogLayout sends low-effort bounded request and returns a valid decision', async () => {

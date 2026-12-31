@@ -26,7 +26,7 @@ await test('the card preselects the remembered route and runs only the chosen on
   const calls = []
   const api = {
     wizardModels: async () => ok(catalog),
-    wizardRun: async choice => { calls.push(choice); return ok({ status: 'written', message: 'wrote 2 entries', file: 'ops-tools.user.json', kept: 2, discarded: [{ id: 'x', reason: 'no' }] }) },
+    wizardRun: async choice => { calls.push(choice); return ok({ status: 'written', message: 'wrote 2 entries', file: 'ops-tools.user.json', kept: 2 }) },
     wizardRemember: async () => ok(catalog),
   }
   const card = await mount(api)
@@ -42,7 +42,6 @@ await test('the card preselects the remembered route and runs only the chosen on
   assert.deepEqual(calls, [{ provider: 'prov', model: 'model-b' }], 'the button sends exactly the picked route')
   const status = card.container.querySelector('[role=status]')
   assert.match(status.textContent, /ops-tools\.user\.json/u)
-  assert.match(status.textContent, new RegExp(t('wizardDiscarded').replace('{count}', '1'), 'u'))
   await card.close()
 })
 
@@ -69,9 +68,6 @@ await test('a failed run reports the host text and an empty catalog disables the
   await act(async () => { button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   const status = second.container.querySelector('[role=status]')
   assert.match(status.textContent, /timeout/u, 'the host sentence reaches the operator')
-  conveyed.wizardRun = async () => ok({ status: 'failed', message: 'no JSON object', answerProblem: 'budget' })
-  await act(async () => { button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  assert.equal(second.container.querySelector('[role=status]').textContent, t('wizardBudget'))
   await second.close()
   await card.close()
 })
@@ -105,9 +101,7 @@ await test('every wizard string the card needs exists in both dictionaries', asy
   // own keys are asserted literal so a rename shows up here rather than on the page.
   const { zh } = await import('../lib/ui/settings/locales.js')
   for (const key of ['legacyWizardTitle', 'legacyWizardHint', 'wizardModel', 'wizardNoModels', 'legacyWizardRun', 'legacyWizardBusy',
-    'wizardWritten', 'wizardUnchanged', 'wizardFailed', 'wizardTargetUnset', 'wizardDiscarded',
-    'wizardReview', 'wizardAdded', 'wizardChanged', 'wizardBefore', 'wizardAfter', 'wizardOmitted', 'wizardConfirm',
-    'wizardMerge', 'wizardKeep', 'wizardReplace', 'wizardCancel', 'wizardCancelled', 'wizardBackup', 'wizardRefusals']) {
+    'wizardWritten', 'wizardUnchanged', 'wizardFailed', 'wizardTargetUnset', 'wizardBackup']) {
     for (const [language, dictionary] of [['en', en], ['zh', zh]]) {
       const value = dictionary[key]
       assert.equal(typeof value, 'string', language + '.' + key + ' is missing')
@@ -124,7 +118,7 @@ await test('a failed run that also refused entries stays a failure, and a finish
       ? { status: 'completed', models: catalog.models, selected: catalog.selected }
       : { ...catalog, status: 'completed' }) },
     wizardRun: async () => ok({ status: 'failed', message: 'wrote 1 entry, but the row still reads the bundled catalog',
-      file: 'ops-tools.user.json', kept: 1, discarded: [{ id: 'x', reason: 'refused' }] }),
+      file: 'ops-tools.user.json', kept: 1 }),
     wizardRemember: async () => ok(catalog),
   }
   const card = await mount(api)
@@ -135,7 +129,6 @@ await test('a failed run that also refused entries stays a failure, and a finish
   await flush()
   const status = card.container.querySelector('[role=status]')
   assert.match(status.textContent, /still reads the bundled catalog/u)
-  assert.match(status.textContent, new RegExp(t('wizardDiscarded').replace('{count}', '1'), 'u'), 'the refusal count rides the same sentence')
   assert.equal(status.className, 'ops-field-error', 'a failure keeps the failure styling')
   // The host may have written the document and then failed to make the row read it, so
   // the card must not wrap that in a claim that nothing was written.
@@ -145,55 +138,7 @@ await test('a failed run that also refused entries stays a failure, and a finish
   assert.equal(card.container.textContent.includes(t('wizardTargetUnset')), false, 'the row now names a catalog')
   await card.close()
 })
-await test('the preview defaults to retaining old entries and applies without another model request', async () => {
-  const old = { id: 'old', name: 'Manual', kind: 'host', target: 'old_tool', description: 'Custom' }
-  const preview = { id: 'one', added: [{ ...old, id: 'new', target: 'new_tool' }], omitted: [old], changed: [] }
-  const calls = []
-  const card = await mount({ wizardModels: async () => ok(catalog),
-    wizardRun: async () => { calls.push('run'); return ok({ status: 'preview', preview, message: 'review' }) },
-    wizardApply: async choice => { calls.push(choice); return ok({ status: 'written', file: 'test.json', kept: 2 }) } })
-  const click = node => act(async () => node.click())
-  await click(card.container.querySelector('button'))
-  assert.match(card.container.textContent, /old_tool/)
-  assert.match(card.container.textContent, /new_tool/)
-  assert.equal(card.container.querySelector('input[type=checkbox]').checked, false)
-  assert.deepEqual(calls, ['run'])
-  await click([...card.container.querySelectorAll('button')].find(button => button.textContent === t('wizardMerge')))
-  assert.deepEqual(calls, ['run', { id: 'one', mode: 'merge' }])
-  assert.match(card.container.textContent, /test.json/)
-  assert.equal(card.container.querySelector('input[type=checkbox]'), null)
-  await card.close()
-})
-
-await test('the card can cancel a preview, then deliberately back up and replace with one confirmed click', async () => {
-  const calls = []
-  const old = { id: 'old', name: 'Old', kind: 'host', target: 'old_tool', description: 'Custom' }
-  const api = { wizardModels: async () => ok({ ...catalog, selected: 'gone', models: catalog.models.slice(0, 1) }),
-    wizardRun: async choice => {
-      calls.push(choice)
-      return ok({ status: 'preview', preview: { id: 'draft', added: [], changed: [{ before: old, after: { ...old, id: 'renamed' } }], omitted: [] },
-        discarded: [{ id: 'blocked', reason: 'duplicate' }] })
-    },
-    wizardApply: async decision => { calls.push(decision); return ok(decision.mode === 'cancel' ? { status: 'cancelled' }
-      : { status: 'written', file: 'catalog.json', backup: 'catalog.bak' }) } }
-  const card = await mount(api)
-  const click = key => act(async () => [...card.container.querySelectorAll('button')].find(b => b.textContent === t(key)).click())
-  await click('legacyWizardRun')
-  assert.match(card.container.textContent, /renamed/)
-  assert.match(card.container.textContent, /duplicate/)
-  await click('wizardCancel')
-  assert.match(card.container.textContent, /Cancelled/)
-  await click('legacyWizardRun')
-  assert.equal(card.container.textContent.includes(t('wizardReplace')), false)
-  await act(async () => { card.container.querySelector('input[type=checkbox]').click() })
-  await click('wizardReplace')
-  assert.match(card.container.textContent, /catalog[.]bak/)
-  const route = { provider: 'prov', model: 'model-a' }
-  assert.deepEqual(calls, [route, { id: 'draft', mode: 'cancel' }, route, { id: 'draft', mode: 'replace' }])
-  await card.close()
-})
-
-await test('a single offered model with no memory can start a review', async () => {
+await test('a single offered model with no memory can start a run', async () => {
   const calls = []
   const card = await mount({ wizardModels: async () => ok({ status: 'completed', models: catalog.models.slice(0, 1) }),
     wizardRun: async choice => { calls.push(choice); return ok({ status: 'unchanged' }) } })
@@ -211,6 +156,17 @@ await test('the result summary reports the saved group count', async () => {
   await act(async () => { run.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   const status = card.container.querySelector('[role=status]')
   assert.equal(status.textContent, `${t('wizardWritten')} ops-tools.user.json · ${t('catalogGroups')} 3`)
+  await card.close()
+})
+
+await test('the result summary reports the saved backup path', async () => {
+  const card = await mount({ wizardModels: async () => ok(catalog),
+    wizardRun: async () => ok({ status: 'failed', message: 'wrote 2 entries, but refresh failed', file: 'ops-tools.user.json', kept: 2, groups: 1, backup: 'ops-tools.user.json.bak-123' }) })
+  await flush()
+  const run = [...card.container.querySelectorAll('button')].find(node => node.textContent === t('legacyWizardRun'))
+  await act(async () => { run.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const status = card.container.querySelector('[role=status]')
+  assert.ok(status.textContent.includes(t('wizardBackup', { file: 'ops-tools.user.json.bak-123' })))
   await card.close()
 })
 
