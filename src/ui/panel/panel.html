@@ -275,11 +275,19 @@
       history.replaceState(null, '', url.pathname + url.search)
     } catch (error) { /* file:// has no history state to replace */ }
   }
+  function discardBody(response) {
+    try {
+      var body = response && response.body
+      if (body && typeof body.cancel === 'function') return body.cancel().catch(function () {})
+      if (typeof response.text === 'function') return response.text().catch(function () {})
+    } catch (error) {}
+    return Promise.resolve()
+  }
   function load(name) {
     if (!name) return
     pending = name
     fetch(name, { cache: 'no-store' }).then(function (response) {
-      if (!response.ok) throw new Error('HTTP ' + response.status)
+      if (!response.ok) return discardBody(response).then(function () { throw new Error('HTTP ' + response.status) })
       return response.text()
     }).then(function (raw) { pending = null; remember(name); accept(raw, name) }).catch(function (error) {
       pending = null
@@ -289,7 +297,7 @@
   function loadSessions() {
     if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return
     fetch('/api/sessions', { cache: 'no-store' }).then(function (response) {
-      if (!response.ok) throw new Error('HTTP ' + response.status)
+      if (!response.ok) return discardBody(response).then(function () { throw new Error('HTTP ' + response.status) })
       return response.json()
     }).then(function (index) {
       var rows = index && Array.isArray(index.sessions) ? index.sessions : []

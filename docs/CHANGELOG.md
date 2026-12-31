@@ -49,6 +49,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 让「整理工具」可以移除目标已不在当前注册表中的宿主目录条目。清单扫描仍保持只读；显式清理按钮不调用模型、保留已验证的备份，并刷新活动会话（#1366）。
 - PTC joined reads now return a string `text` for partial and paged ranges, containing only the complete lines that page returned while preserving `complete: false`, `truncated`, `omitted`, `nextOffset` and continuation facts. In PTC, `ops_inspect_local_file` defaults to the joined text view; explicit `joined: false` keeps `items` (#1353).
 - PTC 的 joined 读取在 partial 与分页范围也会返回字符串 `text`，只包含本页实际返回的完整行，同时保留 `complete: false`、`truncated`、`omitted`、`nextOffset` 与续读事实。PTC 下 `ops_inspect_local_file` 默认使用 joined 文本视图；显式 `joined: false` 仍返回 `items`（#1353）。
+- Cancel or drain non-2xx response bodies from the manual-install **open home** request and the report viewer's session-index/report loads, so repeated failures cannot leak undrained HTTP sockets/file descriptors; failure display, busy-state reset, and viewer fallback behavior are unchanged.
+- 手动安装「打开目录」请求及报告查看器的会话索引/报告加载返回非 2xx 时取消或读尽响应体，避免连续失败泄漏未排空的 HTTP 连接/文件描述符；失败提示、忙碌状态复位和查看器退级行为保持不变。
 
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 

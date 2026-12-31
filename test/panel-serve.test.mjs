@@ -259,6 +259,28 @@ await test('the served viewer lists sessions from the index and switches without
   }
 })
 
+await test('the served viewer cancels non-OK session index and report response bodies', async () => {
+  const cancelled = []
+  const trackedResponse = status => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode('failure body')) },
+    cancel() { cancelled.push(status) },
+  }), { status })
+  const dom = new JSDOM(renderPanelHtml(), {
+    runScripts: 'dangerously',
+    url: 'http://127.0.0.1:4321/panel.html?data=missing.json',
+    beforeParse(window) {
+      window.fetch = input => Promise.resolve(trackedResponse(String(input) === '/api/sessions' ? 503 : 404))
+    },
+  })
+  try {
+    await until(() => cancelled.length === 2)
+    assert.deepEqual(cancelled.sort((a, b) => a - b), [404, 503])
+    await until(() => dom.window.document.getElementById('note').textContent.includes('无法读取 missing.json:HTTP 404'))
+  } finally {
+    dom.window.close()
+  }
+})
+
 await test('the real CLI prints a loopback URL, serves the newest report and rejects an invalid port', async () => {
   await withTempDir('panel-serve-cli', async root => {
     const dir = path.join(root, 'capture')
