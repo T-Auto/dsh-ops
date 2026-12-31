@@ -219,4 +219,69 @@ await test('reused blank rechecks once on re-retain, even when the tab is hidden
   await act(async () => root.unmount())
   assert.equal(listeners.size, 0)
 })
+await test('the whitelist editor is lazy, saves only host targets and spends no model quota', async () => {
+  for (const locale of [en, zh]) {
+    let reads = 0, wrote = []
+    const initial = { file: 'extra/tools.json', configured: true, active: true, revision: 'b'.repeat(64),
+      entries: [{ id: 'web', name: 'Web tools', target: 'webctl_tools' }, { id: 'office', name: 'Office tools', target: 'office_tools' }],
+      pinned: ['office_tools', 'gone_tool'], orphan: ['gone_tool'] }
+    let view = initial
+    const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64) }), assert.fail, locale, {
+      wizardModels: assert.fail, maintain: assert.fail,
+      wizardPins: async () => { reads++; return ok(view) },
+      wizardSetPins: async request => {
+        wrote.push(request)
+        const pinned = [...request.pinned].sort(), known = new Set(view.entries.map(entry => entry.target))
+        view = { ...view, pinned, orphan: pinned.filter(name => !known.has(name)), revision: 'c'.repeat(64) }
+        return ok(view)
+      },
+    })
+    try {
+      assert.equal(reads, 0, 'mounting the card must not load the pin list')
+      const button = label => [...card.container.querySelectorAll('button')].find(node => node.textContent === label)
+      await act(async () => button(locale.pinOpen).click())
+      assert.equal(reads, 1)
+      let boxes = [...card.container.querySelectorAll('input[type=checkbox]')]
+      assert.equal(boxes.length, 3)
+      assert.deepEqual(boxes.map(box => box.checked), [false, true, true])
+      assert.ok(card.container.textContent.includes(locale.pinOrphan))
+      await act(async () => { boxes[0].click(); boxes[2].click() })
+      assert.ok(card.container.textContent.includes(locale.pinCount.split('{count}')[0]))
+      assert.deepEqual([...card.container.querySelectorAll('input[type=checkbox]')].map(box => box.checked), [true, true, false])
+      await act(async () => button(locale.pinSave).click())
+      assert.equal(wrote.length, 1)
+      assert.equal(wrote[0].revision, initial.revision)
+      assert.deepEqual([...wrote[0].pinned].sort(), ['office_tools', 'webctl_tools'])
+      assert.equal(button(locale.pinOpen), undefined, 'the open toggle is labelled Close whitelist')
+      assert.ok(button(locale.pinClose))
+      assert.ok(card.container.textContent.includes(locale.pinSaved.split('{count}')[0]))
+      assert.equal(card.container.querySelectorAll('input[type=checkbox]').length, 2, 'the removed orphan pin disappears')
+      await act(async () => button(locale.pinClose).click())
+      assert.equal(card.container.querySelector('input[type=checkbox]'), null)
+    } finally { await card.close() }
+  }
+})
+
+await test('whitelist without an index is read-only and reports a load error', async () => {
+  const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64) }), assert.fail, en, {
+    wizardPins: async () => ok({ file: 'extra/tools.json', configured: false, active: false, revision: 'b'.repeat(64),
+      entries: [{ id: 'web', name: 'Web tools', target: 'webctl_tools' }], pinned: [], orphan: [] }),
+    wizardSetPins: assert.fail,
+  })
+  try {
+    const button = label => [...card.container.querySelectorAll('button')].find(node => node.textContent === label)
+    await act(async () => button(en.pinOpen).click())
+    assert.ok(card.container.querySelector('input[type=checkbox]').disabled)
+    assert.ok(button(en.pinSave).disabled)
+    assert.ok(card.container.textContent.includes(en.pinNoIndex))
+  } finally { await card.close() }
+  const failed = await mount(async () => ok({ ...target, revision: 'a'.repeat(64) }), assert.fail, en, {
+    wizardPins: async () => ({ ok: false, error: { message: 'catalog unreadable' } }),
+  })
+  try {
+    const button = [...failed.container.querySelectorAll('button')].find(node => node.textContent === en.pinOpen)
+    await act(async () => button.click())
+    assert.equal(failed.container.querySelector('[role=alert]').textContent, 'catalog unreadable')
+  } finally { await failed.close() }
+})
 report('settings-wizard-ui')

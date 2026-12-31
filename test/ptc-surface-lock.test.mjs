@@ -7,6 +7,7 @@ import {
   mountSurfaceLock,
   LOCK_ALWAYS_VISIBLE,
   LOCK_CORE_OFFICIAL_TOOLS,
+  LOCK_RESTORED_OFFICIAL_TOOLS,
 } from '../lib/ptc/surface-lock.js'
 
 /** One inert definition: the surface lock filters names, never behaviour. */
@@ -39,12 +40,13 @@ await test('the lock hides every profile tool the keep list does not name', asyn
   await ctx.fiber.dispose()
 })
 
-await test('the lock keeps skills and OPS tools but hides inherited official file tools', async () => {
-  const { ctx, agent, names } = await scopeFixture(['read', 'read_image', 'grep', 'glob', 'edit', 'write', 'skill', 'webctl_tools', 'ops_status', 'ops_bash'])
+await test('the lock keeps skills, OPS tools and read_image but hides other inherited official file tools', async () => {
+  const { ctx, agent, names } = await scopeFixture(['read', 'read_image', 'grep', 'glob', 'edit', 'write', 'apply_patch', 'skill', 'webctl_tools', 'ops_status', 'ops_bash'])
   const lock = mountSurfaceLock(agent, () => [], () => {})
   const visible = await names()
-  assert.deepEqual(visible, ['skill', 'ops_bash', 'ops_status'].sort())
+  assert.deepEqual(visible, ['read_image', 'skill', 'ops_bash', 'ops_status'].sort())
   assert.ok(visible.includes('ops_bash'), 'the PTC scope lock never hides the published Bash tool')
+  assert.equal(visible.includes('apply_patch'), false, 'the official patch tool stays hidden from ops-ptc')
   lock.dispose()
   await ctx.fiber.dispose()
 })
@@ -69,12 +71,48 @@ await test('refresh reveals a mounted selection and hides it again when withdraw
   await ctx.fiber.dispose()
 })
 
-await test('the delegation tools stay visible without being named by the keep list', async () => {
-  const { ctx, agent, names } = await scopeFixture([...LOCK_ALWAYS_VISIBLE, 'webctl_tools'])
+await test('the delegation and model-discovery tools stay visible under their real names', async () => {
+  const retained = ['subagent', 'subagent_fork', 'list_agents', 'send_message', 'wait_agent', 'list_subagent_models', 'skill']
+  assert.deepEqual([...LOCK_ALWAYS_VISIBLE].sort(), [...retained].sort(),
+    'the lock names the real host tools, not the plugin row id')
+  assert.equal(LOCK_ALWAYS_VISIBLE.includes('subagent-control'), false, 'a plugin row id is not a tool name')
+  assert.equal(LOCK_ALWAYS_VISIBLE.includes('interrupt_agent'), false, 'upstream disables interrupt_agent in this preset')
+  const { ctx, agent, names } = await scopeFixture([...retained, 'interrupt_agent', 'webctl_tools'])
   const lock = mountSurfaceLock(agent, () => [], () => {})
   // #1139's contract: the compact preset keeps delegation, so a lockdown that only
   // targets plugins must not quietly take it away again.
-  assert.deepEqual(await names(), [...LOCK_ALWAYS_VISIBLE].sort())
+  assert.deepEqual(await names(), [...retained].sort())
+  lock.dispose()
+  await ctx.fiber.dispose()
+})
+
+await test('the restored official capability tools survive the strict directory lock', async () => {
+  const restored = [
+    'job_output', 'job_list', 'job_kill',
+    'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
+    'web_search', 'web_fetch',
+    'document_convert', 'document_recalculate', 'document_render',
+    'plugin_manager', 'read_image',
+  ]
+  assert.deepEqual([...LOCK_RESTORED_OFFICIAL_TOOLS].sort(), [...restored].sort(),
+    'every restored official tool has an exemption from the directory lock')
+  const hidden = ['read', 'write', 'edit', 'grep', 'glob', 'apply_patch', 'webctl_tools']
+  const { ctx, agent, names } = await scopeFixture([...restored, ...hidden])
+  const lock = mountSurfaceLock(agent, () => [], () => {})
+  assert.deepEqual(await names(), [...restored].sort(),
+    'restored official tools stay callable without catalog entries; OPS-owned replacements stay hidden')
+  lock.dispose()
+  await ctx.fiber.dispose()
+})
+
+await test('non-strict surfaces hide only replaced official file tools and keep read_image', async () => {
+  const { ctx, agent, names } = await scopeFixture([
+    'read', 'read_image', 'grep', 'glob', 'edit', 'write', 'apply_patch', 'skill', 'webctl_tools', 'ops_status', 'ops_bash',
+  ])
+  const lock = mountSurfaceLock(agent, () => [], () => {}, undefined, () => false)
+  assert.deepEqual(await names(),
+    ['ops_bash', 'ops_status', 'read_image', 'skill', 'webctl_tools'].sort(),
+    'without a catalog the lock hides replaced official files but keeps read_image and unrelated profile tools')
   lock.dispose()
   await ctx.fiber.dispose()
 })

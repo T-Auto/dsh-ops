@@ -18,7 +18,7 @@ import { effectiveMode, resolveMergedConfig } from './merged.js'
 import type { UpgradeProcessResult } from '../shells/pwsh-upgrade.js'
 import { parseAction, parseSelection } from './runtime-contract.js'
 import type { WizardActions } from './wizard-actions.js'
-import type { WizardCatalog, WizardChoice, WizardDecision, WizardResult, WizardTarget } from './wizard-contract.js'
+import type { WizardCatalog, WizardChoice, WizardDecision, WizardPinRequest, WizardPinsView, WizardResult, WizardTarget } from './wizard-contract.js'
 import type { DefaultPresetResult, InstallProgress, RuntimeAction, RuntimePlan, RuntimeResult, RuntimeSnapshot, RuntimeSelection, RuntimeSelectionRequest,
   BashResolutionView, BashSourceKind, ModeBashView } from './runtime-contract.js'
 
@@ -69,6 +69,16 @@ export class RuntimeActions {
   async maintain(request: MaintenanceRequest, signal?: AbortSignal): Promise<MaintenanceReport> {
     if (!this.options.wizard) throw new Error('Maintenance unavailable')
     return this.options.wizard.maintain(request, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]))
+  }
+  /** Read the always-visible host list for the organizer card. */
+  wizardPins(): WizardPinsView {
+    if (!this.options.wizard) throw new Error('The catalog wizard is not mounted')
+    return this.options.wizard.pins()
+  }
+  /** Save a reviewed always-visible host list without calling a model. */
+  async wizardSetPins(request: WizardPinRequest): Promise<WizardPinsView> {
+    if (!this.options.wizard) throw new Error('The catalog wizard is not mounted')
+    return this.options.wizard.setPins(request)
   }
   async wizardModels(): Promise<WizardCatalog> {
     return this.options.wizard === undefined

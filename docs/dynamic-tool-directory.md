@@ -116,7 +116,7 @@ if the configured file cannot be loaded. In this mode:
   plugin or MCP server that connects mid-session would otherwise stay visible until the next step.
   Each install logs the hidden names once, so a tool that disappears is diagnosable instead of
   silent.
-- **Exceptions.** OPS tools, skills, delegation, `create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode` and selected host targets stay visible. Inherited `read`, `write`, `edit`, `glob`, `grep` and `read_image` lose their default exemption. With discovery off, unrelated profile tools remain visible.
+- **Exceptions.** OPS tools, skills, the delegation and model-discovery tools (`subagent`, `subagent_fork`, `list_agents`, `send_message`, `wait_agent`, `list_subagent_models`), restored official capability tools (`job_output`, `job_list`, `job_kill`, `schedule_create`, `schedule_list`, `schedule_view`, `schedule_edit`, `web_search`, `web_fetch`, `document_convert`, `document_recalculate`, `document_render`, `plugin_manager`, `read_image`), `create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode` and selected host targets stay visible. Inherited `read`, `write`, `edit`, `glob`, `grep` and `apply_patch` lose their default exemption. With discovery off, unrelated profile tools remain visible.
 - **A third-party plugin needs a catalog entry.** Its tool is another plugin's registration, so it
   is neither `ops_` nor official: it stays hidden until an entry describes it and the model
   selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach
@@ -208,6 +208,10 @@ The prompt lists equal IDs and labels once. Both PTC modes share identical OPS o
 Resident declarations increase first-step SDK size. Calling a resident tool does not change those declarations. Selecting additional tools or changing authority may update the SDK. Prefix reuse depends on how the provider serializes later system messages.
 
 The first save checks bindings in an isolated scope and rechecks the file before configuring the row. A failed activation is not reported as a successful mount. Every model request uses a fresh routing ID, not a chat session.
+
+## Always-visible host whitelist
+
+**Pin always-visible tools**, beside **Organize tools** on the detail page, edits `pinnedHostTools` without a model call or a catalog write. It lists only `kind: "host"` entries in the active `ops-ptc` catalog. A save sends exact host `target` names, and the host accepts only targets already in the catalog or pins that were already configured. A pin lets the tool bypass model selection, but an explicit `toolIndexFile`, an enabled `ops-ptc` row and effective `residentTools` and `dynamicTools` switches remain required; the host still evaluates execution authority on every step. Existing pins whose entry left the catalog are shown as ineffective and can be cleared, but cannot be added back from this card. A catalog change or a change to pin-affecting configuration during editing rejects the save and requires reopening the whitelist. Rows still using the legacy `lean-ptc` section must be migrated to `ops-ptc` before pins can be saved.
 
 ## Optional legacy wizard
 

@@ -116,4 +116,58 @@ await test('an edit during scope creation prevents activation of a different cat
   assert.equal(fs.readFileSync(absolute, 'utf8'), 'edited')
 }))
 
+await test('pin saves persist through real settings and survive recomposition', async () => {
+  const pinsFile = 'pins-reload.user.json'
+  fs.writeFileSync(path.join(TEST_HOME, pinsFile), JSON.stringify({ version: 2, tools: [
+    { id: 'web', name: 'Web', description: 'Find pages', kind: 'host', target: name },
+  ] }))
+  let disposals = 0
+  const { ctx, snapshot } = await profileFixture('dsh-ops', { Config, apply(inner, config) {
+    inner.effect(() => () => { disposals++ })
+    mountRuntimeSettings(inner, { config: () => config })
+  } }, { 'ops-ptc': { toolIndexFile: pinsFile } })
+  try {
+    await ctx.plugin(Registry)
+    await ctx.plugin(Subprocess, {})
+    await waitFor(() => ctx.get('opsSettings'))
+    const first = ctx.get('opsSettings').wizardPins()
+    assert.equal(first.configured, true)
+    assert.equal(first.active, true)
+    assert.deepEqual(first.entries.map(row => row.target), [name])
+    const saved = await ctx.get('opsSettings').wizardSetPins({ revision: first.revision, pinned: [name] })
+    assert.deepEqual(saved.pinned, [name])
+    assert.equal(disposals, 1)
+    assert.deepEqual(snapshot().value['ops-ptc'].pinnedHostTools, [name])
+    assert.equal(snapshot().value['ops-ptc'].toolIndexFile, pinsFile)
+    const reloaded = ctx.get('opsSettings').wizardPins()
+    assert.deepEqual(reloaded.pinned, [name])
+    assert.equal(saved.revision, reloaded.revision)
+    const cleared = await ctx.get('opsSettings').wizardSetPins({ revision: reloaded.revision, pinned: [] })
+    assert.deepEqual(cleared.pinned, [])
+    assert.equal(disposals, 2)
+    assert.deepEqual(snapshot().value['ops-ptc'].pinnedHostTools ?? [], [])
+    assert.equal(snapshot().value['ops-ptc'].toolIndexFile, pinsFile)
+  } finally { await shutdown(ctx) }
+})
+
+await test('a stored legacy lean-ptc row rejects pin saves without a write', async () => {
+  const pinsFile = 'pins-legacy.user.json'
+  fs.writeFileSync(path.join(TEST_HOME, pinsFile), JSON.stringify({ version: 2, tools: [
+    { id: 'web', name: 'Web', description: 'Find pages', kind: 'host', target: name },
+  ] }))
+  const { ctx, snapshot } = await profileFixture('dsh-ops', { Config, apply(inner, config) {
+    mountRuntimeSettings(inner, { config: () => config })
+  } }, { 'lean-ptc': { toolIndexFile: pinsFile } })
+  try {
+    await ctx.plugin(Registry)
+    await ctx.plugin(Subprocess, {})
+    await waitFor(() => ctx.get('opsSettings'))
+    const view = ctx.get('opsSettings').wizardPins()
+    assert.equal(view.configured, true)
+    await assert.rejects(ctx.get('opsSettings').wizardSetPins({ revision: view.revision, pinned: [name] }), /legacy lean-ptc/)
+    assert.equal(snapshot().value['ops-ptc'].pinnedHostTools, undefined)
+    assert.equal(snapshot().value['ops-ptc'].toolIndexFile, pinsFile)
+  } finally { await shutdown(ctx) }
+})
+
 report('settings-wizard-reload')
