@@ -29,7 +29,7 @@ await test('real worker Native text and run_code share the canonical file outcom
     assert.match(native.content.map(b => b.text ?? '').join('\n'), /1(?: \| |\|)canonical worker payload/)
     const ptc = await executeCall(h.ctx, { agent: parent, toolSet: p.toolSet, callId: 'file-ptc', name: 'run_code',
       arguments: { description: 'Read a real worker receipt',
-        code: `inspect(JSON.stringify(await tools.${h.definition.name}(${JSON.stringify(args)})));` } })
+        code: `inspect(JSON.stringify(await tools.${h.definition.name}(${JSON.stringify({ ...args, joined: false })})));` } })
     assert.equal(ptc.isError, false, JSON.stringify(ptc))
     assert.equal(ptc.value.logs.length, 1)
     assert.deepEqual(JSON.parse(ptc.value.logs[0]), native.value)

@@ -39,7 +39,7 @@ await test('OPS system examples require step admission and the correct runtime o
   assert.match(text, /distinct-file edits with Promise\.all/)
   assert.match(text, /do not call unlisted names such as tools\.read/)
   assert.match(text, /r\.data\.revision is already included/)
-  assert.match(text, /without joined:true, lines are in r\.data\.items/)
+  assert.match(text, /explicit joined:true is the same; joined:false keeps r\.data\.items/)
   assert.doesNotMatch(text, /ops_bash|ops_grep|ops_read_files|snippets/)
   assert.doesNotMatch(text, /expectedRevision|return\(/)
   assert.doesNotMatch(render(['ops_discover_tool'], 'return', false), /id:read/)
@@ -76,7 +76,7 @@ await test('the shipped guidance is English Markdown with its host-source identi
   assert.equal(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-notice')
   assert.notEqual(BATCHING_NOTICE_SOURCE_KIND, 'dsh-ops:batching-guidance')
   // A wording or format change is a product change and must bump the revision.
-  assert.equal(BATCHING_GUIDANCE_REVISION, '13')
+  assert.equal(BATCHING_GUIDANCE_REVISION, '14')
 })
 
 await test('the guidance loader returns exactly the shipped Markdown file', () => {
@@ -203,7 +203,7 @@ await test('the completion examples omit absent errors and normalize nullable su
   ]) assert.ok(text.includes(spread), 'absent error is omitted: ' + spread)
   for (const field of [
     'loaded: load.data?.tools ?? null',
-    'headLines: head.data?.items?.length ?? null',
+    'headLines: head.data?.text?.split("\\n").length ?? null',
     'manifestLines: manifest.data?.items?.[0]?.lineCount ?? null',
     'lines: read.data?.items?.[0]?.lineCount ?? null',
     'complete: hits.data?.complete ?? null',
@@ -213,7 +213,7 @@ await test('the completion examples omit absent errors and normalize nullable su
     'matchedTotal: hits.data?.matchedTotal ?? null',
     'nextOffset: hits.data?.nextOffset ?? null',
     'continuation: hits.status === "partial" ? hits.continuation : (hits.data?.continuation ?? null)',
-    'context: context.data?.items?.length ?? null',
+    'context: context.data?.text?.split("\\n").length ?? null',
     'changed: edit.data?.changed ?? null',
   ]) assert.ok(text.includes(field), 'nullable summary uses null: ' + field)
 })
@@ -239,7 +239,7 @@ await test('the core rules require JSON-safe completions', () => {
 await test('the shipped lesson measures its declared trimmed size', () => {
   // The trim record in the PR declares this size; a wording edit must bump the
   // revision and this number together. The 84 B delivery prefix is counted separately.
-  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 7451)
+  assert.equal(Buffer.byteLength(loadBatchingGuidance(), 'utf8'), 7473)
 })
 
 const loaderExampleSurface = {

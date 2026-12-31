@@ -17,7 +17,7 @@ import type { BatchingCategory } from './latch.js'
 /** Identity of the guidance in the host message source. */
 export const BATCHING_GUIDANCE_ID = 'batching-guidance'
 /** Revision of the guidance text; bump it when the wording or the file format changes. */
-export const BATCHING_GUIDANCE_REVISION = '13'
+export const BATCHING_GUIDANCE_REVISION = '14'
 /**
  * Host source kind for guidance delivered as a user-role message.
  *
@@ -266,7 +266,7 @@ function exactPathNote(resident: readonly string[]): string[] {
     '// plan: read the manifest head',
     'const head = await tools.ops_inspect_local_file({ path: "package.json", limit: 30 })',
     'if (head.status === "completed" || head.status === "partial") {',
-    '  __DSH_OUTPUT__({ status: head.status, lines: head.data.items?.length ?? 0 });',
+    '  __DSH_OUTPUT__({ status: head.status, lines: head.data.text?.split("\\n").length ?? 0 });',
     '} else {',
     '  __DSH_OUTPUT__({ status: head.status, error: head.error?.code ?? null });',
     '}',
@@ -543,7 +543,7 @@ export function opsRules(surface: GuidanceSurface, names: ReadonlySet<string>, c
     (read || multi || has('glob') || has('grep') || edit || write || has('bash')) && 'Resolve relative paths from this agent’s working directory. Use scoped file APIs; never bypass them with shell or Node IO.',
     has('glob') && `Unknown layout: tools.${api('glob')}({}) lists one level. Skip listing for a known target.`,
     has('grep') && `Use ${api('grep')} for content. Narrow an incomplete scan; paging a result cannot complete the scan.`,
-    read && output && `Known path: tools.${api('inspect_local_file')}({path,joined:true}). Pass joined:true for r.data.text (without joined:true, lines are in r.data.items; clipped lines stay in r.data.items); r.data.revision is already included (skip separate stat).`,
+    read && output && `Known path: tools.${api('inspect_local_file')}({path}). r.data.text is the joined text view by default (explicit joined:true is the same; joined:false keeps r.data.items). Every text page carries only the complete lines it returned and keeps incomplete flags and clipped lines; r.data.revision is already included (skip separate stat).`,
     multi && `For multiple paths use tools.${api('read_files')}({files:[{path,...}],joined:true}) in one call instead of looping; check each file separately.`,
     !multi && canSelectRead && has('discover_tool') && `If bulk reads would help, select tools.${api('discover_tool')}({query:"id:read"}); check admission next step.`,
     edit && `${api('edit_file')}: match unique original text. Use the current whole-file revision as expectedRevision; refresh on conflict.`,

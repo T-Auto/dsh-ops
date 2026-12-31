@@ -47,6 +47,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - 点击旧版目录向导的「生成目录」时，将整份 `ops-ptc` 目录重建为分层的 version 3 文档：按批标注当前宿主工具（排除已恢复的官方常驻工具与 `ignoredHostTools` 匹配项），结合固定目标与剩余容量选择展平条目与前缀分组，校验生成的文档后先备份再原子替换目录并刷新活动会话。本次生成不再受 20 个工具上限限制，不再使用预览/合并/替换流程，不执行绑定验证，会将刷新或状态保存失败报告为失败，在结果摘要中追加已保存的分组数量，并移除过时的预览 RPC；「整理工具」批量流程保持不变。
 - Let **Organize tools** remove cataloged host entries whose targets are no longer listed by the live registry. The inventory remains read-only; the explicit cleanup button uses no model, keeps a verified backup, and refreshes active sessions (#1366).
 - 让「整理工具」可以移除目标已不在当前注册表中的宿主目录条目。清单扫描仍保持只读；显式清理按钮不调用模型、保留已验证的备份，并刷新活动会话（#1366）。
+- PTC joined reads now return a string `text` for partial and paged ranges, containing only the complete lines that page returned while preserving `complete: false`, `truncated`, `omitted`, `nextOffset` and continuation facts. In PTC, `ops_inspect_local_file` defaults to the joined text view; explicit `joined: false` keeps `items` (#1353).
+- PTC 的 joined 读取在 partial 与分页范围也会返回字符串 `text`，只包含本页实际返回的完整行，同时保留 `complete: false`、`truncated`、`omitted`、`nextOffset` 与续读事实。PTC 下 `ops_inspect_local_file` 默认使用 joined 文本视图；显式 `joined: false` 仍返回 `items`（#1353）。
 
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 
