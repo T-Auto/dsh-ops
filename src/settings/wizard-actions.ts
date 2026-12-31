@@ -185,10 +185,12 @@ export class WizardActions {
     const merged = resolveMergedConfig(this.options.config?.())
     const row = merged['ops-ptc']
     const cfg = resolveModeConfig(effectiveMode(row, merged.global, false), 'ops-ptc')
+    const bundled = loadToolIndex()
     const raw = readExisting(target.absolute, this.home())
-    const entries = raw === undefined ? [] : parseToolIndex(JSON.parse(raw), 'existing catalog', 'user')
-    const reserved = new Set(loadToolIndex().entries.map(entry => entry.id))
-    if (entries.some(entry => reserved.has(entry.id))) throw new Error('The user catalog shadows a bundled tool ID')
+    const parsed = raw === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(raw), 'existing catalog', 'user')
+    const { entries, groups } = parsed
+    const reserved = new Set([...bundled.entries, ...bundled.groups].map(entry => entry.id))
+    if ([...entries, ...groups].some(entry => reserved.has(entry.id))) throw new Error('The user catalog shadows a bundled tool ID')
     const hosts: WizardPinsView['entries'] = []
     const known = new Set<string>()
     for (const entry of entries) {
@@ -196,13 +198,14 @@ export class WizardActions {
       known.add(entry.executor)
       hosts.push({ id: entry.id, name: entry.name, target: entry.executor })
     }
+    const groupCovered = (name: string): boolean => groups.some(group => matchesHostPrefix(name, group.prefixes))
     const pinned = [...new Set(pinnedOverride ?? cfg.pinnedHostTools ?? [])].sort()
     const active = row.enabled && cfg.toolIndexFile !== undefined && cfg.dynamicTools === true && cfg.residentTools !== false
     const revision = createHash('sha256').update(JSON.stringify([
       target.relative, state.configured, raw, pinned, row.enabled, cfg.dynamicTools, cfg.residentTools,
     ])).digest('hex')
     return { file: target.relative, configured: state.configured !== undefined, entries: hosts, pinned,
-      orphan: pinned.filter(name => !known.has(name)), active, revision }
+      orphan: pinned.filter(name => !known.has(name) && !groupCovered(name)), active, revision }
   }
   private inventory(pending: Candidate[]): WizardTarget {
     const state = this.targetState()
@@ -481,11 +484,12 @@ export class WizardActions {
     if ('reason' in target) throw new Error(target.reason)
     if (target.absolute === path.join(this.home(), MEMORY)) throw new Error('Invalid catalog location')
     const previous = readExisting(target.absolute, this.home())
-    const entries = previous === undefined ? [] : parseToolIndex(JSON.parse(previous), 'existing catalog', 'user')
-    const used = new Set([...current.reservedIds, ...entries.map(entry => entry.id)])
+    const parsed = previous === undefined ? { entries: [], groups: [] } : parseCatalog(JSON.parse(previous), 'existing catalog', 'user')
+    const { entries, groups: catalogGroups } = parsed
+    const used = new Set([...current.reservedIds, ...entries.map(entry => entry.id), ...catalogGroups.map(group => group.id)])
     const existing = new Map(entries.filter(item => item.kind === 'host').map(item => [item.executor, item]))
     const eligible = pending.filter(tool => !request.retry || request.retry.includes(tool.name))
-    const slots = MAX_ENTRIES - entries.length
+    const slots = MAX_ENTRIES - entries.length - catalogGroups.length
     const batch = nextBatch(eligible, existing, slots).flat()
     const report: MaintenanceReport = { success: [], failed: [], unverified: [], remaining: pending.length, saved: false }
     let checkedDocument = previous
