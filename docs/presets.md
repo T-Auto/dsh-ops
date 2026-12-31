@@ -26,6 +26,12 @@ the sync script, how to make it the default, and the ordering required before di
   the registration and removes both. A missing or malformed fragment, a host without the preset registry, or a
   rejected registration only warns once and leaves the preset unavailable; it never takes down the plugin row
   or its tools.
+- **Mount readiness**: a native or integration row waits for its native publication and for the replacement
+  controller's initial scope pass, including any restriction deferred by host re-entry, before its `apply`
+  resolves. Applying such a row to an existing Agent therefore cannot leave the official tools it replaces
+  visible for the first model step. A single Agent's failed native publication is logged and isolated, so
+  its official tools stay available without rejecting the row apply. PTC rows are not covered by this
+  guarantee; their readiness follows the PTC projection's own attachment.
 
 ## The fragment and the sync script
 
@@ -82,7 +88,9 @@ bundle:
 - The action only changes the default preset choice; it changes no tool surface, permission or preset content.
 
 In the host picker the preset is named `OPS (PTC)` and described as
-"代码驱动的 PTC 工具面，由 dsh-ops 的 ops_* 工具扩展。".
+"Code-driven PTC tool surface, extended by dsh-ops ops_* tools." The host preset schema carries one
+unlocalized description string and only translates its own built-in preset ids, so the shipped fragment uses
+this English default in every UI locale.
 
 ## Setting another default preset manually
 
@@ -134,7 +142,7 @@ default comes from that profile's own composition.
 | Subagent delegation | top-level subagent rows (`tool-subagent-control`, `tool-subagent`, `tool-subagent-fork`) | Retains the upstream subagent rows because the `run_code` directory has no equivalent (#1139). The lock keeps `list_agents`, `send_message`, `wait_agent`, `list_subagent_models`, `subagent`, `subagent_fork` and `skill` visible; `interrupt_agent` stays disabled upstream |
 | Restored official tools | jobs, schedule, web, document, plugin manager and `read_image` | These upstream rows stay mounted because OPS has no equivalent; the surface lock exempts their tools from the strict directory lock. `tool-fs` is kept for `read_image` while its other file tools stay hidden, and `progress-updates` supplies the official progress prompt section |
 | Batch-call guidance | Off by default; opting in uses the legacy user-role lesson and notices | With `batchingGuidance` and `promptPolicy` on (default), system guidance uses only examples admitted this step. No opening user-role lesson; only file-tool bypass can trigger a notice. |
-| Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `instructionFileCandidates`, `personaSuffix`, `compactionThresholdRatio`, `compactionRetries`, `batchingGuidance`; `bash`, `bashPath`, `publishBashTool`, `allowSystemShellFallback`, `disclosurePolicy` and `residentTools` via YAML) |
+| Single-row section | `ptc` | `ops-ptc` (`enabled`, `dynamicTools`, `toolIndexFile`, `maxCatalogEntries`, `maxCatalogBytes`, `instructionFileCandidates`, `personaSuffix`, `compactionThresholdRatio`, `compactionRetries`, `batchingGuidance`; `bash`, `bashPath`, `publishBashTool`, `allowSystemShellFallback`, `disclosurePolicy` and `residentTools` via YAML) |
 | Default preset | decided by the host/operator | set once by the detail page's button (`applied`/`no-update`); never forced; unloading restores the host default only when the current selection is still `ops-ptc` |
 | Ordering | order 3 | order 6, sorted after the official rows |
 

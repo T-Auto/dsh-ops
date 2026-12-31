@@ -21,18 +21,6 @@ async function mount(wizardTarget, workspace, locale = en, extra = {}) {
     close: async () => { await act(async () => root.unmount()); container.remove() } }
 }
 
-await test('legacy overflow opens the batch draft without sending', async () => {
-  const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64), pending: ['rail_1'], batchSize: 1 }), assert.fail, en, {
-    wizardModels: async () => ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }),
-    wizardRun: async () => ok({ status: 'unavailable', answerProblem: 'batch' }), maintain: assert.fail,
-  })
-  try {
-    const click = label => act(async () => [...card.container.querySelectorAll('button')].find(b => b.textContent === label).click())
-    await click(en.legacyWizardTitle); await click(en.legacyWizardRun)
-    assert.ok(card.container.textContent.includes(en.wizardBatch))
-    assert.equal(card.container.querySelector('textarea').value, en.organizeDraft)
-  } finally { await card.close() }
-})
 
 await test('maintenance spends nothing until Send and only retries failed names', async () => {
   for (const locale of [en, zh]) {
@@ -97,7 +85,7 @@ await test('a full catalog with no updates does not query models or allow sendin
 await test('saved tools and last binding counts survive close and an empty check is neutral', async () => {
   for (const locale of [en, zh]) {
     let saved = false, lists = 0
-    const inventory = () => ok({ ...target, pending: saved ? [] : ['probe'], revision: 'a'.repeat(64),
+    const inventory = () => ok({ ...target, pending: saved ? [] : ['probe'], batchSize: saved ? 0 : 1, revision: 'a'.repeat(64),
       collected: saved ? ['probe'] : [], notListed: saved ? ['probe'] : [], ...(saved ? { lastCheck: { success: 0, failed: 0, unverified: 1 } } : {}) })
     const card = await mount(async () => inventory(), undefined, locale, {
       wizardModels: async () => { lists++; return ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }) },
@@ -115,11 +103,86 @@ await test('saved tools and last binding counts survive close and an empty check
       assert.ok(card.container.textContent.includes(locale.organizePending + ' 1'))
       await card.click()
       assert.equal(card.container.querySelector('.ops-field-error'), null)
-      assert.ok(card.container.textContent.includes(locale.organizeEmpty))
+      assert.ok(card.container.textContent.includes(locale.organizePrune))
       assert.equal(card.container.querySelector('textarea'), null)
       assert.equal(lists, 1)
     } finally { await card.close() }
   }
+})
+
+await test('stale-only inventory offers explicit pruning without loading models', async () => {
+  for (const locale of [en, zh]) {
+    let pruned = false, lists = 0
+    const requests = []
+    const inventory = () => ok({ ...target, pending: [], batchSize: 0, revision: 'a'.repeat(64),
+      collected: pruned ? [] : ['gone_tool'], notListed: pruned ? [] : ['gone_tool'] })
+    const card = await mount(async () => inventory(), undefined, locale, {
+      wizardModels: async () => { lists++; return ok({ models: [] }) },
+      maintain: async request => {
+        requests.push(request); pruned = true
+        return ok({ success: [], failed: [], unverified: [], removed: ['gone_tool'], remaining: 0, saved: true })
+      },
+    })
+    try {
+      await card.click()
+      assert.equal(lists, 0)
+      assert.equal(card.container.querySelector('textarea'), null)
+      const button = [...card.container.querySelectorAll('button')]
+        .find(candidate => candidate.textContent === locale.organizePrune)
+      assert.ok(button)
+      await act(async () => button.click())
+      assert.deepEqual(requests, [{ revision: 'a'.repeat(64), prune: true }])
+      assert.ok(card.container.textContent.includes(locale.organizeRemoved))
+      assert.equal(card.container.querySelector('textarea'), null)
+    } finally { await card.close() }
+  }
+})
+
+await test('mixed inventory keeps cleanup beside the model batch controls', async () => {
+  let lists = 0
+  const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64), batchSize: 1,
+    pending: ['fresh_tool: fresh tool'], collected: ['webctl_tools', 'gone_tool'], notListed: ['gone_tool'],
+  }), undefined, en, {
+    wizardModels: async () => { lists++; return ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }) },
+    maintain: assert.fail,
+  })
+  try {
+    await card.click()
+    assert.equal(lists, 1)
+    assert.ok(card.container.querySelector('textarea'))
+    assert.ok([...card.container.querySelectorAll('button')].some(node => node.textContent === en.organizePrune))
+  } finally { await card.close() }
+})
+
+await test('pruning a stale-only inventory enables a later batch', async () => {
+  let pruned = false, lists = 0
+  const inventory = () => ok({ ...target, revision: 'a'.repeat(64), batchSize: pruned ? 1 : 0,
+    pending: pruned ? ['fresh_tool: fresh tool'] : [], collected: pruned ? ['webctl_tools'] : ['gone_tool'],
+    notListed: pruned ? [] : ['gone_tool'] })
+  const card = await mount(async () => inventory(), undefined, en, {
+    wizardModels: async () => { lists++; return ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }) },
+    maintain: async () => { pruned = true; return ok({ success: [], failed: [], unverified: [], removed: ['gone_tool'], remaining: 1, saved: true }) },
+  })
+  try {
+    await card.click()
+    assert.equal(lists, 0)
+    const prune = [...card.container.querySelectorAll('button')].find(node => node.textContent === en.organizePrune)
+    await act(async () => prune.click())
+    assert.equal(lists, 1)
+    assert.ok(card.container.querySelector('textarea'))
+    assert.equal(card.container.querySelectorAll('select option').length, 1)
+    assert.ok([...card.container.querySelectorAll('button')].some(node => node.textContent === en.organizeNext))
+  } finally { await card.close() }
+})
+
+await test('an inventory with nothing to add or remove stays neutral', async () => {
+  const card = await mount(async () => ok({ ...target, revision: 'a'.repeat(64), pending: [], batchSize: 0,
+    collected: [], notListed: [] }), undefined, en, { wizardModels: assert.fail, maintain: assert.fail })
+  try {
+    await card.click()
+    assert.ok(card.container.textContent.includes(en.organizeEmpty))
+    assert.equal(card.container.querySelector('textarea'), null)
+  } finally { await card.close() }
 })
 
 await test('invalid settings and missing inventory report an error without opening another preset', async () => {
@@ -152,7 +215,6 @@ await test('only opening the legacy wizard enumerates models, without a provider
   const card = await mount(async () => ok(target), () => ({ startSession: () => {} }), en, {
     wizardModels: async () => { calls.push('list'); return ok({ models: [] }) },
     wizardRun: async () => { calls.push('run') },
-    wizardApply: async () => { calls.push('apply') },
   })
   await card.click()
   assert.deepEqual(calls, [])
@@ -258,6 +320,23 @@ await test('the whitelist editor is lazy, saves only host targets and spends no 
       assert.equal(card.container.querySelectorAll('input[type=checkbox]').length, 2, 'the removed orphan pin disappears')
       await act(async () => button(locale.pinClose).click())
       assert.equal(card.container.querySelector('input[type=checkbox]'), null)
+    } finally { await card.close() }
+  }
+})
+
+await test('wizard card and batch summary report existing catalog groups', async () => {
+  for (const locale of [en, zh]) {
+    const inventory = { ...target, revision: 'a'.repeat(64), groups: 2, collected: ['read_docs'], pending: ['new_tool'], batchSize: 1,
+      capacity: { used: 3, limit: 256, available: 253, overflow: 0 } }
+    const card = await mount(async () => ok(inventory), assert.fail, locale, {
+      wizardModels: async () => ok({ models: [{ key: 'k', label: 'Test', provider: 'p', model: 'm' }] }),
+      maintain: assert.fail,
+    })
+    try {
+      assert.ok(card.container.textContent.includes(locale.catalogGroups + ' 2'), card.container.textContent)
+      await card.click()
+      assert.ok(card.container.textContent.includes(locale.catalogGroups + ' 2'), card.container.textContent)
+      assert.ok(card.container.textContent.includes('3/256'), card.container.textContent)
     } finally { await card.close() }
   }
 })

@@ -7,8 +7,61 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Restrict catalog retention to generated backup and snapshot files, ignore linked session directories, and disclose usage summaries before generation. / 目录清理仅处理生成的备份和快照文件，忽略链接到别处的会话目录，并在生成前说明用量统计的发送范围。
+- Verify the JavaScript members of the final release archive against the staged sources. / 发布前对照暂存源文件校验最终归档中的 JavaScript 文件。
+
+- Fix the dsh-ops settings detail page staying on "Loading host settings": serialize the public settings descriptor as the `{ uid, refs }` graph the host rehydrates with Schemastery, so non-empty `pinnedHostTools` arrays and preset records reach the form instead of collapsing its nested fields into missing refs.
+- 修复 dsh-ops 设置详情页停留在「正在加载宿主设置…」的问题：将公开设置描述符序列化为宿主用 Schemastery 还原所需的 `{ uid, refs }` 引用图，使非空的 `pinnedHostTools` 数组与预设记录能正常到达表单，不再因嵌套字段引用丢失而卡在加载状态。
+- Keep `ops-ptc` dynamic selections for the session instead of releasing tools unused in a completed user turn. The visible surface and `tools:sdk` no longer shrink and regrow on every turn, avoiding repeated full SDK replacements (about 45–65 KB each) and keeping prompt prefixes stable.
+- `ops-ptc` 的动态选择在会话内持续保留，不再在已完成的用户轮次结束时释放本轮未调用的工具；可见工具面与 `tools:sdk` 不再逐轮缩退再重载，避免重复整份 SDK 替换（每份约 45–65 KB）并保持提示前缀稳定。
+- Fix concurrent `ops_replace` calls returning `NOT_FOUND` when a finishing writer removes the update-lock sidecar between the create-exclusive attempt and the follow-up open; lock acquisition now restarts and reports contention instead.
+- 修复并发 `ops_replace` 时，完成中的写入者在创建独占更新锁文件与后续打开之间删除 sidecar，导致调用返回 `NOT_FOUND` 的问题；锁获取现在会重新尝试并按争用语义报告。
+- Make the `ops-ptc` user-catalog entry and byte caps configurable with `maxCatalogEntries` (1–4096, default 256) and `maxCatalogBytes` (16 KiB–16 MiB, default 256 KiB). Mounting, catalog reloads, wizard planning/capacity and `pinnedHostTools` share the effective limits; the bundled catalog keeps its built-in caps.
+- `ops-ptc` 用户目录的条目与字节上限改由 `maxCatalogEntries`（1–4096，默认 256）与 `maxCatalogBytes`（16 KiB–16 MiB，默认 256 KiB）配置。挂载、目录热重载、向导规划/容量与 `pinnedHostTools` 共用有效上限；内置目录仍按内置上限校验。
+- Stop a new session from making every open session re-check the tools it publishes. Registry writes now
+  keep the session they belong to even when the shared retry queue runs them later, so only that session
+  and its descendants re-check (#1378, #1143, #1301).
+- 新建会话不再让所有已打开的会话重新检查各自发布的工具。注册写入即使由共享重试队列延后执行，也会保留其
+  所属会话，因此只有该会话及其子会话重新检查（#1378、#1143、#1301）。
+
+- Ship an English default description for the `OPS (PTC)` preset: "Code-driven PTC tool surface, extended by dsh-ops ops_* tools." The host preset declaration schema accepts only one unlocalized description string and translates only its own built-in preset ids, so the generated fragment no longer shows a Chinese-only description in non-Chinese UIs (#1298).
+- 将 `OPS (PTC)` 预设的默认描述改为英文「Code-driven PTC tool surface, extended by dsh-ops ops_* tools.」。宿主预设声明只接受一个未本地化的 `description` 字符串，且只翻译宿主内置预设 id，因此生成片段不再在非中文界面中显示中文描述（#1298）。
 - Fix `ops-ptc` prompt behavior and missing official tool capabilities: regenerate the preset fragment from the installed 0.4.0-rc.1 upstream (restoring `progress-updates` and flattened delegation rows), restore official jobs, schedule, web, document, plugin-manager and `read_image` capabilities, exempt them from the strict directory lock, and use the real subagent-control and model-discovery tool names (`list_agents`, `send_message`, `wait_agent`, `list_subagent_models`) so they stay visible. Exclude these always-visible official tools from the Organize tools wizard's pending suggestions.
 - 修复 `ops-ptc` 的行为提示与官方工具缺口：从已安装的 0.4.0-rc.1 上游重新生成预设片段（补回 `progress-updates` 与扁平化的委派行），恢复 jobs、schedule、web、document、plugin manager 与 `read_image` 官方能力并在严格目录锁中放行，同时改用真实子代理控制与模型发现工具名（`list_agents`、`send_message`、`wait_agent`、`list_subagent_models`），避免被目录锁误藏；并在「整理工具」向导的待整理建议中排除这些默认可见工具。
+- Wait for native publication and the replacement controller's initial scope pass, including any
+  restriction deferred by host re-entry, before a row `apply` resolves, so applying a native or
+  integration row to an existing Agent cannot expose the official tools it replaces for one model
+  step (#1383). A single Agent's failed native publication is logged and isolated instead of
+  rejecting the row apply.
+- 行 `apply` 现在会等待 native 发布和替换控制器的首次作用域扫描（含因宿主拒绝重入而延迟的限制）完成；
+  把 native 或 integration 模式行应用到已有 Agent 时，首个模型步骤不会再看到本应被替换的官方工具
+  （#1383）。单个 Agent 的 native 发布失败只记录日志并被隔离，不会让整行 `apply` 失败。
+
+- Add version 3 host-tool groups to the `ops-ptc` catalog directory: each prefix group occupies
+  one discovery row, `ops_discover_tool` returns live host members with `@<group-id>/<target>`
+  selection keys, and `ops_tool_info` reports group and member details. The 256-entry cap counts
+  flat entries plus groups, and version 1/2 catalogs remain valid.
+- 为 `ops-ptc` 工具目录新增 version 3 host 工具分组：每个前缀分组只占一行发现入口，
+  `ops_discover_tool` 按需返回实时宿主成员及 `@<group-id>/<target>` 选择键，
+  `ops_tool_info` 返回分组与成员详情。256 条上限按展平条目数加分组条目数计算，version 1/2
+  目录保持兼容。
+
+- Add the YAML-only `ignoredHostTools` prefix list for `ops-ptc` to hide matching host tools from
+  the catalog directory and prefix groups. The legacy catalog wizard preserves existing version 3
+  groups, counts them toward capacity, excludes tools already covered by a group prefix from
+  pending work, and displays the current group count.
+- 新增仅 YAML 的 `ops-ptc` 配置 `ignoredHostTools` 前缀列表，使匹配的宿主工具从工具目录与
+  前缀分组中隐藏。旧版目录向导会保留已有 version 3 分组，将分组计入容量，跳过已被组前缀覆盖
+  的工具，并显示当前分组数量。
+
+- Rebuild the whole `ops-ptc` catalog as a layered version 3 document when clicking **Generate catalog** in the legacy catalog wizard: label live host tools in batches (excluding restored official always-visible tools and `ignoredHostTools` matches), choose flat entries and prefix groups with pinned targets and remaining capacity, validate the generated document, then back up and atomically replace the catalog and refresh active sessions. The run is no longer limited to 20 tools, no longer uses the preview/merge/replace flow, skips binding verification, reports refresh/state failures as failures, appends the saved group count to its result summary, and removes the obsolete preview RPC; the Organize tools batch flow stays unchanged.
+- 点击旧版目录向导的「生成目录」时，将整份 `ops-ptc` 目录重建为分层的 version 3 文档：按批标注当前宿主工具（排除已恢复的官方常驻工具与 `ignoredHostTools` 匹配项），结合固定目标与剩余容量选择展平条目与前缀分组，校验生成的文档后先备份再原子替换目录并刷新活动会话。本次生成不再受 20 个工具上限限制，不再使用预览/合并/替换流程，不执行绑定验证，会将刷新或状态保存失败报告为失败，在结果摘要中追加已保存的分组数量，并移除过时的预览 RPC；「整理工具」批量流程保持不变。
+- Let **Organize tools** remove cataloged host entries whose targets are no longer listed by the live registry. The inventory remains read-only; the explicit cleanup button uses no model, keeps a verified backup, and refreshes active sessions (#1366).
+- 让「整理工具」可以移除目标已不在当前注册表中的宿主目录条目。清单扫描仍保持只读；显式清理按钮不调用模型、保留已验证的备份，并刷新活动会话（#1366）。
+- PTC joined reads now return a string `text` for partial and paged ranges, containing only the complete lines that page returned while preserving `complete: false`, `truncated`, `omitted`, `nextOffset` and continuation facts. In PTC, `ops_inspect_local_file` defaults to the joined text view; explicit `joined: false` keeps `items` (#1353).
+- PTC 的 joined 读取在 partial 与分页范围也会返回字符串 `text`，只包含本页实际返回的完整行，同时保留 `complete: false`、`truncated`、`omitted`、`nextOffset` 与续读事实。PTC 下 `ops_inspect_local_file` 默认使用 joined 文本视图；显式 `joined: false` 仍返回 `items`（#1353）。
+- Cancel or drain non-2xx response bodies from the manual-install **open home** request and the report viewer's session-index/report loads, so repeated failures cannot leak undrained HTTP sockets/file descriptors; failure display, busy-state reset, and viewer fallback behavior are unchanged.
+- 手动安装「打开目录」请求及报告查看器的会话索引/报告加载返回非 2xx 时取消或读尽响应体，避免连续失败泄漏未排空的 HTTP 连接/文件描述符；失败提示、忙碌状态复位和查看器退级行为保持不变。
 
 ## [0.5.13] — [release notes](release-notes/v0.5.13.md)
 

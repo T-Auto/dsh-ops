@@ -119,10 +119,10 @@ if the configured file cannot be loaded. In this mode:
 - **Exceptions.** OPS tools, skills, the delegation and model-discovery tools (`subagent`, `subagent_fork`, `list_agents`, `send_message`, `wait_agent`, `list_subagent_models`), restored official capability tools (`job_output`, `job_list`, `job_kill`, `schedule_create`, `schedule_list`, `schedule_view`, `schedule_edit`, `web_search`, `web_fetch`, `document_convert`, `document_recalculate`, `document_render`, `plugin_manager`, `read_image`), `create_goal`, `get_goal`, `update_goal`, `todo_write`, `present`, `exit_plan_mode` and selected host targets stay visible. Inherited `read`, `write`, `edit`, `glob`, `grep` and `apply_patch` lose their default exemption. With discovery off, unrelated profile tools remain visible.
 - **A third-party plugin needs a catalog entry.** Its tool is another plugin's registration, so it
   is neither `ops_` nor official: it stays hidden until an entry describes it and the model
-  selects it. A host entry also has to stay true: the addressable name set is snapshotted at attach
-  and re-checked against the pre-restriction registry on every render, so an entry whose tool
-  unregistered stops being listed and selection refuses it instead of promising a schema the next
-  step cannot publish.
+  selects it. The host-visible snapshot is refreshed from the scoped view; a catalogued MCP or
+  plugin tool that registers mid-session can also be selected. Host tools matching an
+  `ignoredHostTools` prefix stay hidden even when a catalog entry or group prefix would otherwise
+  cover them. Unavailable entries do not count against the search result limit.
 - **What it can lock.** Only inherited names are restrictable. `run_code` is registered in the
   agent's own layer, so it is exempt, and the lock never names it in `deny`.
 - **Failure degrades.** A host without a usable `restrict`/`view`, a refused filter or a failed
@@ -156,11 +156,79 @@ executors:
   one thing the model can read about it.
 - `ops_tool_info` answers the description the scope actually publishes, read from the live tool
   registry, and falls back to the catalog line while the name is not registered.
-- Admission is the attach-time snapshot: `knownHosts` holds every name the scope published when the
-  row attached (minus `run_code`). A host target outside that snapshot is neither listed nor
-  selectable, so a catalog cannot invent a name or resurrect a plugin that was uninstalled. The
-  snapshot is taken before the lock hides anything, so a name the lock later covers stays
-  addressable.
+- Admission follows the live host-visible snapshot: `knownHosts` records names visible to this
+  scope when the catalog lock first takes effect (minus `run_code`), and new inherited names are
+  checked for visibility in this scope before the lock updates. A catalog cannot invent
+  registrations or bypass host restrictions. Observing an inherited tool unregister clears pending
+  and active selections for flat entries and group members; select it again after reconnection
+  unless it is explicitly pinned.
+
+## Prefix groups in a version 3 catalog
+
+A version 3 catalog keeps the flat `tools` array and may add `groups`. A group is only a
+discovery entry, never a tool: it folds currently available host tools whose names start with one of
+its literal prefixes.
+
+```json
+{
+  "version": 3,
+  "tools": [
+    { "id": "webctl", "name": "Web fetch", "description": "Fetch one web page.", "kind": "host", "target": "webctl_tools" }
+  ],
+  "groups": [
+    { "id": "rea-binary", "name": "REA binary analysis", "description": "Inspect, trace and annotate binaries.", "prefixes": ["mcp__rea__binary_"] }
+  ]
+}
+```
+
+- **Validation.** Group ids share the tools+groups id namespace and use the same id grammar; group
+  `name`/`description` use the same 80/96-character single-line printable rules. `prefixes` is a
+  non-empty array of literal host-tool name prefixes (`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`, never
+  `run_code` or `ops_`-prefixed, at most 64 characters each). Empty, invalid, duplicate, mutually
+  prefixed or cross-group-overlapping prefixes are rejected, as is any prefix matching the `target`
+  of a flat host entry; flat executor entries are unaffected and matching is literal `startsWith`.
+  Versions 1 and 2 cannot carry `groups`. The 256-entry cap counts flat entries plus group entries;
+  runtime-derived members do not consume slots. Any violation rejects the whole user document and
+  the mount degrades to the bundled catalog with a warning, as before.
+- **Rendering.** Flat entries still render as `- <id>: <name> — <description>` and remain subject
+  to host visibility and policy. Each group adds one row `- <group-id>: <group-name> — <group-description>`;
+  the directory never lists member names. A valid group row is always shown, even when it currently
+  has no available members. Group entries are not added to the tool definitions.
+- **Live membership.** For each agent scope, members are the host-visible tools whose names match
+  the group's prefixes. OPS-owned `ops_*` names, the `run_code` transport, fixed official tools
+  from `LOCK_ALWAYS_VISIBLE` / `LOCK_CORE_OFFICIAL_TOOLS` / `LOCK_RESTORED_OFFICIAL_TOOLS`
+  (such as `subagent`, `create_goal`, `read_image` or the restored jobs, schedule, web, document
+  and plugin-manager tools), `pinnedHostTools` targets and tools matching `ignoredHostTools`
+  prefixes are excluded. Member names and descriptions come from the host's live definitions, never from
+  guessed entries. A host tool registered mid-session joins a matching group on the next refresh,
+  and a removed or host-hidden tool disappears from search and selection; its pending or active
+  selection is cleared and the surface lock refreshes while the group itself stays listed.
+- **Search and selection.** `ops_discover_tool` searches flat entries, group entries and live
+  members in one ranked pool under the existing `limit`; unavailable entries and members never
+  consume a slot. A group result carries `kind: "group"`, `id`, `name`, `description`, `prefixes`
+  and the current available `memberCount`. A member result carries its synthetic selection key as
+  `id`: `@<group-id>/<host-target>` (at most 80 characters, outside the catalog id grammar and
+  never written to the file), plus `name`, bounded live `description`, `executor`, `groupId` and
+  matching `prefix`. A group keyword also matches its members' inherited search text, so one
+  search can return both the group row and concrete members. Selecting a group id is refused and
+  mounts nothing; selecting `id:@<group-id>/<target>` commits that exact host target through the
+  same pending/selected lifecycle, surface lock keep list and next-step visibility as a flat host
+  entry. Siblings are never mounted. Flat/common entries remain behind the lock and still require
+  explicit selection; grouping never makes them resident.
+- **Info and hot reload.** `ops_tool_info` accepts a group id (returns `kind: "group"`, name,
+  description, prefixes and current `memberCount`, read-only) and a member key (returns the live
+  host definition description); a missing or hidden member answers the usual unavailable error.
+  On `catalog-saved`, groups and flat entries reload together: selections whose group/prefix no
+  longer matches the member are cleared, surviving selections recompute visibility, and group row
+  changes emit the usual tool-change refresh. A pinned target is excluded from all groups at
+  runtime even if its name matches a prefix; unpinning returns it to the matching group. An ignored
+  target is hidden and excluded from groups even if its name matches a group prefix.
+
+Groups add no tool definitions. Each group contributes one directory row, not the names or schemas of its
+members, and members stay behind the surface lock until selected; prompt growth is therefore bounded
+by one row per group regardless of member count. The `ops_discover_tool` and `ops_tool_info` result
+schemas gain the `group` and `group-member` kinds plus the `prefixes`, `memberCount`, `groupId` and
+`prefix` fields; `ops_discover_tool`'s query and limit parameters are unchanged.
 
 ## User catalog entries in the prompt (trust policy B)
 
@@ -168,7 +236,7 @@ A user catalog under DSH home is writable by anything that can write that direct
 are still listed in the prompt directory, because a capability the model cannot see is one it
 cannot select; three gates keep the line from becoming an instruction channel:
 
-1. **Parse gate.** Every document goes through `parseToolIndex()`. `name` and `description` must be
+1. **Parse gate.** Every document goes through `parseCatalog()`. `name` and `description` must be
    one line of printable text without leading or trailing whitespace — control (`Cc`), format
    (`Cf`, including zero-width and bidi), line- and paragraph-separator (`Zl`, `Zp`) characters are
    rejected — with `name` at most 80 and `description` at most 96 characters; an id must match
@@ -195,13 +263,15 @@ A blank, active OPS PTC conversation suggests additions and tracked description 
 
 Review the model and draft. **Send and apply** shares the names and short descriptions for one batch. Whole sources are combined as close to 50 tools as possible. When plugin metadata is missing, OPS uses an MCP namespace or a labeled name-prefix estimate. The model can only submit labels for validation. It has no shell, sandbox or file tools. OPS backs up an existing catalog, merges accepted entries, and sets `toolIndexFile` if needed. Enabling the catalog can hide unlisted tools.
 
-If a single source exceeds 64 entries or cannot fit, each send handles at most 50 entries from it. A whole source of 51–64 that fits gets one batch. Updates reuse slots. The card shows collected and unlisted tools, free slots, overflow and the last check for the unchanged catalog. It stops at 256 entries; make room before adding more. No automatic follow-up call.
+If a single source exceeds 64 entries or cannot fit, each send handles at most 50 entries from it. A whole source of 51–64 that fits gets one batch. Updates reuse slots. The card shows collected and unlisted tools, free slots, overflow and the last check for the unchanged catalog. It stops at 256 entries (flat entries plus groups); make room before adding more. No automatic follow-up call.
 
-OPS checks next-step bindings in an isolated PTC scope without running the tools. Conditional tools such as Team tasks may remain unverified. Retry failed items or send the next batch explicitly. To confirm a particular session, inspect `ops_tool_info`, select its ID with `ops_discover_tool`, then check the binding on the next step.
+The inventory scan itself is read-only. Entries marked **Not listed by the host** can be removed with **Remove N unlisted tools**, which is available even when there is no new batch. Cleanup removes only cataloged `kind: "host"` entries whose targets the live registry no longer lists; locked tools the organizer never offers and Team task tools whose services load with the board are kept, because their absence from this snapshot is not an uninstall. It calls no model, backs up the previous catalog, keeps every other entry and its revision metadata, and refreshes active sessions after the save. The same button is available beside a pending AI batch.
+
+The card and batch summaries also show the current number of existing groups. OPS checks next-step bindings in an isolated PTC scope without running the tools. Conditional tools such as Team tasks may remain unverified. Retry failed items or send the next batch explicitly. To confirm a particular session, inspect `ops_tool_info`, select its ID with `ops_discover_tool`, then check the binding on the next step.
 
 Selection lifts the OPS restriction. The host still evaluates availability at each step. Team task tools require Team mode in the root session.
 
-A completed user turn releases dynamic tools that received no call in that turn. Intermediate steps, directory lookups and cancelled or failed turns never trigger release. Resident tools and other sessions are unaffected. Select a released ID again to use it on the next step. The catalog stays on disk.
+Selections persist for the session: a completed user turn no longer releases dynamic tools that received no call in that turn, so the visible surface and SDK stay stable across turns instead of forcing a full SDK replacement on every release and reselection. Resident tools and other sessions are unaffected. The catalog stays on disk.
 
 The prompt lists equal IDs and labels once. Both PTC modes share identical OPS output types in the SDK. Runtime schemas and other plugins’ declarations stay unchanged.
 
@@ -213,56 +283,26 @@ The first save checks bindings in an isolated scope and rechecks the file before
 
 **Pin always-visible tools**, beside **Organize tools** on the detail page, edits `pinnedHostTools` without a model call or a catalog write. It lists only `kind: "host"` entries in the active `ops-ptc` catalog. A save sends exact host `target` names, and the host accepts only targets already in the catalog or pins that were already configured. A pin lets the tool bypass model selection, but an explicit `toolIndexFile`, an enabled `ops-ptc` row and effective `residentTools` and `dynamicTools` switches remain required; the host still evaluates execution authority on every step. Existing pins whose entry left the catalog are shown as ineffective and can be cleared, but cannot be added back from this card. A catalog change or a change to pin-affecting configuration during editing rejects the save and requires reopening the whitelist. Rows still using the legacy `lean-ptc` section must be migrated to `ops-ptc` before pins can be saved.
 
-## Optional legacy wizard
+## Legacy catalog wizard
 
-The legacy wizard is for at most 20 tools. Above that, **Generate catalog** opens the review flow without a model request or write. A small run requests low reasoning and an output ceiling of 128,000 tokens, not a fixed spend. Providers can enforce a lower limit or reject unsupported requests. An exhausted budget, empty answer or invalid response never triggers an automatic retry.
+**Generate catalog** rebuilds the whole `ops-ptc` catalog as a layered version 3 document. The `ops-ptc` row must be enabled with dynamic tools on; a row with no `toolIndexFile` uses `ops-tools.user.json` and gets that setting written when the catalog is saved.
 
 Open **Legacy catalog wizard** to list models. Live refresh below applies to wizard saves, not external edits. Resident tools and their aliases stay out of the directory for both existing and new agents.
 
-- **Generate and review.** For at most 20 tools, choose a model and click **Generate catalog** to spend quota on one model request.
-  The first run writes accepted entries. For changes to an existing catalog, review additions, proposed edits and entries
-  missing from the answer before saving. Cancel to leave the file alone. Saving uses no further model quota.
-  A preview expires after ten minutes. A new run, a file edit or a path change requires a fresh review.
-- **Keep existing tools.** The wizard matches IDs first, then matches by kind and target. The default merge only
-  appends additions and preserves custom names, descriptions, IDs and aliases. It rejects proposals that reassign
-  an ID, shadow a bundled ID or name a host target outside the offered list. To adopt the proposed list, check the
-  confirmation box and click **Back up and replace**. The wizard verifies a sibling `.bak-wizard-<UUID>` backup
-  before replacing the file. Invalid originals, failed backups and merges over 256 entries or 256 KiB leave it intact.
-- **When changes take effect.** Once verification and configuration succeed, active `ops-ptc` sessions using the
-  file refresh search and tool info immediately. The next step shows the new directory. Selections survive only
-  when ID, kind and target still match. The same permissions and next-step activation rule still apply.
-  The wizard reports configuration and refresh failures and retries those steps even for an identical answer.
-- **What it may write.** Only `{ id, name, description, kind, target | executor }`, rebuilt field by
-  field from the answer. The grammar is the reader's: `isIndexedToolId`, `isCatalogText` and
-  `isHostToolName` from `src/ptc/tool-index.ts`, so the wizard cannot accept a line the row would
-  then refuse as a whole document. Every refusal keeps its own reason in the card's report; an answer
-  with nothing usable writes nothing.
-- **Where it writes.** `$DSH_HOME/<toolIndexFile>`, resolved and checked exactly like the reader's
-  path (relative, no `..`, inside the home), then written atomically — temporary sibling, rename,
-  and a read-back through `parseToolIndex`. A row with no `toolIndexFile` gets
-  `ops-tools.user.json` configured when the catalog is saved.
-  A row whose configuration cannot be parsed refuses before any model call, because the reader
-  would reject that row too.
-- **What it remembers.** The last route, in `$DSH_HOME/dsh-ops/wizard.json`. The dropdown
-  preselects it; nothing else about the run is stored.
-- **What it refuses.** An id the bundled catalog already uses (the reader rejects a user document
-  that shadows one, so the entry joins the refusal ledger instead of being written), a second run
-  while one is in flight, a parent directory that resolves outside the home through a symlink, and
-  an existing catalog path that is not a regular file. Both follow-up writes are reported in the
-  result: a route that could not be remembered, or a row that still reads the bundled catalog,
-  turns the run into a reported failure even though the document was written. Residual risk, stated
-  rather than hidden: Node offers no `openat`-style write, so a process that swaps a directory for a
-  symlink between the containment check and the rename is not excluded outright. The write
-  re-resolves the directory immediately before the rename to narrow that window, and the trust
-  boundary is the operator's own DSH home — the reader makes the same assumption.
-- **What it never does.** Change the profile's default model, enable a row, or reshape an answer it
-  refused. Refusals are reported, not repaired.
+- **Generate a layered catalog.** Choose a host-provided model and click **Generate catalog**. The selected model receives tool metadata and 30-day usage summaries from local sessions (calls, session counts and last use), not messages, arguments or results. OPS first asks the model for flat names and descriptions in batches over the live host tools (excluding always-visible official tools and `ignoredHostTools` matches), retrying rejected label rows once while keeping the old labels for tools that still fail. It then asks for one whole-catalog layout decision that partitions the labeled tools into flat entries and up to 64 prefix groups, with one repair request for an invalid layout answer. `pinnedHostTools` targets remain flat entries, and existing user `executor` entries and unrelated top-level document metadata are preserved. The generated document is version 3; the configured entry cap (256 by default) counts flat entries plus groups, and every group prefix must match live host tools without overlapping flat entries or other groups.
+- **Direct write and backup.** Generation no longer has the 20-tool limit, the preview/merge/replace review, or binding verification. When the catalog changes, OPS verifies a timestamped sibling backup of an existing file before atomically replacing the catalog and emitting `catalog-saved`; version snapshots stay under `$DSH_HOME/dsh-ops/catalog-versions`. The result summary appends the saved group count; the card and batch summaries continue to show the current group count. No valid label, an invalid layout after repair, a model failure or a catalog/tool change during the model calls writes nothing.
+- **When changes take effect.** Once the atomic write, read-back validation and configuration succeed, active `ops-ptc` sessions using the file refresh search and tool info immediately. The next step shows the new directory. Selections survive only when ID, kind and target still match. The same permissions and next-step activation rule still apply. The wizard reports configuration failures; a row whose `toolIndexFile` could not be configured is reported as a failure even though the document was written.
+- **What it writes.** A complete version 3 document whose generated host entries are `{ id, name, description, kind: "host", target }` and whose groups are `{ id, name, description, prefixes }`. IDs are derived deterministically from the target or group and never shadow a bundled catalog ID; generated text must pass `isCatalogText`, `isIndexedToolId` and `isHostToolPrefix` from `src/ptc/tool-index.ts`, and the whole document must pass `parseCatalog()` and `validateToolIndexCombination()`. Invalid generated rows are not written.
+- **Where it writes.** `$DSH_HOME/<toolIndexFile>`, resolved and checked exactly like the reader's path (relative, no `..`, inside the home), then written atomically — temporary sibling, rename, and a read-back through `parseCatalog()`. A row with no `toolIndexFile` gets `ops-tools.user.json` configured when the catalog is saved. A row whose configuration cannot be parsed refuses before any model call, because the reader would reject that row too.
+- **What it remembers.** The last successful route, in `$DSH_HOME/dsh-ops/wizard.json`. The dropdown preselects it; catalog history and backup records live in `$DSH_HOME/dsh-ops/catalog-state.json` and `catalog-versions/`.
+- **What it refuses.** A second run while one is in flight; a parent directory that resolves outside the home through a symlink; an existing catalog path that is not a regular file; and any stale write when the catalog or live tool set changed during a model call. Residual risk, stated rather than hidden: Node offers no `openat`-style write, so a process that swaps a directory for a symlink between the containment check and the rename is not excluded outright. The write re-resolves the directory immediately before the rename to narrow that window, and the trust boundary is the operator's own DSH home — the reader makes the same assumption.
+- **What it never does.** Change the profile's default model, enable a row, or automatically retry a transient model error. Refused generated rows are reported, not repaired.
 
 ## Focused verification
 
 ```console
 npm run build
-node test/run.mjs discovery-catalog settings-wizard settings-runtime ptc-directory tool-index wizard-parse
+node test/run.mjs discovery-catalog settings-wizard settings-legacy-wizard-ui settings-runtime catalog-model catalog-layout catalog-planner catalog-store catalog-maintainer catalog-recovery ptc-directory tool-index wizard-parse
 ```
 
 The suite uses real Cordis scopes, system-prompt assembly and tool dispatch, with no native worker

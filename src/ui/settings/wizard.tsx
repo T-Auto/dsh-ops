@@ -30,7 +30,7 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
       if (!answer.value.revision || !answer.value.pending) throw new Error(t('wizardUnavailable'))
       setInventory(answer.value)
       if (!open) return
-      if (answer.value.pending.length) setTarget(answer.value)
+      if (answer.value.pending.length || answer.value.notListed?.length) setTarget(answer.value)
       else setEmpty(true)
     } catch (reason) {
       if (request !== generation.current) return
@@ -47,7 +47,7 @@ export function WizardCard({ api, t }: { api: RuntimeRemote; t: Translator }) {
       <p className="ops-field-hint">{t('wizardHint')}</p>
       {!target && collected && <div className="ops-catalog-review">
         <details>
-          <summary>{t('catalogCollected')} {collected.length} · {t('catalogNew')} {(inventory?.pending?.length ?? 0) - updated} · {t('catalogUpdated')} {updated}</summary>
+          <summary>{t('catalogCollected')} {collected.length}{!!inventory?.groups && ` · ${t('catalogGroups')} ${inventory.groups}`} · {t('catalogNew')} {(inventory?.pending?.length ?? 0) - updated} · {t('catalogUpdated')} {updated}</summary>
           <ul>{collected.map(name => <li key={name}>{name}
             {inventory?.notListed?.includes(name) && ` · ${t('catalogNotListed')}`}</li>)}</ul>
         </details>

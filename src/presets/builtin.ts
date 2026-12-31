@@ -46,7 +46,7 @@ export function publishesBash(mode: ModeId, enabled: boolean, bash: boolean, pla
   const plan = MODE_PLANS[mode]
   return enabled && bash && plan.shell && (platform === 'win32' || plan.shellOnPosix)
 }
-export function applyResolvedMode(root: Context, config: ModeConfig, mode: ModeId, options: BuiltinConsumerOptions = {}): void {
+export function applyResolvedMode(root: Context, config: ModeConfig, mode: ModeId, options: BuiltinConsumerOptions = {}): Promise<void> | undefined {
   const plan = MODE_PLANS[mode]
   const enabled = options.enabled !== false
   if (enabled) {
@@ -56,12 +56,14 @@ export function applyResolvedMode(root: Context, config: ModeConfig, mode: ModeI
   const gate = modeGate(root, mode, config.batchingGuidance, config.batchingTelemetry)
   // Standalone legacy mode rows leave discovery to their explicit discovery row.
   const discovery = options.discovery ?? resolveDiscoveryConfig({ enabled: false, allowedTools: [] })
-  mountConsumer(root, {
+  return mountConsumer(root, {
     id: mode, gate, core: config, files: enabled && (plan.nativeFiles || plan.ptc),
     shell: publishesBash(mode, enabled, config.bash, process.platform),
     presentation: plan.ptc ? 'ptc' : 'native', residentTools: enabled && config.residentTools,
     discovery: plan.ptc ? config.dynamicTools : options.discovery !== undefined && options.dynamic !== false && discovery.enabled,
-    native: discovery, ptc: { binaryPath: config.binaryPath, required: config.required, allowedTools: config.allowedTools, alwaysLoaded: config.alwaysLoaded, disclosurePolicy: config.disclosurePolicy, toolIndexFile: config.toolIndexFile, pinnedHostTools: config.pinnedHostTools },
+    native: discovery, ptc: { binaryPath: config.binaryPath, required: config.required, allowedTools: config.allowedTools, alwaysLoaded: config.alwaysLoaded, disclosurePolicy: config.disclosurePolicy, toolIndexFile: config.toolIndexFile, pinnedHostTools: config.pinnedHostTools, ignoredHostTools: config.ignoredHostTools,
+      ...(config.maxCatalogEntries === undefined ? {} : { maxCatalogEntries: config.maxCatalogEntries }),
+      ...(config.maxCatalogBytes === undefined ? {} : { maxCatalogBytes: config.maxCatalogBytes }) },
     directory: plan.directory,
     replaceOfficial: enabled && plan.replacementsController && (config.hideOfficialTools || config.hidePwsh),
     replacementTargets: consumerTargets(config.hideOfficialTools && (plan.nativeFiles || plan.ptc), plan.hidePwsh && config.hidePwsh && config.bash && plan.shell),

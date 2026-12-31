@@ -17,9 +17,10 @@ import type { ConsumerPlan } from './types.js'
 import { toolLookup } from '../host/tool-registry.js'
 import { installHostShellDenial } from './host-shell.js'
 
-export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
+export function mountConsumer(ctx: Context, plan: ConsumerPlan): Promise<void> | undefined {
   const { gate, core } = plan
   let ptc: ReturnType<typeof mountPtc> | undefined
+  let nativeReady: Promise<void> | undefined
   let renderShellGuidance: (agent: Agent) => string = () => ''
   const shellOwnsGuidance = (agent: Agent): boolean => Boolean(core.extraGuidance.trim()) && Boolean(renderShellGuidance(agent))
   // A shell slot whose executor never resolved must never hide the official tools it was
@@ -61,13 +62,22 @@ export function mountConsumer(ctx: Context, plan: ConsumerPlan): void {
   }
   if (plan.presentation === 'native') {
     const residents = plan.files && plan.residentTools ? (plan.residentNames ?? NATIVE_RESIDENT_RAW) : []
-    const nativeOwnsGuidance = residents.length
+    const nativeMount = residents.length
       ? mountNative(ctx, core, { id: plan.id, tools: residents, section: plan.section, gate, extraGuidanceOwner: shellOwnsGuidance })
-      : () => false
+      : undefined
+    const nativeOwnsGuidance = nativeMount ?? (() => false)
+    nativeReady = nativeMount?.ready
     if (plan.discovery || plan.native.alwaysLoaded.length || plan.external.allowed.length) mountDiscovery(ctx,
       { ...plan.native, enabled: plan.discovery }, { ...gate, guidance: core.promptPolicy, extraGuidance: core.extraGuidance,
         extraGuidanceOwner: agent => shellOwnsGuidance(agent) || nativeOwnsGuidance(agent),
         residentTools: () => residents.map(publicToolName), external: plan.external })
   } else if (plan.files) ptc = mountPtc(ctx, plan.ptc, { ...gate, guidance: core.promptPolicy, resident: plan.residentTools, dynamic: plan.discovery, directory: plan.directory })
-  if (plan.replaceOfficial) mountReplacements(ctx, { id: plan.id, targets: plan.replacementTargets, gate, keepOfficial: () => bashUnavailable, ptc })
+  const mountReplacement = (): Promise<void> | undefined => plan.replaceOfficial
+    ? mountReplacements(ctx, { id: plan.id, targets: plan.replacementTargets, gate, keepOfficial: () => bashUnavailable, ptc })
+    : undefined
+  // A replacement controller can only mask a counterpart that already exists.
+  // Publish the native surface first so its initial pass sees that counterpart;
+  // otherwise a later tools/change pass could still be pending when apply resolves.
+  if (nativeReady === undefined) return mountReplacement()
+  return nativeReady.then(() => mountReplacement())
 }

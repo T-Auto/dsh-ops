@@ -5,6 +5,7 @@ import * as discoveryModule from '../lib/discovery/index.js'
 import * as ptcModule from '../lib/publication/ptc.js'
 import { mountSessionBash } from '../lib/session-shells.js'
 import { isPresentationProbe } from '../lib/publication/presentation.js'
+import { onToolChange } from '../lib/publication/changes.js'
 import { bootHost, shutdown } from './lib/host.mjs'
 import { assert, test, report, withTempDir } from './lib/harness.mjs'
 import { executableOf, lookupOf } from './lib/tools-service.mjs'
@@ -14,15 +15,14 @@ const discovery = legacyComponent(discoveryModule)
 const ptc = legacyComponent(ptcModule)
 requireWorker('session-incremental')
 const flush = async () => { for(let i=0;i<4;i++) await new Promise(resolve => setImmediate(resolve)) }
-// rc.1 announces every publication through one global `tools/change`, and every
-// publication registrar re-reads the registry on each announcement, so a live
-// session's publication cost grows with the conditional definitions it holds and
-// the sixteen-session stress grows faster than the session count itself. The two
-// pools below are the only scale change: they keep every publication family and
+// rc.1 announces every publication through one global `tools/change`. These pools
+// were reduced while every publication re-read the registry on each announcement,
+// whichever session it named, and the sixteen-session stress grew faster than the
+// session count itself. The two pools below are the only scale change: they keep every publication family and
 // lease path the lifecycle goes through (a shared inspect, batch and single-file
 // reads, searches, metadata, a stored result) instead of mounting all sixteen
 // default discovery and PTC capabilities in each of the sixteen sessions. With
-// the full default pools one attach cost 17.1s at session 15 and the fixture
+// the full default pools one attach then cost 17.1s at session 15 and the fixture
 // overran the suite deadline (120.56s); with these pools the same sixteen
 // sessions, the same assertions and the same check count finish in seconds.
 const DISCOVERY_POOL = ['inspect_local_file', 'read_files', 'glob', 'grep', 'stat', 'result']
@@ -47,6 +47,7 @@ for (const mode of ['native', 'ptc']) await test(`new ${mode} sessions preserve 
     await ctx.plugin(discovery,{binaryPath:WORKER,required:true,allowedTools:DISCOVERY_POOL})
     await ctx.plugin(ptc,{binaryPath:WORKER,required:true,allowedTools:PTC_POOL})
     let changes=0, baselineChanges;ctx.on('tools/change',()=>{changes++})
+    const announced=[];onToolChange(ctx,scopes=>{announced.push(scopes)})
     for(let i=0;i<SESSIONS;i++){
       const agent={id:mode+'-'+i,session:{id:mode+'-'+i,header:{cwd:dir}}}
       const scope=createScope(ctx,agent);agent.ctx=scope.ctx;scopes.push(scope)
@@ -55,8 +56,9 @@ for (const mode of ['native', 'ptc']) await test(`new ${mode} sessions preserve 
       if(mode==='ptc') await agent.ctx.plugin({inject:['tools','systemPrompt'],apply(inner){selectExecutor(inner, 'ptc')}})
       await flush()
       const identities=agents.map(a=>['ops_bash','ops_load_sdk','ops_discover_tools'].map(name=>lookupOf(tools,name,a)))
-      counts.clear(); changes=0;agents.push(agent)
+      counts.clear(); changes=0; announced.length=0;agents.push(agent)
       await ctx.serial('agent/created',{agent});await flush()
+      assert.ok(announced.length>0 && announced.every(scopes=>scopes?.length && scopes.every(scope=>scope===agent)),'every change of an attach names the new session only')
       const old=agents.slice(0,-1)
       assert.equal(old.reduce((sum,a)=>sum+(counts.get(a)??0),0),0,'attach must not assemble old roots')
       old.forEach((a,j)=>['ops_bash','ops_load_sdk','ops_discover_tools'].forEach((name,k)=>assert.equal(lookupOf(tools,name,a),identities[j][k],name+' identity must survive sibling creation')))
@@ -78,8 +80,8 @@ for (const mode of ['native', 'ptc']) await test(`new ${mode} sessions preserve 
     assert.equal(agents.reduce((sum,a)=>sum+(counts.get(a)??0),0),0,'independent departure must not re-probe survivors')
     assert.equal(lookupOf(tools,'ops_load_sdk',survivor),sdk)
   } finally {
-    // Every withdrawal re-publishes through the same global `tools/change` the
-    // fixture above pays for, so one scope's disposal can touch all the others.
+    // Every withdrawal announces itself through the same global `tools/change`, and
+    // one that names no scope can touch all the others.
     // Release them one at a time and let each withdrawal settle before the next
     // instead of interleaving them all; every scope is still disposed before the
     // host.

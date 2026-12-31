@@ -189,8 +189,17 @@ function registeredDefinitions(candidate: HostTools, scope?: object): readonly T
 function registeredDefinitionsWithConditional(candidate: HostTools, scope?: object): readonly ToolDefinition[] {
   const listed = registeredDefinitions(candidate, scope)
   const key = canonicalService(candidate)
-  const extra = [...key === undefined ? [] : conditional.get(key) ?? []].filter(definition => !listed.includes(definition)
-    && registrationOf(candidate, definition.name, scope) === definition)
+  const known = key === undefined ? undefined : conditional.get(key)
+  if (known === undefined) return listed
+  // Every open session registers the same names, and a scope resolves a name to one definition:
+  // ask once per name, not once per definition.
+  const present = new Set(listed)
+  const resolved = new Map<string, ToolDefinition | undefined>()
+  const extra = [...known].filter(definition => {
+    if (present.has(definition)) return false
+    if (!resolved.has(definition.name)) resolved.set(definition.name, registrationOf(candidate, definition.name, scope))
+    return resolved.get(definition.name) === definition
+  })
   return extra.length === 0 ? listed : [...listed, ...extra]
 }
 

@@ -1,5 +1,6 @@
 import { bootHost } from './lib/host.mjs'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
+import { onToolChange } from '../lib/publication/changes.js'
 import { assert, test, report } from './lib/harness.mjs'
 import { definitionsOf } from './lib/tools-service.mjs'
 import {
@@ -22,6 +23,20 @@ async function scopeFixture(profileTools) {
   await base.plugin({ inject: ['tools'], apply(inner) { agent.ctx = createScope(inner, agent, { parent: scopeOf(base) }).ctx } })
   return { ctx, agent, names: () => definitionsOf(tools, agent).map(definition => definition.name).sort() }
 }
+
+await test('the lock attributes its restriction and release to the owning scope', async () => {
+  const { ctx, agent } = await scopeFixture(['webctl_tools'])
+  const announced = []
+  const stop = onToolChange(ctx, scopes => { announced.push(scopes) })
+  try {
+    const lock = mountSurfaceLock(agent, () => [], () => {})
+    lock.dispose()
+    assert.deepEqual(announced, [[agent], [agent]])
+  } finally {
+    stop()
+    await ctx.fiber.dispose()
+  }
+})
 
 await test('the lock hides every profile tool the keep list does not name', async () => {
   const { ctx, agent, names } = await scopeFixture(['webctl_tools', 'codeidx_tools'])

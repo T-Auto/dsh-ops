@@ -69,7 +69,7 @@ await test('real PTC loop keeps the current run_code snapshot fixed and publishe
       return call.result.value.result
     }
     assert.equal(await checkBinding(), 'function', 'the preceding turn called stat')
-    assert.equal(await checkBinding(), 'undefined', 'merely inspecting stat did not renew its selection')
+    assert.equal(await checkBinding(), 'function', 'a loaded binding stays available across completed turns')
   } finally { await host.close() }
 }))
 await test('real committed authority changes cancel pending activation while always-loaded capabilities are ready at startup', () => withTempDir('loop-mode-change', async root => {

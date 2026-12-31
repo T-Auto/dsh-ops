@@ -72,15 +72,16 @@ export class NativeFileTools {
     // registry change for an empty provider on every newly attached agent.
     if (definitions.length) {
       const { scopeOf } = await loadScopes()
+      const scope = scopeOf(this.ctx)
       if (this.stopped) throw new Error('Native file component is disposed.')
       // Own the withdrawal handle before waiting for deferred registry writes.
-      const unregister = registerNativeProviderAtScope(this.ctx, scopeOf(this.ctx), definitions, tool =>
+      const unregister = registerNativeProviderAtScope(this.ctx, scope, definitions, tool =>
         publicationRegistration(this.ctx, () => {
           if (this.stopped) throw new Error('Native file component is disposed.')
           const tools = getTools(this.ctx)
           if (typeof tools?.register !== 'function') throw new Error('Scoped tools.register unavailable')
           return tools.register(tool)
-        }))
+        }, scope))
       this.unregisterProvider = unregister
       try {
         await nativeProviderReady(unregister)

@@ -106,7 +106,7 @@ await test('gate the approved file/discovery budget and separately retain full s
     const withShell = measure([...assembly.tools, shell])
     console.log('  cl100k_base/js-tiktoken1.0.21 compact host-schema JSON:', JSON.stringify({ core, fullFileCatalogue: full, hostBash: measure([shell]), corePlusBash: withShell }))
     // The shared read_files contract includes the optional PTC joined projection.
-    assert.deepEqual(core, { tokens: 289, bytes: 1302 })
+    assert.deepEqual(core, { tokens: 296, bytes: 1324 })
     assert.ok(core.tokens <= 400, JSON.stringify(core))
     assert.ok(full.tokens > 400 && full.tokens > core.tokens, 'retain honest full-surface measurement')
     assert.ok(withShell.tokens > 400, 'the complete startup surface remains separately reported')

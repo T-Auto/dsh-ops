@@ -25,6 +25,14 @@ export function DownloadProgress({ api, id, t }: { api: RuntimeRemote; id: strin
   </label>
 }
 
+/** Release the socket behind an error response without letting disposal failures mask the UI error. */
+async function discardBody(response: Response) {
+  try {
+    if (response.body != null && typeof response.body.cancel === 'function') await response.body.cancel()
+    else if (typeof response.text === 'function') await response.text()
+  } catch { /* failure state is already reported below */ }
+}
+
 /** Reuse the Host's owner-only launch route; no new open-path remote or shell. */
 export function ManualInstall({ home, t }: { home: string; t: Translator }) {
   const [opening, setOpening] = useState(false), [failed, setFailed] = useState(false)
@@ -35,7 +43,8 @@ export function ManualInstall({ home, t }: { home: string; t: Translator }) {
         method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ app: 'explorer', path: home }),
       })
-      if (!response.ok || (await response.json()).ok !== true) setFailed(true)
+      if (!response.ok) { await discardBody(response); setFailed(true) }
+      else if ((await response.json()).ok !== true) setFailed(true)
     } catch { setFailed(true) }
     finally { setOpening(false) }
   }

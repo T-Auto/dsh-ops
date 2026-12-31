@@ -10,12 +10,16 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ProposedTool } from './wizard-parse.js'
-import { readIndexText } from '../ptc/tool-index.js'
+import { DEFAULT_CATALOG_LIMITS, readIndexText, type CatalogLimits } from '../ptc/tool-index.js'
+
+/** Temporary local copy for catalogDocument until phase 3 removes the legacy writer. */
+type ProposedTool =
+  | { id: string; name: string; description: string; kind: 'host'; target: string }
+  | { id: string; name: string; description: string; kind: 'executor'; executor: string }
 
 /** Missing is distinct from an existing document that cannot be validated. */
-export function readExisting(file: string, home?: string): string | undefined {
-  try { return readIndexText(file, 'existing catalog', home) }
+export function readExisting(file: string, home?: string, limits: CatalogLimits = DEFAULT_CATALOG_LIMITS): string | undefined {
+  try { return readIndexText(file, 'existing catalog', home, limits) }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
@@ -27,6 +31,10 @@ export interface CatalogTarget { relative: string; absolute: string }
 
 /** One refusal, in the shape the caller reports instead of throwing at the page. */
 export interface CatalogRefusal { reason: string }
+
+/** OPS state files a catalog document must never overwrite. */
+const INTERNAL_STATE_FILES = new Set(['dsh-ops/wizard.json', 'dsh-ops/catalog-state.json', 'dsh-ops/catalog-policy.json'])
+const INTERNAL_STATE_PREFIXES = ['dsh-ops/catalog-versions/']
 
 /**
  * Resolve the row's `toolIndexFile` against the DSH home.
@@ -49,6 +57,10 @@ export function resolveCatalogTarget(userFile: string | undefined, home: string)
   const absolute = path.resolve(home, userFile)
   const root = path.resolve(home)
   if (absolute !== root && !absolute.startsWith(root + path.sep)) return { reason: 'toolIndexFile must stay inside the DSH home' }
+  const normalized = process.platform === 'win32' ? segments.join('/').toLowerCase() : segments.join('/')
+  if (INTERNAL_STATE_FILES.has(normalized) || INTERNAL_STATE_PREFIXES.some(prefix => normalized.startsWith(prefix))) {
+    return { reason: 'toolIndexFile must not name an internal maintenance state file' }
+  }
   return { relative: userFile, absolute }
 }
 
@@ -59,7 +71,8 @@ export function resolveCatalogTarget(userFile: string | undefined, home: string)
  * @returns the JSON text, newline-terminated.
  */
 export function catalogDocument(tools: readonly ProposedTool[], metadata: Record<string, unknown> = {}): string {
-  return JSON.stringify({ ...metadata, version: 2, tools }, null, 2) + '\n'
+  const version = metadata.version === 3 ? 3 : 2
+  return JSON.stringify({ ...metadata, version, tools }, null, 2) + '\n'
 }
 
 /**
@@ -78,7 +91,7 @@ export function catalogDocument(tools: readonly ProposedTool[], metadata: Record
  * @param root - the directory the write must stay inside; omitted by fixtures only.
  * @param expected - when provided, recheck the reviewed contents just before rename.
  */
-export function writeCatalogAtomic(absolute: string, text: string, root?: string, expected?: { previous?: string }): void {
+export function writeCatalogAtomic(absolute: string, text: string, root?: string, expected?: { previous?: string }, limits: CatalogLimits = DEFAULT_CATALOG_LIMITS): void {
   const directory = path.dirname(absolute)
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   if (root !== undefined) {
@@ -112,7 +125,7 @@ export function writeCatalogAtomic(absolute: string, text: string, root?: string
       }
     }
     if (expected) {
-      const current = readExisting(absolute, root)
+      const current = readExisting(absolute, root, limits)
       if (current !== expected.previous) throw new Error('the catalog changed before commit')
     }
     fs.renameSync(temporary, absolute)

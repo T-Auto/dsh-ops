@@ -503,6 +503,97 @@ await test('manual recovery opens only the planned host home and reports a missi
   } finally { globalThis.fetch = original; await view.close() }
 })
 
+async function mountManualInstall(fetchImpl) {
+  const api = defaultApi(), original = globalThis.fetch
+  api.snapshot = async () => ok(missingSnapshot)
+  api.plan = async action => ok({ action, available: true, id: 'id', installHome: 'C:/DSH Home', details: ['Install into C:/other'] })
+  globalThis.fetch = fetchImpl
+  const view = await mount(DiagnosticsSection, { subject: bundleSubject, t, api })
+  try { await click(button(view.container, en.installAction)) } catch (error) {
+    globalThis.fetch = original; await view.close(); throw error
+  }
+  return { ...view, restore: async () => { globalThis.fetch = original; await view.close() } }
+}
+
+await test('manual recovery cancels non-OK response bodies on every click and resets busy state', async () => {
+  const statuses = [404, 500, 503], seen = []
+  const view = await mountManualInstall(async (url, init) => {
+    const status = statuses[seen.length]
+    let cancels = 0
+    const body = new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode(`HTTP ${status} body`)) },
+      cancel() { cancels++ },
+    })
+    const response = new Response(body, { status })
+    seen.push({ url, method: init.method, body: JSON.parse(init.body), response, cancels: () => cancels })
+    return response
+  })
+  try {
+    const open = () => button(view.container, en.openHome)
+    for (let index = 0; index < statuses.length; index++) {
+      assert.equal(open().disabled, false)
+      await click(open())
+      const last = seen[index]
+      assert.equal(seen.length, index + 1)
+      assert.deepEqual([last.url, last.method, last.body.path], ['open-in-app/open', 'POST', 'C:/DSH Home'])
+      assert.equal(last.response.status, statuses[index])
+      assert.equal(last.cancels(), 1)
+      assert.equal(last.response.bodyUsed, true)
+      assert.equal(view.container.textContent.includes(en.openHomeFailed), true)
+      assert.equal(open().disabled, false)
+    }
+  } finally { await view.restore() }
+})
+
+await test('manual recovery discards non-OK bodies without reading json and ignores cancel or text errors', async () => {
+  let jsonCalls = 0, textCalls = 0
+  const bareJson = () => { jsonCalls++; return Promise.resolve({ ok: true }) }
+  const responses = [
+    { ok: false, status: 403, json: bareJson },
+    { ok: false, status: 502, text: async () => { textCalls++; return 'bad gateway' }, json: bareJson },
+    new Response(new ReadableStream({ cancel() { return Promise.reject(new Error('stream cancel failed')) } }), { status: 500 }),
+    { ok: false, status: 500, body: { cancel: async () => { throw new Error('mock cancel failed') } }, json: bareJson },
+  ]
+  let index = 0
+  const view = await mountManualInstall(async () => responses[index++])
+  try {
+    const open = () => button(view.container, en.openHome)
+    for (let step = 0; step < responses.length; step++) {
+      await click(open())
+      assert.equal(view.container.textContent.includes(en.openHomeFailed), true)
+      assert.equal(open().disabled, false)
+    }
+    assert.equal(index, responses.length)
+    assert.equal(jsonCalls, 0)
+    assert.equal(textCalls, 1)
+  } finally { await view.restore() }
+})
+
+await test('manual recovery reads JSON on HTTP 200 and tracks busy state while the request is pending', async () => {
+  const payloads = [{ ok: true }, { ok: false }]
+  let index = 0, release
+  const view = await mountManualInstall(async () => {
+    const payload = payloads[index++]
+    if (index === 1) {
+      const gate = new Promise(resolve => { release = () => resolve(new Response(JSON.stringify(payload), { status: 200 })) })
+      return gate
+    }
+    return new Response(JSON.stringify(payload), { status: 200 })
+  })
+  try {
+    const open = () => button(view.container, en.openHome)
+    await act(async () => { open().click(); await Promise.resolve() })
+    assert.equal(open().disabled, true)
+    assert.equal(view.container.textContent.includes(en.openHomeFailed), false)
+    await act(async () => release())
+    assert.equal(open().disabled, false)
+    assert.equal(view.container.textContent.includes(en.openHomeFailed), false)
+    await click(open())
+    assert.equal(open().disabled, false)
+    assert.equal(view.container.textContent.includes(en.openHomeFailed), true)
+  } finally { await view.restore() }
+})
+
 await test('progress polls again and a denied channel does not leave a stale byte count', async () => {
   const api = defaultApi(), timers = [], original = globalThis.setTimeout
   let polls = 0, finish

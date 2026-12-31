@@ -16,7 +16,7 @@ const existingRevision: JsonSchemaNode = { type: 'string', description: 'Require
 const filePath: JsonSchemaNode = { ...string, description: 'File path; relative to session cwd.' }
 const searchPath: JsonSchemaNode = { ...string, description: 'Search root; relative to session cwd, default ".".' }
 const globFilter: JsonSchemaNode = { type: 'array', description: 'Relative glob ARRAY; "*.md" matches the top level only, "!" excludes. Also *, ?, [a-z], [!a-z], {a,b}, \\ escapes; malformed is INVALID_ARGUMENT. Omitted means all eligible files.', items: string }
-const joined: JsonSchemaNode = { type: 'boolean', description: 'PTC text: complete ranges use text instead of items (LF-joined, no added terminator).' }
+const joined: JsonSchemaNode = { type: 'boolean', description: "PTC text (inspect default: true): text joins this page's whole lines by LF, no added LF; false keeps items." }
 const dryRun: JsonSchemaNode = { type: 'boolean', description: 'Preview without writing; default false.' }
 
 const edits = bounded({ path: filePath, expectedRevision: existingRevision, edits: { type: 'array', description: '1-100 nonoverlapping edits against the same original bytes.', items: bounded({ oldText: { ...string, description: 'Nonempty text that occurs exactly once in the original.' }, newText: { ...string, description: 'Literal replacement text; empty deletes the matched text.' } }, ['oldText', 'newText']) }, dryRun }, ['path', 'expectedRevision', 'edits'])

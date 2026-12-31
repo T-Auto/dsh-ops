@@ -26,7 +26,7 @@ export async function mountIntegration(ctx: Context, config: IntegrationConfig):
   ctx.effect(() => () => { active = false }, 'dsh-ops: consumer lifetime')
   const gate = { allows: (agent: Parameters<typeof binding.allows>[0]) => active && binding.allows(agent), watch: binding.watch }
   mountDiagnostics(ctx, gate)
-  if (config.enabled) mountConsumer(ctx, {
+  if (config.enabled) await mountConsumer(ctx, {
     id: config.preset, gate, core: config.core, files: config.files, shell: config.shell,
     presentation: config.presentation, residentTools: config.residentTools, residentNames: config.residentNames,
     discovery: config.discovery, native: config.native, ptc: config.ptc, directory: false,
