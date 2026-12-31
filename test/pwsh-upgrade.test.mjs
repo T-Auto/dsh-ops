@@ -41,6 +41,10 @@ function mainArchive(file, directory) {
     header.encode()
     blocks.push(header.block, body, Buffer.alloc(512 - body.length))
   }
+  const js = Buffer.from('export {}\n')
+  const jsHeader = new tar.Header({ path: 'package/lib/index.js', mode: 0o644, size: js.length, type: 'File' })
+  jsHeader.encode()
+  blocks.push(jsHeader.block, js, Buffer.alloc(512 - js.length))
   fs.writeFileSync(file, gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)])))
 }
 
@@ -184,6 +188,8 @@ await test('a payload release records the package at its declared pin, not the m
     const publishDir = path.join(dist, 'publish', `${manifest.name}-${manifest.version}`)
     fs.mkdirSync(publishDir, { recursive: true })
     fs.writeFileSync(path.join(publishDir, 'package.json'), JSON.stringify({ ...manifest, optionalDependencies: injectedOptionalDependencies(context) }))
+    fs.mkdirSync(path.join(publishDir, 'lib'), { recursive: true })
+    fs.writeFileSync(path.join(publishDir, 'lib', 'index.js'), 'export {}\n')
     mainArchive(path.join(dist, `${manifest.name}-${manifest.version}.tgz`))
     await writeReleaseRecords(context, [{ pkg, provenance }])
     assert.equal(await stepCheck(context), 0, 'a payload pinned at its own version must pass the release gate')

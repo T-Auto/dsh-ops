@@ -89,4 +89,39 @@ await test('a JS member with no pre-pack source is rejected', () => withTempDir(
   await assert.rejects(() => checkPackedJsIntegrity(file, directory), /no pre-pack source/u)
 }))
 
+await test('an archive with no JS members is rejected', () => withTempDir('js-integrity-none', async root => {
+  const directory = stage(root)
+  const file = path.join(root, 'no-js.tgz')
+  archive(file, [member('package.json', SOURCES['package.json']), member('README.md', '')])
+  await assert.rejects(() => checkPackedJsIntegrity(file, directory), /no JS members/u)
+}))
+
+await test('a hard-link member outside package/ is rejected', () => withTempDir('js-integrity-link-outside', async root => {
+  const directory = stage(root)
+  const file = path.join(root, 'outside-link.tgz')
+  archive(file, [...faithful(), { path: 'outside/alias.js', body: '', type: 'Link', linkpath: 'package/lib/index.js' }])
+  await assert.rejects(() => checkPackedJsIntegrity(file, directory), /hard-link member/u)
+}))
+
+await test('a duplicate JS member is rejected', () => withTempDir('js-integrity-duplicate', async root => {
+  const directory = stage(root)
+  const file = path.join(root, 'duplicate.tgz')
+  archive(file, [...faithful(), member('lib/index.js', SOURCES['lib/index.js'])])
+  await assert.rejects(() => checkPackedJsIntegrity(file, directory), /duplicate member/u)
+}))
+
+await test('a traversal JS member path is rejected', () => withTempDir('js-integrity-traversal', async root => {
+  const directory = stage(root)
+  const file = path.join(root, 'traversal.tgz')
+  archive(file, [...faithful(), { path: 'package/../escape.js', body: 'export const escape = true\n' }])
+  await assert.rejects(() => checkPackedJsIntegrity(file, directory), /unsafe member path/u)
+}))
+
+await test('a corrupt archive is rejected', () => withTempDir('js-integrity-corrupt', async root => {
+  const directory = stage(root)
+  const file = path.join(root, 'corrupt.tgz')
+  fs.writeFileSync(file, Buffer.from('not a gzip archive'))
+  await assert.rejects(() => checkPackedJsIntegrity(file, directory))
+}))
+
 report('js-integrity')

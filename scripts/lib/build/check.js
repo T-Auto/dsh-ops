@@ -194,12 +194,18 @@ export async function stepCheck(context) {
   // #1340: the final tgz is the shipped unit. Re-open it against the publish
   // tree it was packed from: every JS member must be an ordinary, non-empty
   // file whose size and sha256 match the pre-pack bytes.
-  if (fs.existsSync(mainTarball) && fs.existsSync(publishDir)) {
+  const missingJsInputs = [
+    fs.existsSync(mainTarball) ? undefined : path.basename(mainTarball),
+    publishManifest === undefined ? `${path.relative(dist, publishDir)}/package.json` : undefined,
+  ].filter(Boolean)
+  if (missingJsInputs.length > 0) {
+    missing('js-integrity', `cannot verify packed JS: missing ${missingJsInputs.join(', ')}`)
+  } else {
     try {
       const members = await checkPackedJsIntegrity(mainTarball, publishDir)
       ok('js-integrity', `all ${members} packed JS member(s) are ordinary, non-empty and match the publish tree`)
     } catch (error) {
-      missing('js-integrity', error.message)
+      missing('js-integrity', String(error?.message ?? error))
     }
   }
 

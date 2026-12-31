@@ -28,13 +28,21 @@ const JS_MEMBER = /\.(?:js|mjs|cjs)$/u
  */
 export async function checkPackedJsIntegrity(file, directory) {
   const problems = []
+  const seen = new Set()
   let verified = 0
   tar.list({ file, sync: true, strict: true, onentry(entry) {
-    if (!entry.path.startsWith(PREFIX)) return
     const name = entry.path
+    const segments = name.split('/')
+    if (name.includes('\\') || name.startsWith('/') || segments.some(segment => segment === '..' || segment === '.')) {
+      problems.push(`packed tarball carries an unsafe member path: ${name}`)
+      return
+    }
     // npm pack never emits hard links; their presence means the archive is not
     // the plain file tree npm produced (the #1340 unpacking failure mode).
     if (entry.type === 'Link') { problems.push(`packed tarball carries a hard-link member: ${name}`); return }
+    if (!name.startsWith(PREFIX)) return
+    if (seen.has(name)) { problems.push(`packed tarball carries a duplicate member: ${name}`); return }
+    seen.add(name)
     if (!JS_MEMBER.test(name)) return
     if (entry.type !== 'File') { problems.push(`packed JS member is not an ordinary file: ${name}`); return }
     if (entry.size === 0) { problems.push(`packed JS member is 0 bytes: ${name}`); return }
@@ -50,9 +58,12 @@ export async function checkPackedJsIntegrity(file, directory) {
     entry.on('end', () => {
       if (packed.digest('hex') !== createHash('sha256').update(bytes).digest('hex')) {
         problems.push(`packed JS sha256 mismatch: ${name}`)
-      } else verified += 1
+      } else {
+        verified += 1
+      }
     })
   } })
   if (problems.length > 0) throw Error(`Packed JS integrity check failed:\n  - ${problems.join('\n  - ')}`)
+  if (verified === 0) throw Error('Packed tarball carries no JS members to verify')
   return verified
 }

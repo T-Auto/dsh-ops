@@ -35,8 +35,7 @@ export async function packDirectory(directory, dist) {
     // #1340: the archive is the shipped unit. Re-open it and prove every JS
     // member is an ordinary, non-empty file matching the bytes it was packed
     // from, so a corrupted tarball fails here instead of on a user's host.
-    const members = await checkPackedJsIntegrity(tarball, directory)
-    if (members === 0) throw Error('Packed tarball carries no JS members to verify')
+    await checkPackedJsIntegrity(tarball, directory)
   }
   return {
     tarball: reported.filename,
