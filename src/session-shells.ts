@@ -11,7 +11,6 @@ import { bashToolDefinition, DEFAULT_BASH_TIMEOUT_MS } from './shells.js'
 import { BashArgumentError } from './shells/argument-error.js'
 import { MODES } from './permissions.js'
 import { hostBashDefinition } from './shells/host-tool.js'
-import { withToolChange } from './publication/changes.js'
 import { publicationLeaseError, publicationLeaseState, publicationReady, publicationRegistration } from './publication/reentry.js'
 import { startSessionBash } from './shells/session-execution.js'
 import { resolveSessionDirectory } from './host/service.js'
@@ -185,7 +184,7 @@ export function mountSessionBash(ctx: Context, config: Pick<ResolvedConfig, 'pub
   const clear = (entry: Entry) => {
     // Keep cleanup isolated: one failed layer must not strand other sessions.
     try {
-      withToolChange([entry.agent], () => entry.dispose?.())
+      entry.dispose?.()
     } catch (error) {
       ctx.logger?.warn?.(`dsh-ops: bash tool teardown failed; continuing with the remaining sessions: ${errorMessage(error)}`)
     } finally {

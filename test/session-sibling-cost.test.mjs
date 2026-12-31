@@ -4,6 +4,8 @@ import { onToolChange, withToolChange } from '../lib/publication/changes.js'
 import { publicationReady, publicationRegistration } from '../lib/publication/reentry.js'
 import { acquire } from '../lib/publication/registrar.js'
 import { mountReplacements } from '../lib/publication/replacements.js'
+import { mountNative } from '../lib/publication/native.js'
+import { resolveConfig } from '../lib/config.js'
 import { surfaceOf } from '../lib/publication/surface.js'
 import { installHostShellDenial } from '../lib/assembly/host-shell.js'
 import { registerConditional, toolDefinitions } from '../lib/host/tool-registry.js'
@@ -251,6 +253,47 @@ await test('denying a host shell tool in a new session names that session', asyn
     await ctx.serial('agent/created', { agent: added, source: 'create' })
     assert.equal(lookupOf(tools, 'bash', added), undefined)
     assert.deepEqual(announced, [[added]])
+  } finally { await shutdown(ctx) }
+})
+
+await test('a scoped registration inside another session\'s window names only its own session', async () => {
+  const { ctx } = await bootHost()
+  try {
+    const first = session(ctx, 'first'), second = session(ctx, 'second')
+    const announced = []
+    onToolChange(ctx, scopes => { announced.push(scopes) })
+    withToolChange([first], () => {
+      publicationRegistration(second.ctx, () => second.ctx.get('tools').register(tool('isolated_fixture')), second)
+    })
+    assert.deepEqual(announced, [[second]])
+  } finally { await shutdown(ctx) }
+})
+
+await test('a non-shared resident native tool names its session when published and withdrawn', async () => {
+  const { ctx } = await bootHost()
+  try {
+    const agents = [], announced = []
+    ctx.provide('agents', { list: () => agents })
+    ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access', workspaceRoot: process.cwd() }) })
+    ctx.provide('subprocess', { spawn() { throw new Error('fixture never executes') } })
+    await ctx.plugin({ apply(inner) {
+      mountNative(inner, resolveConfig({ binaryPath: process.execPath, required: true }), {
+        id: 'non-shared-resident', tools: ['replace'], section: null, gate: { allows: () => true },
+      })
+    } })
+    const added = session(ctx, 'added')
+    onToolChange(ctx, scopes => { announced.push(scopes) })
+    agents.push(added)
+    await ctx.serial('agent/created', { agent: added })
+    await settle()
+    assert.ok(lookupOf(ctx.get('tools'), publicToolName('replace'), added), 'the non-shared resident tool is published')
+    assert.ok(announced.length > 0 && announced.every(scopes => scopes?.length === 1 && scopes[0] === added),
+      'publishing a non-shared resident names only its session')
+    announced.length = 0
+    await ctx.serial('agent/disposed', { agent: added })
+    await settle()
+    assert.ok(announced.length > 0 && announced.every(scopes => scopes?.length === 1 && scopes[0] === added),
+      'withdrawing a non-shared resident names only its session')
   } finally { await shutdown(ctx) }
 })
 

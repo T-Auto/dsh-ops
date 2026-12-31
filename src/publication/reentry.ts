@@ -227,7 +227,9 @@ function queueFor(ctx: Context): Queue {
  * @returns the disposer of this registration.
  */
 export function publicationRegistration(ctx: Context, apply: () => (() => void), scope?: object): () => void {
-  const attributed = <T>(action: () => T): T => scope === undefined ? withoutToolChange(action) : withToolChange([scope], action)
+  const attributed = <T>(action: () => T): T => scope === undefined
+    ? withoutToolChange(action)
+    : withoutToolChange(() => withToolChange([scope], action))
   const attributedApply = (): (() => void) => {
     const undo = attributed(apply)
     return () => attributed(undo)

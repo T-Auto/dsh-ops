@@ -151,7 +151,7 @@ export function apply(root: Context, raw?: unknown): void {
             // One restriction per complete plan; never partially hide when a
             // single required replacement is absent.
             if (plan.deny.length) {
-              const lift = publicationRegistration(entry.context, () => getTools(entry.context)!.restrict!({ deny: plan.deny }))
+              const lift = publicationRegistration(entry.context, () => getTools(entry.context)!.restrict!({ deny: plan.deny }), agent)
               entry.lifts.push(lift)
               const lease = publicationLeaseState(lift)
               // A deferred mask is verified once it settles; its own tools/change
