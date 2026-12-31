@@ -57,6 +57,8 @@ export interface WizardResult {
   file?: string
   /** Entries the run kept. */
   kept?: number
+  /** Groups in the saved catalog. */
+  groups?: number
   /** Proposals the parser refused; the run still writes the entries it kept. */
   discarded?: WizardDiscard[]
 }

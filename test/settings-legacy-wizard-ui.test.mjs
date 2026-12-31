@@ -203,4 +203,15 @@ await test('a single offered model with no memory can start a review', async () 
   await card.close()
 })
 
+await test('the result summary reports the saved group count', async () => {
+  const card = await mount({ wizardModels: async () => ok(catalog),
+    wizardRun: async () => ok({ status: 'written', file: 'ops-tools.user.json', message: 'wrote 2 entries and 3 groups', kept: 2, groups: 3 }) })
+  await flush()
+  const run = [...card.container.querySelectorAll('button')].find(node => node.textContent === t('legacyWizardRun'))
+  await act(async () => { run.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const status = card.container.querySelector('[role=status]')
+  assert.equal(status.textContent, `${t('wizardWritten')} ops-tools.user.json · ${t('catalogGroups')} 3`)
+  await card.close()
+})
+
 report('settings-legacy-wizard-ui')

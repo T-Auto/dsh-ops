@@ -279,7 +279,7 @@ await test('installer failures never report applied effects without successful s
     assert.equal(result.effectState, effect)
   }
 })
-await test('the installed wizard RPCs preview and merge through the owner gateway without a second model call', async () => {
+await test('the installed wizard RPCs generate a layered catalog through the owner gateway', async () => {
   const ctx = new Context(); ctx.logger.level = 0
   const file = 'gateway-catalog.json', absolute = path.join(TEST_HOME, file)
   const item = id => ({ id, name: id, description: 'Fixture', kind: 'host', target: id })
@@ -290,7 +290,17 @@ await test('the installed wizard RPCs preview and merge through the owner gatewa
     ctx.provide('remoteAccess', { decide: () => ({ kind: 'allow' }) })
     ctx.provide('settings', { async update(namespace, value) { wrote.push({ namespace, value }) } })
     ctx.provide('llm', { listProviders: () => [{ id: 'p' }], listModels: async () => [{ id: 'm' }],
-      async *stream() { calls++; yield { type: 'text-delta', text: JSON.stringify({ tools: [item('fresh')] }) } } })
+      async *stream(options) {
+        calls++
+        if (options.tools?.[0]?.name === 'ops_submit_and_check_catalog') {
+          const batch = JSON.parse(options.messages[0].content[0].text.split('\n').at(-1))
+          yield { type: 'block-end', block: { type: 'tool-call', name: 'ops_submit_and_check_catalog', arguments: JSON.stringify({ entries: batch.map(tool => ({ index: tool.index, name: 'Fresh', description: 'Fresh tool.' })) }) } }
+          yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        } else {
+          yield { type: 'text-delta', text: JSON.stringify({ groups: [], flat: ['fresh'] }) }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        }
+      } })
     ctx.provide('tools', { getAll: () => [{ name: 'fresh' }] })
     ctx.on('dsh-ops/catalog-saved', path => refreshed.push(path))
     await ctx.plugin(Registry); await ctx.plugin(Subprocess, {}); await ctx.plugin(Gateway, {})
@@ -298,24 +308,22 @@ await test('the installed wizard RPCs preview and merge through the owner gatewa
     await new Promise(resolve => setImmediate(resolve))
     const peer = ownerPeer(ctx, active())
     const invoke = (method, args) => ctx.typertGateway.invoke({ namespace: 'opsSettings', method, args, peer })
-    const proposal = await invoke('wizardRun', { choice: { provider: 'p', model: 'm' } })
-    assert.equal(proposal.status, 'preview', JSON.stringify(proposal))
-    const decision = { id: proposal.preview.id, mode: 'merge' }
-    await assert.rejects(invoke('wizardApply', { decision: { ...decision, file: 'elsewhere' } }), /failed boundary validation/)
-    assert.deepEqual(refreshed, [])
-    const saved = await invoke('wizardApply', { decision })
-    assert.equal(saved.status, 'written', JSON.stringify(saved))
-    assert.equal(calls, 1)
+    const result = await invoke('wizardRun', { choice: { provider: 'p', model: 'm' } })
+    assert.equal(result.status, 'written', JSON.stringify(result))
+    assert.equal(result.file, file)
+    assert.equal(result.groups, 0)
+    assert.equal(calls, 2)
     assert.deepEqual(refreshed, [absolute])
-    assert.deepEqual(JSON.parse(fs.readFileSync(absolute)).tools, [item('manual'), item('fresh')])
+    const saved = JSON.parse(fs.readFileSync(absolute))
+    assert.equal(saved.version, 3)
+    assert.deepEqual(saved.tools.map(entry => entry.target), ['fresh'])
     const pins = await invoke('wizardPins', {})
     assert.equal(pins.configured, true, JSON.stringify(pins))
-    assert.deepEqual(pins.entries.map(row => row.target), ['manual', 'fresh'])
+    assert.deepEqual(pins.entries.map(row => row.target), ['fresh'])
     assert.deepEqual(pins.pinned, [])
     const updated = await invoke('wizardSetPins', { request: { revision: pins.revision, pinned: ['fresh'] } })
     assert.deepEqual(updated.pinned, ['fresh'])
     assert.deepEqual(wrote, [{ namespace: 'dsh-ops', value: { 'ops-ptc': { pinnedHostTools: ['fresh'] } } }])
   } finally { await ctx.fiber.dispose() }
 })
-
 report('settings-runtime')

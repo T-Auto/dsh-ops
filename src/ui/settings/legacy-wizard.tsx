@@ -14,8 +14,9 @@ import type { Translator } from './locales.js'
 
 /** One sentence per outcome; a failure keeps the host's own words. */
 function resultText(value: WizardResult, t: Translator): string {
-  if (value.status === 'written') return `${t('wizardWritten')} ${value.file ?? ''}`.trim()
-  if (value.status === 'unchanged') return t('wizardUnchanged')
+  const groups = value.groups === undefined ? '' : ` · ${t('catalogGroups')} ${value.groups}`
+  if (value.status === 'written') return `${t('wizardWritten')} ${value.file ?? ''}`.trim() + groups
+  if (value.status === 'unchanged') return t('wizardUnchanged') + groups
   if (value.status === 'cancelled') return t('wizardCancelled')
   if (value.answerProblem) return t(({ budget: 'wizardBudget', empty: 'wizardEmpty', format: 'wizardFormat', batch: 'wizardBatch' } as const)[value.answerProblem])
   return `${t('wizardFailed')} ${value.message}`
@@ -114,7 +115,10 @@ export function LegacyWizard({ api, t, review }: { api: RuntimeRemote; t: Transl
         text: [resultText(value, t), value.backup && t('wizardBackup', { file: value.backup }),
           refused ? t('wizardDiscarded', { count: String(refused) }) : ''].filter(Boolean).join(' · '),
       })
-      if (value.status !== 'cancelled') void load(() => mounted.current)
+      if (value.status !== 'cancelled') {
+        void load(() => mounted.current)
+        if (value.status === 'written' || value.status === 'unchanged') review?.()
+      }
     } catch (error) {
       if (mounted.current && decision) setPreview(undefined)
       if (mounted.current) setNote({ ok: false, text: error instanceof Error ? error.message : String(error) })
