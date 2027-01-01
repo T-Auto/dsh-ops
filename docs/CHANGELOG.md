@@ -7,6 +7,8 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.14] — [release notes](release-notes/v0.5.14.md)
+
 - Restrict catalog retention to generated backup and snapshot files, ignore linked session directories, and disclose usage summaries before generation. / 目录清理仅处理生成的备份和快照文件，忽略链接到别处的会话目录，并在生成前说明用量统计的发送范围。
 - Verify the JavaScript members of the final release archive against the staged sources. / 发布前对照暂存源文件校验最终归档中的 JavaScript 文件。
 

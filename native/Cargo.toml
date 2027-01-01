@@ -36,7 +36,7 @@ resolver = "3"
 # reads it through `version.workspace = true`, so the crate never declares a
 # version of its own.
 [workspace.package]
-version = "0.5.13"
+version = "0.5.14"
 
 [profile.release]
 strip = true
