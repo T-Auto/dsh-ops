@@ -59,7 +59,7 @@ export function safeSessionId(value: unknown): string | undefined {
 /** Whether `child` is `parent` or lies below it, on resolved paths. */
 function within(child: string, parent: string): boolean {
   const relative = path.relative(parent, child)
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
 }
 
 /**

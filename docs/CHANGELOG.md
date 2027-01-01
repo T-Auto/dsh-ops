@@ -7,6 +7,9 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Fix path-containment checks treating a child named `..foo` as outside its root: panel capture now refuses a `..`-prefixed workspace inside the DSH home, and disk status measures `..`-prefixed children instead of skipping them as out-of-root (#1407).
+- 修复路径包含检查将名为 `..foo` 的子项误判为根目录之外的问题：面板捕获现在会拒绝 DSH home 内 `..` 前缀的工作区，磁盘状态也会计量 `..` 前缀的子项，而不再将其作为 out-of-root 跳过（#1407）。
+
 - Restrict catalog retention to generated backup and snapshot files, ignore linked session directories, and disclose usage summaries before generation. / 目录清理仅处理生成的备份和快照文件，忽略链接到别处的会话目录，并在生成前说明用量统计的发送范围。
 - Verify the JavaScript members of the final release archive against the staged sources. / 发布前对照暂存源文件校验最终归档中的 JavaScript 文件。
 

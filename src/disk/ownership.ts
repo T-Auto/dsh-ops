@@ -228,7 +228,7 @@ export const RESOURCES: readonly ResourceSpec[] = Object.freeze([
       // Same ownership rule as the collector: never report a capture directory
       // inside the DSH home, and never name a relative workspace.
       const relative = path.relative(ctx.home, ctx.workspace)
-      const insideHome = relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+      const insideHome = relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
       if (insideHome) return []
       return [{ path: path.join(ctx.workspace, '.dsh-ops', 'panel'), boundary: ctx.workspace }]
       return []

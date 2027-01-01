@@ -432,6 +432,7 @@ await test('the sink refuses cwds and ids it cannot write safely', async () => {
     assert.equal(panelPaths(cwd, '', { env: SYNTHETIC_HOME }), undefined, 'an empty id is refused')
     assert.equal(panelPaths(cwd, 'x'.repeat(200), { env: SYNTHETIC_HOME }), undefined, 'an over-long id is refused')
     assert.equal(panelPaths(cwd, 'sess-1', { env: { DSH_HOME: cwd } }), undefined, 'a cwd inside the DSH home is refused')
+    assert.equal(panelPaths(path.join(cwd, '..ws'), 'sess-1', { env: { DSH_HOME: cwd } }), undefined, 'a ..-prefixed child of the DSH home is still inside it')
     assert.equal(safeSessionId('sess-1_ok.2'), 'sess-1_ok.2')
 
     const collector = createPanelCollector({ config: resolvePanelConfig({ capture: true }), env: { DSH_HOME: cwd } })
