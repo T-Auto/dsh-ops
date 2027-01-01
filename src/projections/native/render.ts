@@ -182,7 +182,7 @@ function diff(args: Row, value: Row): string[] {
 function displayPath(raw: string, base: string | undefined): string {
   if (typeof base !== 'string' || !path.isAbsolute(base) || !path.isAbsolute(raw)) return label(raw)
   const rel = path.relative(base, raw)
-  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return label(rel.replaceAll('\\', '/'))
+  if (rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) return label(rel.replaceAll('\\', '/'))
   return label(raw)
 }
 

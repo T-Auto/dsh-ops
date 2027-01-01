@@ -177,6 +177,20 @@ await test('links are reported and never followed, and an out-of-root target is 
   })
 })
 
+await test('a ..-prefixed child name is measured, not treated as an escape', async () => {
+  await withTempDir('disk-status-dotdot', (dir) => {
+    const root = path.join(dir, 'root')
+    write(path.join(root, '..foo', 'data.bin'), 42)
+    write(path.join(root, 'plain.bin'), 8)
+    const value = measureTree(root, { boundary: dir })
+    assert.equal(value.bytes, 50, 'the ..foo child counts toward the tree')
+    assert.equal(value.skipped.some((skip) => skip.reason === 'out-of-root'), false)
+    const refused = measureTree(path.join(dir, 'root'), { boundary: path.join(dir, 'elsewhere') })
+    assert.equal(refused.bytes, 0, 'a real escape is still refused')
+    assert.equal(refused.skipped[0].reason, 'out-of-root')
+  })
+})
+
 await test('permission failures degrade to a skip instead of throwing', async () => {
   const posix = process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0
   if (!posix) {

@@ -17,7 +17,7 @@ const record = (value: unknown): value is Record<string, unknown> => typeof valu
 
 function assertPhysicalDirectory(directory: string, anchor: string): void {
   const relative = path.relative(anchor, directory)
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Bash removal target must be inside DSH_HOME')
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('Bash removal target must be inside DSH_HOME')
   let current = anchor
   for (const part of relative.split(path.sep)) {
     current = path.join(current, part)

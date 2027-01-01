@@ -65,7 +65,7 @@ const EMPTY: () => Measure = () => ({
 /** Whether child is root itself or lies below it, on resolved paths only. */
 export function insideRoot(child: string, root: string): boolean {
   const relative = path.relative(path.resolve(root), path.resolve(child))
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
 }
 
 function errorCode(error: unknown): string | null {
