@@ -55,7 +55,7 @@ function installHostShellDenial(ctx: Context, config: ResolvedConfig): void {
     if (lifts.has(agent) || !agent?.ctx) return
     try {
       const names = visibleNames(tools, agent).filter(name => denied.has(name))
-      if (names.length) lifts.set(agent, publicationRegistration(agent.ctx, () => getTools(agent.ctx)!.restrict!({ deny: names })))
+      if (names.length) lifts.set(agent, publicationRegistration(agent.ctx, () => getTools(agent.ctx)!.restrict!({ deny: names }), agent))
     } catch (error) {
       if (!warned) {
         warned = true

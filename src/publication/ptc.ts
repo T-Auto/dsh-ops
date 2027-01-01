@@ -39,7 +39,7 @@ import { activationIsPtc, inspectPresentation, isPresentationProbe } from './pre
 import { visibleNames } from './surface.js'
 import { publicationRegistration, publicationReady } from './reentry.js'
 import { retired as retiredLegacyRow } from '../settings/legacy.js'
-import { emitToolChange, withToolChange } from './changes.js'
+import { emitToolChange, onToolChange, withToolChange } from './changes.js'
 import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup, type ToolStepOrSet } from '../adapter/dsh/tools-compat.js'
 export { resolvePtcConfig } from '../config.js'
 export const name = 'dsh-ops-ptc'
@@ -662,7 +662,7 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
               && await activationIsPtc(prompt, activation, tools),
             whenSync: activationScope => activationScope === agent && permitted(agent, api) && selected(entry, api)
               && isPtcScopeSync(tools, activationScope) === true,
-          })))
+          }), agent))
         }
         if (catalog && gate.dynamic !== false) {
           publish('discover_tool', discoveryDefinition(execute(entry, 'discover_tool')))
@@ -845,9 +845,15 @@ export function mountPtc(root: Context, rawConfig: unknown, gate: PtcGate = { al
       }
     })
     if (gate.watch) ctx.effect(() => gate.watch!(refresh), 'dsh-ops: PTC consumer observer')
-    // Reapply the relevant restriction when late tools register.
-    if (catalog || baseline) ctx.effect(() => ctx.on('tools/change', () => {
-      for (const [, entry] of entries) entry.surface?.refresh()
+    // Reapply the relevant restriction when late tools register for this scope or an
+    // ancestor. A sibling session's publication cannot move this scope's inherited names.
+    const { loadScopes } = await import('../adapter/dsh/host.js')
+    const { scopeChainOf } = await loadScopes()
+    if (catalog || baseline) ctx.effect(() => onToolChange(ctx, scopes => {
+      for (const [agent, entry] of entries) {
+        if (scopes?.length && !scopes.some(scope => scopeChainOf(agent).includes(scope))) continue
+        entry.surface?.refresh()
+      }
     }), 'dsh-ops: surface lock registry watch')
     const renderGuidance = (agent: Agent, stepOrSet?: ToolStepOrSet): string => {
       const entry = entries.get(agent)

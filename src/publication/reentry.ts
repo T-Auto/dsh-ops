@@ -1,7 +1,7 @@
 /** Registry writes share one refusal window across all rows in a host root. */
 import type { Context } from '../adapter/dsh/types.js'
 import { rootOf } from '../adapter/dsh/root.js'
-import { unwrapListenerFailure } from './changes.js'
+import { unwrapListenerFailure, withoutToolChange, withToolChange } from './changes.js'
 
 const REFUSAL = 'session append cannot reenter while another append is being published'
 const delays = [25, 100, 400, 1000] as const
@@ -218,13 +218,20 @@ function queueFor(ctx: Context): Queue {
  * Disposed owners return a tracked cancelled lease; readiness never reports success.
  * Cancel before disposing a row so pending work can never revive its context.
  */
-export function publicationRegistration(ctx: Context, apply: () => (() => void)): () => void {
+export function publicationRegistration(ctx: Context, apply: () => (() => void), scope?: object): () => void {
+  const attributed = <T>(action: () => T): T => scope === undefined
+    ? withoutToolChange(action)
+    : withoutToolChange(() => withToolChange([scope], action))
+  const attributedApply = (): (() => void) => {
+    const undo = attributed(apply)
+    return () => attributed(undo)
+  }
   let resolve!: () => void, reject!: (error: unknown) => void
   const ready = new Promise<void>((yes, no) => { resolve = yes; reject = no })
   // Synchronous grant changes cannot await publication. Lifecycle callers can
   // still await this original promise and roll back a later permanent failure.
   void ready.catch(() => {})
-  const work: Work = { wanted: true, state: 'pending', active: () => publicationOwnerLive(ctx), apply, ready, resolve, reject }
+  const work: Work = { wanted: true, state: 'pending', active: () => publicationOwnerLive(ctx), apply: attributedApply, ready, resolve, reject }
   let lifetime: (() => void) | undefined
   const dispose = () => { lifetime?.() }
   registrations.set(dispose, work)

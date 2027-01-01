@@ -49,6 +49,12 @@ export function withToolChange<T>(scopes: readonly object[], action: () => T): T
   changing = { scopes: previous && !previous.consumed ? previous.scopes.length && scopes.length ? [...previous.scopes, ...scopes] : [] : scopes, consumed: false }
   try { return action() } finally { changing = previous }
 }
+/** Run a write whose reach is unknown, so an enclosing window never narrows it to that window's scopes. */
+export function withoutToolChange<T>(action: () => T): T {
+  const previous = changing
+  changing = undefined
+  try { return action() } finally { changing = previous }
+}
 /**
  * Read the scope the HOST attributed a change to, when it names one.
  *

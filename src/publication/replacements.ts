@@ -315,7 +315,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
           const dispose = publicationRegistration(agent.ctx, () => {
             if (!isCurrent(agent, entry)) return () => {}
             return getTools(agent.ctx)!.restrict!({ deny: hiddenNames })
-          })
+          }, agent)
           const newLease = publicationLeaseState(dispose)
           if (!isCurrent(agent, entry) || newLease === 'cancelled' || newLease === 'failed') {
             dispose()
@@ -390,7 +390,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
               ctx.logger.warn(`dsh-ops: ${mode} replacement scope linkage unavailable; keeping official tools for this agent`)
             }
             return unregister
-          })
+          }, agent)
           const lease = publicationLeaseState(dispose)
           // Never cache a lease the host never admitted: a cancelled registration
           // (owner unloading) or a failed one would shadow nothing while the

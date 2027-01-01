@@ -7,6 +7,15 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Backport the scoped publication refresh chain (#1301, #1380) onto the 0.5.11 / DSH 0.3 line: scoped
+  registry writes name their owning scope through `publicationRegistration`, conditional table
+  rebuilds and surface-lock refreshes skip changes from unrelated sibling scopes, and conditional
+  lookups ask once per name instead of once per registered definition. All publication features
+  (discovery, dynamic tools, official-tool replacement) remain enabled (#1301).
+- 将作用域归因的发布刷新链（#1301、#1380）移植到支持 DSH 0.3 的 0.5.11 分支：注册写入携带所属会话
+  作用域，兄弟会话的工具变更不再触发本会话的整表重建与 surface lock 刷新，条件工具按名称去重查询。
+  discovery、动态工具与官方工具替换功能全部保留（#1301）。
+
 ## [0.5.11] — [OPS-PTC and catalog maintenance](release-notes/v0.5.11.md)
 
 - Text inspection no longer repeats the last line of the previous page when paging a legacy

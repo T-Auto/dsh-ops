@@ -98,7 +98,7 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
               && !await activationIsPtc(prompt, activation, tools),
             whenSync: activationScope => activationScope === agent && cover(agent)
               && isPtcScopeSync(tools, activationScope) === false,
-          }))
+          }), scope)
           registrations.push(remove)
           return remove
         }, { inheritable: false, priority: 10 })
