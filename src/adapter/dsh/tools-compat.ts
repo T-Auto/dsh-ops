@@ -150,12 +150,21 @@ function registeredDefinitions(candidate: ToolsServiceCompat, scope?: object): r
 function registeredDefinitionsWithConditional(candidate: ToolsServiceCompat, scope?: object): readonly ToolDefinition[] {
   const listed = registeredDefinitions(candidate, scope)
   const key = canonicalService(candidate)
-  const extra = [...key === undefined ? [] : conditional.get(key) ?? []].filter(definition => !listed.includes(definition)
-    // Reachability comes from the host: an include belongs to the layer that
-    // registered it, so `registered()` resolves it for that scope and its
-    // descendants only. A sibling scope, or the unscoped view of a scoped
-    // registration, must not see it in its enumeration.
-    && typeof candidate.registered === 'function' && candidate.registered(definition.name, scope) === definition)
+  const known = key === undefined ? undefined : conditional.get(key)
+  if (known === undefined) return listed
+  // Reachability comes from the host: an include belongs to the layer that
+  // registered it, so `registered()` resolves it for that scope and its
+  // descendants only. A sibling scope, or the unscoped view of a scoped
+  // registration, must not see it in its enumeration.
+  // Every open session registers the same names, and a scope resolves a name to one definition:
+  // ask once per name, not once per definition.
+  const knownSet = new Set<ToolDefinition>(known)
+  const extra: ToolDefinition[] = []
+  if (typeof candidate.registered !== 'function') return listed
+  for (const name of new Set([...knownSet].map(definition => definition.name))) {
+    const definition = candidate.registered(name, scope)
+    if (definition !== undefined && knownSet.has(definition) && !listed.includes(definition)) extra.push(definition)
+  }
   return extra.length === 0 ? listed : [...listed, ...extra]
 }
 
