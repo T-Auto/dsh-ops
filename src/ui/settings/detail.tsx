@@ -122,9 +122,10 @@ export function statusView(snapshot: RuntimeSnapshot | undefined, t: Translator)
     { label: t('statusExecutor'), value: executor },
     { label: t('statusBashPath'), value: uniform?.file ?? none(t) },
     { label: t('statusGit'), value: snapshot.git.length === 0 ? none(t) : snapshot.git.join(', ') },
-    { label: t('statusPwsh'), value: snapshot.powerShell.supported
-      ? `${t('statusPwshReady')}${snapshot.powerShell.version === undefined ? '' : `（${snapshot.powerShell.version}）`}`
-      : planLine(snapshot.powerShell.unavailable ?? none(t), t) },
+    // `supported` is about the WinGet install/upgrade action, not the host pwsh itself.
+    { label: t('statusPwsh'), value: snapshot.powerShell.version === undefined
+      ? planLine(snapshot.powerShell.unavailable ?? none(t), t)
+      : `${t('statusPwshReady')}（${snapshot.powerShell.version}）` },
   ]
   return { summary, facts, note }
 }

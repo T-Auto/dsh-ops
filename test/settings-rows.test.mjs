@@ -107,7 +107,7 @@ await test('the status card reports the resolved executor and its candidates', (
   assert.equal(view.summary, en.summaryNiubashBundled)
   // The optional `<DSH_HOME>` copy is not a fact of the running executor.
   assert.deepEqual(view.facts.map(fact => fact.value), ['win32', `${en.engineNiubash}（${en.sourceBundled}）`,
-    bundled.file, 'C:/Git/bin/bash.exe', en.statusPwshReady])
+    bundled.file, 'C:/Git/bin/bash.exe', en.statusNone])
   // An explicit path is reported as such, with its engine.
   const git = { ...bundled, source: 'config', engine: 'msys', file: 'C:/Git/bin/bash.exe' }
   const configured = statusView({ ...base, modes: [git], bash: { available: true, source: 'config', engine: 'msys', file: git.file, detail: 'configured bash executable' } }, t)
@@ -122,6 +122,21 @@ await test('the status card reports the resolved executor and its candidates', (
   // A mode that publishes Bash but resolves nothing missing is the actionable case.
   assert.equal(statusView({ ...base, modes: [{ ...bundled, available: false, source: 'missing', engine: 'none', file: undefined }],
     bash: { available: false, source: 'missing', engine: 'none', detail: 'no payload' } }, t).summary, en.summaryMissing)
+})
+
+await test('the PowerShell 7 status follows the detected host version, not WinGet support', () => {
+  const base = { platform: 'win32', modes: [], git: [], managed: [] }
+  const pwsh = snapshot => statusView(snapshot, t).facts.find(fact => fact.label === en.statusPwsh)?.value
+  // A host pwsh exists even when WinGet cannot install or upgrade it.
+  assert.equal(pwsh({ ...base, powerShell: { supported: false, guidance: '',
+    unavailable: 'WinGet is unavailable. Install or repair Microsoft App Installer, or use the official PowerShell installer; no installation was attempted.',
+    version: '7.7.1' } }), `${en.statusPwshReady}（7.7.1）`)
+  // WinGet being available does not mean PowerShell 7 is installed.
+  assert.equal(pwsh({ ...base, powerShell: { supported: true, guidance: '' } }), en.statusNone)
+  // With neither, the actionable WinGet reason is shown.
+  assert.equal(pwsh({ ...base, powerShell: { supported: false, guidance: '',
+    unavailable: 'WinGet is unavailable. Install or repair Microsoft App Installer, or use the official PowerShell installer; no installation was attempted.' } }),
+    en.pwshMissing)
 })
 
 await test('the executor card reads the saved rows and writes exactly one choice', () => {
