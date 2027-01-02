@@ -7,6 +7,7 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Report PowerShell 7 as available from the detected host `version` in the Runtime status card, separately from whether WinGet can install or upgrade it; when no version is detected, show the WinGet reason or "None detected". / 运行时状态卡的「PowerShell 7」改为按检测到的宿主 `version` 判断可用，与 WinGet 安装/升级能力分开显示；未检测到版本时显示 WinGet 原因或「未检测到」。
 ## [0.5.14] — [release notes](release-notes/v0.5.14.md)
 
 - Restrict catalog retention to generated backup and snapshot files, ignore linked session directories, and disclose usage summaries before generation. / 目录清理仅处理生成的备份和快照文件，忽略链接到别处的会话目录，并在生成前说明用量统计的发送范围。
