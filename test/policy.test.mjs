@@ -57,6 +57,8 @@ await test('resident-only routing omits unavailable operation hints and includes
   const discovery = renderToolingPolicy({ published: [publicToolName('discover_tools')], shellComponent: false })
   assert.ok(discovery.includes(publicToolName('discover_tools')))
   assert.match(discovery, /next model step/)
+  assert.match(discovery, /^# On-demand tools\n/)
+  assert.equal(discovery.includes('# Repository file tools'), false)
   for (const name of files) assert.equal(discovery.includes(name), false)
 })
 // #408: the document readers are only reachable through discovery, so the only routing
@@ -73,6 +75,19 @@ await test('discovery routing names the document case and the Office-authoring b
   const residentOnly = renderToolingPolicy({ published: [publicToolName('read_files')], shellComponent: false })
   assert.equal(residentOnly.includes('.pdf'), false)
   assert.equal(residentOnly.includes('office skill'), false)
+})
+// #1133: the discovery section reuses this renderer, so a shared pool would print the
+// file-tool heading twice. The caller pins its own heading; a derived heading stays the
+// default when the pool really is the resident file table.
+await test('an explicit heading replaces the derived one and leaves the table intact (#1133)', () => {
+  const shared = [publicToolName('discover_tools'), publicToolName('read_pdf')]
+  assert.match(renderToolingPolicy({ published: shared, shellComponent: false }), /^# Repository file tools\n/)
+  const discovery = renderToolingPolicy({ published: shared, shellComponent: false, heading: '# On-demand tools' })
+  assert.match(discovery, /^# On-demand tools\n/)
+  assert.equal(discovery.includes('# Repository file tools'), false)
+  assert.match(discovery, /Read supported PDF text-layer pages/, 'only the heading changes')
+  assert.match(renderToolingPolicy({ published: shared, shellComponent: false, heading: '   ' }), /^# Repository file tools\n/,
+    'a blank override falls back to the derived heading')
 })
 await test('shell routing prefers bash and leaves PowerShell ownership with the host', () => {
   const text = renderToolingPolicy({ published: [BASH_TOOL, 'pwsh'] })
