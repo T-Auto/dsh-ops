@@ -16,7 +16,7 @@ import { acquireSharedFile, isSharedFileApi } from './scope-owner.js'
 import type { PublicationGate } from './types.js'
 import { publicationError, publicationReady, publicationRegistration } from './reentry.js'
 import type { PublicationLease } from './registrar.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, type ToolStepLike } from '../host/tool-registry.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, sameOfferedDefinition, toolExecutable, type ToolStepLike } from '../host/tool-registry.js'
 
 type ResidentName = Parameters<NativeFileTools['definition']>[0]
 
@@ -86,7 +86,7 @@ export function mountNative(root: Context, config: ResolvedConfig, publication: 
         return { ...definition, execute: async (args: unknown, exec: Parameters<typeof definition.execute>[1]) => {
           if (stopped || entries.get(agent) !== entry || !cover(agent) || exec.agent !== agent
             || !await isNativePresentation(prompt, agent, exec.signal, tools).catch(() => false) || stopped || !cover(agent)
-            || toolExecutable(tools, definition.name, agent, executionToolStep(exec)) !== registration(definition.name)) {
+            || !sameOfferedDefinition(toolExecutable(tools, definition.name, agent, executionToolStep(exec)), registration(definition.name))) {
             return failure('POLICY_DENIED', 'Native capability belongs to a different or inactive scope.')
           }
           return definition.execute(args, exec)
