@@ -14,7 +14,7 @@ import { publicToolName } from '../lib/policy.js'
 import { acquire, publishedDefinition } from '../lib/publication/registrar.js'
 import { mountReplacements } from '../lib/publication/replacements.js'
 import { registerNativeProvider } from '../lib/publication/providers.js'
-import { buildToolStepSnapshot, isPtcScopeSync, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
+import { buildToolStepSnapshot, isPtcScopeSync, sameOfferedDefinition, toolExecutable, toolLookup } from '../lib/host/tool-registry.js'
 
 const tool = name => ({
   name,
@@ -181,6 +181,71 @@ await test('synchronous admission reads only synchronous presentation predicates
     assert.equal(asyncCalls, 0, 'revocation does not consult the asynchronous predicate')
   } finally {
     for (const lease of leases) lease.dispose()
+    await outsider.dispose()
+    await owner.dispose()
+    await shutdown(ctx)
+  }
+})
+
+await test('an execution host over a Native root admits wrapped published definitions and rejects revoked or foreign ones', async () => {
+  const { ctx, tools } = await bootHost()
+  const owner = await mint(ctx, 'native-host-owner')
+  const outsider = await mint(ctx, 'native-host-outsider')
+  let liftHost
+  let lease
+  try {
+    liftHost = mountExecutionHost(owner.agent.ctx)
+    const canonical = { description: 'fixture', parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] } }
+    const name = publicToolName('status')
+    lease = await acquire(owner.agent.ctx, owner.agent, name, canonical)
+    let dispatchCalls = 0
+    const revoke = lease.grant({
+      consumer: {},
+      agent: owner.agent,
+      token: {},
+      entitled: true,
+      dispatch: async () => { ++dispatchCalls; return { status: 'completed', ok: true } },
+      presentSync: activationScope => activationScope === owner.agent,
+    })
+
+    const step = buildToolStepSnapshot(tools, owner.agent)
+    assert.ok(step)
+    const offered = tools.get(name, owner.agent)
+    const live = publishedDefinition(ctx, owner.agent, name)
+    assert.ok(offered && live, 'both wrapped offered copy and registered definition exist')
+    assert.notEqual(offered, live, 'native execution host wraps the registered definition in a copy')
+    assert.equal(offered.origin, live, 'wrapped copy traces back to the registered definition via origin')
+    assert.equal(step.declares(offered), true)
+    assert.equal(step.declares(live), false)
+    assert.equal(sameOfferedDefinition(offered, live), true)
+    assert.equal(sameOfferedDefinition(live, live), true)
+    const nested = Object.create(offered, { origin: { value: offered } })
+    assert.equal(sameOfferedDefinition(nested, live), true)
+    const cyclic = { name: 'cycle' }
+    cyclic.origin = cyclic
+    assert.equal(sameOfferedDefinition(cyclic, live), false)
+
+    const result = await offered.execute({}, { agent: owner.agent, toolStep: step, signal: new AbortController().signal })
+    assert.deepEqual(result, { status: 'completed', ok: true })
+    assert.equal(dispatchCalls, 1, 'wrapped native execution-host call dispatches once')
+
+    // Outsider step or undeclared foreign step must still be rejected.
+    const outsiderStep = buildToolStepSnapshot(tools, outsider.agent)
+    const deniedOutsider = await offered.execute({}, { agent: outsider.agent, toolStep: outsiderStep, signal: new AbortController().signal })
+    assert.equal(deniedOutsider.status, 'rejected')
+    assert.equal(deniedOutsider.error.code, 'PUBLICATION_IDENTITY_MISMATCH')
+    assert.equal(dispatchCalls, 1)
+
+    // After revocation, the old captured step that declared the wrapped copy must no longer dispatch.
+    revoke()
+    const rejectedAfterRevoke = await offered.execute({}, { agent: owner.agent, toolStep: step, signal: new AbortController().signal })
+    assert.equal(rejectedAfterRevoke.status, 'rejected')
+    assert.equal(rejectedAfterRevoke.error.code, 'PUBLICATION_IDENTITY_MISMATCH')
+    assert.equal(dispatchCalls, 1)
+  } finally {
+    lease?.dispose()
+    liftHost?.()
     await outsider.dispose()
     await owner.dispose()
     await shutdown(ctx)

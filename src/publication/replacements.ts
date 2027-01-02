@@ -11,7 +11,7 @@ import { RAW_OFFICIAL_REPLACEMENTS } from '../capabilities/replacements.js'
 import type { ApiName } from '../ptc/config.js'
 import type { PtcServability } from './ptc.js'
 import type { PublicationGate } from './types.js'
-import { getTools, isPtcScopeSync, noteMaskedNames, toolExecutable, toolLookup } from '../host/tool-registry.js'
+import { getTools, isPtcScopeSync, noteMaskedNames, sameOfferedDefinition, toolExecutable, toolLookup } from '../host/tool-registry.js'
 
 /** Bash preparation stages that no retry of the same call can repair; each lifts the official fallback (#962). */
 const UNRECOVERABLE_BASH_STAGES = new Set(['bash-runtime-missing', 'bash-ipc-mismatch', 'bash-lifecycle-lock-busy', 'bash-cache-unusable'])
@@ -186,7 +186,7 @@ export function mountReplacements(root: Context, publication: ReplacementPublica
         // (#961). On a PTC-presenting scope the registered identity is the honest
         // source test; on a native scope admission stays the stricter one.
         const ptcScope = isPtcScopeSync(tools, scope) === true
-        const callable = ptcScope ? source !== undefined : toolExecutable(tools, name, scope) === source
+        const callable = ptcScope ? source !== undefined : sameOfferedDefinition(toolExecutable(tools, name, scope), source)
         return callable ? source : undefined
       }
       return undefined

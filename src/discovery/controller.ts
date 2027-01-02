@@ -23,7 +23,7 @@ import { observeSelection } from './observations.js'
 import { acquireSharedFile, isSharedFileApi } from '../publication/scope-owner.js'
 import type { PublicationLease } from '../publication/registrar.js'
 import { publicationReady, publicationRegistration } from '../publication/reentry.js'
-import { executionToolStep, getTools, isPtcScopeSync, registerConditional, toolExecutable, toolLookup } from '../host/tool-registry.js'
+import { executionToolStep, getTools, isPtcScopeSync, registerConditional, sameOfferedDefinition, toolExecutable, toolLookup } from '../host/tool-registry.js'
 
 export interface DiscoveryGate {
   allows(agent: Agent): boolean
@@ -154,7 +154,7 @@ export function mountDiscovery(root: Context, raw: unknown, gate: DiscoveryGate)
       if (!entry.ctx || entry.registrations.has(source.name)) return
       const definition: ToolDefinition = { ...source, execute: async (args, exec) => {
         const current = () => !exec.signal.aborted && entries.get(agent) === entry && exec.agent === agent
-          && selected(agent, entry, source.name, provider) && toolExecutable(tools, source.name, agent, executionToolStep(exec)) === definition
+          && selected(agent, entry, source.name, provider) && sameOfferedDefinition(toolExecutable(tools, source.name, agent, executionToolStep(exec)), definition)
         if (!current() || !await isNativePresentation(prompt, agent, exec.signal, tools).catch(() => false) || !current()) {
           // A registered-but-unselected capability points at the selector; every other admission failure keeps the generic refusal.
           const deferred = deferredRejection(agent, entry, source.name, provider)

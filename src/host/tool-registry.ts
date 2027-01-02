@@ -371,6 +371,24 @@ export function toolLookup(tools: unknown, name: string, scope?: object): ToolDe
  * @param definition - the exact definition the caller is about to run.
  * @returns whether this step names that definition.
  */
+/**
+ * Whether `offered` is `expected` itself or a host-wrapped copy whose `origin`
+ * chain traces back to `expected` (e.g., `@deepseek-ai/dsh-exec-host-policy`).
+ */
+export function sameOfferedDefinition(
+  offered: ToolDefinition | undefined,
+  expected: ToolDefinition | undefined,
+): boolean {
+  if (offered === undefined || expected === undefined) return false
+  if (offered === expected) return true
+  const seen = new Set<ToolDefinition>()
+  for (let current: ToolDefinition | undefined = offered; current !== undefined && !seen.has(current); current = current.origin) {
+    if (current === expected) return true
+    seen.add(current)
+  }
+  return false
+}
+
 export function stepAdmitsDefinition(
   tools: unknown,
   name: string,
@@ -379,7 +397,7 @@ export function stepAdmitsDefinition(
   definition: ToolDefinition | undefined,
 ): boolean {
   if (definition === undefined || stepOrSet === undefined) return false
-  if (toolExecutable(tools, name, scope, stepOrSet) === definition) return true
+  if (sameOfferedDefinition(toolExecutable(tools, name, scope, stepOrSet), definition)) return true
   return stepOrSet.agent === scope && stepOrSet.declares(definition) === true
 }
 
